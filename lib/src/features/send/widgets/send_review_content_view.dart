@@ -6,6 +6,7 @@ import '../../../core/widgets/review_buttons_stack.dart';
 import '../../../core/widgets/review_list_row.dart';
 import '../../../core/widgets/review_wrap_card.dart';
 import 'send_review_layout.dart';
+import 'transparent_inputs_option.dart';
 import '../../../core/l10n/l10n.dart';
 
 /// Presentational content view for the redesigned **Review send** step.
@@ -31,6 +32,7 @@ class SendReviewContentView extends StatelessWidget {
     this.memoExpanded = false,
     this.requestedAmountText,
     this.isPaymentRequest = false,
+    this.requiresTransparentInputs = false,
     this.confirmLabel,
     this.confirmLeadingIconName = AppIcons.plane,
     this.onConfirm,
@@ -73,6 +75,7 @@ class SendReviewContentView extends StatelessWidget {
   /// Retitles the screen "Review Payment" and the recipient row
   /// "Requested by". The link's own `label=` is never shown here.
   final bool isPaymentRequest;
+  final bool requiresTransparentInputs;
 
   /// Primary CTA label. The hardware-account wiring swaps in
   /// "Confirm with Keystone" while keeping the shared layout.
@@ -106,6 +109,7 @@ class SendReviewContentView extends StatelessWidget {
           requestedAmountText: requestedAmountText,
           onShowFullAddress: onShowFullAddress,
         ),
+        if (requiresTransparentInputs) const TransparentInputsSummary(),
         ReviewWrapCard(
           children: [
             if (memoText != null) ...[

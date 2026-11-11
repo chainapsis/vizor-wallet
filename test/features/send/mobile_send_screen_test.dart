@@ -147,6 +147,7 @@ class _RustApiFake implements RustLibApi {
         isValid: true,
         addressType: 'transparent',
         wrongNetwork: false,
+        texAddress: _texAddress,
       );
     }
     return const AddressValidationResult(
@@ -771,9 +772,12 @@ Widget _sendFlowRouterApp({
           return MobileSendScreen(
             useRouteSteps: true,
             initialAmountStep: true,
+            hasRecipientRouteBelow: true,
             initialSendFlowId: args.sendFlowId,
             initialRecipient: args.recipient,
             initialAddressType: args.addressType,
+            initialTexAddress: args.texAddress,
+            initialRequiresTransparentInputs: args.requiresTransparentInputs,
             initialAmount: args.amountText,
             initialFiatAmount: args.fiatAmountText,
             initialAmountInputMode: args.amountInputMode,
@@ -805,6 +809,8 @@ Widget _sendFlowRouterApp({
             initialSendFlowId: args.sendFlowId,
             initialRecipient: args.recipient,
             initialAddressType: args.addressType,
+            initialTexAddress: args.texAddress,
+            initialRequiresTransparentInputs: args.requiresTransparentInputs,
             initialAmount: args.amountText,
             initialFeeZatoshi: args.feeZatoshi,
             refreshReviewFeeOnInit: true,
@@ -977,6 +983,198 @@ void main() {
     binding.platformDispatcher.views.first
       ..physicalSize = const Size(520, 1100)
       ..devicePixelRatio = 1.0;
+  });
+
+  testWidgets(
+    'transparent input selection belongs to recipient entry and reaches proposal',
+    (tester) async {
+      _proposeSendSucceeds = true;
+      SendReviewArgs? submitted;
+      await tester.pumpWidget(
+        _app(
+          initialRecipient: _transparentAddress,
+          onStatusRoute: (args) => submitted = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      expect(tester.widget<Checkbox>(option).value, isFalse);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      // The scanner/list starts below the full option group after it grows.
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('mobile_send_scan_row')))
+            .dy,
+        greaterThanOrEqualTo(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey('mobile_send_address_field_group')),
+              )
+              .dy,
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      expect(option, findsNothing);
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_summary')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('mobile_send_max_button')));
+      await tester.pumpAndSettle();
+      expect(_lastEstimateSendMaxToAddress, _texAddress);
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_change_recipient')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(option).value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      await _enterAmount(tester, '1');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_lastProposeToAddress, _texAddress);
+      expect(submitted?.address, _transparentAddress);
+      expect(submitted?.requiresTransparentInputs, isTrue);
+    },
+  );
+
+  testWidgets(
+    'transparent input selection survives real amount and review routes',
+    (tester) async {
+      await tester.pumpWidget(
+        _sendFlowRouterApp(initialRecipient: _transparentAddress),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_open_from_home')),
+      );
+      await tester.pumpAndSettle();
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      final summary = find.byKey(
+        const ValueKey('send_transparent_inputs_summary'),
+      );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      expect(option, findsNothing);
+      expect(summary, findsOneWidget);
+      await _enterAmount(tester, '1');
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_change_recipient')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(option).value, isTrue);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      await _enterAmount(tester, '1');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+      await tester.pumpAndSettle();
+      expect(summary, findsOneWidget);
+      expect(option, findsNothing);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_change_recipient')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(option).value, isTrue);
+    },
+  );
+
+  testWidgets('late ordinary-input fee cannot replace the opted-in TEX fee', (
+    tester,
+  ) async {
+    final ordinaryFee = Completer<BigInt>();
+    var ordinaryCalls = 0;
+    await tester.pumpWidget(
+      _app(
+        initialRecipient: _transparentAddress,
+        estimateFee:
+            ({
+              required dbPath,
+              required network,
+              required accountUuid,
+              required toAddress,
+              required amountZatoshi,
+              memo,
+            }) {
+              if (toAddress == _transparentAddress) {
+                ordinaryCalls++;
+                return ordinaryFee.future;
+              }
+              expect(toAddress, _texAddress);
+              return Future.value(BigInt.from(30000));
+            },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+    await tester.pumpAndSettle();
+    await _enterAmount(tester, '1');
+    expect(ordinaryCalls, greaterThan(0));
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_send_change_recipient')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+    await tester.pumpAndSettle();
+    ordinaryFee.complete(BigInt.from(10000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('mobile_send_fee'))).data,
+      ZecAmount.fromZatoshi(BigInt.from(30000)).fee.toString(),
+    );
+  });
+
+  testWidgets('native TEX and invalid or shielded recipients get no new UI', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    for (final address in [
+      _texAddress,
+      _shieldedAddress,
+      _invalidAddress,
+      _otherNetworkAddress,
+    ]) {
+      await _enterAddress(tester, address);
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_summary')),
+        findsNothing,
+      );
+    }
+    await _enterAddress(tester, _transparentAddress);
+    final option = find.byKey(
+      const ValueKey('send_transparent_inputs_checkbox'),
+    );
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    await _enterAddress(tester, _shieldedAddress);
+    await _enterAddress(tester, _transparentAddress);
+    expect(tester.widget<Checkbox>(option).value, isFalse);
   });
 
   testWidgets(

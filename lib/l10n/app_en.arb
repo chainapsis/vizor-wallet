@@ -11313,6 +11313,10 @@
   "@sendCalculatingMax": {
     "description": "Message shown while the maximum sendable amount is still being calculated."
   },
+  "sendChangeRecipient": "Change recipient",
+  "@sendChangeRecipient": {
+    "description": "Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement."
+  },
   "sendContactPickerEmpty": "No Zcash contacts",
   "@sendContactPickerEmpty": {
     "description": "Empty-state title in the contact picker when the user has no Zcash contacts."
@@ -12162,6 +12166,22 @@
         "type": "String"
       }
     }
+  },
+  "sendTransparentInputsExplanation": "Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.",
+  "@sendTransparentInputsExplanation": {
+    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+  },
+  "sendTransparentInputsHint": "Only enable if the recipient requires it.",
+  "@sendTransparentInputsHint": {
+    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+  },
+  "sendTransparentInputsRequired": "Recipient requires transparent inputs",
+  "@sendTransparentInputsRequired": {
+    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+  },
+  "sendTransparentInputsSummary": "Transparent inputs only · 2 transactions",
+  "@sendTransparentInputsSummary": {
+    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {

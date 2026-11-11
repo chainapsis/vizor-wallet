@@ -14540,6 +14540,12 @@ abstract class AppLocalizations {
   /// **'Calculating max amount'**
   String get sendCalculatingMax;
 
+  /// Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement.
+  ///
+  /// In en, this message translates to:
+  /// **'Change recipient'**
+  String get sendChangeRecipient;
+
   /// Empty-state title in the contact picker when the user has no Zcash contacts.
   ///
   /// In en, this message translates to:
@@ -15667,6 +15673,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send {currency}'**
   String sendTitle(String currency);
+
+  /// [security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.'**
+  String get sendTransparentInputsExplanation;
+
+  /// [security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Only enable if the recipient requires it.'**
+  String get sendTransparentInputsHint;
+
+  /// [security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Recipient requires transparent inputs'**
+  String get sendTransparentInputsRequired;
+
+  /// [security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Transparent inputs only · 2 transactions'**
+  String get sendTransparentInputsSummary;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

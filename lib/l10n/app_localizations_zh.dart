@@ -8221,6 +8221,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendCalculatingMax => '正在计算最大金额';
 
   @override
+  String get sendChangeRecipient => '更改收款方';
+
+  @override
   String get sendContactPickerEmpty => '没有 Zcash 联系人';
 
   @override
@@ -8826,6 +8829,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendTitle(String currency) {
     return '发送 $currency';
   }
+
+  @override
+  String get sendTransparentInputsExplanation =>
+      '资金会先经过一次性公开地址，再发送给收款方。这会增加一笔公开交易和额外手续费。';
+
+  @override
+  String get sendTransparentInputsHint => '仅在收款方要求时开启。';
+
+  @override
+  String get sendTransparentInputsRequired => '收款方要求使用公开输入';
+
+  @override
+  String get sendTransparentInputsSummary => '仅使用公开输入 · 2 笔交易';
 
   @override
   String get sendUseMax => '最大';

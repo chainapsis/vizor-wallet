@@ -8894,6 +8894,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendCalculatingMax => 'Calculating max amount';
 
   @override
+  String get sendChangeRecipient => 'Change recipient';
+
+  @override
   String get sendContactPickerEmpty => 'No Zcash contacts';
 
   @override
@@ -9576,6 +9579,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendTitle(String currency) {
     return 'Send $currency';
   }
+
+  @override
+  String get sendTransparentInputsExplanation =>
+      'Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.';
+
+  @override
+  String get sendTransparentInputsHint =>
+      'Only enable if the recipient requires it.';
+
+  @override
+  String get sendTransparentInputsRequired =>
+      'Recipient requires transparent inputs';
+
+  @override
+  String get sendTransparentInputsSummary =>
+      'Transparent inputs only · 2 transactions';
 
   @override
   String get sendUseMax => 'Use Max';

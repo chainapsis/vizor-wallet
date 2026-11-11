@@ -180,6 +180,14 @@ void runFigmaCompareCaptureTest({
       );
     }
 
+    for (final key in scenario.tapBeforeCaptureKeys) {
+      final target = find.byKey(ValueKey(key));
+      expect(target.hitTestable(), findsOneWidget);
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
     if (scenario.scrollToEnd) {
       final scrollable = find.byType(Scrollable);
       expect(scrollable, findsOneWidget);

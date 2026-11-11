@@ -89,6 +89,29 @@ Widget buildZip321MobileSendReviewRequestUseCase(BuildContext context) {
   return const _MobileSendReviewRequestHarness();
 }
 
+const _transparentInputsAddress = 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC';
+const _transparentInputsTex = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
+
+Widget buildTransparentInputsDesktopUseCase(BuildContext context) =>
+    const _DesktopSendPrefillHarness(
+      prefill: SendPrefillArgs(
+        id: 'transparent-inputs-capture',
+        source: 'capture',
+        address: _transparentInputsAddress,
+        amountText: '0.5',
+      ),
+    );
+
+Widget buildTransparentInputsMobileUseCase(BuildContext context) =>
+    _captureScope(
+      child: MobileSendScreen(
+        initialRecipient: _transparentInputsAddress,
+        validateAddress: _captureValidateAddress,
+        estimateFee: _captureEstimateFee,
+        loadWalletDbPath: () async => '/tmp/capture.db',
+      ),
+    );
+
 // --- harnesses --------------------------------------------------------------
 
 const _accountState = AccountState(
@@ -285,10 +308,15 @@ Future<rust_sync.AddressValidationResult> _captureValidateAddress({
   required String address,
   required String network,
 }) async {
-  return const rust_sync.AddressValidationResult(
+  return rust_sync.AddressValidationResult(
     isValid: true,
-    addressType: 'unified',
+    addressType: address == _transparentInputsAddress
+        ? 'transparent'
+        : 'unified',
     wrongNetwork: false,
+    texAddress: address == _transparentInputsAddress
+        ? _transparentInputsTex
+        : null,
   );
 }
 
@@ -328,11 +356,7 @@ class _CaptureRustApi implements RustLibApi {
     required String address,
     required String network,
   }) async {
-    return const rust_sync.AddressValidationResult(
-      isValid: true,
-      addressType: 'unified',
-      wrongNetwork: false,
-    );
+    return _captureValidateAddress(address: address, network: network);
   }
 
   @override

@@ -55,6 +55,19 @@ final _texArgs = SendReviewArgs(
   needsSaplingParams: false,
 );
 
+final _optInArgs = SendReviewArgs(
+  proposalId: BigInt.one,
+  sendFlowId: 'flow-opt-in',
+  proposalAccountUuid: 'account-1',
+  address: 't1recipient',
+  addressType: 'transparent',
+  texAddress: 'tex1recipient',
+  requiresTransparentInputs: true,
+  amountZatoshi: BigInt.from(100000),
+  feeZatoshi: BigInt.from(10000),
+  needsSaplingParams: false,
+);
+
 const _params = SaplingParamsStatus(
   spendPath: '/tmp/spend',
   outputPath: '/tmp/output',
@@ -1160,50 +1173,53 @@ void main() {
     expect(result, isNotNull);
   });
 
-  testWidgets('Ledger TEX signs two rounds and checkpoints one batch', (
-    tester,
-  ) async {
-    final events = <String>[];
-    final operationService = _FakeOperationService(events: events);
-    var signCalls = 0;
+  for (final args in [_texArgs, _optInArgs]) {
+    testWidgets(
+      'Ledger signs two rounds and checkpoints one batch for ${args.addressType}',
+      (tester) async {
+        final events = <String>[];
+        final operationService = _FakeOperationService(events: events);
+        var signCalls = 0;
 
-    await tester.pumpWidget(
-      _app(
-        args: _texArgs,
-        operationService: operationService,
-        signer: (pczt) async {
-          events.add('sign:$pczt');
-          return [++signCalls + 3];
-        },
-        events: events,
-      ),
-    );
-    await tester.tap(find.text('Open signing'));
-    await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          _app(
+            args: args,
+            operationService: operationService,
+            signer: (pczt) async {
+              events.add('sign:$pczt');
+              return [++signCalls + 3];
+            },
+            events: events,
+          ),
+        );
+        await tester.tap(find.text('Open signing'));
+        await tester.pumpAndSettle();
 
-    expect(
-      events,
-      containsAllInOrder([
-        'create-tex',
-        'redact:[1]',
-        'redact:[5]',
-        'sign:[2]',
-        'sign:[6]',
-        'checkpoint-batch:[[3], [7]]:[[4], [5]]',
-      ]),
+        expect(
+          events,
+          containsAllInOrder([
+            'create-tex',
+            'redact:[1]',
+            'redact:[5]',
+            'sign:[2]',
+            'sign:[6]',
+            'checkpoint-batch:[[3], [7]]:[[4], [5]]',
+          ]),
+        );
+        expect(
+          events,
+          containsAllInOrder([
+            'proofs:[1]',
+            'proofs:[5]',
+            'checkpoint-batch:[[3], [7]]:[[4], [5]]',
+          ]),
+        );
+        expect(signCalls, 2);
+        expect(operationService.checkpointCalls, 0);
+        expect(operationService.batchCheckpointCalls, 1);
+      },
     );
-    expect(
-      events,
-      containsAllInOrder([
-        'proofs:[1]',
-        'proofs:[5]',
-        'checkpoint-batch:[[3], [7]]:[[4], [5]]',
-      ]),
-    );
-    expect(signCalls, 2);
-    expect(operationService.checkpointCalls, 0);
-    expect(operationService.batchCheckpointCalls, 1);
-  });
+  }
 
   testWidgets('Ledger TEX round two rejection retries only round two', (
     tester,

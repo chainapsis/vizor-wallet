@@ -114,6 +114,34 @@ class FigmaCompareScenario {
 /// because they are already used to review the same UI states.
 const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
+    id: 'send-transparent-inputs-off',
+    description: 'Desktop send transparent-input option disabled',
+    builder: buildTransparentInputsDesktopUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-on',
+    description: 'Desktop send transparent-input option enabled',
+    builder: buildTransparentInputsDesktopUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-off',
+    description: 'Mobile recipient transparent-input option disabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-on',
+    description: 'Mobile recipient transparent-input option enabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
     id: 'qr-report-desktop-send',
     description: 'Keystone send signing',
     builder: buildCaptureDesktopKeystoneSend,

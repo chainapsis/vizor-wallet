@@ -375,7 +375,7 @@ class _MobileLedgerSendSignScreenState
     if (_basePcztsFuture case final existing?) return existing;
 
     final future =
-        (widget.args.addressType == 'tex'
+        (widget.args.usesTexFlow
                 ? (widget.createTexPczts ??
                           rust_sync.createTexPcztsFromProposal)(
                         dbPath: dbPath,

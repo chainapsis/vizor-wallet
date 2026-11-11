@@ -470,7 +470,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     if (existingFuture != null) return existingFuture;
 
     final creationFuture =
-        (_reviewArgs.addressType == 'tex'
+        (_reviewArgs.usesTexFlow
                 ? ref
                       .read(ledgerSendTexPcztsCreatorProvider)(
                         dbPath: dbPath,
@@ -901,7 +901,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           .ensureReady();
       if (!isCurrent()) return;
 
-      final texFuture = args.addressType == 'tex'
+      final texFuture = args.usesTexFlow
           ? rust_sync.createTexPcztsFromProposal(
               dbPath: dbPath,
               lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
@@ -929,7 +929,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       final batchRequestsByRound = <KeystoneBatchSigningRequest?>[];
       final signerPczts = texPczts?.signerPczts;
       for (var index = 0; index < pczts.length; index++) {
-        if (args.addressType == 'tex') {
+        if (args.usesTexFlow) {
           final redacted = signerPczts![index];
           urPartsByRound.add(
             await rust_keystone.encodePcztUrParts(
@@ -1060,6 +1060,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         sendFlowId: previous.sendFlowId,
         address: previous.address,
         addressType: previous.addressType,
+        requiresTransparentInputs: previous.requiresTransparentInputs,
+        texAddress: previous.texAddress,
         amountZatoshi: previous.amountZatoshi,
         memo: previous.memo,
         isPaymentRequest: previous.isPaymentRequest,
@@ -1285,6 +1287,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         feeText: _formatFee(_reviewArgs.feeZatoshi),
                         isShieldedRecipient: _reviewArgs.isShielded,
                         recipientAddressType: _reviewArgs.addressType,
+                        requiresTransparentInputs:
+                            _reviewArgs.requiresTransparentInputs,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
                         confirmLabel: _reviewRecoveryFailed

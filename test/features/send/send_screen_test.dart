@@ -56,6 +56,131 @@ void main() {
 
   tearDownAll(RustLib.dispose);
 
+  testWidgets(
+    'transparent input option appears only for eligible validated recipients',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(_sendHarness());
+      await tester.pumpAndSettle();
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      expect(option, findsNothing);
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _transparentAddress,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(option).value, isFalse);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+        findsOneWidget,
+      );
+      for (final address in [
+        _texAddress,
+        _shieldedAddress,
+        _otherNetworkAddress,
+        _malformedAddress,
+        '',
+      ]) {
+        await tester.enterText(_editableIn('send_address_field'), address);
+        await tester.pumpAndSettle();
+        expect(option, findsNothing, reason: address);
+      }
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _transparentAddress,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(option).value, isFalse);
+    },
+  );
+
+  testWidgets(
+    'opt-in t1 quotes and proposes TEX while review keeps the original address',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? reviewed;
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'opt-in',
+            source: 'test',
+            address: _transparentAddress,
+            amountText: '1',
+          ),
+          onReviewArgs: (args) => reviewed = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateFeeToAddress, _transparentAddress);
+      await tester.tap(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateFeeToAddress, _texAddress);
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastProposeToAddress, _texAddress);
+      expect(reviewed?.address, _transparentAddress);
+      expect(reviewed?.requiresTransparentInputs, isTrue);
+      expect(reviewed?.usesTexFlow, isTrue);
+    },
+  );
+
+  testWidgets(
+    'changing the payee while an opted-in proposal waits discards it',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final gate = Completer<void>();
+      rustApi.proposalGate = gate;
+      SendReviewArgs? reviewed;
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'held-opt-in',
+            source: 'test',
+            address: _transparentAddress,
+            amountText: '1',
+          ),
+          onReviewArgs: (args) => reviewed = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(rustApi.proposeSendCalls, 1);
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _shieldedAddress,
+      );
+      await tester.pump();
+      gate.complete();
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(reviewed, isNull);
+      expect(rustApi.discardCalls, 1);
+    },
+  );
+
   testWidgets('starts Orchard proving-key warmup when send loads', (
     tester,
   ) async {
@@ -2369,7 +2494,9 @@ class _RustApiFake implements RustLibApi {
   int estimateSendMaxCalls = 0;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
+  Completer<void>? proposalGate;
   String? lastProposeToAddress;
+  String? lastEstimateFeeToAddress;
   String? lastProposeMemo;
   BigInt? lastProposeAmountZatoshi;
   String? lastEstimateSendMaxToAddress;
@@ -2382,7 +2509,9 @@ class _RustApiFake implements RustLibApi {
     estimateSendMaxCalls = 0;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
+    proposalGate = null;
     lastProposeToAddress = null;
+    lastEstimateFeeToAddress = null;
     lastProposeMemo = null;
     lastProposeAmountZatoshi = null;
     lastEstimateSendMaxToAddress = null;
@@ -2421,6 +2550,7 @@ class _RustApiFake implements RustLibApi {
         isValid: true,
         addressType: 'transparent',
         wrongNetwork: false,
+        texAddress: _texAddress,
       );
     }
     return const AddressValidationResult(
@@ -2439,6 +2569,7 @@ class _RustApiFake implements RustLibApi {
     required BigInt amountZatoshi,
     String? memo,
   }) async {
+    lastEstimateFeeToAddress = toAddress;
     return BigInt.from(10000);
   }
 
@@ -2474,6 +2605,7 @@ class _RustApiFake implements RustLibApi {
     lastProposeToAddress = toAddress;
     lastProposeMemo = memo;
     lastProposeAmountZatoshi = amountZatoshi;
+    await proposalGate?.future;
     if (proposalError case final error?) throw error;
     return ProposalResult(
       proposalId: BigInt.one,
