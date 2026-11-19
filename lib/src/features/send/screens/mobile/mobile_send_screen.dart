@@ -3117,10 +3117,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_requiresTransparentInputs) ...[
-                const TransparentInputsSummary(),
-                const SizedBox(height: AppSpacing.s),
-              ],
               if (_recipientTarget.canRequireTransparentInputs)
                 AppButton(
                   key: const ValueKey('mobile_send_change_recipient'),
@@ -3709,8 +3705,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       ),
                     ),
                   ],
-                  if (_requiresTransparentInputs)
-                    const TransparentInputsSummary(),
                   if (!_isDonation) ...[
                     const SizedBox(height: AppSpacing.base),
                     _ReviewWrap(

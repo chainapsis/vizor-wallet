@@ -1021,7 +1021,7 @@ void main() {
       expect(option, findsNothing);
       expect(
         find.byKey(const ValueKey('send_transparent_inputs_summary')),
-        findsOneWidget,
+        findsNothing,
       );
       await tester.tap(find.byKey(const ValueKey('mobile_send_max_button')));
       await tester.pumpAndSettle();
@@ -1066,7 +1066,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
       await tester.pumpAndSettle();
       expect(option, findsNothing);
-      expect(summary, findsOneWidget);
+      expect(summary, findsNothing);
       await _enterAmount(tester, '1');
       await tester.tap(
         find.byKey(const ValueKey('mobile_send_change_recipient')),
@@ -1078,7 +1078,7 @@ void main() {
       await _enterAmount(tester, '1');
       await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
       await tester.pumpAndSettle();
-      expect(summary, findsOneWidget);
+      expect(summary, findsNothing);
       expect(option, findsNothing);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await tester.pumpAndSettle();

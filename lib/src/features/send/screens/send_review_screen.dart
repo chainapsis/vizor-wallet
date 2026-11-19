@@ -1287,8 +1287,6 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         feeText: _formatFee(_reviewArgs.feeZatoshi),
                         isShieldedRecipient: _reviewArgs.isShielded,
                         recipientAddressType: _reviewArgs.addressType,
-                        requiresTransparentInputs:
-                            _reviewArgs.requiresTransparentInputs,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
                         confirmLabel: _reviewRecoveryFailed

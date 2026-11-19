@@ -76,17 +76,3 @@ class TransparentInputsOption extends StatelessWidget {
     );
   }
 }
-
-/// Read-only summary for an opt-in t1 send, never added to native TEX flows.
-class TransparentInputsSummary extends StatelessWidget {
-  const TransparentInputsSummary({super.key});
-
-  @override
-  Widget build(BuildContext context) => Text(
-    context.l10n.sendTransparentInputsSummary,
-    key: const ValueKey('send_transparent_inputs_summary'),
-    style: AppTypography.bodySmall.copyWith(
-      color: context.colors.text.secondary,
-    ),
-  );
-}

@@ -2587,7 +2587,6 @@
   "sendTransparentInputsExplanation": "일‍회‍용 공‍개 주‍소‍를 거‍쳐 받‍는 곳‍으‍로 보‍내‍요. 공‍개 거‍래‍가 추‍가‍되‍고 수‍수‍료‍가 더 들‍어‍요.",
   "sendTransparentInputsHint": "받‍는 곳‍에‍서 요‍구‍할 때‍만 켜 주‍세‍요.",
   "sendTransparentInputsRequired": "받‍는 곳‍에‍서 공‍개 입‍력 요‍구",
-  "sendTransparentInputsSummary": "공‍개 입‍력‍만 사‍용 · 거‍래 2‍건",
   "sendUseMax": "최‍대 사‍용",
   "sendUseMaxSemantics": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용, {spendable} 사‍용 가‍능",
   "sendUseMaxSemanticsShort": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용",

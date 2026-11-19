@@ -12169,19 +12169,15 @@
   },
   "sendTransparentInputsExplanation": "Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.",
   "@sendTransparentInputsExplanation": {
-    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+    "description": "[security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
   },
   "sendTransparentInputsHint": "Only enable if the recipient requires it.",
   "@sendTransparentInputsHint": {
-    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+    "description": "[security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
   },
   "sendTransparentInputsRequired": "Recipient requires transparent inputs",
   "@sendTransparentInputsRequired": {
-    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
-  },
-  "sendTransparentInputsSummary": "Transparent inputs only · 2 transactions",
-  "@sendTransparentInputsSummary": {
-    "description": "[security] Send screen transparent-input option or selected-condition summary. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+    "description": "[security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {

@@ -2587,7 +2587,6 @@
   "sendTransparentInputsExplanation": "资金会先经过一次性公开地址，再发送给收款方。这会增加一笔公开交易和额外手续费。",
   "sendTransparentInputsHint": "仅在收款方要求时开启。",
   "sendTransparentInputsRequired": "收款方要求使用公开输入",
-  "sendTransparentInputsSummary": "仅使用公开输入 · 2 笔交易",
   "sendUseMax": "最大",
   "sendUseMaxSemantics": "使用最大可用余额，可用 {spendable}",
   "sendUseMaxSemanticsShort": "使用最大可用余额",

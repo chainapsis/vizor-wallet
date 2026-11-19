@@ -8841,9 +8841,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendTransparentInputsRequired => '收款方要求使用公开输入';
 
   @override
-  String get sendTransparentInputsSummary => '仅使用公开输入 · 2 笔交易';
-
-  @override
   String get sendUseMax => '最大';
 
   @override

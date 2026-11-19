@@ -9593,10 +9593,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recipient requires transparent inputs';
 
   @override
-  String get sendTransparentInputsSummary =>
-      'Transparent inputs only · 2 transactions';
-
-  @override
   String get sendUseMax => 'Use Max';
 
   @override
