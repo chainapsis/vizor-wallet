@@ -15674,16 +15674,16 @@ abstract class AppLocalizations {
   /// **'Send {currency}'**
   String sendTitle(String currency);
 
-  /// [security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  /// [security] Replaces the short purpose hint when the ordinary P2PKH recipient requirement is checked. Explain exchange deposit requirements, the intermediate transparent address, the additional transaction and extra fee. Native TEX has no new UI.
   ///
   /// In en, this message translates to:
-  /// **'Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.'**
+  /// **'Some exchanges require transparent inputs for deposits. Enabling this routes funds through a one-time transparent address, adding a transaction and an extra fee.'**
   String get sendTransparentInputsExplanation;
 
-  /// [security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  /// [security] Purpose of the optional transparent-input requirement below a validated ordinary P2PKH recipient, shown while unchecked. Explain why an exchange may need it. Native TEX has no new UI.
   ///
   /// In en, this message translates to:
-  /// **'Only enable if the recipient requires it.'**
+  /// **'Some exchanges require transparent inputs for deposits.'**
   String get sendTransparentInputsHint;
 
   /// [security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.

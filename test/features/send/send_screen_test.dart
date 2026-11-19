@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,42 +60,53 @@ void main() {
   testWidgets(
     'transparent input option appears only for eligible validated recipients',
     (tester) async {
-      await _setDesktopViewport(tester);
-      await tester.pumpWidget(_sendHarness());
-      await tester.pumpAndSettle();
-      final option = find.byKey(
-        const ValueKey('send_transparent_inputs_checkbox'),
-      );
-      expect(option, findsNothing);
-      await tester.enterText(
-        _editableIn('send_address_field'),
-        _transparentAddress,
-      );
-      await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(option).value, isFalse);
-      await tester.tap(option);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('send_transparent_inputs_explanation')),
-        findsOneWidget,
-      );
-      for (final address in [
-        _texAddress,
-        _shieldedAddress,
-        _otherNetworkAddress,
-        _malformedAddress,
-        '',
-      ]) {
-        await tester.enterText(_editableIn('send_address_field'), address);
+      final semantics = tester.ensureSemantics();
+      try {
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(_sendHarness());
         await tester.pumpAndSettle();
-        expect(option, findsNothing, reason: address);
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        expect(option, findsNothing);
+        await tester.enterText(
+          _editableIn('send_address_field'),
+          _transparentAddress,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+          findsOneWidget,
+        );
+        for (final address in [
+          _texAddress,
+          _shieldedAddress,
+          _otherNetworkAddress,
+          _malformedAddress,
+          '',
+        ]) {
+          await tester.enterText(_editableIn('send_address_field'), address);
+          await tester.pumpAndSettle();
+          expect(option, findsNothing, reason: address);
+        }
+        await tester.enterText(
+          _editableIn('send_address_field'),
+          _transparentAddress,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
+      } finally {
+        semantics.dispose();
       }
-      await tester.enterText(
-        _editableIn('send_address_field'),
-        _transparentAddress,
-      );
-      await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(option).value, isFalse);
     },
   );
 

@@ -12167,13 +12167,13 @@
       }
     }
   },
-  "sendTransparentInputsExplanation": "Funds pass through a one-time transparent address before reaching the recipient. This adds a public transaction and an extra fee.",
+  "sendTransparentInputsExplanation": "Some exchanges require transparent inputs for deposits. Enabling this routes funds through a one-time transparent address, adding a transaction and an extra fee.",
   "@sendTransparentInputsExplanation": {
-    "description": "[security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+    "description": "[security] Replaces the short purpose hint when the ordinary P2PKH recipient requirement is checked. Explain exchange deposit requirements, the intermediate transparent address, the additional transaction and extra fee. Native TEX has no new UI."
   },
-  "sendTransparentInputsHint": "Only enable if the recipient requires it.",
+  "sendTransparentInputsHint": "Some exchanges require transparent inputs for deposits.",
   "@sendTransparentInputsHint": {
-    "description": "[security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged."
+    "description": "[security] Purpose of the optional transparent-input requirement below a validated ordinary P2PKH recipient, shown while unchecked. Explain why an exchange may need it. Native TEX has no new UI."
   },
   "sendTransparentInputsRequired": "Recipient requires transparent inputs",
   "@sendTransparentInputsRequired": {

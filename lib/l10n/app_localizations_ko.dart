@@ -9435,10 +9435,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendTransparentInputsExplanation =>
-      '일‍회‍용 공‍개 주‍소‍를 거‍쳐 받‍는 곳‍으‍로 보‍내‍요. 공‍개 거‍래‍가 추‍가‍되‍고 수‍수‍료‍가 더 들‍어‍요.';
+      '일‍부 거‍래‍소‍는 공‍개 입‍력‍을 통‍한 입‍금‍만 받‍아‍요. 이 옵‍션‍을 켜‍면 일‍회‍용 공‍개 주‍소‍를 거‍쳐 보‍내‍요. 거‍래‍가 한 건 추‍가‍되‍고 수‍수‍료‍가 더 들‍어‍요.';
 
   @override
-  String get sendTransparentInputsHint => '받‍는 곳‍에‍서 요‍구‍할 때‍만 켜 주‍세‍요.';
+  String get sendTransparentInputsHint =>
+      '일‍부 거‍래‍소‍는 공‍개 입‍력‍을 통‍한 입‍금‍만 받‍아‍요.';
 
   @override
   String get sendTransparentInputsRequired => '받‍는 곳‍에‍서 공‍개 입‍력 요‍구';

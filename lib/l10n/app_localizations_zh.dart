@@ -8832,10 +8832,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTransparentInputsExplanation =>
-      '资金会先经过一次性公开地址，再发送给收款方。这会增加一笔公开交易和额外手续费。';
+      '部分交易所要求入金使用公开输入。开启后，资金会先经过一次性公开地址，因此会增加一笔交易和额外手续费。';
 
   @override
-  String get sendTransparentInputsHint => '仅在收款方要求时开启。';
+  String get sendTransparentInputsHint => '部分交易所要求入金使用公开输入。';
 
   @override
   String get sendTransparentInputsRequired => '收款方要求使用公开输入';

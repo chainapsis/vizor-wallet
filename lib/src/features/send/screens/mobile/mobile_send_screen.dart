@@ -2900,6 +2900,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         );
       }
     }
+    if (line == null && _recipientTarget.canRequireTransparentInputs) {
+      return const SizedBox(height: AppSpacing.xs);
+    }
     return SizedBox(
       height: _kMobileSendAddressErrorGap + _kMobileSendRecipientLineHeight,
       child: line == null

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import '../../figma_compare/figma_compare_font_loader.dart';
 
@@ -507,6 +508,7 @@ Widget _app({
   List<SendRecentRecipient> recents = const [],
   Future<List<SendRecentRecipient>> Function()? loadRecents,
   EdgeInsets viewPadding = EdgeInsets.zero,
+  double textScale = 1,
   MobileSendScanner? openScanner,
   String? initialRecipient,
   String? initialAmount,
@@ -598,9 +600,11 @@ Widget _app({
       localizationsDelegates: appLocalizationsDelegates,
       routerConfig: router,
       builder: (context, c) {
-        final mediaQuery = MediaQuery.of(
-          context,
-        ).copyWith(padding: viewPadding, viewPadding: viewPadding);
+        final mediaQuery = MediaQuery.of(context).copyWith(
+          padding: viewPadding,
+          viewPadding: viewPadding,
+          textScaler: TextScaler.linear(textScale),
+        );
         return AppTheme(
           data: AppThemeData.light,
           child: MediaQuery(
@@ -988,105 +992,166 @@ void main() {
   testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
     (tester) async {
-      _proposeSendSucceeds = true;
-      SendReviewArgs? submitted;
-      await tester.pumpWidget(
-        _app(
-          initialRecipient: _transparentAddress,
-          onStatusRoute: (args) => submitted = args,
-        ),
-      );
-      await tester.pumpAndSettle();
-      final option = find.byKey(
-        const ValueKey('send_transparent_inputs_checkbox'),
-      );
-      expect(tester.widget<Checkbox>(option).value, isFalse);
-      await tester.tap(option);
-      await tester.pumpAndSettle();
-      // The scanner/list starts below the full option group after it grows.
-      expect(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('mobile_send_scan_row')))
-            .dy,
-        greaterThanOrEqualTo(
+      final semantics = tester.ensureSemantics();
+      try {
+        _proposeSendSucceeds = true;
+        SendReviewArgs? submitted;
+        await tester.pumpWidget(
+          _app(
+            initialRecipient: _transparentAddress,
+            onStatusRoute: (args) => submitted = args,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        // The scanner/list starts below the full option group after it grows.
+        expect(
           tester
-              .getBottomLeft(
-                find.byKey(const ValueKey('mobile_send_address_field_group')),
-              )
+              .getTopLeft(find.byKey(const ValueKey('mobile_send_scan_row')))
               .dy,
-        ),
-      );
-      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
-      await tester.pumpAndSettle();
-      expect(option, findsNothing);
-      expect(
-        find.byKey(const ValueKey('send_transparent_inputs_summary')),
-        findsNothing,
-      );
-      await tester.tap(find.byKey(const ValueKey('mobile_send_max_button')));
-      await tester.pumpAndSettle();
-      expect(_lastEstimateSendMaxToAddress, _texAddress);
-      await tester.tap(
-        find.byKey(const ValueKey('mobile_send_change_recipient')),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(option).value, isTrue);
-      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
-      await tester.pumpAndSettle();
-      await _enterAmount(tester, '1');
-      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
-      await tester.pumpAndSettle();
-      expect(_lastProposeToAddress, _texAddress);
-      expect(submitted?.address, _transparentAddress);
-      expect(submitted?.requiresTransparentInputs, isTrue);
+          greaterThanOrEqualTo(
+            tester
+                .getBottomLeft(
+                  find.byKey(const ValueKey('mobile_send_address_field_group')),
+                )
+                .dy,
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await tester.pumpAndSettle();
+        expect(option, findsNothing);
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_summary')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('mobile_send_max_button')));
+        await tester.pumpAndSettle();
+        expect(_lastEstimateSendMaxToAddress, _texAddress);
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_change_recipient')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isTrue,
+        );
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await tester.pumpAndSettle();
+        await _enterAmount(tester, '1');
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_review_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_lastProposeToAddress, _texAddress);
+        expect(submitted?.address, _transparentAddress);
+        expect(submitted?.requiresTransparentInputs, isTrue);
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 
   testWidgets(
     'transparent input selection survives real amount and review routes',
     (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          _sendFlowRouterApp(initialRecipient: _transparentAddress),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_open_from_home')),
+        );
+        await tester.pumpAndSettle();
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        final summary = find.byKey(
+          const ValueKey('send_transparent_inputs_summary'),
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await tester.pumpAndSettle();
+        expect(option, findsNothing);
+        expect(summary, findsNothing);
+        await _enterAmount(tester, '1');
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_change_recipient')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isTrue,
+        );
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await tester.pumpAndSettle();
+        await _enterAmount(tester, '1');
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_review_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(summary, findsNothing);
+        expect(option, findsNothing);
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_change_recipient')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isTrue,
+        );
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'expanded recipient requirement fits a narrow screen at large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 852);
+      await tester.runAsync(loadFigmaCompareFonts);
       await tester.pumpWidget(
-        _sendFlowRouterApp(initialRecipient: _transparentAddress),
+        _app(initialRecipient: _transparentAddress, textScale: 1.8),
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey('mobile_send_open_from_home')),
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
       );
       await tester.pumpAndSettle();
-      final option = find.byKey(
-        const ValueKey('send_transparent_inputs_checkbox'),
+      expect(tester.takeException(), isNull);
+      final group = find.byKey(
+        const ValueKey('mobile_send_address_field_group'),
       );
-      final summary = find.byKey(
-        const ValueKey('send_transparent_inputs_summary'),
+      final next = find.byKey(const ValueKey('mobile_send_continue'));
+      expect(
+        tester.getBottomLeft(group).dy,
+        lessThan(tester.getTopLeft(next).dy),
       );
-      await tester.tap(option);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
-      await tester.pumpAndSettle();
-      expect(option, findsNothing);
-      expect(summary, findsNothing);
-      await _enterAmount(tester, '1');
-      await tester.tap(
-        find.byKey(const ValueKey('mobile_send_change_recipient')),
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('mobile_send_scan_row')))
+            .dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(group).dy),
       );
-      await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(option).value, isTrue);
-      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
-      await tester.pumpAndSettle();
-      await _enterAmount(tester, '1');
-      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
-      await tester.pumpAndSettle();
-      expect(summary, findsNothing);
-      expect(option, findsNothing);
-      expect(await tester.binding.handlePopRoute(), isTrue);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('mobile_send_change_recipient')),
+      expect(
+        find.text(testL10n.sendTransparentInputsExplanation),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expect(tester.widget<Checkbox>(option).value, isTrue);
     },
   );
 
@@ -1144,37 +1209,45 @@ void main() {
   testWidgets('native TEX and invalid or shielded recipients get no new UI', (
     tester,
   ) async {
-    await tester.pumpWidget(_app());
-    await tester.pumpAndSettle();
-    for (final address in [
-      _texAddress,
-      _shieldedAddress,
-      _invalidAddress,
-      _otherNetworkAddress,
-    ]) {
-      await _enterAddress(tester, address);
-      expect(
-        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
-        findsNothing,
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+      for (final address in [
+        _texAddress,
+        _shieldedAddress,
+        _invalidAddress,
+        _otherNetworkAddress,
+      ]) {
+        await _enterAddress(tester, address);
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_summary')),
+          findsNothing,
+        );
+      }
+      await _enterAddress(tester, _transparentAddress);
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
       );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      await _enterAddress(tester, _shieldedAddress);
+      await _enterAddress(tester, _transparentAddress);
       expect(
-        find.byKey(const ValueKey('send_transparent_inputs_explanation')),
-        findsNothing,
+        tester.getSemantics(option).flagsCollection.isChecked,
+        CheckedState.isFalse,
       );
-      expect(
-        find.byKey(const ValueKey('send_transparent_inputs_summary')),
-        findsNothing,
-      );
+    } finally {
+      semantics.dispose();
     }
-    await _enterAddress(tester, _transparentAddress);
-    final option = find.byKey(
-      const ValueKey('send_transparent_inputs_checkbox'),
-    );
-    await tester.tap(option);
-    await tester.pumpAndSettle();
-    await _enterAddress(tester, _shieldedAddress);
-    await _enterAddress(tester, _transparentAddress);
-    expect(tester.widget<Checkbox>(option).value, isFalse);
   });
 
   testWidgets(

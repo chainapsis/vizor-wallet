@@ -1555,8 +1555,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                   ),
                                 ),
                           ),
-                          const SizedBox(
-                            height: _singleLineFieldOverlayReserve,
+                          SizedBox(
+                            height: _recipientTarget.canRequireTransparentInputs
+                                ? AppSpacing.xs
+                                : _singleLineFieldOverlayReserve,
                           ),
                           if (_recipientTarget.canRequireTransparentInputs)
                             Padding(
