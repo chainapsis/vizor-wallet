@@ -19,8 +19,7 @@ class MobileLedgerBirthdayScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return MobileImportBirthdayScreen(
-      args: const ImportBirthdayArgs(mnemonic: ''),
+    return MobileImportBirthdayScreen.confirmHeight(
       position: MobileOnboardingProgressScope.of(
         context,
       ).at(OnboardingFlow.ledger, OnboardingStage.birthday),

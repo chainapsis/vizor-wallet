@@ -22,6 +22,7 @@ import '../core/profile_pictures.dart';
 import '../core/layout/app_form_factor.dart';
 import '../core/security/software_wallet_secret.dart';
 import '../core/storage/app_secure_store.dart';
+import '../core/storage/ios_keychain_wallet_recovery.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
@@ -40,6 +41,7 @@ import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_models.dart';
 import 'wallet_balance_cache_provider.dart';
 import 'app_security_provider.dart';
+import 'biometric_unlock_provider.dart';
 import 'hide_balance_on_unlock_provider.dart';
 import 'enhance_pir_provider.dart';
 import 'public_details_loads_provider.dart';
@@ -52,9 +54,6 @@ import 'voting/voting_submission_guard_provider.dart';
 
 export 'account_models.dart';
 
-const _accountsKey = 'zcash_accounts';
-const _activeAccountKey = 'zcash_active_account';
-const _networkKey = 'zcash_wallet_network';
 // Keep in sync with zcash_voting::storage::VotingDb::wallet_sidecar_path,
 // which appends ".voting" to the wallet DB path for sidecar persistence.
 const _votingSidecarSuffix = '.voting';
@@ -286,7 +285,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         mnemonic = result.mnemonic;
         accountUuid = result.accountUuid;
         unifiedAddress = result.unifiedAddress;
-        await _storage.writeString(_networkKey, network);
+        await _storage.writeString(kWalletNetworkKey, network);
       } else {
         // Additional account — generate mnemonic + add to existing DB
         mnemonic = rust_wallet.generateMnemonic();
@@ -311,10 +310,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         name: accountName,
         order: accounts.length,
         isSeedAnchor: accounts.isEmpty,
+        zip32AccountIndex: 0,
       );
       final updatedAccounts = [...accounts, newAccount];
       await _saveAccounts(updatedAccounts);
-      await _storage.writeString(_activeAccountKey, accountUuid);
+      await _storage.writeString(kWalletActiveAccountKey, accountUuid);
 
       _registerInitialAccounts([
         accountUuid,
@@ -450,7 +450,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         );
         accountUuid = result.accountUuid;
         unifiedAddress = result.unifiedAddress;
-        await _storage.writeString(_networkKey, network);
+        await _storage.writeString(kWalletNetworkKey, network);
       } else {
         final result = await rust_wallet.addAccount(
           dbPath: dbPath,
@@ -473,12 +473,13 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         order: accounts.length,
         isSeedAnchor: accounts.isEmpty,
         profilePictureId: normalizedProfilePictureId,
+        zip32AccountIndex: 0,
         setupPending: deferSetup,
         giftEducationPending: deferSetup,
       );
       final updatedAccounts = [...accounts, newAccount];
       await _saveAccounts(updatedAccounts);
-      await _storage.writeString(_activeAccountKey, accountUuid);
+      await _storage.writeString(kWalletActiveAccountKey, accountUuid);
       if (deferSetup) {
         // A leftover completed journal must not later retarget the account the
         // user selected or re-enable completed Home guidance.
@@ -582,7 +583,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     }
     final birthday = await _fetchCreationBirthdayHeight();
     // Bootstrap must know the DB network even if creation or later saves stop.
-    if (firstAccount) await _storage.writeString(_networkKey, network);
+    if (firstAccount) await _storage.writeString(kWalletNetworkKey, network);
     final mnemonic = rust_wallet.generateMnemonic();
     await _storage.writeSecretString(
       kPendingAccountMnemonicStorageKey,
@@ -689,7 +690,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         ...current.accounts,
         _giftAccount(uuid, accountName, giftProfilePictureId),
       ]);
-      await _storage.writeString(_activeAccountKey, uuid);
+      await _storage.writeString(kWalletActiveAccountKey, uuid);
       await ref
           .read(paymentLinkReceivedStoreProvider)
           .saveReady(link, setupAccountUuid: uuid);
@@ -747,6 +748,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         order: state.value?.accounts.where((a) => a.uuid != uuid).length ?? 0,
         isSeedAnchor:
             state.value?.accounts.every((a) => a.uuid == uuid) ?? true,
+        zip32AccountIndex: 0,
         setupPending: true,
         giftEducationPending: true,
       );
@@ -815,7 +817,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       return;
     }
     final mnemonic = draft['mnemonic'] as String;
-    final savedMetadata = await _storage.readString(_accountsKey);
+    final savedMetadata = await _storage.readString(kWalletAccountsKey);
     final metadataUuids = savedMetadata == null
         ? <String>{}
         : {
@@ -890,7 +892,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       // Finish the interrupted account selection before clearing its journal.
       // A still-valid previous UUID otherwise wins on the next bootstrap.
       requireCurrentSession();
-      await _storage.writeString(_activeAccountKey, uuid);
+      await _storage.writeString(kWalletActiveAccountKey, uuid);
       requireCurrentSession();
       state = AsyncData(
         AccountState(
@@ -997,7 +999,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         throw StateError('Software wallet import did not return an account.');
       }
       if (isFirstWalletAccount) {
-        await _storage.writeString(_networkKey, network);
+        await _storage.writeString(kWalletNetworkKey, network);
       }
 
       for (final account in result.accounts) {
@@ -1030,9 +1032,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           ? result.accounts.first.unifiedAddress
           : previousActiveAddress;
       if (activeAccountUuid == null) {
-        await _storage.delete(_activeAccountKey);
+        await _storage.delete(kWalletActiveAccountKey);
       } else if (result.didImportPrimaryAccount) {
-        await _storage.writeString(_activeAccountKey, activeAccountUuid);
+        await _storage.writeString(kWalletActiveAccountKey, activeAccountUuid);
       }
 
       _registerInitialAccounts(
@@ -1076,7 +1078,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     bool deferSetup = false,
     bool completed = false,
   }) async {
-    await _storage.writeString(_networkKey, network);
+    await _storage.writeString(kWalletNetworkKey, network);
     await _storage.writeSecretString(
       kPendingAccountMnemonicStorageKey,
       jsonEncode({
@@ -1168,7 +1170,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     if (current == null || !current.hasAccounts) return;
     final dbPath = await _getDbPath();
     final network = draft['network'] as String;
-    final saved = await _storage.readString(_accountsKey);
+    final saved = await _storage.readString(kWalletAccountsKey);
     final savedUuids = {
       for (final item in saved == null ? const [] : jsonDecode(saved) as List)
         item['uuid'] as String,
@@ -1256,7 +1258,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     requireCurrentSession();
     await _saveAccounts(accounts);
     if (current.activeAccountUuid case final uuid?) {
-      await _storage.writeString(_activeAccountKey, uuid);
+      await _storage.writeString(kWalletActiveAccountKey, uuid);
     }
     requireCurrentSession();
     state = AsyncData(current.copyWith(accounts: accounts));
@@ -1396,7 +1398,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       }
     }
 
-    final saved = await _storage.readString(_accountsKey);
+    final saved = await _storage.readString(kWalletAccountsKey);
     final savedUuids = {
       for (final item in saved == null ? const [] : jsonDecode(saved) as List)
         item['uuid'] as String,
@@ -1444,7 +1446,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         ? deferredUuid
         : current.activeAccountUuid;
     if (activeUuid != null) {
-      await _storage.writeString(_activeAccountKey, activeUuid);
+      await _storage.writeString(kWalletActiveAccountKey, activeUuid);
     }
     requireCurrentSession();
     state = AsyncData(
@@ -1547,7 +1549,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         await _resetVotingProcessStateForAccount(previousActiveUuid);
       }
     }
-    await _storage.writeString(_activeAccountKey, uuid);
+    await _storage.writeString(kWalletActiveAccountKey, uuid);
 
     String? address;
     if (!_storage.enforcesSessionGeneration ||
@@ -2008,9 +2010,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
 
     await _saveAccounts(updated);
     if (nextActiveUuid == null) {
-      await _storage.delete(_activeAccountKey);
+      await _storage.delete(kWalletActiveAccountKey);
     } else {
-      await _storage.writeString(_activeAccountKey, nextActiveUuid);
+      await _storage.writeString(kWalletActiveAccountKey, nextActiveUuid);
     }
 
     ref.read(accountInitializationProvider.notifier).remove(uuid);
@@ -2120,7 +2122,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     // this reset. Those surfaces show
     // the walletResetGiftCardWarning copy and let the reset through:
     // one in-flight claim is worth less than the whole wallet.
-    if (!ref.read(appSecurityProvider).requiresUnlock) {
+    final security = ref.read(appSecurityProvider);
+    if (!security.requiresUnlock &&
+        !security.iosKeychainRecovery.hasRetainedWallet) {
       // Read after the drain, not before, for the reason spelled out in
       // [removeAccount]: a one-shot count taken first can read zero and then
       // be overtaken by a claim entering `submitting`. Draining first settles
@@ -2601,7 +2605,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       );
       final updated = [...prev.accounts, newAccount];
       await _saveAccounts(updated);
-      await _storage.writeString(_activeAccountKey, accountUuid);
+      await _storage.writeString(kWalletActiveAccountKey, accountUuid);
 
       _registerInitialAccounts([
         accountUuid,
@@ -2751,7 +2755,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       );
       final updated = [...prev.accounts, newAccount];
       await _saveAccounts(updated);
-      await _storage.writeString(_activeAccountKey, accountUuid);
+      await _storage.writeString(kWalletActiveAccountKey, accountUuid);
 
       _registerInitialAccounts([
         accountUuid,
@@ -2777,6 +2781,183 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       log('importLedgerAccount: ERROR: $e\n$st');
       rethrow;
     }
+  }
+
+  Future<void> discardIosKeychainWallet() =>
+      ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
+        _requireRetainedIosWallet();
+        final directory = await getWalletSupportDirectory();
+        final journal = await IosKeychainRecoveryJournal.read(_storage);
+        if (journal != null) {
+          await _deleteExistingDb(journal.dbPath(directory));
+        }
+        await _resetWallet();
+        await iosWalletInstallMarker(directory).writeAsString('', flush: true);
+      });
+
+  void _requireRetainedIosWallet() {
+    if (!ref.read(appSecurityProvider).iosKeychainRecovery.hasRetainedWallet ||
+        state.value?.hasAccounts != false) {
+      throw StateError('No retained iOS wallet.');
+    }
+  }
+
+  /// The caller holds the same sync/routing boundary as the Wallet Link
+  /// importer. The staging DB is never visible to sync or normal bootstrap.
+  Future<bool> recoverIosKeychainWallet({
+    required String passcode,
+    required int birthdayHeight,
+    required bool Function() isCurrentRequest,
+    required void Function() onDatabaseChanged,
+  }) => ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
+    _requireRetainedIosWallet();
+    if (!ref.read(appSecurityProvider).iosKeychainRecovery.canRecover) {
+      throw StateError('No recoverable iOS software accounts.');
+    }
+    if (!isCurrentRequest()) throw const SecureStorageSessionChangedException();
+    if (!await _storage.verifyPassword(passcode)) return false;
+    final generation = _storage.authenticationGeneration;
+    void requireCurrentSession() {
+      if (!isCurrentRequest() ||
+          !_storage.isAuthenticationGenerationCurrent(generation) ||
+          !_storage.hasSessionPassword) {
+        throw const SecureStorageSessionChangedException();
+      }
+    }
+
+    try {
+      requireCurrentSession();
+      final network = await _getNetwork();
+      if (ref.read(rpcEndpointProvider).networkName != network) {
+        throw const WalletLinkNetworkMismatchException(
+          'Recovery network must match the original wallet.',
+        );
+      }
+      final directory = await getWalletSupportDirectory();
+      var journal = await IosKeychainRecoveryJournal.read(_storage);
+      if (journal?.accounts == null) {
+        if (!await isIosWalletDbAbsent(await _getDbPath())) {
+          throw StateError('The original wallet database still exists.');
+        }
+        final json = await _storage.readPlain(kWalletAccountsKey);
+        final retained = (jsonDecode(json!) as List)
+            .map((entry) => AccountInfo.fromJson(entry as Map<String, dynamic>))
+            .toList();
+        final previousActive = await _storage.readPlain(
+          kWalletActiveAccountKey,
+        );
+        final candidates = await iosKeychainRecoveryAccounts(
+          _storage,
+          retained,
+        );
+        if (candidates.isEmpty) {
+          throw StateError('No recoverable iOS software accounts.');
+        }
+        final secrets = await readIosKeychainRecoverySecrets(
+          _storage,
+          candidates,
+        );
+        requireCurrentSession();
+
+        if (journal == null) {
+          journal = IosKeychainRecoveryJournal.staging(_storage);
+          await journal.write(_storage);
+        } else {
+          await _discardStagedIosRecovery(journal.dbPath(directory), network);
+        }
+        final stagePath = journal.dbPath(directory);
+        final anchor = secrets.indexWhere(
+          (entry) =>
+              entry.candidate.account.isSeedAnchor &&
+              entry.candidate.zip32AccountIndex == 0,
+        );
+        if (anchor > 0) secrets.insert(0, secrets.removeAt(anchor));
+
+        final recovered = <String, AccountInfo>{};
+        for (final entry in secrets) {
+          requireCurrentSession();
+          final source = entry.candidate.account;
+          final account = await rust_wallet.importSoftwareAccountAtIndex(
+            mnemonic: entry.secret.mnemonic,
+            bip39Passphrase: entry.secret.bip39Passphrase,
+            birthdayHeight: BigInt.from(birthdayHeight),
+            network: network,
+            dbPath: stagePath,
+            name: source.name,
+            zip32AccountIndex: entry.candidate.zip32AccountIndex,
+            isFirstWalletAccount: recovered.isEmpty,
+          );
+          requireCurrentSession();
+          await _storage.writeAccountMnemonic(
+            account.accountUuid,
+            entry.secret.mnemonic,
+            bip39Passphrase: entry.secret.bip39Passphrase,
+          );
+          recovered[source.uuid] = source.copyWith(
+            uuid: account.accountUuid,
+            birthdayHeight: birthdayHeight,
+            zip32AccountIndex: account.zip32AccountIndex,
+            isSeedAnchor: account.isSeedAnchor,
+          );
+        }
+        final accounts = [
+          for (final candidate in candidates)
+            recovered[candidate.account.uuid]!,
+        ];
+        final active = recovered[previousActive]?.uuid ?? accounts.first.uuid;
+        await ref.read(biometricUnlockProvider.notifier).disable();
+        requireCurrentSession();
+        journal = journal.ready(
+          accounts,
+          active,
+          sourceUuids: recovered.keys.toList(),
+        );
+        await journal.write(_storage);
+      }
+
+      final finished = journal!;
+      final activeUuid = finished.activeUuid!;
+      final activeAddress = await rust_wallet.getUnifiedAddress(
+        dbPath: finished.dbPath(directory),
+        network: network,
+        accountUuid: activeUuid,
+      );
+      final security = ref.read(appSecurityProvider.notifier);
+      await applyHideBalanceOnUnlock(ref);
+      requireCurrentSession();
+      // From here the durable journal owns completion, even if the screen is
+      // backgrounded while Keychain writes finish. A stale session stays locked.
+      await finished.publish(_storage);
+      onDatabaseChanged();
+      final accounts = finished.accounts!;
+      final unlocked = security.finishIosKeychainRecovery(generation);
+      _registerInitialAccounts(
+        accounts.map((account) => account.uuid),
+        AccountInitializationKind.restored,
+      );
+      state = AsyncData(
+        AccountState(
+          accounts: accounts,
+          activeAccountUuid: activeUuid,
+          activeAddress: unlocked ? activeAddress : null,
+        ),
+      );
+      return true;
+    } catch (_) {
+      if (_storage.isAuthenticationGenerationCurrent(generation)) {
+        _storage.clearSessionPassword();
+      }
+      rethrow;
+    }
+  });
+
+  Future<void> _discardStagedIosRecovery(String dbPath, String network) async {
+    if (await isIosWalletDbAbsent(dbPath)) return;
+    final staged = await _listAccountsAfterFailedCreate(dbPath, network);
+    for (final account in staged ?? const <rust_wallet.AccountInfo>[]) {
+      await _storage.deleteAccountMnemonic(account.uuid);
+    }
+    await _deleteExistingDb(dbPath);
   }
 
   Future<LinkedWalletAccountsImportResult> importLinkedWalletAccounts({
@@ -2815,7 +2996,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       final dbPath = await _getDbPath();
       if (prev.accounts.isEmpty) {
         await _assertFirstWalletDbIsEmpty(dbPath, normalizedNetwork);
-        await _storage.writeString(_networkKey, normalizedNetwork);
+        await _storage.writeString(kWalletNetworkKey, normalizedNetwork);
         await _recordPendingLinkedSetup(normalizedNetwork, accountsToImport);
         firstWalletDbPath = dbPath;
         firstWalletNetwork = normalizedNetwork;
@@ -2896,6 +3077,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
                 ? input.hardwareSignerKind ?? HardwareSignerKind.keystone
                 : null,
             isSeedAnchor: isSeedAnchor,
+            zip32AccountIndex: input.zip32AccountIndex,
             profilePictureId: normalizeProfilePictureId(
               input.profilePictureId ?? kDefaultProfilePictureId,
             ),
@@ -2914,9 +3096,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           : prev.activeAddress;
       await _saveAccounts(updated);
       if (activeAccountUuid == null) {
-        await _storage.delete(_activeAccountKey);
+        await _storage.delete(kWalletActiveAccountKey);
       } else {
-        await _storage.writeString(_activeAccountKey, activeAccountUuid);
+        await _storage.writeString(kWalletActiveAccountKey, activeAccountUuid);
       }
 
       _registerInitialAccounts(
@@ -3076,7 +3258,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
 
   Future<void> _saveAccounts(List<AccountInfo> accounts) async {
     final json = jsonEncode(accounts.map((a) => a.toJson()).toList());
-    await _storage.writeString(_accountsKey, json);
+    await _storage.writeString(kWalletAccountsKey, json);
   }
 
   String? _nextActiveAccountUuid({
@@ -3130,7 +3312,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
 
   Future<String> _getNetwork() async {
     return resolveStoredOrDefaultZcashNetworkName(
-      await _storage.readString(_networkKey),
+      await _storage.readString(kWalletNetworkKey),
     );
   }
 

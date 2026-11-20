@@ -24,6 +24,9 @@ import 'linux_keyring_coordinator.dart';
 import 'linux_keyring_value_codec.dart';
 
 const kWalletDbNameKey = 'zcash_wallet_db_name';
+const kWalletAccountsKey = 'zcash_accounts';
+const kWalletActiveAccountKey = 'zcash_active_account';
+const kWalletNetworkKey = 'zcash_wallet_network';
 const kThemeModeKey = 'zcash_theme_mode';
 const kAppLanguageKey = 'zcash_app_language';
 const kPrivacyModeEnabledKey = 'zcash_privacy_mode_enabled';
@@ -45,6 +48,7 @@ const kGiftClaimImportHandoffStorageKey = 'zcash_gift_card_import_handoff_v1';
 
 /// Encrypted creation journal written before a Gift wallet account exists.
 const kPendingAccountMnemonicStorageKey = 'zcash_pending_account_mnemonic_v1';
+const kRetainedIosSetupPrefix = 'zcash_ios_retained_setup_';
 
 /// Locked-readable setup marker written before preparing a Gift wallet password.
 /// Contains no recovery material or credentials.
@@ -265,11 +269,12 @@ class AppSecureStore {
       return existing;
     }
 
-    final suffix = _randomHex(12);
-    final dbName = 'zcash_wallet_$suffix.db';
+    final dbName = newWalletDbName();
     await writePlain(kWalletDbNameKey, dbName);
     return dbName;
   }
+
+  String newWalletDbName() => 'zcash_wallet_${_randomHex(12)}.db';
 
   /// Re-stores Linux keyring values written before the value codec existed.
   ///
@@ -392,6 +397,16 @@ class AppSecureStore {
           ? null
           : SoftwareWalletSecret.decode(storedValue).mnemonic;
     });
+  }
+
+  /// Checks for a recovery candidate without decrypting its ciphertext.
+  Future<bool> hasEncryptedAccountMnemonic(String accountUuid) async {
+    final key = _accountMnemonicKey(accountUuid);
+    final raw = await _runStorageOperation(
+      'check account mnemonic', // l10n-ignore: storage diagnostic label
+      () => _readValue(_mnemonicStorage, key),
+    );
+    return raw != null && _isEncryptedPayload(raw);
   }
 
   Future<SoftwareWalletSecret?> readAccountSoftwareWalletSecret(
@@ -1363,7 +1378,8 @@ class AppSecureStore {
     return key.startsWith(_votingHotkeyKeyPrefix) ||
         key == kPaymentLinkRecoveryStorageKey ||
         key == kPaymentLinkReceivedStorageKey ||
-        key == kPendingAccountMnemonicStorageKey;
+        key == kPendingAccountMnemonicStorageKey ||
+        key.startsWith(kRetainedIosSetupPrefix);
   }
 
   Future<void> _deleteRotationRecordBestEffort() async {

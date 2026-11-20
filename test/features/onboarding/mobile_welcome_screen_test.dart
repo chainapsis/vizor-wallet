@@ -12,8 +12,12 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/device_owner_auth_provider.dart';
+import 'package:zcash_wallet/src/services/device_owner_auth.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
+import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_birthday_screen.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_screens.dart';
@@ -32,6 +36,7 @@ import '../../fakes/fake_app_language_notifier.dart';
 
 Widget _app({
   bool existingWallet = false,
+  IosKeychainRecoveryStatus recovery = IosKeychainRecoveryStatus.none,
   AppSecurityNotifier? security,
   String initialLocation = '/welcome',
   AppThemeData theme = AppThemeData.light,
@@ -63,7 +68,8 @@ Widget _app({
           rpcEndpointConfig: defaultRpcEndpointConfig(network),
           themeMode: ThemeMode.system,
           privacyModeEnabled: false,
-          isPasswordConfigured: existingWallet,
+          isPasswordConfigured: existingWallet || recovery.hasRetainedWallet,
+          iosKeychainRecovery: recovery,
           isUnlocked: existingWallet,
           passwordRotationRecoveryFailed: false,
         ),
@@ -153,6 +159,79 @@ void main() {
       });
     }
   }
+
+  testWidgets('Keychain recovery verifies the old passcode before birthday', (
+    tester,
+  ) async {
+    final security = _KeychainRecoverySecurity();
+    await tester.pumpWidget(
+      _app(recovery: IosKeychainRecoveryStatus.available, security: security),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_welcome_keychain_recovery')),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> enter(String passcode) async {
+      for (final digit in passcode.split('')) {
+        await tester.tap(find.bySemanticsLabel('Digit $digit'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await enter('999999');
+    expect(find.text('Incorrect Passcode'), findsOneWidget);
+    expect(find.byType(MobileImportBirthdayScreen), findsNothing);
+    await enter('123456');
+    expect(security.attempts, ['999999', '123456']);
+    expect(find.byType(MobileImportBirthdayScreen), findsOneWidget);
+    expect(find.text('Enter the block height'), findsOneWidget);
+    expect(find.text('I don’t remember'), findsOneWidget);
+    expect(security.unlocked, isFalse);
+  });
+
+  testWidgets('another setup asks before discarding the retained wallet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(recovery: IosKeychainRecoveryStatus.partial));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_welcome_import')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete the saved wallet data?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('mobile_welcome_keychain_recovery')),
+      findsOneWidget,
+    );
+    expect(find.byType(MobileMethodSelectionScreen), findsNothing);
+  });
+
+  testWidgets(
+    'cancelled device-owner authentication keeps the retained wallet',
+    (tester) async {
+      final auth = _CancelledResetAuthentication();
+      await tester.pumpWidget(
+        _app(
+          recovery: IosKeychainRecoveryStatus.available,
+          extraOverrides: [deviceOwnerAuthProvider.overrideWithValue(auth)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_welcome_import')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete and continue'));
+      await tester.pumpAndSettle();
+      expect(auth.requests, 1);
+      expect(
+        find.byKey(const ValueKey('mobile_welcome_keychain_recovery')),
+        findsOneWidget,
+      );
+      expect(find.byType(MobileMethodSelectionScreen), findsNothing);
+    },
+  );
 
   testWidgets('new creation opens only passcode and Back returns to Welcome', (
     tester,
@@ -748,4 +827,26 @@ void main() {
       expect(saved, [AppLanguage.zh]);
     });
   });
+}
+
+class _KeychainRecoverySecurity extends AppSecurityNotifier {
+  final attempts = <String>[];
+
+  @override
+  Future<bool> confirmPassword(String password) async {
+    attempts.add(password);
+    return password == '123456';
+  }
+
+  bool get unlocked => state.isUnlocked;
+}
+
+class _CancelledResetAuthentication extends DeviceOwnerAuth {
+  var requests = 0;
+
+  @override
+  Future<bool> verify({required String reason}) async {
+    requests++;
+    return false;
+  }
 }

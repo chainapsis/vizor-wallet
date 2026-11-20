@@ -47,14 +47,26 @@ enum _MobileImportSubmitPhase {
 /// keyboard.
 class MobileImportBirthdayScreen extends ConsumerStatefulWidget {
   const MobileImportBirthdayScreen({
-    required this.args,
+    required ImportBirthdayArgs this.args,
     this.onHeightConfirmed,
     this.position,
     this.loadChainMetadata = true,
     super.key,
-  });
+  }) : onBack = null,
+       subtitle = null;
 
-  final ImportBirthdayArgs args;
+  const MobileImportBirthdayScreen.confirmHeight({
+    required Future<void> Function(int height) this.onHeightConfirmed,
+    required OnboardingProgressPosition this.position,
+    this.onBack,
+    this.subtitle,
+    this.loadChainMetadata = true,
+    super.key,
+  }) : args = null;
+
+  final ImportBirthdayArgs? args;
+  final VoidCallback? onBack;
+  final String? subtitle;
 
   /// When set, confirming a height delegates to this callback instead
   /// of the software-mnemonic import path — the Keystone flow shares
@@ -334,13 +346,13 @@ class _MobileImportBirthdayScreenState
     try {
       final selectedAdditionalAccountIndices =
           await _resolveAdditionalAccountIndices(
-            mnemonic: widget.args.mnemonic,
+            mnemonic: widget.args!.mnemonic,
             birthdayHeight: height,
           );
       if (selectedAdditionalAccountIndices == null || !mounted) return;
       final setupArgs = SetPasswordScreenArgs.importWallet(
-        mnemonic: widget.args.mnemonic,
-        bip39Passphrase: widget.args.bip39Passphrase,
+        mnemonic: widget.args!.mnemonic,
+        bip39Passphrase: widget.args!.bip39Passphrase,
         birthdayHeight: height,
         selectedAdditionalAccountIndices: selectedAdditionalAccountIndices,
       );
@@ -374,7 +386,7 @@ class _MobileImportBirthdayScreenState
         .read(accountProvider.notifier)
         .discoverAdditionalSoftwareAccounts(
           mnemonic: mnemonic,
-          bip39Passphrase: widget.args.bip39Passphrase,
+          bip39Passphrase: widget.args!.bip39Passphrase,
           birthdayHeight: birthdayHeight,
         );
     if (!mounted) return null;
@@ -404,8 +416,8 @@ class _MobileImportBirthdayScreenState
     return ref
         .read(accountProvider.notifier)
         .previewSoftwareAccountTransparentBalance(
-          mnemonic: widget.args.mnemonic,
-          bip39Passphrase: widget.args.bip39Passphrase,
+          mnemonic: widget.args!.mnemonic,
+          bip39Passphrase: widget.args!.bip39Passphrase,
           accountIndex: account.zip32AccountIndex,
         );
   }
@@ -446,10 +458,13 @@ class _MobileImportBirthdayScreenState
           MobileOnboardingProgressScope.of(
             context,
           ).at(OnboardingFlow.importWallet, OnboardingStage.birthday).value,
-      onBack: _isSubmitting ? null : () => Navigator.of(context).maybePop(),
+      onBack: _isSubmitting
+          ? null
+          : widget.onBack ?? () => Navigator.of(context).maybePop(),
       title: context.l10n.onboardingBirthdayTitle,
       // Two 25 px lines like the Figma subtitle block.
-      subtitle: context.l10n.onboardingBirthdaySubtitleMobile,
+      subtitle:
+          widget.subtitle ?? context.l10n.onboardingBirthdaySubtitleMobile,
       // Keep the primary flow action last in the bottom stack. The
       // earliest-height fallback remains secondary and still requires
       // confirmation before scanning from zero.

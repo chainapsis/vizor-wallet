@@ -88,6 +88,7 @@ class AccountInfo {
       isHardware && hardwareSignerKind == HardwareSignerKind.ledger;
 
   AccountInfo copyWith({
+    String? uuid,
     String? name,
     int? order,
     bool? isSeedAnchor,
@@ -106,7 +107,7 @@ class AccountInfo {
     bool clearBackupReminderSnooze = false,
     int? backupReminderSnoozeCount,
   }) => AccountInfo(
-    uuid: uuid,
+    uuid: uuid ?? this.uuid,
     name: name ?? this.name,
     order: order ?? this.order,
     isHardware: isHardware,

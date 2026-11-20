@@ -14,6 +14,7 @@ import 'core/config/swap_remote_enable_config.dart';
 import 'core/config/zcash_explorer.dart';
 import 'core/l10n/app_language.dart';
 import 'core/storage/app_secure_store.dart';
+import 'core/storage/ios_keychain_wallet_recovery.dart';
 import 'core/storage/privacy_mode_persistence.dart';
 import 'core/storage/enhance_pir_preference_store.dart';
 import 'core/storage/wallet_paths.dart';
@@ -23,9 +24,6 @@ import 'providers/account_models.dart';
 import 'rust/api/sync.dart' as rust_sync;
 import 'rust/api/wallet.dart' as rust_wallet;
 
-const _accountsKey = 'zcash_accounts';
-const _activeAccountKey = 'zcash_active_account';
-const _networkKey = 'zcash_wallet_network';
 // Mirrors kBiometricUnlockEnabledKey in providers/biometric_unlock_provider.dart;
 // kept local to avoid a bootstrap → provider import cycle.
 const _biometricUnlockEnabledKey = 'zcash_biometric_unlock_enabled';
@@ -71,6 +69,7 @@ class AppBootstrapState {
     this.hideBalanceOnUnlockEnabled = false,
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
+    this.iosKeychainRecovery = IosKeychainRecoveryStatus.none,
     this.failureKind,
     this.failureMessage,
   });
@@ -111,6 +110,7 @@ class AppBootstrapState {
   final bool isPasswordConfigured;
   final bool isUnlocked;
   final bool passwordRotationRecoveryFailed;
+  final IosKeychainRecoveryStatus iosKeychainRecovery;
   final AppBootstrapFailureKind? failureKind;
   final String? failureMessage;
 
@@ -273,8 +273,10 @@ class AppSyncSnapshot {
 
 Future<AppBootstrapState> loadAppBootstrap({
   AppSecureStore? secureStore,
+  @visibleForTesting bool? detectIosKeychainRecovery,
 }) async {
   final storage = secureStore ?? AppSecureStore.instance;
+  final checkIosRecovery = detectIosKeychainRecovery ?? Platform.isIOS;
 
   try {
     log('bootstrap: loading startup snapshot');
@@ -283,7 +285,11 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     await ensureIosSecureStoreAccessibilityMigrated();
     await storage.encodeLegacyLinuxKeyringValues();
-    await storage.ensureWalletDbName();
+    if (checkIosRecovery) {
+      final journal = await IosKeychainRecoveryJournal.read(storage);
+      await journal?.publish(storage);
+    }
+    final dbName = await storage.ensureWalletDbName();
     await _applyE2eBootstrapOverrides(storage);
     var passwordRotationRecoveryFailed = false;
     try {
@@ -299,7 +305,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       log('bootstrap: failed to recover password rotation: $e');
     }
     final network = resolveStoredOrDefaultZcashNetworkName(
-      await storage.readString(_networkKey),
+      await storage.readString(kWalletNetworkKey),
     );
     final rpcEndpointConfig = await _readRpcEndpointConfig(storage, network);
     final explorerUrlTemplate = await _readExplorerUrlTemplate(storage);
@@ -335,7 +341,11 @@ Future<AppBootstrapState> loadAppBootstrap({
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
-    final dbPath = await _getDbPath();
+    final directory = await getWalletSupportDirectory();
+    final installMarker = checkIosRecovery
+        ? iosWalletInstallMarker(directory)
+        : null;
+    final dbPath = '${directory.path}${Platform.pathSeparator}$dbName';
     final databaseExists = rust_wallet.walletExists(dbPath: dbPath);
     if (databaseExists) {
       try {
@@ -373,7 +383,7 @@ Future<AppBootstrapState> loadAppBootstrap({
     final storedAccountsByUuid = {
       for (final account in storedAccounts) account.uuid: account,
     };
-    final storedActiveUuid = await storage.readString(_activeAccountKey);
+    final storedActiveUuid = await storage.readString(kWalletActiveAccountKey);
     await SecureStorageDiagnostics.instance.bootstrap(
       StorageBootstrapStage.metadata,
       passwordConfigured: isPasswordConfigured,
@@ -437,8 +447,62 @@ Future<AppBootstrapState> loadAppBootstrap({
       }
     }
 
-    final accounts = rustAccounts.isNotEmpty ? rustAccounts : storedAccounts;
-    if (hasPendingGiftSetup && accounts.isEmpty) {
+    var iosRecovery = IosKeychainRecoveryStatus.none;
+    if (checkIosRecovery && !databaseExists) {
+      if (!await isIosWalletDbAbsent(dbPath)) {
+        throw StateError('The iOS wallet database could not be inspected.');
+      }
+      final retainedSetup =
+          (hasPendingGiftMnemonic || hasPendingGiftImport) &&
+          !await installMarker!.exists();
+      if (storedAccounts.isNotEmpty ||
+          retainedSetup ||
+          (isPasswordConfigured && !hasPendingGiftSetup)) {
+        final candidates = isPasswordConfigured
+            ? await iosKeychainRecoveryAccounts(storage, storedAccounts)
+            : const <IosKeychainRecoveryAccount>[];
+        iosRecovery = candidates.isEmpty
+            ? IosKeychainRecoveryStatus.unavailable
+            : candidates.length < storedAccounts.length
+            ? IosKeychainRecoveryStatus.partial
+            : IosKeychainRecoveryStatus.available;
+        storage.clearSessionPassword();
+        isUnlocked = false;
+      }
+    }
+    final accounts = iosRecovery.hasRetainedWallet
+        ? const <AccountInfo>[]
+        : rustAccounts.isNotEmpty
+        ? rustAccounts
+        : storedAccounts;
+    if (checkIosRecovery && databaseExists && rustAccounts.isNotEmpty) {
+      final indices = {
+        for (final account in rustAccounts)
+          account.uuid: account.zip32AccountIndex,
+      };
+      bool needsIndex(AccountInfo account) =>
+          !account.isHardware &&
+          account.zip32AccountIndex == null &&
+          indices[account.uuid] != null;
+      if (storedAccounts.any(needsIndex)) {
+        // Backfill only the persisted records. In-flight accounts may be in the
+        // DB before their mnemonic or persona has reached Keychain.
+        final updated = [
+          for (final account in storedAccounts)
+            if (needsIndex(account))
+              account.copyWith(zip32AccountIndex: indices[account.uuid])
+            else
+              account,
+        ];
+        await storage.writePlain(
+          kWalletAccountsKey,
+          jsonEncode(updated.map((account) => account.toJson()).toList()),
+        );
+      }
+    }
+    if (!iosRecovery.hasRetainedWallet &&
+        hasPendingGiftSetup &&
+        accounts.isEmpty) {
       if (!databaseExists) {
         // walletExists uses a filesystem existence check, which can also be
         // false when the file cannot be inspected. Confirm its absence before
@@ -471,6 +535,11 @@ Future<AppBootstrapState> loadAppBootstrap({
         // available and retry marker cleanup on a later launch.
         log('bootstrap: completed Gift setup marker cleanup failed: $error');
       }
+    }
+    if (installMarker != null &&
+        !iosRecovery.hasRetainedWallet &&
+        !await installMarker.exists()) {
+      await installMarker.writeAsString('', flush: true);
     }
     final activeAccountUuid = _resolveActiveUuid(storedActiveUuid, accounts);
     String? activeAddress;
@@ -531,7 +600,9 @@ Future<AppBootstrapState> loadAppBootstrap({
       privacyModeEnabled: privacyModeEnabled,
       hideBalanceOnUnlockEnabled: hideBalanceOnUnlockEnabled,
       swapEnabledOverrideCachedForRelease: swapEnabledOverrideCachedForRelease,
-      biometricUnlockEnabled: biometricUnlockEnabled,
+      biometricUnlockEnabled:
+          !iosRecovery.hasRetainedWallet && biometricUnlockEnabled,
+      iosKeychainRecovery: iosRecovery,
       syncKeepAwakeEnabled: syncKeepAwakeEnabled,
       syncKeepAwakePromptSeen: syncKeepAwakePromptSeen,
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,
@@ -804,7 +875,7 @@ Future<bool> _readSwapEnabledOverrideCachedForRelease() async {
 }
 
 Future<List<AccountInfo>> _readStoredAccounts(AppSecureStore storage) async {
-  final accountsJson = await storage.readString(_accountsKey);
+  final accountsJson = await storage.readString(kWalletAccountsKey);
   if (accountsJson == null || accountsJson.isEmpty) return const [];
 
   final List<dynamic> decoded = jsonDecode(accountsJson);
@@ -823,10 +894,6 @@ String? _resolveActiveUuid(
     return storedActiveUuid;
   }
   return accounts.first.uuid;
-}
-
-Future<String> _getDbPath() async {
-  return getWalletDbPath();
 }
 
 Future<AppSyncSnapshot> _loadInitialSyncSnapshot({

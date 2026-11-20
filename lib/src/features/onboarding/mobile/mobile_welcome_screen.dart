@@ -8,6 +8,16 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/navigation/external_action_guard_provider.dart';
+import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/storage/ios_keychain_wallet_recovery.dart';
+import '../../../providers/account_provider.dart';
+import '../../../providers/app_security_provider.dart';
+import '../../../providers/biometric_unlock_provider.dart';
+import '../../../providers/device_owner_auth_provider.dart';
+import '../../../services/device_owner_auth.dart';
+import '../../../providers/sync_provider.dart';
+import '../../../providers/wallet_mutation_guard.dart';
+import 'mobile_keychain_recovery_screen.dart';
 import '../shared/create_account_submission.dart';
 import '../shared/onboarding_error_messages.dart';
 
@@ -146,6 +156,79 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
     if (!ref.read(welcomeNetworkSettingsPresentedProvider)) navigate();
   }
 
+  Future<void> _startOtherSetup(VoidCallback navigate) async {
+    if (!ref.read(appSecurityProvider).iosKeychainRecovery.hasRetainedWallet) {
+      navigate();
+      return;
+    }
+    final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
+    if (lease == null) return;
+    try {
+      final discard = await showAppMobileSheet<bool>(
+        context: context,
+        builder: (context) => MobileModalScaffold(
+          title: context.l10n.onboardingKeychainDiscardTitle,
+          onClose: () => Navigator.of(context).pop(false),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(context.l10n.onboardingKeychainDiscardBody),
+              const SizedBox(height: AppSpacing.md),
+              AppButton(
+                expand: true,
+                variant: AppButtonVariant.destructive,
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(context.l10n.onboardingKeychainDiscard),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              AppButton(
+                expand: true,
+                variant: AppButtonVariant.ghost,
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(context.l10n.commonCancel),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (discard != true || !mounted) return;
+      setState(() {
+        _creating = true;
+        _createError = null;
+      });
+      final verified = await verifyDeviceOwnerForWalletReset(ref, context.l10n);
+      if (!mounted || !verified) return;
+      await runWithSyncPausedForWalletReset(ref, () async {
+        await ref.read(syncProvider.notifier).clearSensitiveStateForLock();
+        await ref.read(accountProvider.notifier).discardIosKeychainWallet();
+      });
+      if (!mounted) return;
+      await ref.read(biometricUnlockProvider.notifier).disable();
+    } on DeviceOwnerAuthException catch (error) {
+      if (mounted) {
+        _createError = OnboardingSubmitError.localized(
+          (l10n) => error.kind == DeviceOwnerAuthErrorKind.unavailable
+              ? l10n.walletResetDeviceAuthRequired
+              : l10n.walletResetDeviceAuthFailed,
+        );
+      }
+      return;
+    } catch (error) {
+      if (mounted) {
+        _createError = OnboardingSubmitError.fromError(
+          error,
+          requiresRecovery: false,
+        );
+      }
+      return;
+    } finally {
+      lease.release();
+      if (mounted && _creating) setState(() => _creating = false);
+    }
+    if (mounted) navigate();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(networkPrivacyProvider, (_, state) {
@@ -158,6 +241,9 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
         !widget.showBackButton &&
         ref.watch(availableAppLanguagesProvider).length > 1;
     final bottom = MediaQuery.paddingOf(context).bottom + kMobileFooterGap;
+    final recovery = widget.showBackButton
+        ? IosKeychainRecoveryStatus.none
+        : ref.watch(appSecurityProvider.select((s) => s.iosKeychainRecovery));
     return PopScope<void>(
       canPop: !_creationBlocksNavigation,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -257,7 +343,7 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
                         child: SingleChildScrollView(
                           // Leave room for Back even in short windows.
                           padding: const EdgeInsets.fromLTRB(16, 64, 16, 24),
-                          child: _buildContent(context),
+                          child: _buildContent(context, recovery),
                         ),
                       ),
                     )
@@ -281,7 +367,7 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.end,
-                              children: [_buildContent(context)],
+                              children: [_buildContent(context, recovery)],
                             ),
                           ),
                         ),
@@ -373,7 +459,10 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context) => ConstrainedBox(
+  Widget _buildContent(
+    BuildContext context,
+    IosKeychainRecoveryStatus recovery,
+  ) => ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: 313),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -406,46 +495,76 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
                 ),
                 const SizedBox(height: AppSpacing.xs),
               ],
-              WelcomeAccentButton(
-                semanticKey: const ValueKey('mobile_welcome_get_started'),
-                onPressed: _creating
-                    ? null
-                    : () => _creation.requiresRecovery
-                          ? unawaited(_createWallet())
-                          : _enter(() => unawaited(_createWallet())),
-                label: _creation.requiresRecovery
-                    ? context.l10n.onboardingRetrySetup
-                    : _creating
-                    ? context.l10n.commonCreating
-                    : null,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Semantics(
-                key: const ValueKey('mobile_welcome_import'),
-                button: true,
-                child: AppButton(
-                  expand: true,
-                  focusRingColor: WelcomeButtonTokens.focusRing,
-                  enabledBackgroundColor:
-                      WelcomeButtonTokens.secondaryBackground,
-                  pressedBackgroundColor:
-                      WelcomeButtonTokens.secondaryHighlightedBackground,
-                  enabledBorderColor: WelcomeButtonTokens.border,
-                  enabledLabelColor: WelcomeButtonTokens.secondaryLabel,
-                  pressedLabelColor: WelcomeButtonTokens.secondaryLabel,
+              if (recovery.hasRetainedWallet) ...[
+                Text(
+                  switch (recovery) {
+                    IosKeychainRecoveryStatus.available =>
+                      context.l10n.onboardingKeychainAvailable,
+                    IosKeychainRecoveryStatus.partial =>
+                      context.l10n.onboardingKeychainPartial,
+                    _ => context.l10n.onboardingKeychainUnavailable,
+                  },
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: const Color(0xffffffff),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                if (recovery.canRecover) ...[
+                  WelcomeAccentButton(
+                    semanticKey: const ValueKey(
+                      'mobile_welcome_keychain_recovery',
+                    ),
+                    label: context.l10n.onboardingKeychainRecover,
+                    onPressed: _creationBlocksNavigation
+                        ? null
+                        : () => _enter(
+                            () => context.startOnboarding(
+                              MobileKeychainRecoveryScreen.path,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                _secondaryAction(
+                  key: const ValueKey('mobile_welcome_get_started'),
+                  label: context.l10n.onboardingKeychainCreateNew,
                   onPressed: _creationBlocksNavigation
                       ? null
                       : () => _enter(
-                          () => context.startOnboarding('/onboarding/method'),
+                          () => unawaited(
+                            _startOtherSetup(() => unawaited(_createWallet())),
+                          ),
                         ),
-                  leading: const AppIcon(AppIcons.importWallet),
-                  growWithContent: true,
-                  constrainContent: true,
-                  child: Text(
-                    context.l10n.onboardingWelcomeImportWallet,
-                    textAlign: TextAlign.center,
-                  ),
                 ),
+              ] else
+                WelcomeAccentButton(
+                  semanticKey: const ValueKey('mobile_welcome_get_started'),
+                  onPressed: _creating
+                      ? null
+                      : () => _creation.requiresRecovery
+                            ? unawaited(_createWallet())
+                            : _enter(() => unawaited(_createWallet())),
+                  label: _creation.requiresRecovery
+                      ? context.l10n.onboardingRetrySetup
+                      : _creating
+                      ? context.l10n.commonCreating
+                      : null,
+                ),
+              const SizedBox(height: AppSpacing.sm),
+              _secondaryAction(
+                key: const ValueKey('mobile_welcome_import'),
+                label: context.l10n.onboardingWelcomeImportWallet,
+                icon: const AppIcon(AppIcons.importWallet),
+                onPressed: _creationBlocksNavigation
+                    ? null
+                    : () => _enter(
+                        () => unawaited(
+                          _startOtherSetup(
+                            () => context.startOnboarding('/onboarding/method'),
+                          ),
+                        ),
+                      ),
               ),
               ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -457,10 +576,14 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
                     onPressed: _creationBlocksNavigation
                         ? null
                         : () => _enter(
-                            () => context.push(
-                              widget.showBackButton
-                                  ? '/gift?addAccount=true'
-                                  : '/gift',
+                            () => unawaited(
+                              _startOtherSetup(
+                                () => context.push(
+                                  widget.showBackButton
+                                      ? '/gift?addAccount=true'
+                                      : '/gift',
+                                ),
+                              ),
                             ),
                           ),
                   ),
@@ -470,6 +593,31 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
           ),
         ),
       ],
+    ),
+  );
+
+  Widget _secondaryAction({
+    required Key key,
+    required String label,
+    required VoidCallback? onPressed,
+    Widget? icon,
+  }) => Semantics(
+    key: key,
+    button: true,
+    child: AppButton(
+      expand: true,
+      focusRingColor: WelcomeButtonTokens.focusRing,
+      enabledBackgroundColor: WelcomeButtonTokens.secondaryBackground,
+      pressedBackgroundColor:
+          WelcomeButtonTokens.secondaryHighlightedBackground,
+      enabledBorderColor: WelcomeButtonTokens.border,
+      enabledLabelColor: WelcomeButtonTokens.secondaryLabel,
+      pressedLabelColor: WelcomeButtonTokens.secondaryLabel,
+      onPressed: onPressed,
+      leading: icon,
+      growWithContent: true,
+      constrainContent: true,
+      child: Text(label, textAlign: TextAlign.center),
     ),
   );
 }

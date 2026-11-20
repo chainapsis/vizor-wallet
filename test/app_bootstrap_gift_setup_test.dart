@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -120,6 +121,177 @@ void main() {
       },
     );
   }
+
+  group('iOS reinstall bootstrap', () {
+    const local = AccountInfo(uuid: 'local', name: 'Local', order: 0);
+    const linked = AccountInfo(
+      uuid: 'linked',
+      name: 'Imported from Desktop',
+      order: 1,
+      walletLinkSourceAccountUuid: 'desktop',
+    );
+
+    Future<void> saveRetained(List<AccountInfo> accounts) async {
+      await storage.writePlain(
+        kWalletAccountsKey,
+        jsonEncode(accounts.map((account) => account.toJson()).toList()),
+      );
+      for (final account in accounts) {
+        await storage.writePlain(
+          'zcash_account_mnemonic_${account.uuid}',
+          '{"v":1,"n":"AA==","c":"AA==","m":"AA=="}',
+        );
+      }
+    }
+
+    Future<AppBootstrapState> iosBootstrap() =>
+        loadAppBootstrap(secureStore: storage, detectIosKeychainRecovery: true);
+
+    test(
+      'retained ciphertext starts on Welcome and preserves setup data',
+      () async {
+        await saveRetained([local]);
+        final result = await iosBootstrap();
+        expect(result.initialLocation, '/welcome');
+        expect(result.hasWallet, isFalse);
+        expect(result.isUnlocked, isFalse);
+        expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.available);
+        await expectPreserved();
+        expect(rust.listCalls, 0);
+      },
+    );
+
+    test(
+      'a legacy Wallet Link account cannot silently become index zero',
+      () async {
+        await saveRetained([local, linked]);
+        expect(
+          (await iosBootstrap()).iosKeychainRecovery,
+          IosKeychainRecoveryStatus.partial,
+        );
+        final candidates = await iosKeychainRecoveryAccounts(storage, [
+          local,
+          linked,
+        ]);
+        expect(candidates.map((candidate) => candidate.account.uuid), [
+          'local',
+        ]);
+        expect(candidates.single.zip32AccountIndex, 0);
+      },
+    );
+
+    test('an existing DB backfills the index and still opens Unlock', () async {
+      await saveRetained([linked]);
+      await database.writeAsString('existing iOS database');
+      rust.accounts = [
+        const rust_wallet.AccountInfo(
+          uuid: 'linked',
+          name: 'Linked',
+          birthdayHeight: 2000000,
+          zip32AccountIndex: 7,
+          isHardware: false,
+          isSeedAnchor: false,
+        ),
+      ];
+      final result = await iosBootstrap();
+      expect(result.initialLocation, '/unlock');
+      expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.none);
+      final saved =
+          jsonDecode((await storage.readPlain(kWalletAccountsKey))!) as List;
+      expect(saved.single['zip32AccountIndex'], 7);
+
+      await database.delete();
+      final reinstalled = await iosBootstrap();
+      expect(
+        reinstalled.iosKeychainRecovery,
+        IosKeychainRecoveryStatus.available,
+      );
+    });
+
+    test(
+      'restart publishes a completed staging DB before listing accounts',
+      () async {
+        await saveRetained([local]);
+        final stage = IosKeychainRecoveryJournal.staging(storage);
+        final recovered = local.copyWith(uuid: 'new', zip32AccountIndex: 0);
+        await File(stage.dbPath(support)).writeAsString('staged iOS wallet');
+        await stage
+            .ready([recovered], recovered.uuid, sourceUuids: [local.uuid])
+            .write(storage);
+        rust.accounts = [
+          const rust_wallet.AccountInfo(
+            uuid: 'new',
+            name: 'Local',
+            birthdayHeight: 2000000,
+            zip32AccountIndex: 0,
+            isHardware: false,
+            isSeedAnchor: true,
+          ),
+        ];
+
+        final result = await iosBootstrap();
+        expect(result.initialLocation, '/unlock');
+        expect(result.initialAccountState.activeAccountUuid, 'new');
+        expect(await storage.readPlain(kWalletDbNameKey), stage.dbName);
+        expect(await IosKeychainRecoveryJournal.read(storage), isNull);
+        expect(
+          await storage.readPlain('$kRetainedIosSetupPrefix${stage.dbName}'),
+          _journal,
+        );
+        expect(
+          await storage.readPlain(kPendingAccountMnemonicStorageKey),
+          isNull,
+        );
+        expect(await storage.hasEncryptedAccountMnemonic(local.uuid), isFalse);
+      },
+    );
+
+    test('an unfinished staging DB stays inactive on restart', () async {
+      await saveRetained([local]);
+      final stage = IosKeychainRecoveryJournal.staging(storage);
+      await File(stage.dbPath(support)).writeAsString('unfinished iOS wallet');
+      await stage.write(storage);
+      final result = await iosBootstrap();
+      expect(result.initialLocation, '/welcome');
+      expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.available);
+      expect(await storage.readPlain(kWalletDbNameKey), _dbName);
+      expect(rust.listCalls, 0);
+      await expectPreserved();
+    });
+
+    test(
+      'an interrupted setup on a known install keeps the normal retry',
+      () async {
+        await iosWalletInstallMarker(support).create();
+        await expectCleared(await iosBootstrap());
+      },
+    );
+
+    test(
+      'credentials without account rows can be explicitly discarded',
+      () async {
+        await storage.delete(kPendingAccountMnemonicStorageKey);
+        await storage.delete(kGiftWalletSetupStartedStorageKey);
+        final result = await iosBootstrap();
+        expect(result.initialLocation, '/welcome');
+        expect(result.hasWallet, isFalse);
+        expect(
+          result.iosKeychainRecovery,
+          IosKeychainRecoveryStatus.unavailable,
+        );
+        expect(await storage.readPlain(_verifierKey), 'password-verifier');
+      },
+    );
+
+    test('an unreadable existing iOS path is not a reinstall', () async {
+      await saveRetained([local]);
+      await database.writeAsString('unreadable iOS wallet');
+      rust.reportMissingDb = true;
+      final result = await iosBootstrap();
+      expect(result.hasBlockingFailure, isTrue);
+      await expectPreserved();
+    });
+  });
 
   test('restart before DB creation clears only the incomplete setup', () async {
     await expectCleared(await bootstrap());

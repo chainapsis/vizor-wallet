@@ -6,6 +6,7 @@ enum OnboardingFlow {
   keystone,
   ledger,
   walletLink,
+  keychainRecovery,
   gift,
 }
 
@@ -43,6 +44,7 @@ class OnboardingProgressPlan {
     : stages = List.unmodifiable([
         for (final stage in _stagesFor(flow))
           if (setupMode == OnboardingSetupMode.createPasscode ||
+              flow == OnboardingFlow.keychainRecovery ||
               stage != OnboardingStage.passcode)
             stage,
       ]);
@@ -92,6 +94,10 @@ class OnboardingProgressPlan {
           OnboardingStage.birthday,
           OnboardingStage.customiseAccount,
           OnboardingStage.passcode,
+        ],
+        OnboardingFlow.keychainRecovery => const [
+          OnboardingStage.passcode,
+          OnboardingStage.birthday,
         ],
         OnboardingFlow.walletLink => const [
           OnboardingStage.linkIntro,

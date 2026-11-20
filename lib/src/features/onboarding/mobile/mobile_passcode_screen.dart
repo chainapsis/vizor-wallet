@@ -46,6 +46,7 @@ class MobilePasscodeScreen extends ConsumerStatefulWidget {
     this.completeWalletLinkPackage = completeWalletLinkPackageBestEffort,
     super.key,
   }) : onConfirmed = null,
+       verifyExisting = null,
        position = null,
        recoverSetup = null,
        onBack = null;
@@ -57,8 +58,20 @@ class MobilePasscodeScreen extends ConsumerStatefulWidget {
     this.onBack,
     super.key,
   }) : args = null,
+       verifyExisting = null,
        completeWalletLinkPackage = completeWalletLinkPackageBestEffort;
 
+  const MobilePasscodeScreen.verifyExisting({
+    required Future<bool> Function(String passcode) this.verifyExisting,
+    required OnboardingProgressPosition this.position,
+    super.key,
+  }) : args = null,
+       onConfirmed = null,
+       onBack = null,
+       recoverSetup = null,
+       completeWalletLinkPackage = completeWalletLinkPackageBestEffort;
+
+  final Future<bool> Function(String passcode)? verifyExisting;
   final VoidCallback? onBack;
   final Future<void> Function()? recoverSetup;
   final SetPasswordScreenArgs? args;
@@ -98,6 +111,10 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
   void _onEntryComplete() {
     switch (_phase) {
       case _PasscodePhase.create:
+        if (widget.verifyExisting case final verify?) {
+          unawaited(_verifyExisting(_entry, verify));
+          return;
+        }
         setState(() {
           _firstPasscode = _entry;
           _entry = '';
@@ -120,6 +137,32 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
       case _PasscodePhase.submitting:
         break;
     }
+  }
+
+  Future<void> _verifyExisting(
+    String passcode,
+    Future<bool> Function(String passcode) verify,
+  ) async {
+    setState(() => _phase = _PasscodePhase.submitting);
+    OnboardingSubmitError? failure;
+    try {
+      if (!await verify(passcode)) {
+        unawaited(AppHaptics.error());
+        failure = OnboardingSubmitError.localized(
+          (l10n) => l10n.passcodeIncorrect,
+        );
+      }
+    } catch (_) {
+      failure = OnboardingSubmitError.localized(
+        (l10n) => l10n.settingsPasscodeCheckFailed,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _phase = _PasscodePhase.create;
+      _entry = '';
+      _error = failure;
+    });
   }
 
   /// Personalisation precedes this final credential step. Wallet Link retains
@@ -293,7 +336,17 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
               )
             : null);
     final canNavigateBack = onBack != null || Navigator.of(context).canPop();
-    final subtitle = isSubmitting
+    final verifyingExisting = widget.verifyExisting != null;
+    final title = verifyingExisting
+        ? context.l10n.onboardingKeychainPasscodeTitle
+        : isConfirm
+        ? context.l10n.passcodeConfirmTitle
+        : context.l10n.onboardingPasscodeCreateTitle;
+    final subtitle = verifyingExisting
+        ? isSubmitting
+              ? context.l10n.lockCheckingPasscode
+              : context.l10n.onboardingKeychainPasscodeSubtitle
+        : isSubmitting
         ? context.l10n.onboardingPasscodeSettingUp
         : isConfirm
         ? context.l10n.onboardingPasscodeReEnter
@@ -337,9 +390,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
               ),
               Expanded(
                 child: AdaptivePasscodeLayout(
-                  title: isConfirm
-                      ? context.l10n.passcodeConfirmTitle
-                      : context.l10n.onboardingPasscodeCreateTitle,
+                  title: title,
                   subtitle: subtitle,
                   prompt: PasscodePromptField(
                     length: kMobilePasscodeLength,
@@ -373,11 +424,7 @@ class _MobilePasscodeScreenState extends ConsumerState<MobilePasscodeScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  isConfirm
-                                      ? context.l10n.passcodeConfirmTitle
-                                      : context
-                                            .l10n
-                                            .onboardingPasscodeCreateTitle,
+                                  title,
                                   textAlign: TextAlign.center,
                                   style: AppTypography.displayLarge.copyWith(
                                     color: colors.text.accent,

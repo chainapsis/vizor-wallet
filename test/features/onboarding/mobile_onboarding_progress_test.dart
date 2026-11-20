@@ -35,6 +35,10 @@ void main() {
       OnboardingStage.customiseAccount,
       OnboardingStage.passcode,
     ],
+    OnboardingFlow.keychainRecovery: [
+      OnboardingStage.passcode,
+      OnboardingStage.birthday,
+    ],
     OnboardingFlow.walletLink: [
       OnboardingStage.linkIntro,
       OnboardingStage.linkScan,
@@ -54,9 +58,12 @@ void main() {
       test('$flow / $mode has only its intended stages and advances', () {
         final plan = OnboardingProgressPlan.forFlow(flow, setupMode: mode);
         final stages = expected[flow]!;
+        final requiresPasscode =
+            mode == OnboardingSetupMode.createPasscode ||
+            flow == OnboardingFlow.keychainRecovery;
         expect(
           plan.stages,
-          mode == OnboardingSetupMode.createPasscode
+          requiresPasscode
               ? stages
               : stages.where((s) => s != OnboardingStage.passcode).toList(),
         );
@@ -68,7 +75,7 @@ void main() {
           previous = value;
         }
         expect(() => plan.stages.clear(), throwsUnsupportedError);
-        if (mode == OnboardingSetupMode.reusePasscode) {
+        if (!requiresPasscode) {
           expect(() => plan.at(OnboardingStage.passcode), throwsArgumentError);
         }
       });

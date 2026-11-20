@@ -8611,6 +8611,50 @@
   "@onboardingIntroTitleMobile": {
     "description": "Heading of the mobile Zcash intro step, the first step of creating a wallet."
   },
+  "onboardingKeychainAvailable": "A wallet on this device can be recovered.",
+  "@onboardingKeychainAvailable": {
+    "description": "Message above the recovery action on the iOS welcome screen."
+  },
+  "onboardingKeychainBirthdaySubtitle": "Sync starts from the date you choose. If you had multiple accounts, use the earliest creation date.",
+  "@onboardingKeychainBirthdaySubtitle": {
+    "description": "Subtitle of the wallet birthday step during iOS Keychain recovery."
+  },
+  "onboardingKeychainCreateNew": "Create a new wallet",
+  "@onboardingKeychainCreateNew": {
+    "description": "Secondary action on the iOS welcome screen when a retained wallet is present."
+  },
+  "onboardingKeychainDiscard": "Delete and continue",
+  "@onboardingKeychainDiscard": {
+    "description": "[security] Button confirming deletion of the retained iOS wallet before starting another setup flow."
+  },
+  "onboardingKeychainDiscardBody": "This deletes the previous wallet’s recovery data and unshared gift cards from this device. You’ll need your secret passphrase to import the wallet again.",
+  "@onboardingKeychainDiscardBody": {
+    "description": "[security] Explains the consequences of discarding the retained iOS wallet."
+  },
+  "onboardingKeychainDiscardTitle": "Delete the saved wallet data?",
+  "@onboardingKeychainDiscardTitle": {
+    "description": "[security] Title of the confirmation sheet before discarding retained iOS wallet data."
+  },
+  "onboardingKeychainPartial": "Some accounts can be recovered from this device. Any others will need to be imported again.",
+  "@onboardingKeychainPartial": {
+    "description": "Message shown when only some retained accounts can be recovered from iOS Keychain."
+  },
+  "onboardingKeychainPasscodeSubtitle": "Enter the 6-digit passcode you used before reinstalling Vizor.",
+  "@onboardingKeychainPasscodeSubtitle": {
+    "description": "[security] Explains which passcode is used to verify iOS Keychain recovery."
+  },
+  "onboardingKeychainPasscodeTitle": "Confirm your previous passcode",
+  "@onboardingKeychainPasscodeTitle": {
+    "description": "[security] Heading of the existing passcode verification step for iOS Keychain recovery."
+  },
+  "onboardingKeychainRecover": "Recover from Keychain",
+  "@onboardingKeychainRecover": {
+    "description": "Primary button on the iOS welcome screen when software account recovery is available."
+  },
+  "onboardingKeychainUnavailable": "The saved accounts need to be imported again. You can also create a new wallet.",
+  "@onboardingKeychainUnavailable": {
+    "description": "Message shown when the retained iOS wallet has no recoverable software account."
+  },
   "onboardingLinkVizorDesktop": "Link Vizor Desktop",
   "@onboardingLinkVizorDesktop": {
     "description": "Option on the mobile import method picker for linking accounts from the Vizor desktop app."

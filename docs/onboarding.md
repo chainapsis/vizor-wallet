@@ -14,6 +14,7 @@ validated in the desktop test lane. Mobile builds, tests, and captures use
 | Create a wallet | Passcode when needed, automatic account creation | Optional Face ID, then Home with backup and Learn Zcash cards |
 | Import a secret passphrase | Phrase entry and review, wallet birthday, account customisation, passcode when needed | Optional Face ID for initial setup, then Home |
 | Import a hardware wallet | Existing Keystone or Ledger connection, account/birthday steps, account customisation, passcode when needed | Existing capability and device gates apply |
+| Recover from iOS Keychain | Existing passcode and wallet birthday | Home with account rescan |
 | Link Vizor Desktop | Introduction, scan, account selection, contacts, passcode when needed | Optional Face ID for initial setup, then Home |
 | Redeem a gift card into a new wallet | Card inspection, passcode when needed | Claim handoff, optional Face ID, then Home |
 | Redeem a gift card into an imported wallet | Card inspection, existing import flow, receiving-account selection when needed | Claim handoff, optional Face ID, then Home |
@@ -48,6 +49,23 @@ validated in the desktop test lane. Mobile builds, tests, and captures use
   keypad's reset/help action appears only on the app-start unlock screen.
 - Placeholder Terms/Privacy links are excluded until their documents exist.
 
+## iOS reinstall
+
+When the wallet database is missing and its Keychain records remain, Welcome
+offers recovery for software accounts with a known ZIP32 index and an
+encrypted mnemonic. Existing local accounts with no stored index use index
+zero. An older Wallet Link account with an unknown index needs to be imported
+again. The app backfills missing indices when the original DB is readable.
+
+Recovery verifies the existing passcode, then uses the standard mobile wallet
+birthday screen. One creation time applies to the recovered accounts. Users
+with several accounts select the earliest date. The replacement database and
+encrypted per-account secrets are built under new IDs before the active
+wallet changes. Bootstrap finishes an interrupted publication while locked.
+Starting a different setup requires explicit confirmation and the existing
+device-owner check before discarding the retained wallet.
+A normal app update opens the existing database as usual.
+
 ## Progress bar
 
 Progress describes the current position in **account preparation**. It does not
@@ -72,12 +90,13 @@ Account ready: 1
 | Passphrase import | Phrase entry → Phrase review → Birthday → Customise account → Passcode |
 | Keystone | Device intro → Device scan → Account selection → Birthday → Customise account → Passcode |
 | Ledger | Device connect → Birthday → Customise account → Passcode |
+| Keychain recovery | Existing passcode → Birthday |
 | Wallet Link | Link intro → Link scan → Account selection → Contact selection → Passcode |
 | Gift creation | Passcode |
 
 - Welcome does not show a progress bar. Introduction and method/device selection
   use the common entry position.
-- An existing passcode removes only the Passcode step from the selected plan.
+- An existing passcode removes only its creation step. Keychain recovery always verifies the existing passcode.
   Account-ready/Face ID is 100%; the final preparation step stays below 100%.
 - Back returns to that screen's position. Choosing another method starts that
   method's plan rather than carrying forward a previous maximum.
