@@ -8,16 +8,6 @@ import 'app_secure_store.dart';
 
 const _journalKey = 'zcash_ios_keychain_recovery_v1';
 
-enum IosKeychainRecoveryStatus {
-  none,
-  available,
-  partial,
-  unavailable;
-
-  bool get hasRetainedWallet => this != none;
-  bool get canRecover => this == available || this == partial;
-}
-
 class IosKeychainRecoveryAccount {
   const IosKeychainRecoveryAccount(this.account, this.zip32AccountIndex);
 

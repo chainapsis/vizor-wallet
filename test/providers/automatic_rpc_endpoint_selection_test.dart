@@ -728,6 +728,36 @@ void main() {
   });
 
   test(
+    'selects an endpoint for birthday lookup during locked iOS recovery',
+    () async {
+      final harness = _Harness();
+      final notifier = harness.notifier;
+      harness.security.publish(
+        const AppSecurityState(
+          isPasswordConfigured: true,
+          isUnlocked: false,
+          iosKeychainRecoveryPending: true,
+        ),
+      );
+
+      final endpoint = await notifier.runWithEndpointFallback(
+        operation: 'import birthday estimate',
+        action: (endpoint) async => endpoint.lightwalletdUrl,
+      );
+      expect(endpoint, _eu);
+      expect(
+        harness.container.read(appSecurityProvider).requiresUnlock,
+        isTrue,
+      );
+
+      harness.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: false),
+      );
+      await expectLater(notifier.ensureReady(), throwsStateError);
+    },
+  );
+
+  test(
     'nested pause blocks selection throughout reset cache drain and clearing',
     () async {
       final release = Completer<void>();

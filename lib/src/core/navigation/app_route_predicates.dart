@@ -10,6 +10,8 @@
 /// routes, the drain policy's `/send/status`) stay in that policy.
 library;
 
+const kIosPreviousWalletPath = '/previous-wallet';
+
 /// Whether [matchedLocation] is [routePath] itself or one of its children.
 ///
 /// `matchedLocation` never carries a query string, so a plain prefix test with
@@ -29,6 +31,7 @@ bool isRouteOrChild(String matchedLocation, String routePath) =>
 /// prefix also covers `/import-keystone` and its children.
 bool isOnboardingLocation(String matchedLocation) =>
     matchedLocation == '/welcome' ||
+    matchedLocation == kIosPreviousWalletPath ||
     matchedLocation == '/add-account' ||
     isRouteOrChild(matchedLocation, '/gift') ||
     matchedLocation.startsWith('/onboarding/') ||

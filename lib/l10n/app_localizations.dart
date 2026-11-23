@@ -11006,23 +11006,11 @@ abstract class AppLocalizations {
   /// **'About Zcash'**
   String get onboardingIntroTitleMobile;
 
-  /// Message above the recovery action on the iOS welcome screen.
-  ///
-  /// In en, this message translates to:
-  /// **'A wallet on this device can be recovered.'**
-  String get onboardingKeychainAvailable;
-
   /// Subtitle of the wallet birthday step during iOS Keychain recovery.
   ///
   /// In en, this message translates to:
   /// **'Sync starts from the date you choose. If you had multiple accounts, use the earliest creation date.'**
   String get onboardingKeychainBirthdaySubtitle;
-
-  /// Secondary action on the iOS welcome screen when a retained wallet is present.
-  ///
-  /// In en, this message translates to:
-  /// **'Create a new wallet'**
-  String get onboardingKeychainCreateNew;
 
   /// [security] Button confirming deletion of the retained iOS wallet before starting another setup flow.
   ///
@@ -11042,12 +11030,6 @@ abstract class AppLocalizations {
   /// **'Delete the saved wallet data?'**
   String get onboardingKeychainDiscardTitle;
 
-  /// Message shown when only some retained accounts can be recovered from iOS Keychain.
-  ///
-  /// In en, this message translates to:
-  /// **'Some accounts can be recovered from this device. Any others will need to be imported again.'**
-  String get onboardingKeychainPartial;
-
   /// [security] Explains which passcode is used to verify iOS Keychain recovery.
   ///
   /// In en, this message translates to:
@@ -11060,17 +11042,23 @@ abstract class AppLocalizations {
   /// **'Confirm your previous passcode'**
   String get onboardingKeychainPasscodeTitle;
 
+  /// Title of the iOS screen shown before onboarding when a previous wallet can be recovered.
+  ///
+  /// In en, this message translates to:
+  /// **'There’s a previous wallet on this device'**
+  String get onboardingKeychainPreviousWalletTitle;
+
   /// Primary button on the iOS welcome screen when software account recovery is available.
   ///
   /// In en, this message translates to:
   /// **'Recover from Keychain'**
   String get onboardingKeychainRecover;
 
-  /// Message shown when the retained iOS wallet has no recoverable software account.
+  /// [security] Opens the confirmation for deleting previous wallet data and starting iOS onboarding.
   ///
   /// In en, this message translates to:
-  /// **'The saved accounts need to be imported again. You can also create a new wallet.'**
-  String get onboardingKeychainUnavailable;
+  /// **'Start fresh'**
+  String get onboardingKeychainStartFresh;
 
   /// Option on the mobile import method picker for linking accounts from the Vizor desktop app.
   ///

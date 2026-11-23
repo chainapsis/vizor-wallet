@@ -6226,14 +6226,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingIntroTitleMobile => '关于 Zcash';
 
   @override
-  String get onboardingKeychainAvailable => '此设备上有可以恢复的钱包。';
-
-  @override
   String get onboardingKeychainBirthdaySubtitle =>
       '同步将从所选时间开始。如果你有多个账户，请选择最早的创建时间。';
-
-  @override
-  String get onboardingKeychainCreateNew => '创建新钱包';
 
   @override
   String get onboardingKeychainDiscard => '删除并继续';
@@ -6246,19 +6240,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingKeychainDiscardTitle => '删除已保存的钱包数据？';
 
   @override
-  String get onboardingKeychainPartial => '可以从此设备恢复部分账户，其余账户需要重新导入。';
-
-  @override
   String get onboardingKeychainPasscodeSubtitle => '输入重新安装 Vizor 前使用的 6 位密码。';
 
   @override
   String get onboardingKeychainPasscodeTitle => '确认旧钱包密码';
 
   @override
+  String get onboardingKeychainPreviousWalletTitle => '此设备上有以前的钱包';
+
+  @override
   String get onboardingKeychainRecover => '从钥匙串恢复';
 
   @override
-  String get onboardingKeychainUnavailable => '请重新导入已保存的账户，也可以创建新钱包。';
+  String get onboardingKeychainStartFresh => '重新开始';
 
   @override
   String get onboardingLinkVizorDesktop => '关联 Vizor 桌面版';

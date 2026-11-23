@@ -6,6 +6,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
@@ -148,14 +150,14 @@ void main() {
         loadAppBootstrap(secureStore: storage, detectIosKeychainRecovery: true);
 
     test(
-      'retained ciphertext starts on Welcome and preserves setup data',
+      'retained ciphertext opens the previous-wallet screen and preserves setup data',
       () async {
         await saveRetained([local]);
         final result = await iosBootstrap();
-        expect(result.initialLocation, '/welcome');
+        expect(result.initialLocation, kIosPreviousWalletPath);
         expect(result.hasWallet, isFalse);
         expect(result.isUnlocked, isFalse);
-        expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.available);
+        expect(result.iosKeychainRecoveryPending, isTrue);
         await expectPreserved();
         expect(rust.listCalls, 0);
       },
@@ -165,10 +167,9 @@ void main() {
       'a legacy Wallet Link account cannot silently become index zero',
       () async {
         await saveRetained([local, linked]);
-        expect(
-          (await iosBootstrap()).iosKeychainRecovery,
-          IosKeychainRecoveryStatus.partial,
-        );
+        final result = await iosBootstrap();
+        expect(result.initialLocation, kIosPreviousWalletPath);
+        expect(result.iosKeychainRecoveryPending, isTrue);
         final candidates = await iosKeychainRecoveryAccounts(storage, [
           local,
           linked,
@@ -195,17 +196,15 @@ void main() {
       ];
       final result = await iosBootstrap();
       expect(result.initialLocation, '/unlock');
-      expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.none);
+      expect(result.iosKeychainRecoveryPending, isFalse);
       final saved =
           jsonDecode((await storage.readPlain(kWalletAccountsKey))!) as List;
       expect(saved.single['zip32AccountIndex'], 7);
 
       await database.delete();
       final reinstalled = await iosBootstrap();
-      expect(
-        reinstalled.iosKeychainRecovery,
-        IosKeychainRecoveryStatus.available,
-      );
+      expect(reinstalled.initialLocation, kIosPreviousWalletPath);
+      expect(reinstalled.iosKeychainRecoveryPending, isTrue);
     });
 
     test(
@@ -252,8 +251,8 @@ void main() {
       await File(stage.dbPath(support)).writeAsString('unfinished iOS wallet');
       await stage.write(storage);
       final result = await iosBootstrap();
-      expect(result.initialLocation, '/welcome');
-      expect(result.iosKeychainRecovery, IosKeychainRecoveryStatus.available);
+      expect(result.initialLocation, kIosPreviousWalletPath);
+      expect(result.iosKeychainRecoveryPending, isTrue);
       expect(await storage.readPlain(kWalletDbNameKey), _dbName);
       expect(rust.listCalls, 0);
       await expectPreserved();
@@ -268,18 +267,130 @@ void main() {
     );
 
     test(
-      'credentials without account rows can be explicitly discarded',
+      'credentials without accounts leave ordinary onboarding available',
       () async {
         await storage.delete(kPendingAccountMnemonicStorageKey);
         await storage.delete(kGiftWalletSetupStartedStorageKey);
         final result = await iosBootstrap();
         expect(result.initialLocation, '/welcome');
         expect(result.hasWallet, isFalse);
-        expect(
-          result.iosKeychainRecovery,
-          IosKeychainRecoveryStatus.unavailable,
+        expect(result.isPasswordConfigured, isFalse);
+        expect(result.iosKeychainRecoveryPending, isFalse);
+        expect(await storage.readPlain(_verifierKey), isNull);
+        expect(await storage.readPlain(kThemeModeKey), 'dark');
+      },
+    );
+
+    Future<Map<String, String>> archivedItems() async {
+      final values = await backend.readAll();
+      return {
+        for (final entry in values.entries)
+          if (entry.key.startsWith(kIosArchivedWalletPrefix))
+            entry.key.split('/').last: entry.value,
+      };
+    }
+
+    test(
+      'an unknown linked index keeps its secret and old credential in the archive',
+      () async {
+        await saveRetained([linked]);
+        final oldNetwork = kZcashDefaultNetworkName == ZcashNetwork.testnet.name
+            ? ZcashNetwork.mainnet.name
+            : ZcashNetwork.testnet.name;
+        await storage.writeString(kWalletNetworkKey, oldNetwork);
+        const oldEndpointUrl = 'https://previous.example:443';
+        await storage.writeString(kRpcEndpointUrlKey, oldEndpointUrl);
+        await storage.writeString(
+          kRpcEndpointPresetKey,
+          kCustomRpcEndpointPresetId,
         );
-        expect(await storage.readPlain(_verifierKey), 'password-verifier');
+        const saltKey = 'zcash_secure_store_salt';
+        await storage.writePlain(saltKey, 'original encryption salt');
+        const secretKey = 'zcash_account_mnemonic_linked';
+        final secret = await storage.readPlain(secretKey);
+
+        final result = await iosBootstrap();
+
+        expect(result.initialLocation, '/welcome');
+        expect(result.initialAccountState.accounts, isEmpty);
+        expect(result.isPasswordConfigured, isFalse);
+        expect(result.iosKeychainRecoveryPending, isFalse);
+        expect(result.network, kZcashDefaultNetworkName);
+        expect(
+          result.rpcEndpointConfig.lightwalletdUrl,
+          defaultRpcEndpointConfig(result.network).lightwalletdUrl,
+        );
+        expect(await storage.readPlain(_verifierKey), isNull);
+        expect(await storage.readPlain(saltKey), isNull);
+        expect(await storage.readPlain(secretKey), isNull);
+        expect(await storage.readPlain(kWalletAccountsKey), isNull);
+        expect(await storage.readPlain(kThemeModeKey), 'dark');
+        final archive = await archivedItems();
+        expect(archive[secretKey], secret);
+        expect(archive[saltKey], 'original encryption salt');
+        expect(archive[_verifierKey], 'password-verifier');
+        expect(archive[_verifierSaltKey], 'password-salt');
+        expect(archive[kPendingAccountMnemonicStorageKey], _journal);
+        expect(archive[kRpcEndpointUrlKey], oldEndpointUrl);
+        expect(archive[kRpcEndpointPresetKey], kCustomRpcEndpointPresetId);
+
+        final reopened = await iosBootstrap();
+        expect(reopened.initialLocation, '/welcome');
+        expect(reopened.network, result.network);
+        expect(result.rpcEndpointConfig.networkName, result.network);
+        expect(
+          reopened.rpcEndpointConfig.lightwalletdUrl,
+          result.rpcEndpointConfig.lightwalletdUrl,
+        );
+        expect(reopened.isPasswordConfigured, isFalse);
+        expect(await archivedItems(), archive);
+        expect(await storage.readPlain(kWalletDbNameKey), isNot(_dbName));
+      },
+    );
+
+    test(
+      'an interrupted copy resumes the same archive and keeps the originals until copied',
+      () async {
+        await saveRetained([linked]);
+        backend.failNextWriteEndingWith = '/$_verifierSaltKey';
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        await expectPreserved();
+        final before = await backend.readAll();
+        final copiedKey = before.keys.firstWhere(
+          (key) => key.startsWith(kIosArchivedWalletPrefix),
+        );
+        final prefix = copiedKey.split('/').first;
+
+        expect((await iosBootstrap()).initialLocation, '/welcome');
+        final after = await backend.readAll();
+        final archivePrefixes = {
+          for (final key in after.keys)
+            if (key.startsWith(kIosArchivedWalletPrefix)) key.split('/').first,
+        };
+        expect(archivePrefixes, {prefix});
+        expect(after['$prefix/$_verifierSaltKey'], 'password-salt');
+        expect(after[_verifierKey], isNull);
+      },
+    );
+
+    test(
+      'an interrupted archive completes before first-wallet setup can start',
+      () async {
+        await saveRetained([linked]);
+        backend.failNextDeleteFor = _verifierSaltKey;
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        final archive = await archivedItems();
+        expect(archive[_verifierSaltKey], 'password-salt');
+        expect(archive[_verifierKey], 'password-verifier');
+
+        final restarted = await iosBootstrap();
+        expect(restarted.initialLocation, '/welcome');
+        expect(restarted.isPasswordConfigured, isFalse);
+        expect(restarted.hasBlockingFailure, isFalse);
+        expect(await archivedItems(), archive);
+        expect(await storage.readPlain(_verifierKey), isNull);
+        expect(await storage.readPlain(_verifierSaltKey), isNull);
+        expect(rust.listCalls, 0);
       },
     );
 
@@ -691,6 +802,35 @@ class _BootstrapRustApi implements RustLibApi {
 class _FailingStorage extends FlutterSecureStorage {
   String? failNextDeleteFor;
   String? failNextReadFor;
+  String? failNextWriteEndingWith;
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) {
+    final suffix = failNextWriteEndingWith;
+    if (suffix != null && key.endsWith(suffix)) {
+      failNextWriteEndingWith = null;
+      throw StateError('interrupted archive copy');
+    }
+    return super.write(
+      key: key,
+      value: value,
+      iOptions: iOptions,
+      aOptions: aOptions,
+      lOptions: lOptions,
+      webOptions: webOptions,
+      mOptions: mOptions,
+      wOptions: wOptions,
+    );
+  }
 
   @override
   Future<void> delete({

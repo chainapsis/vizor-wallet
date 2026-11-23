@@ -2123,8 +2123,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     // the walletResetGiftCardWarning copy and let the reset through:
     // one in-flight claim is worth less than the whole wallet.
     final security = ref.read(appSecurityProvider);
-    if (!security.requiresUnlock &&
-        !security.iosKeychainRecovery.hasRetainedWallet) {
+    if (!security.requiresUnlock && !security.iosKeychainRecoveryPending) {
       // Read after the drain, not before, for the reason spelled out in
       // [removeAccount]: a one-shot count taken first can read zero and then
       // be overtaken by a claim entering `submitting`. Draining first settles
@@ -2791,12 +2790,12 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         if (journal != null) {
           await _deleteExistingDb(journal.dbPath(directory));
         }
-        await _resetWallet();
         await iosWalletInstallMarker(directory).writeAsString('', flush: true);
+        await _resetWallet();
       });
 
   void _requireRetainedIosWallet() {
-    if (!ref.read(appSecurityProvider).iosKeychainRecovery.hasRetainedWallet ||
+    if (!ref.read(appSecurityProvider).iosKeychainRecoveryPending ||
         state.value?.hasAccounts != false) {
       throw StateError('No retained iOS wallet.');
     }
@@ -2811,9 +2810,6 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required void Function() onDatabaseChanged,
   }) => ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
     _requireRetainedIosWallet();
-    if (!ref.read(appSecurityProvider).iosKeychainRecovery.canRecover) {
-      throw StateError('No recoverable iOS software accounts.');
-    }
     if (!isCurrentRequest()) throw const SecureStorageSessionChangedException();
     if (!await _storage.verifyPassword(passcode)) return false;
     final generation = _storage.authenticationGeneration;

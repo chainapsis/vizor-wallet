@@ -22,6 +22,7 @@ import 'src/core/config/swap_feature_config.dart';
 import 'src/core/config/network_config.dart';
 import 'src/core/layout/app_layout.dart';
 import 'src/core/layout/mobile/mobile_window_policy.dart';
+import 'src/core/navigation/app_route_predicates.dart';
 import 'src/core/navigation/mobile_exit_back_guard.dart';
 import 'src/core/navigation/mobile_onboarding_routes.dart';
 import 'src/features/onboarding/mobile/mobile_keychain_recovery_screen.dart';
@@ -737,15 +738,15 @@ String? appRedirect({
   final isOnboarding = isOnboardingLocation(state.matchedLocation);
   final isPublicLegal =
       state.matchedLocation == '/terms' || state.matchedLocation == '/privacy';
-  if (state.matchedLocation == MobileKeychainRecoveryScreen.path) {
-    if (security.iosKeychainRecovery.canRecover && !hasWallet) return null;
-    return hasWallet ? (requiresUnlock ? '/unlock' : '/home') : '/welcome';
+  final isPreviousWalletFlow =
+      state.matchedLocation == kIosPreviousWalletPath ||
+      state.matchedLocation == MobileKeychainRecoveryScreen.path;
+  if (security.iosKeychainRecoveryPending && !hasWallet) {
+    if (isPreviousWalletFlow || isPublicLegal) return null;
+    return kIosPreviousWalletPath;
   }
-  if (security.iosKeychainRecovery.hasRetainedWallet &&
-      !isPublicLegal &&
-      !isStorageUnavailable &&
-      state.matchedLocation != '/welcome') {
-    return '/welcome';
+  if (isPreviousWalletFlow) {
+    return hasWallet ? (requiresUnlock ? '/unlock' : '/home') : '/welcome';
   }
   // The uninstall flow ends with hasWallet == false on purpose; keep the
   // route alive so its "done" stage can show instead of onboarding.
@@ -2359,7 +2360,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
     final pendingLink = ref.read(paymentLinkIntakeProvider).pendingLink;
     if (_navigationScheduled ||
         ref.read(appSecurityProvider).requiresUnlock ||
-        ref.read(appSecurityProvider).iosKeychainRecovery.hasRetainedWallet ||
+        ref.read(appSecurityProvider).iosKeychainRecoveryPending ||
         pendingLink == null) {
       return;
     }
@@ -2401,10 +2402,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
             widget.router.state.matchedLocation != '/welcome' ||
             ref.read(paymentLinkIntakeProvider).pendingLink == null ||
             ref.read(appSecurityProvider).requiresUnlock ||
-            ref
-                .read(appSecurityProvider)
-                .iosKeychainRecovery
-                .hasRetainedWallet ||
+            ref.read(appSecurityProvider).iosKeychainRecoveryPending ||
             ref.read(welcomeNetworkSettingsPresentedProvider) ||
             !welcomeNetworkReady(ref.read(networkPrivacyProvider))) {
           return;

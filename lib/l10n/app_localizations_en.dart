@@ -6710,15 +6710,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingIntroTitleMobile => 'About Zcash';
 
   @override
-  String get onboardingKeychainAvailable =>
-      'A wallet on this device can be recovered.';
-
-  @override
   String get onboardingKeychainBirthdaySubtitle =>
       'Sync starts from the date you choose. If you had multiple accounts, use the earliest creation date.';
-
-  @override
-  String get onboardingKeychainCreateNew => 'Create a new wallet';
 
   @override
   String get onboardingKeychainDiscard => 'Delete and continue';
@@ -6731,10 +6724,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingKeychainDiscardTitle => 'Delete the saved wallet data?';
 
   @override
-  String get onboardingKeychainPartial =>
-      'Some accounts can be recovered from this device. Any others will need to be imported again.';
-
-  @override
   String get onboardingKeychainPasscodeSubtitle =>
       'Enter the 6-digit passcode you used before reinstalling Vizor.';
 
@@ -6743,11 +6732,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Confirm your previous passcode';
 
   @override
+  String get onboardingKeychainPreviousWalletTitle =>
+      'There’s a previous wallet on this device';
+
+  @override
   String get onboardingKeychainRecover => 'Recover from Keychain';
 
   @override
-  String get onboardingKeychainUnavailable =>
-      'The saved accounts need to be imported again. You can also create a new wallet.';
+  String get onboardingKeychainStartFresh => 'Start fresh';
 
   @override
   String get onboardingLinkVizorDesktop => 'Link Vizor Desktop';

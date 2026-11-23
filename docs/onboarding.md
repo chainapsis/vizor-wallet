@@ -51,20 +51,23 @@ validated in the desktop test lane. Mobile builds, tests, and captures use
 
 ## iOS reinstall
 
-When the wallet database is missing and its Keychain records remain, Welcome
-offers recovery for software accounts with a known ZIP32 index and an
-encrypted mnemonic. Existing local accounts with no stored index use index
-zero. An older Wallet Link account with an unknown index needs to be imported
-again. The app backfills missing indices when the original DB is readable.
+When the wallet database is missing and at least one software account can be
+recovered from Keychain, the app shows a previous-wallet screen before Welcome.
+Recoverable accounts have an encrypted mnemonic and a known ZIP32 index.
+Existing local accounts with no stored index use index zero. The app backfills
+missing indices when the original DB is readable. Hardware wallets and older
+Wallet Link accounts with an unknown index can be imported again.
 
 Recovery verifies the existing passcode, then uses the standard mobile wallet
 birthday screen. One creation time applies to the recovered accounts. Users
 with several accounts select the earliest date. The replacement database and
 encrypted per-account secrets are built under new IDs before the active
 wallet changes. Bootstrap finishes an interrupted publication while locked.
-Starting a different setup requires explicit confirmation and the existing
-device-owner check before discarding the retained wallet.
-A normal app update opens the existing database as usual.
+Starting fresh requires explicit confirmation and the existing device-owner
+check before discarding the retained wallet and opening Welcome. With no
+recoverable accounts, the app opens Welcome directly. Any old encrypted wallet
+records and their credentials are stored separately so first setup can use
+fresh credentials. A normal app update opens the existing database as usual.
 
 ## Progress bar
 

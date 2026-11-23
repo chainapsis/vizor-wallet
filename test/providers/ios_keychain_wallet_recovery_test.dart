@@ -86,7 +86,7 @@ void main() {
             isPasswordConfigured: true,
             isUnlocked: false,
             passwordRotationRecoveryFailed: false,
-            iosKeychainRecovery: IosKeychainRecoveryStatus.available,
+            iosKeychainRecoveryPending: true,
           ),
         ),
         accountProvider.overrideWith(

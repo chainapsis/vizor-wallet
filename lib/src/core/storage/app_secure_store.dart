@@ -49,6 +49,8 @@ const kGiftClaimImportHandoffStorageKey = 'zcash_gift_card_import_handoff_v1';
 /// Encrypted creation journal written before a Gift wallet account exists.
 const kPendingAccountMnemonicStorageKey = 'zcash_pending_account_mnemonic_v1';
 const kRetainedIosSetupPrefix = 'zcash_ios_retained_setup_';
+const kIosArchivedWalletPrefix = 'zcash_ios_archived_wallet_v1_';
+const _iosArchivePendingKey = 'zcash_ios_archiving_wallet_v1';
 
 /// Locked-readable setup marker written before preparing a Gift wallet password.
 /// Contains no recovery material or credentials.
@@ -601,6 +603,107 @@ class AppSecureStore {
       await _deleteLegacyAccountMnemonicBestEffort(key);
     });
   }
+
+  // Both iOS stores use the same device-only Keychain service. Copy each item
+  // under an inactive name so new passcodes and password rotation cannot
+  // overwrite the originals. Leave device preferences in their active slots.
+  Future<void> archiveUnrecoverableIosWallet() =>
+      _secretMutationLock.run(() async {
+        clearSessionPassword();
+        final values = await _readIosWalletArchiveValues();
+        final prefix = '$kIosArchivedWalletPrefix${newWalletDbName()}/';
+        final keys = values.keys.where(_isIosActiveWalletKey).toList();
+        await _writeIosArchiveJournal(prefix, keys, copied: false);
+        await _finishIosWalletArchive(prefix, keys, copied: false);
+      });
+
+  Future<void> resumeUnrecoverableIosWalletArchive() =>
+      _secretMutationLock.run(() async {
+        final raw = await readPlain(_iosArchivePendingKey);
+        if (raw == null) return;
+        final record = jsonDecode(raw) as Map<String, dynamic>;
+        final prefix = record['prefix'] as String;
+        final keys = (record['keys'] as List).cast<String>();
+        clearSessionPassword();
+        await _finishIosWalletArchive(
+          prefix,
+          keys,
+          copied: record['copied'] as bool,
+        );
+      });
+
+  Future<void> _writeIosArchiveJournal(
+    String prefix,
+    List<String> keys, {
+    required bool copied,
+  }) => writePlain(
+    _iosArchivePendingKey,
+    jsonEncode({'prefix': prefix, 'keys': keys, 'copied': copied}),
+  );
+
+  Future<Map<String, String>>
+  _readIosWalletArchiveValues() => _runStorageOperation(
+    'read iOS wallet archive items', // l10n-ignore: storage diagnostic label
+    () => _readAllValues(_storage),
+  );
+
+  Future<void> _finishIosWalletArchive(
+    String prefix,
+    List<String> keys, {
+    required bool copied,
+  }) async {
+    if (!RegExp(
+          r'^zcash_ios_archived_wallet_v1_zcash_wallet_[a-f0-9]{24}\.db/$',
+        ).hasMatch(prefix) ||
+        !keys.every(_isIosActiveWalletKey)) {
+      throw StateError('Invalid Keychain archive journal.');
+    }
+    if (!copied) {
+      final originals = await _readIosWalletArchiveValues();
+      for (final key in keys) {
+        final value = originals[key];
+        if (value == null) {
+          throw StateError('An original Keychain item is missing.');
+        }
+        await writePlain('$prefix$key', value);
+      }
+      // Retain all originals until the complete copy phase is durable.
+      await _writeIosArchiveJournal(prefix, keys, copied: true);
+    }
+    final values = await _readIosWalletArchiveValues();
+    for (final key in keys) {
+      final archived = values['$prefix$key'];
+      final active = values[key];
+      if (archived == null || (active != null && active != archived)) {
+        throw StateError('The Keychain archive is incomplete.');
+      }
+    }
+    for (final key in keys) {
+      await _runStorageOperation(
+        'clear archived iOS wallet item', // l10n-ignore: storage diagnostic label
+        () => _storage.delete(key: key),
+      );
+    }
+    await delete(_iosArchivePendingKey);
+  }
+
+  static bool _isIosActiveWalletKey(String key) =>
+      key.isNotEmpty &&
+      key != _iosArchivePendingKey &&
+      !key.startsWith(kIosArchivedWalletPrefix) &&
+      !_iosRetainedDevicePreferences.contains(key);
+
+  static const _iosRetainedDevicePreferences = {
+    kThemeModeKey,
+    kAppLanguageKey,
+    kPrivacyModeEnabledKey,
+    kPrivacyModeRevealPendingKey,
+    kHideBalanceOnUnlockKey,
+    kSyncKeepAwakeEnabledKey,
+    kSyncKeepAwakePromptSeenKey,
+    kFlipToHideBalanceEnabledKey,
+    kZcashExplorerUrlKey,
+  };
 
   Future<void> deleteAll() {
     clearSessionPassword();

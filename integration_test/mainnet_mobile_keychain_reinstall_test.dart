@@ -1,0 +1,119 @@
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:zcash_wallet/app.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/network_config.dart';
+import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
+import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
+import 'package:zcash_wallet/src/features/home/screens/mobile/mobile_home_screen.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
+
+import 'support/mobile_regtest_flow.dart';
+
+const _seedWallet = bool.fromEnvironment('ZCASH_E2E_SEED_KEYCHAIN_WALLET');
+const _passcode = '835724';
+const _expectedAddressKey = 'e2e_previous_wallet_address';
+const _birthdayHeight = 3000000;
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(initializeZcashWalletRuntime);
+
+  testWidgets('retains encrypted software wallet data across reinstall', (
+    tester,
+  ) async {
+    tolerateRenderOverflows();
+    final storage = AppSecureStore.instance;
+    final network = ZcashNetwork.mainnet.name;
+    if (_seedWallet) {
+      // Use a local test account so seeding needs no public lightwalletd.
+      final mnemonic = rust_wallet.generateMnemonic();
+      final wallet = await rust_wallet.importWallet(
+        mnemonic: mnemonic,
+        bip39Passphrase: '',
+        birthdayHeight: BigInt.from(_birthdayHeight),
+        network: network,
+        dbPath: await getWalletDbPath(),
+      );
+      final account = AccountInfo(
+        uuid: wallet.accountUuid,
+        name: 'Reinstall Test',
+        order: 0,
+        zip32AccountIndex: 0,
+        isSeedAnchor: true,
+      );
+      await storage.configurePassword(_passcode);
+      await storage.writeAccountMnemonic(account.uuid, mnemonic);
+      await storage.writePlain(_expectedAddressKey, wallet.unifiedAddress);
+      await storage.writeString(kWalletNetworkKey, network);
+      await storage.writePlain(
+        kWalletAccountsKey,
+        jsonEncode([account.toJson()]),
+      );
+      storage.clearSessionPassword();
+
+      final bootstrap = await loadAppBootstrap();
+      expect(bootstrap.initialLocation, '/unlock');
+      expect(bootstrap.initialAccountState.accounts.single.uuid, account.uuid);
+      return;
+    }
+
+    final bootstrap = await loadAppBootstrap();
+    expect(bootstrap.initialLocation, kIosPreviousWalletPath);
+    expect(bootstrap.initialAccountState.accounts, isEmpty);
+    expect(bootstrap.isPasswordConfigured, isTrue);
+    expect(storage.hasSessionPassword, isFalse);
+    final expectedAddress = await storage.readPlain(_expectedAddressKey);
+    expect(expectedAddress, isNotEmpty);
+    expect(await storage.readPlain(kWalletAccountsKey), isNotNull);
+
+    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+    await tapWidget(tester, const ValueKey('mobile_previous_wallet_recover'));
+    await enterPasscode(tester, _passcode);
+    await pumpUntil(
+      tester,
+      () => tester.any(
+        find.byKey(const ValueKey('mobile_import_birthday_continue')),
+      ),
+      description: 'birthday step after verifying the retained passcode',
+    );
+    expect(storage.hasSessionPassword, isFalse);
+
+    await tapWidget(
+      tester,
+      const ValueKey('mobile_import_birthday_mode_height'),
+    );
+    await enterText(
+      tester,
+      const ValueKey('mobile_import_birthday_height'),
+      '$_birthdayHeight',
+    );
+    await tapWidget(tester, const ValueKey('mobile_import_birthday_continue'));
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(MobileHomeScreen)),
+      description: 'Home after restoring the previous wallet',
+    );
+
+    final saved =
+        (jsonDecode((await storage.readPlain(kWalletAccountsKey))!) as List)
+                .single
+            as Map<String, dynamic>;
+    final recovered = AccountInfo.fromJson(saved);
+    expect(recovered.birthdayHeight, _birthdayHeight);
+    expect(
+      await rust_wallet.getUnifiedAddress(
+        dbPath: await getWalletDbPath(),
+        network: network,
+        accountUuid: recovered.uuid,
+      ),
+      expectedAddress,
+    );
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}

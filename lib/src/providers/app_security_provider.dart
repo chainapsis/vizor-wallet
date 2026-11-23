@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_bootstrap.dart';
-import '../core/storage/ios_keychain_wallet_recovery.dart';
 import '../core/security/password_policy.dart';
 import '../core/storage/app_secure_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
@@ -82,12 +81,12 @@ class AppSecurityState {
   const AppSecurityState({
     required this.isPasswordConfigured,
     required this.isUnlocked,
-    this.iosKeychainRecovery = IosKeychainRecoveryStatus.none,
+    this.iosKeychainRecoveryPending = false,
   });
 
   final bool isPasswordConfigured;
   final bool isUnlocked;
-  final IosKeychainRecoveryStatus iosKeychainRecovery;
+  final bool iosKeychainRecoveryPending;
 
   bool get requiresUnlock => isPasswordConfigured && !isUnlocked;
 
@@ -95,7 +94,7 @@ class AppSecurityState {
     return AppSecurityState(
       isPasswordConfigured: isPasswordConfigured ?? this.isPasswordConfigured,
       isUnlocked: isUnlocked ?? this.isUnlocked,
-      iosKeychainRecovery: iosKeychainRecovery,
+      iosKeychainRecoveryPending: iosKeychainRecoveryPending,
     );
   }
 }
@@ -144,7 +143,7 @@ class AppSecurityNotifier extends Notifier<AppSecurityState> {
     return AppSecurityState(
       isPasswordConfigured: bootstrap.isPasswordConfigured,
       isUnlocked: bootstrap.isUnlocked,
-      iosKeychainRecovery: bootstrap.iosKeychainRecovery,
+      iosKeychainRecoveryPending: bootstrap.iosKeychainRecoveryPending,
     );
   }
 
@@ -167,8 +166,7 @@ class AppSecurityNotifier extends Notifier<AppSecurityState> {
     final sessionGeneration = _store.authenticationGeneration;
     _pendingPasswordMutationGeneration = sessionGeneration;
     try {
-      if (state.isPasswordConfigured ||
-          state.iosKeychainRecovery.hasRetainedWallet) {
+      if (state.isPasswordConfigured || state.iosKeychainRecoveryPending) {
         throw StateError('Password is already configured.');
       }
       if (_isPasswordSetupPrepared) {

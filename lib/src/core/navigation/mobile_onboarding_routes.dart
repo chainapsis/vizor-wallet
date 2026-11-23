@@ -12,6 +12,8 @@ import '../../features/onboarding/mobile/mobile_customise_account_screen.dart';
 import '../../features/onboarding/mobile/mobile_create_steps.dart';
 import '../../features/onboarding/mobile/mobile_import_birthday_screen.dart';
 import '../../features/onboarding/mobile/mobile_keychain_recovery_screen.dart';
+import '../../features/onboarding/mobile/mobile_previous_wallet_screen.dart';
+import 'app_route_predicates.dart';
 import '../../features/onboarding/mobile/mobile_import_manual_screen.dart';
 import '../../features/onboarding/mobile/mobile_import_review_screen.dart';
 import '../../features/onboarding/mobile/mobile_import_screens.dart';
@@ -70,6 +72,11 @@ List<RouteBase> mobileOnboardingRoutes() => [
       state,
       child: const MobileWelcomeScreen(showBackButton: true),
     ),
+  ),
+  GoRoute(
+    path: kIosPreviousWalletPath,
+    pageBuilder: (context, state) =>
+        _mobileOnboardingPage(state, child: const MobilePreviousWalletScreen()),
   ),
   GoRoute(
     path: MobileKeychainRecoveryScreen.path,

@@ -13,6 +13,7 @@ import 'core/config/rpc_endpoint_config.dart';
 import 'core/config/swap_remote_enable_config.dart';
 import 'core/config/zcash_explorer.dart';
 import 'core/l10n/app_language.dart';
+import 'core/navigation/app_route_predicates.dart';
 import 'core/storage/app_secure_store.dart';
 import 'core/storage/ios_keychain_wallet_recovery.dart';
 import 'core/storage/privacy_mode_persistence.dart';
@@ -69,7 +70,7 @@ class AppBootstrapState {
     this.hideBalanceOnUnlockEnabled = false,
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
-    this.iosKeychainRecovery = IosKeychainRecoveryStatus.none,
+    this.iosKeychainRecoveryPending = false,
     this.failureKind,
     this.failureMessage,
   });
@@ -110,7 +111,7 @@ class AppBootstrapState {
   final bool isPasswordConfigured;
   final bool isUnlocked;
   final bool passwordRotationRecoveryFailed;
-  final IosKeychainRecoveryStatus iosKeychainRecovery;
+  final bool iosKeychainRecoveryPending;
   final AppBootstrapFailureKind? failureKind;
   final String? failureMessage;
 
@@ -286,6 +287,7 @@ Future<AppBootstrapState> loadAppBootstrap({
     await ensureIosSecureStoreAccessibilityMigrated();
     await storage.encodeLegacyLinuxKeyringValues();
     if (checkIosRecovery) {
+      await storage.resumeUnrecoverableIosWalletArchive();
       final journal = await IosKeychainRecoveryJournal.read(storage);
       await journal?.publish(storage);
     }
@@ -304,10 +306,10 @@ Future<AppBootstrapState> loadAppBootstrap({
     } catch (e) {
       log('bootstrap: failed to recover password rotation: $e');
     }
-    final network = resolveStoredOrDefaultZcashNetworkName(
+    var network = resolveStoredOrDefaultZcashNetworkName(
       await storage.readString(kWalletNetworkKey),
     );
-    final rpcEndpointConfig = await _readRpcEndpointConfig(storage, network);
+    var rpcEndpointConfig = await _readRpcEndpointConfig(storage, network);
     final explorerUrlTemplate = await _readExplorerUrlTemplate(storage);
     final themeMode = await _readThemeMode(storage);
     final appLanguage = await _readAppLanguage(storage);
@@ -321,7 +323,7 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     final swapEnabledOverrideCachedForRelease =
         await _readSwapEnabledOverrideCachedForRelease();
-    final biometricUnlockEnabled = await _readBiometricUnlockEnabled(storage);
+    var biometricUnlockEnabled = await _readBiometricUnlockEnabled(storage);
     final syncKeepAwakeEnabled = await _readPlainBool(
       storage,
       key: kSyncKeepAwakeEnabledKey,
@@ -447,7 +449,8 @@ Future<AppBootstrapState> loadAppBootstrap({
       }
     }
 
-    var iosRecovery = IosKeychainRecoveryStatus.none;
+    var iosKeychainRecoveryPending = false;
+    var archivedIosWallet = false;
     if (checkIosRecovery && !databaseExists) {
       if (!await isIosWalletDbAbsent(dbPath)) {
         throw StateError('The iOS wallet database could not be inspected.');
@@ -461,16 +464,24 @@ Future<AppBootstrapState> loadAppBootstrap({
         final candidates = isPasswordConfigured
             ? await iosKeychainRecoveryAccounts(storage, storedAccounts)
             : const <IosKeychainRecoveryAccount>[];
-        iosRecovery = candidates.isEmpty
-            ? IosKeychainRecoveryStatus.unavailable
-            : candidates.length < storedAccounts.length
-            ? IosKeychainRecoveryStatus.partial
-            : IosKeychainRecoveryStatus.available;
-        storage.clearSessionPassword();
+        iosKeychainRecoveryPending = candidates.isNotEmpty;
+        if (iosKeychainRecoveryPending) {
+          storage.clearSessionPassword();
+        } else {
+          // These records cannot open a wallet. Preserve the old ciphertext
+          // and its verifier while freeing the active slots for first setup.
+          await storage.archiveUnrecoverableIosWallet();
+          isPasswordConfigured = false;
+          biometricUnlockEnabled = false;
+          passwordRotationRecoveryFailed = false;
+          archivedIosWallet = true;
+          network = kZcashDefaultNetworkName;
+          rpcEndpointConfig = defaultRpcEndpointConfig(network);
+        }
         isUnlocked = false;
       }
     }
-    final accounts = iosRecovery.hasRetainedWallet
+    final accounts = checkIosRecovery && !databaseExists
         ? const <AccountInfo>[]
         : rustAccounts.isNotEmpty
         ? rustAccounts
@@ -500,7 +511,8 @@ Future<AppBootstrapState> loadAppBootstrap({
         );
       }
     }
-    if (!iosRecovery.hasRetainedWallet &&
+    if (!iosKeychainRecoveryPending &&
+        !archivedIosWallet &&
         hasPendingGiftSetup &&
         accounts.isEmpty) {
       if (!databaseExists) {
@@ -537,7 +549,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       }
     }
     if (installMarker != null &&
-        !iosRecovery.hasRetainedWallet &&
+        !iosKeychainRecoveryPending &&
         !await installMarker.exists()) {
       await installMarker.writeAsString('', flush: true);
     }
@@ -568,7 +580,9 @@ Future<AppBootstrapState> loadAppBootstrap({
       );
     }
 
-    final initialLocation = !hasWallet
+    final initialLocation = iosKeychainRecoveryPending
+        ? kIosPreviousWalletPath
+        : !hasWallet
         ? '/welcome'
         : !isUnlocked
         ? '/unlock'
@@ -601,8 +615,8 @@ Future<AppBootstrapState> loadAppBootstrap({
       hideBalanceOnUnlockEnabled: hideBalanceOnUnlockEnabled,
       swapEnabledOverrideCachedForRelease: swapEnabledOverrideCachedForRelease,
       biometricUnlockEnabled:
-          !iosRecovery.hasRetainedWallet && biometricUnlockEnabled,
-      iosKeychainRecovery: iosRecovery,
+          !iosKeychainRecoveryPending && biometricUnlockEnabled,
+      iosKeychainRecoveryPending: iosKeychainRecoveryPending,
       syncKeepAwakeEnabled: syncKeepAwakeEnabled,
       syncKeepAwakePromptSeen: syncKeepAwakePromptSeen,
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,

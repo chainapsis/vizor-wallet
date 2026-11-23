@@ -314,6 +314,11 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   bool _inForeground = true;
   AppLifecycleListener? _automaticLifecycle;
 
+  // Reinstall recovery needs public birthday metadata before it restores an
+  // account. The retained passcode still protects the wallet secrets.
+  static bool _walletBlocksEndpointSelection(AppSecurityState security) =>
+      security.requiresUnlock && !security.iosKeychainRecoveryPending;
+
   @override
   RpcEndpointFailoverState build() {
     _configGeneration += 1;
@@ -356,7 +361,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         invalidateAutomaticSelection();
       }
     });
-    ref.listen(appSecurityProvider.select((s) => s.requiresUnlock), (
+    ref.listen(appSecurityProvider.select(_walletBlocksEndpointSelection), (
       _,
       locked,
     ) {
@@ -690,7 +695,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         _needsWarmTipRead ||
         !isAutomaticRpcEndpointConfig(state.primary) ||
         _selectionPauseCount > 0 ||
-        ref.read(appSecurityProvider).requiresUnlock ||
+        ref.read(appSecurityProvider.select(_walletBlocksEndpointSelection)) ||
         !canRunAppProcessWork(
           isInForeground: _inForeground,
           shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -932,7 +937,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   void _requireAutomaticEligibility() {
     if (!ref.mounted ||
         _selectionPauseCount > 0 ||
-        ref.read(appSecurityProvider).requiresUnlock ||
+        ref.read(appSecurityProvider.select(_walletBlocksEndpointSelection)) ||
         !canRunAppProcessWork(
           isInForeground: _inForeground,
           shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -1072,7 +1077,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     if (ref.mounted &&
         _selectionPauseCount == 0 &&
         isAutomaticRpcEndpointConfig(state.primary) &&
-        !ref.read(appSecurityProvider).requiresUnlock &&
+        !ref.read(appSecurityProvider.select(_walletBlocksEndpointSelection)) &&
         canRunAppProcessWork(
           isInForeground: _inForeground,
           shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -1132,7 +1137,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     }
     _trackAutomaticLifecycle();
     if (_selectionPauseCount > 0 ||
-        ref.read(appSecurityProvider).requiresUnlock ||
+        ref.read(appSecurityProvider.select(_walletBlocksEndpointSelection)) ||
         !canRunAppProcessWork(
           isInForeground: _inForeground,
           shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -1816,7 +1821,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         state.lastObservedHeight == null ||
         !state.automaticProvisional ||
         _selectionPauseCount > 0 ||
-        ref.read(appSecurityProvider).requiresUnlock ||
+        ref.read(appSecurityProvider.select(_walletBlocksEndpointSelection)) ||
         !canRunAppProcessWork(
           isInForeground: _inForeground,
           shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -2166,7 +2171,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       return isAutomaticRpcEndpointConfig(context.primary) &&
           state.automaticReady &&
           _selectionPauseCount == 0 &&
-          !ref.read(appSecurityProvider).requiresUnlock &&
+          !ref.read(
+            appSecurityProvider.select(_walletBlocksEndpointSelection),
+          ) &&
           canRunAppProcessWork(
             isInForeground: _inForeground,
             shutdownSignal: ref.read(appShutdownSignalProvider),
@@ -2183,7 +2190,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           .add(ref.read(automaticRpcEndpointSettingsProvider).failureCooldown);
       if (!ref.mounted ||
           _selectionPauseCount > 0 ||
-          ref.read(appSecurityProvider).requiresUnlock ||
+          ref.read(
+            appSecurityProvider.select(_walletBlocksEndpointSelection),
+          ) ||
           !canRunAppProcessWork(
             isInForeground: _inForeground,
             shutdownSignal: ref.read(appShutdownSignalProvider),
