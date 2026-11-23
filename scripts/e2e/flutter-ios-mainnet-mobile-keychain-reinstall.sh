@@ -19,9 +19,9 @@ xcrun simctl uninstall "$UDID" "$APP_BUNDLE_ID" >/dev/null 2>&1 || true
 xcrun simctl keychain "$UDID" reset
 
 run_mobile_mainnet_e2e "$TEST_FILE" "$UDID" \
-  --no-uninstall --dart-define=ZCASH_E2E_SEED_KEYCHAIN_WALLET=true
+  --no-uninstall --dart-define=ZCASH_E2E_SEED_KEYCHAIN_WALLET=true "$@"
 
 echo "uninstalling ${APP_BUNDLE_ID} while preserving Keychain"
 xcrun simctl uninstall "$UDID" "$APP_BUNDLE_ID"
 
-run_mobile_mainnet_e2e "$TEST_FILE" "$UDID"
+run_mobile_mainnet_e2e "$TEST_FILE" "$UDID" "$@"

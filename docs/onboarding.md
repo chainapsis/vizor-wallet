@@ -63,11 +63,11 @@ birthday screen. One creation time applies to the recovered accounts. Users
 with several accounts select the earliest date. The replacement database and
 encrypted per-account secrets are built under new IDs before the active
 wallet changes. Bootstrap finishes an interrupted publication while locked.
-Starting fresh requires explicit confirmation and the existing device-owner
-check before discarding the retained wallet and opening Welcome. With no
-recoverable accounts, the app opens Welcome directly. Any old encrypted wallet
-records and their credentials are stored separately so first setup can use
-fresh credentials. A normal app update opens the existing database as usual.
+Starting fresh from the previous-wallet screen requires confirmation and the
+existing device-owner check. On a confirmed reinstall with no recoverable
+accounts, startup clears the leftover wallet records and credentials before
+opening Welcome. Device preferences such as language and theme stay in place.
+A normal app update opens the existing database as usual.
 
 ## Progress bar
 

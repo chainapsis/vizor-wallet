@@ -53,6 +53,33 @@ Future<bool> isIosWalletDbAbsent(String dbPath) async {
       .any((entry) => entry.path == dbPath);
 }
 
+/// Check for a lost DB pointer or an interrupted database write before
+/// removing the Keychain data. A reinstall has no local wallet files.
+Future<void> requireIosWalletFilesAbsentForReset(
+  Directory directory,
+  String dbName, {
+  required bool requireReinstall,
+}) async {
+  if (!dbName.endsWith('.db') || dbName.contains(Platform.pathSeparator)) {
+    throw StateError('Invalid iOS wallet database name.');
+  }
+  final dbPath = '${directory.path}${Platform.pathSeparator}$dbName';
+  final installMarkerPath = iosWalletInstallMarker(directory).path;
+  final walletDbFile = RegExp(r'^zcash_wallet_.*\.db(-wal|-shm|-journal)?$');
+  final hasWalletFiles = await directory.list(followLinks: false).any((entry) {
+    final path = entry.path;
+    return (requireReinstall && path == installMarkerPath) ||
+        path == dbPath ||
+        path == '$dbPath-wal' ||
+        path == '$dbPath-shm' ||
+        path == '$dbPath-journal' ||
+        walletDbFile.hasMatch(path.split(Platform.pathSeparator).last);
+  });
+  if (hasWalletFiles) {
+    throw StateError('Cannot confirm the iOS wallet was removed.');
+  }
+}
+
 /// A private DB is rebuilt under a new name. An interrupted build can be
 /// discarded. A commit journal is written only once the new DB and every
 /// encrypted mnemonic are durable. Its publication can then be replayed even

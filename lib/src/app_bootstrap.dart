@@ -24,6 +24,7 @@ import 'core/storage/secure_storage_diagnostics.dart';
 import 'providers/account_models.dart';
 import 'rust/api/sync.dart' as rust_sync;
 import 'rust/api/wallet.dart' as rust_wallet;
+import 'services/biometric_unlock.dart';
 
 // Mirrors kBiometricUnlockEnabledKey in providers/biometric_unlock_provider.dart;
 // kept local to avoid a bootstrap → provider import cycle.
@@ -286,8 +287,12 @@ Future<AppBootstrapState> loadAppBootstrap({
     );
     await ensureIosSecureStoreAccessibilityMigrated();
     await storage.encodeLegacyLinuxKeyringValues();
+    final directory = await getWalletSupportDirectory();
     if (checkIosRecovery) {
-      await storage.resumeUnrecoverableIosWalletArchive();
+      final resetDbName = await storage.pendingIosWalletReset();
+      if (resetDbName != null) {
+        await _resetUnrecoverableIosWallet(storage, directory, resetDbName);
+      }
       final journal = await IosKeychainRecoveryJournal.read(storage);
       await journal?.publish(storage);
     }
@@ -343,7 +348,6 @@ Future<AppBootstrapState> loadAppBootstrap({
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
     var isPasswordConfigured = await storage.isPasswordConfigured();
     var isUnlocked = storage.hasSessionPassword;
-    final directory = await getWalletSupportDirectory();
     final installMarker = checkIosRecovery
         ? iosWalletInstallMarker(directory)
         : null;
@@ -450,14 +454,14 @@ Future<AppBootstrapState> loadAppBootstrap({
     }
 
     var iosKeychainRecoveryPending = false;
-    var archivedIosWallet = false;
+    var resetIosWallet = false;
     if (checkIosRecovery && !databaseExists) {
       if (!await isIosWalletDbAbsent(dbPath)) {
         throw StateError('The iOS wallet database could not be inspected.');
       }
+      final hasInstallMarker = await installMarker!.exists();
       final retainedSetup =
-          (hasPendingGiftMnemonic || hasPendingGiftImport) &&
-          !await installMarker!.exists();
+          (hasPendingGiftMnemonic || hasPendingGiftImport) && !hasInstallMarker;
       if (storedAccounts.isNotEmpty ||
           retainedSetup ||
           (isPasswordConfigured && !hasPendingGiftSetup)) {
@@ -467,14 +471,25 @@ Future<AppBootstrapState> loadAppBootstrap({
         iosKeychainRecoveryPending = candidates.isNotEmpty;
         if (iosKeychainRecoveryPending) {
           storage.clearSessionPassword();
+        } else if (passwordRotationRecoveryFailed) {
+          throw const PasswordRotationRecoveryFailedException();
+        } else if (hasInstallMarker && storedAccounts.isEmpty) {
+          // A normal first-wallet setup can stop after preparing its
+          // credential, before creating an account.
+          await requireIosWalletFilesAbsentForReset(
+            directory,
+            dbName,
+            requireReinstall: false,
+          );
+          await storage.clearPasswordConfiguration(
+            requireNoAccountMnemonics: true,
+          );
+          isPasswordConfigured = false;
         } else {
-          // These records cannot open a wallet. Preserve the old ciphertext
-          // and its verifier while freeing the active slots for first setup.
-          await storage.archiveUnrecoverableIosWallet();
+          await _resetUnrecoverableIosWallet(storage, directory, dbName);
           isPasswordConfigured = false;
           biometricUnlockEnabled = false;
-          passwordRotationRecoveryFailed = false;
-          archivedIosWallet = true;
+          resetIosWallet = true;
           network = kZcashDefaultNetworkName;
           rpcEndpointConfig = defaultRpcEndpointConfig(network);
         }
@@ -512,7 +527,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       }
     }
     if (!iosKeychainRecoveryPending &&
-        !archivedIosWallet &&
+        !resetIosWallet &&
         hasPendingGiftSetup &&
         accounts.isEmpty) {
       if (!databaseExists) {
@@ -647,6 +662,30 @@ Future<AppBootstrapState> loadAppBootstrap({
           'Vizor could not load its startup state.', // l10n-ignore: diagnostic; the screen words it by failureKind
     );
   }
+}
+
+Future<void> _resetUnrecoverableIosWallet(
+  AppSecureStore storage,
+  Directory directory,
+  String dbName,
+) async {
+  await requireIosWalletFilesAbsentForReset(
+    directory,
+    dbName,
+    requireReinstall: true,
+  );
+  final storedDbName = await storage.readPlain(kWalletDbNameKey);
+  if (storedDbName != null && storedDbName != dbName) {
+    throw StateError('The iOS wallet changed during reset.');
+  }
+  final hasBiometricCredential =
+      Platform.isIOS && await _readBiometricUnlockEnabled(storage);
+  await storage.resetUnrecoverableIosWallet(
+    dbName,
+    clearBiometricCredential: hasBiometricCredential
+        ? BiometricUnlock().disable
+        : null,
+  );
 }
 
 @visibleForTesting

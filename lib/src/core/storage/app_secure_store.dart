@@ -49,8 +49,7 @@ const kGiftClaimImportHandoffStorageKey = 'zcash_gift_card_import_handoff_v1';
 /// Encrypted creation journal written before a Gift wallet account exists.
 const kPendingAccountMnemonicStorageKey = 'zcash_pending_account_mnemonic_v1';
 const kRetainedIosSetupPrefix = 'zcash_ios_retained_setup_';
-const kIosArchivedWalletPrefix = 'zcash_ios_archived_wallet_v1_';
-const _iosArchivePendingKey = 'zcash_ios_archiving_wallet_v1';
+const _iosWalletResetPendingKey = 'zcash_ios_wallet_reset_pending_v1';
 
 /// Locked-readable setup marker written before preparing a Gift wallet password.
 /// Contains no recovery material or credentials.
@@ -604,94 +603,40 @@ class AppSecureStore {
     });
   }
 
-  // Both iOS stores use the same device-only Keychain service. Copy each item
-  // under an inactive name so new passcodes and password rotation cannot
-  // overwrite the originals. Leave device preferences in their active slots.
-  Future<void> archiveUnrecoverableIosWallet() =>
-      _secretMutationLock.run(() async {
-        clearSessionPassword();
-        final values = await _readIosWalletArchiveValues();
-        final prefix = '$kIosArchivedWalletPrefix${newWalletDbName()}/';
-        final keys = values.keys.where(_isIosActiveWalletKey).toList();
-        await _writeIosArchiveJournal(prefix, keys, copied: false);
-        await _finishIosWalletArchive(prefix, keys, copied: false);
-      });
+  Future<String?> pendingIosWalletReset() =>
+      readPlain(_iosWalletResetPendingKey);
 
-  Future<void> resumeUnrecoverableIosWalletArchive() =>
-      _secretMutationLock.run(() async {
-        final raw = await readPlain(_iosArchivePendingKey);
-        if (raw == null) return;
-        final record = jsonDecode(raw) as Map<String, dynamic>;
-        final prefix = record['prefix'] as String;
-        final keys = (record['keys'] as List).cast<String>();
-        clearSessionPassword();
-        await _finishIosWalletArchive(
-          prefix,
-          keys,
-          copied: record['copied'] as bool,
+  // Both iOS stores use the same device-only Keychain service. Keep the DB
+  // name in the journal until all deletes finish so bootstrap can safely retry
+  // after the account records or the original DB name have been removed.
+  Future<void> resetUnrecoverableIosWallet(
+    String dbName, {
+    Future<void> Function()? clearBiometricCredential,
+  }) => _secretMutationLock.run(() async {
+    clearSessionPassword();
+    final values = await _runStorageOperation(
+      'read iOS wallet reset items', // l10n-ignore: storage diagnostic label
+      () => _readAllValues(_storage),
+    );
+    for (final entry in values.entries) {
+      if (entry.key.startsWith(_accountMnemonicKeyPrefix) &&
+          !_isEncryptedPayload(entry.value)) {
+        throw const FormatException('Unrecognized iOS wallet mnemonic format.');
+      }
+    }
+    await writePlain(_iosWalletResetPendingKey, dbName);
+    await clearBiometricCredential?.call();
+    for (final key in values.keys.toList(growable: false)) {
+      if (key != _iosWalletResetPendingKey &&
+          !_iosRetainedDevicePreferences.contains(key)) {
+        await _runStorageOperation(
+          'clear iOS wallet item', // l10n-ignore: storage diagnostic label
+          () => _storage.delete(key: key),
         );
-      });
-
-  Future<void> _writeIosArchiveJournal(
-    String prefix,
-    List<String> keys, {
-    required bool copied,
-  }) => writePlain(
-    _iosArchivePendingKey,
-    jsonEncode({'prefix': prefix, 'keys': keys, 'copied': copied}),
-  );
-
-  Future<Map<String, String>>
-  _readIosWalletArchiveValues() => _runStorageOperation(
-    'read iOS wallet archive items', // l10n-ignore: storage diagnostic label
-    () => _readAllValues(_storage),
-  );
-
-  Future<void> _finishIosWalletArchive(
-    String prefix,
-    List<String> keys, {
-    required bool copied,
-  }) async {
-    if (!RegExp(
-          r'^zcash_ios_archived_wallet_v1_zcash_wallet_[a-f0-9]{24}\.db/$',
-        ).hasMatch(prefix) ||
-        !keys.every(_isIosActiveWalletKey)) {
-      throw StateError('Invalid Keychain archive journal.');
-    }
-    if (!copied) {
-      final originals = await _readIosWalletArchiveValues();
-      for (final key in keys) {
-        final value = originals[key];
-        if (value == null) {
-          throw StateError('An original Keychain item is missing.');
-        }
-        await writePlain('$prefix$key', value);
-      }
-      // Retain all originals until the complete copy phase is durable.
-      await _writeIosArchiveJournal(prefix, keys, copied: true);
-    }
-    final values = await _readIosWalletArchiveValues();
-    for (final key in keys) {
-      final archived = values['$prefix$key'];
-      final active = values[key];
-      if (archived == null || (active != null && active != archived)) {
-        throw StateError('The Keychain archive is incomplete.');
       }
     }
-    for (final key in keys) {
-      await _runStorageOperation(
-        'clear archived iOS wallet item', // l10n-ignore: storage diagnostic label
-        () => _storage.delete(key: key),
-      );
-    }
-    await delete(_iosArchivePendingKey);
-  }
-
-  static bool _isIosActiveWalletKey(String key) =>
-      key.isNotEmpty &&
-      key != _iosArchivePendingKey &&
-      !key.startsWith(kIosArchivedWalletPrefix) &&
-      !_iosRetainedDevicePreferences.contains(key);
+    await delete(_iosWalletResetPendingKey);
+  });
 
   static const _iosRetainedDevicePreferences = {
     kThemeModeKey,
@@ -983,9 +928,22 @@ class AppSecureStore {
     clearSessionPassword();
   }
 
-  Future<void> clearPasswordConfiguration() {
+  Future<void> clearPasswordConfiguration({
+    bool requireNoAccountMnemonics = false,
+  }) {
     clearSessionPassword();
     return _secretMutationLock.run(() async {
+      if (requireNoAccountMnemonics) {
+        final values = await _runStorageOperation(
+          'verify unfinished wallet credentials', // l10n-ignore: storage diagnostic label
+          () => _readAllValues(_mnemonicStorage),
+        );
+        if (values.keys.any(
+          (key) => key.startsWith(_accountMnemonicKeyPrefix),
+        )) {
+          throw StateError('An account mnemonic is still present.');
+        }
+      }
       // Remove abandoned recovery material before its decryption credential.
       // A failed delete must not leave an old journal beside a new password.
       await _runStorageOperation(

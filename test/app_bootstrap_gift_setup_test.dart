@@ -20,6 +20,7 @@ const _verifierKey = 'zcash_password_verifier';
 const _verifierSaltKey = 'zcash_password_verifier_salt';
 const _journal = 'encrypted-gift-setup-journal';
 const _dbName = 'gift-bootstrap-test.db';
+const _iosWalletResetPendingKey = 'zcash_ios_wallet_reset_pending_v1';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +179,8 @@ void main() {
           'local',
         ]);
         expect(candidates.single.zip32AccountIndex, 0);
+        await expectPreserved();
+        expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
       },
     );
 
@@ -202,6 +205,7 @@ void main() {
       expect(saved.single['zip32AccountIndex'], 7);
 
       await database.delete();
+      await iosWalletInstallMarker(support).delete();
       final reinstalled = await iosBootstrap();
       expect(reinstalled.initialLocation, kIosPreviousWalletPath);
       expect(reinstalled.iosKeychainRecoveryPending, isTrue);
@@ -281,118 +285,205 @@ void main() {
       },
     );
 
-    Future<Map<String, String>> archivedItems() async {
-      final values = await backend.readAll();
-      return {
-        for (final entry in values.entries)
-          if (entry.key.startsWith(kIosArchivedWalletPrefix))
-            entry.key.split('/').last: entry.value,
-      };
-    }
+    test(
+      'an interrupted ordinary setup clears only the unfinished credential',
+      () async {
+        await iosWalletInstallMarker(support).create();
+        await storage.delete(kPendingAccountMnemonicStorageKey);
+        await storage.delete(kGiftWalletSetupStartedStorageKey);
+
+        await expectCleared(await iosBootstrap());
+        expect(await storage.readPlain(kWalletDbNameKey), _dbName);
+        expect(await storage.pendingIosWalletReset(), isNull);
+      },
+    );
 
     test(
-      'an unknown linked index keeps its secret and old credential in the archive',
+      'an unlisted mnemonic keeps its credentials on the same install',
+      () async {
+        await saveRetained([linked]);
+        await iosWalletInstallMarker(support).create();
+        await storage.delete(kWalletAccountsKey);
+        await storage.delete(kPendingAccountMnemonicStorageKey);
+        await storage.delete(kGiftWalletSetupStartedStorageKey);
+
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        expect(await storage.readPlain(_verifierKey), 'password-verifier');
+        expect(await storage.readPlain(_verifierSaltKey), 'password-salt');
+        expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+        expect(await storage.pendingIosWalletReset(), isNull);
+      },
+    );
+
+    test(
+      'a legacy linked wallet is cleared before ordinary onboarding',
       () async {
         await saveRetained([linked]);
         final oldNetwork = kZcashDefaultNetworkName == ZcashNetwork.testnet.name
             ? ZcashNetwork.mainnet.name
             : ZcashNetwork.testnet.name;
         await storage.writeString(kWalletNetworkKey, oldNetwork);
-        const oldEndpointUrl = 'https://previous.example:443';
-        await storage.writeString(kRpcEndpointUrlKey, oldEndpointUrl);
+        await storage.writeString(
+          kRpcEndpointUrlKey,
+          'https://previous.example:443',
+        );
         await storage.writeString(
           kRpcEndpointPresetKey,
           kCustomRpcEndpointPresetId,
         );
-        const saltKey = 'zcash_secure_store_salt';
-        await storage.writePlain(saltKey, 'original encryption salt');
-        const secretKey = 'zcash_account_mnemonic_linked';
-        final secret = await storage.readPlain(secretKey);
+        await storage.writePlain(
+          'zcash_secure_store_salt',
+          'original encryption salt',
+        );
+        await storage.writePlain(kAppLanguageKey, 'ko');
 
         final result = await iosBootstrap();
 
-        expect(result.initialLocation, '/welcome');
-        expect(result.initialAccountState.accounts, isEmpty);
-        expect(result.isPasswordConfigured, isFalse);
+        await expectCleared(result);
         expect(result.iosKeychainRecoveryPending, isFalse);
         expect(result.network, kZcashDefaultNetworkName);
         expect(
           result.rpcEndpointConfig.lightwalletdUrl,
           defaultRpcEndpointConfig(result.network).lightwalletdUrl,
         );
-        expect(await storage.readPlain(_verifierKey), isNull);
-        expect(await storage.readPlain(saltKey), isNull);
-        expect(await storage.readPlain(secretKey), isNull);
-        expect(await storage.readPlain(kWalletAccountsKey), isNull);
-        expect(await storage.readPlain(kThemeModeKey), 'dark');
-        final archive = await archivedItems();
-        expect(archive[secretKey], secret);
-        expect(archive[saltKey], 'original encryption salt');
-        expect(archive[_verifierKey], 'password-verifier');
-        expect(archive[_verifierSaltKey], 'password-salt');
-        expect(archive[kPendingAccountMnemonicStorageKey], _journal);
-        expect(archive[kRpcEndpointUrlKey], oldEndpointUrl);
-        expect(archive[kRpcEndpointPresetKey], kCustomRpcEndpointPresetId);
+        expect(await backend.readAll(), {
+          kThemeModeKey: 'dark',
+          kAppLanguageKey: 'ko',
+        });
+        expect(await iosWalletInstallMarker(support).exists(), isTrue);
+        expect(rust.listCalls, 0);
 
         final reopened = await iosBootstrap();
-        expect(reopened.initialLocation, '/welcome');
+        await expectCleared(reopened);
         expect(reopened.network, result.network);
-        expect(result.rpcEndpointConfig.networkName, result.network);
         expect(
           reopened.rpcEndpointConfig.lightwalletdUrl,
           result.rpcEndpointConfig.lightwalletdUrl,
         );
-        expect(reopened.isPasswordConfigured, isFalse);
-        expect(await archivedItems(), archive);
         expect(await storage.readPlain(kWalletDbNameKey), isNot(_dbName));
       },
     );
 
     test(
-      'an interrupted copy resumes the same archive and keeps the originals until copied',
+      'does not delete keys when the reset journal cannot be saved',
       () async {
         await saveRetained([linked]);
-        backend.failNextWriteEndingWith = '/$_verifierSaltKey';
+        backend.failNextWriteFor = _iosWalletResetPendingKey;
+
         expect((await iosBootstrap()).hasBlockingFailure, isTrue);
         await expectPreserved();
-        final before = await backend.readAll();
-        final copiedKey = before.keys.firstWhere(
-          (key) => key.startsWith(kIosArchivedWalletPrefix),
-        );
-        final prefix = copiedKey.split('/').first;
+        expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+        expect(await storage.pendingIosWalletReset(), isNull);
+        await expectCleared(await iosBootstrap());
+      },
+    );
 
-        expect((await iosBootstrap()).initialLocation, '/welcome');
-        final after = await backend.readAll();
-        final archivePrefixes = {
-          for (final key in after.keys)
-            if (key.startsWith(kIosArchivedWalletPrefix)) key.split('/').first,
-        };
-        expect(archivePrefixes, {prefix});
-        expect(after['$prefix/$_verifierSaltKey'], 'password-salt');
-        expect(after[_verifierKey], isNull);
+    test('an interrupted reset completes before first-wallet setup', () async {
+      await saveRetained([linked]);
+      backend.failNextDeleteFor = _verifierSaltKey;
+      expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+      expect(await storage.pendingIosWalletReset(), _dbName);
+      expect(await storage.readPlain(_verifierSaltKey), 'password-salt');
+
+      await expectCleared(await iosBootstrap());
+      expect(await storage.pendingIosWalletReset(), isNull);
+      expect(await storage.readPlain(kWalletAccountsKey), isNull);
+      expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isFalse);
+      expect(rust.listCalls, 0);
+    });
+
+    test(
+      'a reset resumes after deleting all wallet items and the DB name',
+      () async {
+        await saveRetained([linked]);
+        backend.failNextDeleteFor = _iosWalletResetPendingKey;
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        expect(await backend.readAll(), {
+          kThemeModeKey: 'dark',
+          _iosWalletResetPendingKey: _dbName,
+        });
+
+        await expectCleared(await iosBootstrap());
+        expect(await storage.pendingIosWalletReset(), isNull);
+        expect(await storage.readPlain(kWalletDbNameKey), isNot(_dbName));
       },
     );
 
     test(
-      'an interrupted archive completes before first-wallet setup can start',
+      'a restored DB stops an interrupted reset before deleting more keys',
       () async {
         await saveRetained([linked]);
         backend.failNextDeleteFor = _verifierSaltKey;
         expect((await iosBootstrap()).hasBlockingFailure, isTrue);
-        final archive = await archivedItems();
-        expect(archive[_verifierSaltKey], 'password-salt');
-        expect(archive[_verifierKey], 'password-verifier');
+        await database.writeAsString('restored database');
+        final items = await backend.readAll();
 
-        final restarted = await iosBootstrap();
-        expect(restarted.initialLocation, '/welcome');
-        expect(restarted.isPasswordConfigured, isFalse);
-        expect(restarted.hasBlockingFailure, isFalse);
-        expect(await archivedItems(), archive);
-        expect(await storage.readPlain(_verifierKey), isNull);
-        expect(await storage.readPlain(_verifierSaltKey), isNull);
-        expect(rust.listCalls, 0);
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        expect(await backend.readAll(), items);
       },
     );
+
+    test(
+      'a missing DB pointer cannot authorize a reset when a wallet file exists',
+      () async {
+        await saveRetained([linked]);
+        await storage.delete(kWalletDbNameKey);
+        await File(
+          '${support.path}/zcash_wallet_000000000000000000000000.db',
+        ).create();
+
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        await expectPreserved();
+        expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+        expect(await storage.pendingIosWalletReset(), isNull);
+      },
+    );
+
+    test(
+      'wallet records with an install marker cannot authorize a reset',
+      () async {
+        await saveRetained([linked]);
+        await iosWalletInstallMarker(support).create();
+
+        expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+        await expectPreserved();
+        expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+      },
+    );
+
+    test('a Keychain read failure cannot authorize a reset', () async {
+      await saveRetained([linked.copyWith(zip32AccountIndex: 7)]);
+      backend.failNextReadFor = 'zcash_account_mnemonic_linked';
+
+      expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+      await expectPreserved();
+      expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+    });
+
+    test('an unrecognized mnemonic format cannot authorize a reset', () async {
+      await saveRetained([linked.copyWith(zip32AccountIndex: 7)]);
+      const secretKey = 'zcash_account_mnemonic_linked';
+      const unknownFormat = '{"v":2}';
+      await storage.writePlain(secretKey, unknownFormat);
+
+      expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+      await expectPreserved();
+      expect(await storage.readPlain(secretKey), unknownFormat);
+      expect(await storage.pendingIosWalletReset(), isNull);
+    });
+
+    test('an unresolved password rotation cannot authorize a reset', () async {
+      await saveRetained([linked]);
+      const rotationKey = 'zcash_rotation_in_progress';
+      const failedRotation = '{"v":1,"kind":"rollbackFailed"}';
+      await storage.writePlain(rotationKey, failedRotation);
+
+      expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+      await expectPreserved();
+      expect(await storage.readPlain(rotationKey), failedRotation);
+      expect(await storage.hasEncryptedAccountMnemonic(linked.uuid), isTrue);
+      expect(await storage.pendingIosWalletReset(), isNull);
+    });
 
     test('an unreadable existing iOS path is not a reinstall', () async {
       await saveRetained([local]);
@@ -802,7 +893,7 @@ class _BootstrapRustApi implements RustLibApi {
 class _FailingStorage extends FlutterSecureStorage {
   String? failNextDeleteFor;
   String? failNextReadFor;
-  String? failNextWriteEndingWith;
+  String? failNextWriteFor;
 
   @override
   Future<void> write({
@@ -815,10 +906,9 @@ class _FailingStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) {
-    final suffix = failNextWriteEndingWith;
-    if (suffix != null && key.endsWith(suffix)) {
-      failNextWriteEndingWith = null;
-      throw StateError('interrupted archive copy');
+    if (key == failNextWriteFor) {
+      failNextWriteFor = null;
+      throw StateError('interrupted reset journal write');
     }
     return super.write(
       key: key,
