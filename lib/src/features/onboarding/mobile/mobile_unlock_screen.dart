@@ -12,6 +12,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/navigation/payment_uri_unlock_claim.dart';
+import '../../../core/navigation/app_route_predicates.dart';
 import '../../../core/feedback/app_haptics.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -48,12 +49,17 @@ const _biometricBackdropMaxWait = Duration(milliseconds: 350);
 /// crimson-filling dots, round numpad keys, a bottom biometric retry action,
 /// and the numpad's help action opening the Forgot Passcode reset sheet.
 class MobileUnlockScreen extends ConsumerStatefulWidget {
-  const MobileUnlockScreen({this.autoPromptBiometric = true, super.key});
+  const MobileUnlockScreen({
+    this.autoPromptBiometric = true,
+    this.finishingIosRecovery = false,
+    super.key,
+  });
 
   /// Production unlock auto-prompts biometric escrow once on entry. Widgetbook
   /// disables this so Face ID / biometric states can be inspected without
   /// invoking platform APIs or immediately submitting the preview passcode.
   final bool autoPromptBiometric;
+  final bool finishingIosRecovery;
 
   @override
   ConsumerState<MobileUnlockScreen> createState() => _MobileUnlockScreenState();
@@ -134,6 +140,7 @@ class _MobileUnlockScreenState extends ConsumerState<MobileUnlockScreen> {
     if (_submitting) return;
     final biometric = await ref.read(biometricUnlockProvider.future);
     if (!mounted) return;
+    if (widget.finishingIosRecovery) return;
     if (!biometric.usable) {
       setState(() => _biometricFallback = true);
       return;
@@ -246,6 +253,11 @@ class _MobileUnlockScreenState extends ConsumerState<MobileUnlockScreen> {
         // cancelled one.
         unawaited(startSyncAfterUnlock(syncNotifier));
         if (!mounted) return;
+        if (ref.read(appSecurityProvider).iosRecoveryBiometricsPending) {
+          unawaited(AppHaptics.accessGranted());
+          context.go(kMobileBiometricsPath);
+          return;
+        }
         if (enableBiometric) await _enableBiometricForNextUnlock();
         if (!mounted) return;
         // A native enrollment prompt can outlive the unlocked session (for
@@ -423,6 +435,9 @@ class _MobileUnlockScreenState extends ConsumerState<MobileUnlockScreen> {
   }
 
   Widget _buildBiometricFooter(BiometricUnlockState biometric) {
+    if (widget.finishingIosRecovery) {
+      return const SizedBox.shrink();
+    }
     if (biometric.availability.usable && !biometric.enabled) {
       return PasscodeBiometricOptIn(
         key: const ValueKey('mobile_unlock_biometric_opt_in'),
@@ -463,7 +478,8 @@ class _MobileUnlockScreenState extends ConsumerState<MobileUnlockScreen> {
         biometric.usable || (biometricAsync.isLoading && enabledHint);
     final showBiometricSignIn =
         _biometricUnlocking ||
-        (widget.autoPromptBiometric &&
+        (!widget.finishingIosRecovery &&
+            widget.autoPromptBiometric &&
             !_biometricFallback &&
             !_submitting &&
             _entry.isEmpty &&

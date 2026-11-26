@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../../core/navigation/app_route_predicates.dart';
 import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
@@ -27,6 +28,7 @@ class MobileKeychainRecoveryScreen extends ConsumerStatefulWidget {
 class _MobileKeychainRecoveryScreenState
     extends ConsumerState<MobileKeychainRecoveryScreen> {
   String? _verifiedPasscode;
+  int? _birthdayHeight;
   int _attempt = 0;
   bool _restoring = false;
   late final AppLifecycleListener _lifecycle;
@@ -48,6 +50,7 @@ class _MobileKeychainRecoveryScreenState
     setState(() {
       _attempt++;
       _verifiedPasscode = null;
+      _birthdayHeight = null;
     });
     if (_restoring) ref.read(appSecurityProvider.notifier).lock();
   }
@@ -62,9 +65,10 @@ class _MobileKeychainRecoveryScreenState
     return true;
   }
 
-  Future<void> _restore(int height) async {
+  Future<void> _restore(String newPasscode) async {
     final passcode = _verifiedPasscode;
-    if (passcode == null || _restoring) return;
+    final height = _birthdayHeight;
+    if (passcode == null || height == null || _restoring) return;
     final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
     if (lease == null) return;
 
@@ -81,6 +85,7 @@ class _MobileKeychainRecoveryScreenState
               .read(accountProvider.notifier)
               .recoverIosKeychainWallet(
                 passcode: passcode,
+                newPasscode: newPasscode,
                 birthdayHeight: height,
                 isCurrentRequest: () => mounted && _attempt == attempt,
                 onDatabaseChanged: sync.clearCachedWalletDbPath,
@@ -92,7 +97,7 @@ class _MobileKeychainRecoveryScreenState
           return;
         }
         final unlocked = ref.read(appSecurityProvider).isUnlocked;
-        router.go(unlocked ? '/home' : '/unlock');
+        router.go(unlocked ? kMobileBiometricsPath : '/unlock');
       });
     } finally {
       lease.release();
@@ -103,13 +108,24 @@ class _MobileKeychainRecoveryScreenState
   @override
   Widget build(BuildContext context) {
     final progress = MobileOnboardingProgressScope.of(context);
+    if (_birthdayHeight != null || _restoring) {
+      return MobilePasscodeScreen.confirmNew(
+        key: const ValueKey('ios-recovery-new-passcode'),
+        onConfirmed: _restore,
+        onBack: () => setState(() => _birthdayHeight = null),
+        position: progress.at(
+          OnboardingFlow.keychainRecovery,
+          OnboardingStage.passcode,
+        ),
+      );
+    }
     if (_verifiedPasscode == null && !_restoring) {
       return MobilePasscodeScreen.verifyExisting(
         key: ValueKey(_attempt),
         verifyExisting: _verifyPasscode,
         position: progress.at(
           OnboardingFlow.keychainRecovery,
-          OnboardingStage.passcode,
+          OnboardingStage.verifyExistingPasscode,
         ),
       );
     }
@@ -120,7 +136,9 @@ class _MobileKeychainRecoveryScreenState
         if (!didPop && !_restoring) _expireVerification();
       },
       child: MobileImportBirthdayScreen.confirmHeight(
-        onHeightConfirmed: _restore,
+        onHeightConfirmed: (height) async {
+          setState(() => _birthdayHeight = height);
+        },
         onBack: _expireVerification,
         subtitle: context.l10n.onboardingKeychainBirthdaySubtitle,
         position: progress.at(

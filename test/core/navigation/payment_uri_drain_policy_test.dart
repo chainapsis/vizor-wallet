@@ -14,6 +14,7 @@ PaymentUriDrainDecision decide({
   bool hasWallet = true,
   bool isUnlocked = true,
   String matchedLocation = '/home',
+  bool iosRecoveryBiometricsPending = false,
   bool hasBusySurface = false,
   bool hasActiveSendProposal = false,
   bool sendIsInFlight = false,
@@ -27,6 +28,7 @@ PaymentUriDrainDecision decide({
   hasWallet: hasWallet,
   isUnlocked: isUnlocked,
   matchedLocation: matchedLocation,
+  iosRecoveryBiometricsPending: iosRecoveryBiometricsPending,
   hasBusySurface: hasBusySurface,
   hasActiveSendProposal: hasActiveSendProposal,
   sendIsInFlight: sendIsInFlight,
@@ -34,6 +36,21 @@ PaymentUriDrainDecision decide({
 );
 
 void main() {
+  test('keeps a parked request until iOS recovery biometrics are complete', () {
+    expect(
+      decide(
+        matchedLocation: '/onboarding/biometrics',
+        iosRecoveryBiometricsPending: true,
+      ).action,
+      PaymentUriDrainAction.wait,
+    );
+    expect(
+      decide(matchedLocation: '/onboarding/biometrics').action,
+      PaymentUriDrainAction.dropWithMessage,
+    );
+    expect(decide().action, PaymentUriDrainAction.deliver);
+  });
+
   group('nothing to deliver', () {
     test('waits when no prefill is parked', () {
       expect(

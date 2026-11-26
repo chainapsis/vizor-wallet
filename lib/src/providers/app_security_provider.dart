@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app_bootstrap.dart';
 import '../core/security/password_policy.dart';
 import '../core/storage/app_secure_store.dart';
+import '../core/storage/ios_keychain_wallet_recovery.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/migration/models/ironwood_migration_phases.dart';
@@ -82,19 +83,27 @@ class AppSecurityState {
     required this.isPasswordConfigured,
     required this.isUnlocked,
     this.iosKeychainRecoveryPending = false,
+    this.iosRecoveryBiometricsPending = false,
   });
 
   final bool isPasswordConfigured;
   final bool isUnlocked;
   final bool iosKeychainRecoveryPending;
+  final bool iosRecoveryBiometricsPending;
 
   bool get requiresUnlock => isPasswordConfigured && !isUnlocked;
 
-  AppSecurityState copyWith({bool? isPasswordConfigured, bool? isUnlocked}) {
+  AppSecurityState copyWith({
+    bool? isPasswordConfigured,
+    bool? isUnlocked,
+    bool? iosRecoveryBiometricsPending,
+  }) {
     return AppSecurityState(
       isPasswordConfigured: isPasswordConfigured ?? this.isPasswordConfigured,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       iosKeychainRecoveryPending: iosKeychainRecoveryPending,
+      iosRecoveryBiometricsPending:
+          iosRecoveryBiometricsPending ?? this.iosRecoveryBiometricsPending,
     );
   }
 }
@@ -144,6 +153,7 @@ class AppSecurityNotifier extends Notifier<AppSecurityState> {
       isPasswordConfigured: bootstrap.isPasswordConfigured,
       isUnlocked: bootstrap.isUnlocked,
       iosKeychainRecoveryPending: bootstrap.iosKeychainRecoveryPending,
+      iosRecoveryBiometricsPending: bootstrap.iosRecoveryBiometricsPending,
     );
   }
 
@@ -297,12 +307,23 @@ class AppSecurityNotifier extends Notifier<AppSecurityState> {
     }
   }
 
-  bool finishIosKeychainRecovery(int sessionGeneration) {
+  bool finishIosKeychainRecovery(int? sessionGeneration) {
     final unlocked =
+        sessionGeneration != null &&
         _store.isAuthenticationGenerationCurrent(sessionGeneration) &&
         _store.hasSessionPassword;
-    state = AppSecurityState(isPasswordConfigured: true, isUnlocked: unlocked);
+    state = AppSecurityState(
+      isPasswordConfigured: true,
+      isUnlocked: unlocked,
+      iosRecoveryBiometricsPending: true,
+    );
     return unlocked;
+  }
+
+  Future<void> finishIosRecoveryBiometrics() async {
+    if (!state.iosRecoveryBiometricsPending) return;
+    await _store.delete(kIosRecoveryBiometricsDbNameKey);
+    state = state.copyWith(iosRecoveryBiometricsPending: false);
   }
 
   Future<bool> confirmPassword(String password) async {

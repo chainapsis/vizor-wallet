@@ -23,6 +23,7 @@ import '../core/layout/app_form_factor.dart';
 import '../core/security/software_wallet_secret.dart';
 import '../core/storage/app_secure_store.dart';
 import '../core/storage/ios_keychain_wallet_recovery.dart';
+import '../core/security/password_policy.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
@@ -2805,11 +2806,17 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   /// importer. The staging DB is never visible to sync or normal bootstrap.
   Future<bool> recoverIosKeychainWallet({
     required String passcode,
+    required String newPasscode,
     required int birthdayHeight,
     required bool Function() isCurrentRequest,
     required void Function() onDatabaseChanged,
   }) => ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
     _requireRetainedIosWallet();
+    if (passcode == newPasscode) {
+      throw PasswordPolicyViolation(PasswordPolicyIssue.mustDiffer);
+    }
+    final passwordIssue = requiredWalletPasswordPolicyIssue(newPasscode);
+    if (passwordIssue != null) throw PasswordPolicyViolation(passwordIssue);
     if (!isCurrentRequest()) throw const SecureStorageSessionChangedException();
     if (!await _storage.verifyPassword(passcode)) return false;
     final generation = _storage.authenticationGeneration;
@@ -2821,6 +2828,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       }
     }
 
+    var committing = false;
     try {
       requireCurrentSession();
       final network = await _getNetwork();
@@ -2831,102 +2839,112 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       }
       final directory = await getWalletSupportDirectory();
       var journal = await IosKeychainRecoveryJournal.read(_storage);
-      if (journal?.accounts == null) {
-        if (!await isIosWalletDbAbsent(await _getDbPath())) {
-          throw StateError('The original wallet database still exists.');
-        }
-        final json = await _storage.readPlain(kWalletAccountsKey);
-        final retained = (jsonDecode(json!) as List)
-            .map((entry) => AccountInfo.fromJson(entry as Map<String, dynamic>))
-            .toList();
-        final previousActive = await _storage.readPlain(
-          kWalletActiveAccountKey,
-        );
-        final candidates = await iosKeychainRecoveryAccounts(
-          _storage,
-          retained,
-        );
-        if (candidates.isEmpty) {
-          throw StateError('No recoverable iOS software accounts.');
-        }
-        final secrets = await readIosKeychainRecoverySecrets(
-          _storage,
-          candidates,
-        );
-        requireCurrentSession();
-
-        if (journal == null) {
-          journal = IosKeychainRecoveryJournal.staging(_storage);
-          await journal.write(_storage);
-        } else {
-          await _discardStagedIosRecovery(journal.dbPath(directory), network);
-        }
-        final stagePath = journal.dbPath(directory);
-        final anchor = secrets.indexWhere(
-          (entry) =>
-              entry.candidate.account.isSeedAnchor &&
-              entry.candidate.zip32AccountIndex == 0,
-        );
-        if (anchor > 0) secrets.insert(0, secrets.removeAt(anchor));
-
-        final recovered = <String, AccountInfo>{};
-        for (final entry in secrets) {
-          requireCurrentSession();
-          final source = entry.candidate.account;
-          final account = await rust_wallet.importSoftwareAccountAtIndex(
-            mnemonic: entry.secret.mnemonic,
-            bip39Passphrase: entry.secret.bip39Passphrase,
-            birthdayHeight: BigInt.from(birthdayHeight),
-            network: network,
-            dbPath: stagePath,
-            name: source.name,
-            zip32AccountIndex: entry.candidate.zip32AccountIndex,
-            isFirstWalletAccount: recovered.isEmpty,
-          );
-          requireCurrentSession();
-          await _storage.writeAccountMnemonic(
-            account.accountUuid,
-            entry.secret.mnemonic,
-            bip39Passphrase: entry.secret.bip39Passphrase,
-          );
-          recovered[source.uuid] = source.copyWith(
-            uuid: account.accountUuid,
-            birthdayHeight: birthdayHeight,
-            zip32AccountIndex: account.zip32AccountIndex,
-            isSeedAnchor: account.isSeedAnchor,
-          );
-        }
-        final accounts = [
-          for (final candidate in candidates)
-            recovered[candidate.account.uuid]!,
-        ];
-        final active = recovered[previousActive]?.uuid ?? accounts.first.uuid;
-        await ref.read(biometricUnlockProvider.notifier).disable();
-        requireCurrentSession();
-        journal = journal.ready(
-          accounts,
-          active,
-          sourceUuids: recovered.keys.toList(),
-        );
-        await journal.write(_storage);
+      if (journal?.accounts != null) {
+        committing = true;
+        throw StateError('An iOS wallet recovery is already committed.');
       }
-
-      final finished = journal!;
-      final activeUuid = finished.activeUuid!;
-      final activeAddress = await rust_wallet.getUnifiedAddress(
-        dbPath: finished.dbPath(directory),
-        network: network,
-        accountUuid: activeUuid,
+      if (!await isIosWalletDbAbsent(await _getDbPath())) {
+        throw StateError('The original wallet database still exists.');
+      }
+      final json = await _storage.readPlain(kWalletAccountsKey);
+      final retained = (jsonDecode(json!) as List)
+          .map((entry) => AccountInfo.fromJson(entry as Map<String, dynamic>))
+          .toList();
+      final previousActive = await _storage.readPlain(kWalletActiveAccountKey);
+      final candidates = await iosKeychainRecoveryAccounts(_storage, retained);
+      if (candidates.isEmpty) {
+        throw StateError('No recoverable iOS software accounts.');
+      }
+      final secrets = await readIosKeychainRecoverySecrets(
+        _storage,
+        candidates,
       );
-      final security = ref.read(appSecurityProvider.notifier);
+      requireCurrentSession();
+
+      if (journal == null) {
+        journal = IosKeychainRecoveryJournal.staging(_storage);
+        await journal.write(_storage);
+      } else {
+        await _discardStagedIosRecovery(journal.dbPath(directory), network);
+      }
+      final stagePath = journal.dbPath(directory);
+      final anchor = secrets.indexWhere(
+        (entry) =>
+            entry.candidate.account.isSeedAnchor &&
+            entry.candidate.zip32AccountIndex == 0,
+      );
+      if (anchor > 0) secrets.insert(0, secrets.removeAt(anchor));
+
+      final recovered = <String, AccountInfo>{};
+      for (final entry in secrets) {
+        requireCurrentSession();
+        final source = entry.candidate.account;
+        final account = await rust_wallet.importSoftwareAccountAtIndex(
+          mnemonic: entry.secret.mnemonic,
+          bip39Passphrase: entry.secret.bip39Passphrase,
+          birthdayHeight: BigInt.from(birthdayHeight),
+          network: network,
+          dbPath: stagePath,
+          name: source.name,
+          zip32AccountIndex: entry.candidate.zip32AccountIndex,
+          isFirstWalletAccount: recovered.isEmpty,
+        );
+        requireCurrentSession();
+        await _storage.writeAccountMnemonic(
+          account.accountUuid,
+          entry.secret.mnemonic,
+          bip39Passphrase: entry.secret.bip39Passphrase,
+        );
+        recovered[source.uuid] = source.copyWith(
+          uuid: account.accountUuid,
+          birthdayHeight: birthdayHeight,
+          zip32AccountIndex: account.zip32AccountIndex,
+          isSeedAnchor: account.isSeedAnchor,
+        );
+      }
+      final accounts = [
+        for (final candidate in candidates) recovered[candidate.account.uuid]!,
+      ];
+      final active = recovered[previousActive]?.uuid ?? accounts.first.uuid;
+      final activeAddress = await rust_wallet.getUnifiedAddress(
+        dbPath: stagePath,
+        network: network,
+        accountUuid: active,
+      );
       await applyHideBalanceOnUnlock(ref);
       requireCurrentSession();
+      await ref.read(biometricUnlockProvider.notifier).disable();
+      final rotation = await _storage.prepareIosRecoveryPasswordRotation(
+        newPassword: newPasscode,
+        generation: generation,
+        recoveredAccountUuids: accounts.map((account) => account.uuid),
+      );
+      requireCurrentSession();
+      final finished = journal.ready(
+        accounts,
+        active,
+        sourceUuids: recovered.keys.toList(),
+        passwordRotation: rotation,
+      );
+      committing = true;
+      final security = ref.read(appSecurityProvider.notifier);
       // From here the durable journal owns completion, even if the screen is
       // backgrounded while Keychain writes finish. A stale session stays locked.
+      await finished.write(_storage);
       await finished.publish(_storage);
       onDatabaseChanged();
-      final accounts = finished.accounts!;
-      final unlocked = security.finishIosKeychainRecovery(generation);
+      final ownsSession = _storage.isAuthenticationGenerationCurrent(
+        generation,
+      );
+      final keepSession = ownsSession && isCurrentRequest();
+      if (keepSession) {
+        _storage.setSessionPassword(newPasscode);
+      } else if (ownsSession) {
+        _storage.clearSessionPassword();
+      }
+      final unlocked = security.finishIosKeychainRecovery(
+        keepSession ? generation + 1 : null,
+      );
       _registerInitialAccounts(
         accounts.map((account) => account.uuid),
         AccountInitializationKind.restored,
@@ -2934,14 +2952,20 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       state = AsyncData(
         AccountState(
           accounts: accounts,
-          activeAccountUuid: activeUuid,
+          activeAccountUuid: active,
           activeAddress: unlocked ? activeAddress : null,
         ),
       );
       return true;
-    } catch (_) {
+    } catch (error, stack) {
       if (_storage.isAuthenticationGenerationCurrent(generation)) {
         _storage.clearSessionPassword();
+      }
+      if (committing) {
+        Error.throwWithStackTrace(
+          WalletAccountSetupInterruptedException(null, error),
+          stack,
+        );
       }
       rethrow;
     }

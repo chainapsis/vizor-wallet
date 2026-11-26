@@ -36,8 +36,9 @@ void main() {
       OnboardingStage.passcode,
     ],
     OnboardingFlow.keychainRecovery: [
-      OnboardingStage.passcode,
+      OnboardingStage.verifyExistingPasscode,
       OnboardingStage.birthday,
+      OnboardingStage.passcode,
     ],
     OnboardingFlow.walletLink: [
       OnboardingStage.linkIntro,

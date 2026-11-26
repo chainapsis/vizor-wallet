@@ -13,9 +13,11 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/services/biometric_unlock.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -37,7 +39,7 @@ class _FakeBiometricUnlock extends BiometricUnlock {
   Future<void> disable() async => escrow = null;
 }
 
-Widget _app(_FakeBiometricUnlock biometric) {
+Widget _app(_FakeBiometricUnlock biometric, {bool finishingRecovery = false}) {
   final router = GoRouter(
     initialLocation: '/onboarding/biometrics',
     routes: [
@@ -49,6 +51,8 @@ Widget _app(_FakeBiometricUnlock biometric) {
     overrides: [
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       biometricUnlockServiceProvider.overrideWithValue(biometric),
+      if (finishingRecovery)
+        appSecurityProvider.overrideWith(_RecoveredWalletSecurity.new),
     ],
     child: MaterialApp.router(
       localizationsDelegates: appLocalizationsDelegates,
@@ -58,6 +62,15 @@ Widget _app(_FakeBiometricUnlock biometric) {
         child: AppToastHost(child: child!),
       ),
     ),
+  );
+}
+
+class _RecoveredWalletSecurity extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() => const AppSecurityState(
+    isPasswordConfigured: true,
+    isUnlocked: true,
+    iosRecoveryBiometricsPending: true,
   );
 }
 
@@ -167,6 +180,30 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mobile_biometrics_not_now')));
     await tester.pumpAndSettle();
     expect(find.text('home stub'), findsOneWidget);
+  });
+
+  testWidgets('skipping after reopening recovery clears its pending choice', (
+    tester,
+  ) async {
+    final biometric = _FakeBiometricUnlock(
+      avail: const BiometricAvailability(
+        supported: true,
+        enrolled: true,
+        kind: BiometricKind.face,
+      ),
+    )..escrow = '123456';
+    final store = AppSecureStore.instance;
+    await store.writePlain(kIosRecoveryBiometricsDbNameKey, 'recovered.db');
+    await store.writePlain(kBiometricUnlockEnabledKey, 'true');
+    await tester.pumpWidget(_app(biometric, finishingRecovery: true));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_biometrics_not_now')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('home stub'), findsOneWidget);
+    expect(biometric.escrow, isNull);
+    expect(await store.readPlain(kIosRecoveryBiometricsDbNameKey), isNull);
   });
 
   testWidgets('Touch ID uses Apple copy and artwork after the probe', (

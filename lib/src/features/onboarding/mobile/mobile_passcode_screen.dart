@@ -51,7 +51,7 @@ class MobilePasscodeScreen extends ConsumerStatefulWidget {
        recoverSetup = null,
        onBack = null;
 
-  const MobilePasscodeScreen.giftCard({
+  const MobilePasscodeScreen.confirmNew({
     required Future<void> Function(String passcode) this.onConfirmed,
     required OnboardingProgressPosition this.position,
     this.recoverSetup,

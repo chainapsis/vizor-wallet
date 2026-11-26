@@ -8,17 +8,23 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/features/home/screens/mobile/mobile_home_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_biometrics_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_unlock_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_welcome_screen.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
+import 'package:zcash_wallet/src/services/biometric_unlock.dart';
 
 import 'support/mobile_regtest_flow.dart';
 
 const _seedWallet = bool.fromEnvironment('ZCASH_E2E_SEED_KEYCHAIN_WALLET');
 const _legacyWalletLink = bool.fromEnvironment('ZCASH_E2E_LEGACY_WALLET_LINK');
 const _passcode = '835724';
+const _newPasscode = '527483';
 const _expectedAddressKey = 'e2e_previous_wallet_address';
 const _birthdayHeight = 3000000;
 
@@ -108,7 +114,11 @@ void main() {
     expect(expectedAddress, isNotEmpty);
     expect(await storage.readPlain(kWalletAccountsKey), isNotNull);
 
-    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+    final biometric = _TestBiometricUnlock();
+    Future<Widget> buildApp() => buildBootstrappedZcashWalletApp(
+      overrides: [biometricUnlockServiceProvider.overrideWithValue(biometric)],
+    );
+    await tester.pumpWidget(await buildApp());
     await tapWidget(tester, const ValueKey('mobile_previous_wallet_recover'));
     await enterPasscode(tester, _passcode);
     await pumpUntil(
@@ -130,11 +140,34 @@ void main() {
       '$_birthdayHeight',
     );
     await tapWidget(tester, const ValueKey('mobile_import_birthday_continue'));
+    await enterPasscode(tester, _newPasscode);
+    await enterPasscode(tester, _newPasscode);
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(MobileBiometricsScreen)),
+      description: 'biometrics choice after restoring the previous wallet',
+    );
+    expect(await storage.verifyPasswordOnly(_passcode), isFalse);
+    expect(await storage.verifyPasswordOnly(_newPasscode), isTrue);
+
+    // Rebuild the app from durable state before choosing biometrics.
+    await tester.pumpWidget(const SizedBox.shrink());
+    storage.clearSessionPassword();
+    await tester.pumpWidget(await buildApp());
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(MobileUnlockScreen)),
+      description: 'the new passcode after reopening the recovered wallet',
+    );
+    await enterPasscode(tester, _newPasscode);
+    await tapWidget(tester, const ValueKey('mobile_biometrics_enable'));
     await pumpUntil(
       tester,
       () => tester.any(find.byType(MobileHomeScreen)),
       description: 'Home after restoring the previous wallet',
     );
+    expect(biometric.escrow, _newPasscode);
+    expect(await storage.readPlain(kIosRecoveryBiometricsDbNameKey), isNull);
 
     final saved =
         (jsonDecode((await storage.readPlain(kWalletAccountsKey))!) as List)
@@ -151,4 +184,22 @@ void main() {
       expectedAddress,
     );
   }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+class _TestBiometricUnlock extends BiometricUnlock {
+  String? escrow;
+
+  @override
+  Future<BiometricAvailability> availability() async =>
+      const BiometricAvailability(
+        supported: true,
+        enrolled: true,
+        kind: BiometricKind.face,
+      );
+
+  @override
+  Future<void> enable(String passcode) async => escrow = passcode;
+
+  @override
+  Future<void> disable() async => escrow = null;
 }

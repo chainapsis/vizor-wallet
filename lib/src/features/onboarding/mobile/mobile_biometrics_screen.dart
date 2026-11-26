@@ -52,7 +52,34 @@ class _MobileBiometricsScreenState
     final state = await ref.read(biometricUnlockProvider.future);
     if (!mounted || _skipped || state.availability.supported) return;
     _skipped = true;
+    await _skip();
+  }
+
+  Future<void> _finish() async {
+    await ref.read(appSecurityProvider.notifier).finishIosRecoveryBiometrics();
+    if (!mounted) return;
     context.go(giftClaimSetupCompletionLocation(ref, otherwise: '/home'));
+  }
+
+  Future<void> _skip() async {
+    if (_enabling) return;
+    setState(() => _enabling = true);
+    try {
+      if (ref.read(appSecurityProvider).iosRecoveryBiometricsPending) {
+        final biometric = await ref.read(biometricUnlockProvider.future);
+        if (!mounted) return;
+        if (biometric.enabled) {
+          await ref.read(biometricUnlockProvider.notifier).disable();
+        }
+      }
+      if (!mounted) return;
+      await _finish();
+    } catch (e, st) {
+      log('MobileBiometrics._skip: ERROR: $e\n$st');
+      if (!mounted) return;
+      setState(() => _enabling = false);
+      showAppToast(context, context.l10n.onboardingResumeSetupFailed);
+    }
   }
 
   Future<void> _enable() async {
@@ -74,7 +101,7 @@ class _MobileBiometricsScreenState
           .requireSessionPasswordForNativeSecretUse();
       await ref.read(biometricUnlockProvider.notifier).enable(passcode);
       if (!mounted) return;
-      context.go(giftClaimSetupCompletionLocation(ref, otherwise: '/home'));
+      await _finish();
     } catch (e, st) {
       log('MobileBiometrics._enable: ERROR: $e\n$st');
       if (!mounted) return;
@@ -119,11 +146,7 @@ class _MobileBiometricsScreenState
             key: const ValueKey('mobile_biometrics_not_now'),
             variant: AppButtonVariant.ghost,
             expand: true,
-            onPressed: _enabling
-                ? null
-                : () => context.go(
-                    giftClaimSetupCompletionLocation(ref, otherwise: '/home'),
-                  ),
+            onPressed: _enabling ? null : () => unawaited(_skip()),
             child: Text(
               context.l10n.onboardingNotNow,
               style: AppTypography.labelLarge.copyWith(

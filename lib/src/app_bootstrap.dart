@@ -72,6 +72,7 @@ class AppBootstrapState {
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
     this.iosKeychainRecoveryPending = false,
+    this.iosRecoveryBiometricsPending = false,
     this.failureKind,
     this.failureMessage,
   });
@@ -113,6 +114,7 @@ class AppBootstrapState {
   final bool isUnlocked;
   final bool passwordRotationRecoveryFailed;
   final bool iosKeychainRecoveryPending;
+  final bool iosRecoveryBiometricsPending;
   final AppBootstrapFailureKind? failureKind;
   final String? failureMessage;
 
@@ -294,6 +296,7 @@ Future<AppBootstrapState> loadAppBootstrap({
         await _resetUnrecoverableIosWallet(storage, directory, resetDbName);
       }
       final journal = await IosKeychainRecoveryJournal.read(storage);
+      if (journal?.passwordRotation != null) storage.clearSessionPassword();
       await journal?.publish(storage);
     }
     final dbName = await storage.ensureWalletDbName();
@@ -582,6 +585,11 @@ Future<AppBootstrapState> loadAppBootstrap({
       }
     }
     final hasWallet = accounts.isNotEmpty;
+    final iosRecoveryBiometricsPending =
+        checkIosRecovery &&
+        databaseExists &&
+        hasWallet &&
+        await storage.readPlain(kIosRecoveryBiometricsDbNameKey) == dbName;
     var initialSyncSnapshot = AppSyncSnapshot.empty;
 
     if (isUnlocked &&
@@ -601,6 +609,8 @@ Future<AppBootstrapState> loadAppBootstrap({
         ? '/welcome'
         : !isUnlocked
         ? '/unlock'
+        : iosRecoveryBiometricsPending
+        ? kMobileBiometricsPath
         : '/home';
     await SecureStorageDiagnostics.instance.bootstrap(
       StorageBootstrapStage.ready,
@@ -632,6 +642,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       biometricUnlockEnabled:
           !iosKeychainRecoveryPending && biometricUnlockEnabled,
       iosKeychainRecoveryPending: iosKeychainRecoveryPending,
+      iosRecoveryBiometricsPending: iosRecoveryBiometricsPending,
       syncKeepAwakeEnabled: syncKeepAwakeEnabled,
       syncKeepAwakePromptSeen: syncKeepAwakePromptSeen,
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,

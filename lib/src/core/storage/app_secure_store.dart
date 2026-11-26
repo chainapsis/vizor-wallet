@@ -770,103 +770,9 @@ class AppSecureStore {
         return false;
       }
 
-      final oldVerifierSalt = await readPlain(_passwordVerifierSaltKey);
-      final oldVerifier = await readPlain(_passwordVerifierKey);
-      final secretSaltBase64 = await _getOrCreateSaltBase64();
-      final migration = await _migrateAccountMnemonicsAfterUnlockLocked();
-      if (!migration.legacyCleanupComplete) {
-        throw StateError(
-          'Failed to migrate account mnemonics before password rotation.',
-        );
-      }
-      final storedValues = await _runStorageOperation(
-        'read all account mnemonics', // l10n-ignore: storage diagnostic label
-        () => _readAllValues(_mnemonicStorage),
-      );
-      final rotatedSecrets = <_PasswordRotationEntry>[];
-      final rollbackSecrets = <_PasswordRotationRollbackEntry>[];
-
-      for (final entry in storedValues.entries) {
-        if (!entry.key.startsWith(_accountMnemonicKeyPrefix)) continue;
-
-        if (!_isEncryptedPayload(entry.value)) {
-          throw StateError(
-            'Failed to parse secure-storage value for "${entry.key}".',
-          );
-        }
-
-        final clearText = await _decryptPayloadBytesForKey(
-          entry.key,
-          entry.value,
-          currentPassword,
-          secretSaltBase64,
-        );
-        final rotatedValue = await _encryptBytesWithPassword(
-          clearText,
-          newPassword,
-          secretSaltBase64,
-        );
-        rotatedSecrets.add(
-          _PasswordRotationEntry(key: entry.key, rotatedValue: rotatedValue),
-        );
-        rollbackSecrets.add(
-          _PasswordRotationRollbackEntry(
-            key: entry.key,
-            originalValue: entry.value,
-          ),
-        );
-      }
-      final appManagedSecretValues = await _runStorageOperation(
-        'read all app-managed secrets', // l10n-ignore: storage diagnostic label
-        () => _readAllValues(_storage),
-      );
-      for (final entry in appManagedSecretValues.entries) {
-        if (!_isAppManagedGeneralSecretKey(entry.key)) continue;
-
-        if (!_isEncryptedPayload(entry.value)) {
-          throw StateError(
-            'Failed to parse secure-storage value for "${entry.key}".',
-          );
-        }
-
-        final clearText = await _decryptPayloadBytesForKey(
-          entry.key,
-          entry.value,
-          currentPassword,
-          secretSaltBase64,
-        );
-        final rotatedValue = await _encryptBytesWithPassword(
-          clearText,
-          newPassword,
-          secretSaltBase64,
-        );
-        rotatedSecrets.add(
-          _PasswordRotationEntry(key: entry.key, rotatedValue: rotatedValue),
-        );
-        rollbackSecrets.add(
-          _PasswordRotationRollbackEntry(
-            key: entry.key,
-            originalValue: entry.value,
-          ),
-        );
-      }
-
-      final newVerifierSalt = _randomBytes(16);
-      final newVerifierSaltBase64 = base64Encode(newVerifierSalt);
-      final newVerifier = await _derivePasswordVerifier(
-        newPassword,
-        newVerifierSaltBase64,
-      );
-
-      final rotation = _PasswordRotationRecord(
-        newVerifierSalt: newVerifierSaltBase64,
-        newVerifier: newVerifier,
-        entries: rotatedSecrets,
-      );
-      final rollbackSnapshot = _PasswordRotationRollbackSnapshot(
-        oldVerifierSalt: oldVerifierSalt,
-        oldVerifier: oldVerifier,
-        entries: rollbackSecrets,
+      final (rotation, rollbackSnapshot) = await _preparePasswordRotation(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
       );
       _checkAuthenticationGeneration(generation);
       await writePlain(_passwordRotationInProgressKey, rotation.serialize());
@@ -889,6 +795,159 @@ class AppSecureStore {
 
       return true;
     });
+  }
+
+  // Recovery publishes the prepared credential and DB through one journal.
+  // Preparing this payload leaves the existing verifier and ciphertext active.
+  Future<String> prepareIosRecoveryPasswordRotation({
+    required String newPassword,
+    required int generation,
+    required Iterable<String> recoveredAccountUuids,
+  }) => _secretMutationLock.run(() async {
+    _checkAuthenticationGeneration(generation);
+    final currentPassword = requireSessionPasswordForNativeSecretUse();
+    if (await readPlain(_passwordRotationInProgressKey) != null) {
+      throw const PasswordRotationRecoveryFailedException();
+    }
+    final (rotation, _) = await _preparePasswordRotation(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+      requiredMnemonicKeys: recoveredAccountUuids
+          .map(_accountMnemonicKey)
+          .toSet(),
+    );
+    _checkAuthenticationGeneration(generation);
+    return rotation.serialize();
+  });
+
+  Future<void> applyIosRecoveryPasswordRotation(String record) =>
+      _secretMutationLock.run(() async {
+        final rotation = _PasswordRotationRecord.tryParse(record);
+        if (rotation == null) {
+          throw StateError('Invalid iOS recovery password rotation.');
+        }
+        await _writeRotatedPasswordState(rotation);
+      });
+
+  Future<(_PasswordRotationRecord, _PasswordRotationRollbackSnapshot)>
+  _preparePasswordRotation({
+    required String currentPassword,
+    required String newPassword,
+    Set<String>? requiredMnemonicKeys,
+  }) async {
+    final oldVerifierSalt = await readPlain(_passwordVerifierSaltKey);
+    final oldVerifier = await readPlain(_passwordVerifierKey);
+    final secretSaltBase64 = await _getOrCreateSaltBase64();
+    final migration = await _migrateAccountMnemonicsAfterUnlockLocked();
+    if (!migration.legacyCleanupComplete) {
+      throw StateError(
+        'Failed to migrate account mnemonics before password rotation.',
+      );
+    }
+    final storedValues = await _runStorageOperation(
+      'read all account mnemonics', // l10n-ignore: storage diagnostic label
+      () => _readAllValues(_mnemonicStorage),
+    );
+    if (requiredMnemonicKeys != null &&
+        !requiredMnemonicKeys.every(storedValues.containsKey)) {
+      throw StateError('A recovered wallet mnemonic is missing.');
+    }
+    final rotatedSecrets = <_PasswordRotationEntry>[];
+    final rollbackSecrets = <_PasswordRotationRollbackEntry>[];
+
+    for (final entry in storedValues.entries) {
+      if (!entry.key.startsWith(_accountMnemonicKeyPrefix)) continue;
+      // A recovery can exclude an unreadable old account. Keep its bytes
+      // intact and require every account in the replacement DB to rotate.
+      final mustRotate = requiredMnemonicKeys?.contains(entry.key) ?? true;
+
+      if (!_isEncryptedPayload(entry.value)) {
+        if (!mustRotate) continue;
+        throw StateError(
+          'Failed to parse secure-storage value for "${entry.key}".',
+        );
+      }
+
+      final Uint8List clearText;
+      try {
+        clearText = await _decryptPayloadBytesForKey(
+          entry.key,
+          entry.value,
+          currentPassword,
+          secretSaltBase64,
+        );
+      } on StateError {
+        if (mustRotate) rethrow;
+        continue;
+      }
+      final rotatedValue = await _encryptBytesWithPassword(
+        clearText,
+        newPassword,
+        secretSaltBase64,
+      );
+      rotatedSecrets.add(
+        _PasswordRotationEntry(key: entry.key, rotatedValue: rotatedValue),
+      );
+      rollbackSecrets.add(
+        _PasswordRotationRollbackEntry(
+          key: entry.key,
+          originalValue: entry.value,
+        ),
+      );
+    }
+    final appManagedSecretValues = await _runStorageOperation(
+      'read all app-managed secrets', // l10n-ignore: storage diagnostic label
+      () => _readAllValues(_storage),
+    );
+    for (final entry in appManagedSecretValues.entries) {
+      if (!_isAppManagedGeneralSecretKey(entry.key)) continue;
+
+      if (!_isEncryptedPayload(entry.value)) {
+        throw StateError(
+          'Failed to parse secure-storage value for "${entry.key}".',
+        );
+      }
+
+      final clearText = await _decryptPayloadBytesForKey(
+        entry.key,
+        entry.value,
+        currentPassword,
+        secretSaltBase64,
+      );
+      final rotatedValue = await _encryptBytesWithPassword(
+        clearText,
+        newPassword,
+        secretSaltBase64,
+      );
+      rotatedSecrets.add(
+        _PasswordRotationEntry(key: entry.key, rotatedValue: rotatedValue),
+      );
+      rollbackSecrets.add(
+        _PasswordRotationRollbackEntry(
+          key: entry.key,
+          originalValue: entry.value,
+        ),
+      );
+    }
+
+    final newVerifierSalt = _randomBytes(16);
+    final newVerifierSaltBase64 = base64Encode(newVerifierSalt);
+    final newVerifier = await _derivePasswordVerifier(
+      newPassword,
+      newVerifierSaltBase64,
+    );
+
+    final rotation = _PasswordRotationRecord(
+      newVerifierSalt: newVerifierSaltBase64,
+      newVerifier: newVerifier,
+      entries: rotatedSecrets,
+    );
+    final rollbackSnapshot = _PasswordRotationRollbackSnapshot(
+      oldVerifierSalt: oldVerifierSalt,
+      oldVerifier: oldVerifier,
+      entries: rollbackSecrets,
+    );
+    return (rotation, rollbackSnapshot);
   }
 
   /// Stable secure-storage key for one account's hotkey in one voting round.

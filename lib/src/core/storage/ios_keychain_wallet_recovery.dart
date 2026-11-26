@@ -7,6 +7,7 @@ import '../security/software_wallet_secret.dart';
 import 'app_secure_store.dart';
 
 const _journalKey = 'zcash_ios_keychain_recovery_v1';
+const kIosRecoveryBiometricsDbNameKey = 'zcash_ios_recovery_biometrics_db';
 
 class IosKeychainRecoveryAccount {
   const IosKeychainRecoveryAccount(this.account, this.zip32AccountIndex);
@@ -90,15 +91,17 @@ class IosKeychainRecoveryJournal {
     this.accounts,
     this.activeUuid,
     this.sourceUuids,
+    this.passwordRotation,
   );
 
   IosKeychainRecoveryJournal.staging(AppSecureStore store)
-    : this._(store.newWalletDbName(), null, null, const []);
+    : this._(store.newWalletDbName(), null, null, const [], null);
 
   final String dbName;
   final List<AccountInfo>? accounts;
   final String? activeUuid;
   final List<String> sourceUuids;
+  final String? passwordRotation;
 
   String dbPath(Directory directory) =>
       '${directory.path}${Platform.pathSeparator}$dbName';
@@ -127,6 +130,7 @@ class IosKeychainRecoveryJournal {
       accounts,
       activeUuid,
       sourceUuids,
+      record['passwordRotation'] as String?,
     );
   }
 
@@ -138,6 +142,7 @@ class IosKeychainRecoveryJournal {
         'accounts': accounts!.map((account) => account.toJson()).toList(),
       if (activeUuid != null) 'activeUuid': activeUuid,
       if (sourceUuids.isNotEmpty) 'sourceUuids': sourceUuids,
+      if (passwordRotation != null) 'passwordRotation': passwordRotation,
     }),
   );
 
@@ -145,16 +150,22 @@ class IosKeychainRecoveryJournal {
     List<AccountInfo> recoveredAccounts,
     String selectedUuid, {
     required List<String> sourceUuids,
+    String? passwordRotation,
   }) => IosKeychainRecoveryJournal._(
     dbName,
     recoveredAccounts,
     selectedUuid,
     sourceUuids,
+    passwordRotation,
   );
 
   Future<void> publish(AppSecureStore store) async {
     final recoveredAccounts = accounts;
     if (recoveredAccounts == null) return;
+    if (passwordRotation case final rotation?) {
+      await store.applyIosRecoveryPasswordRotation(rotation);
+      await store.writePlain(kIosRecoveryBiometricsDbNameKey, dbName);
+    }
     await store.writePlain(
       kWalletAccountsKey,
       jsonEncode(recoveredAccounts.map((account) => account.toJson()).toList()),

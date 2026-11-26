@@ -26,6 +26,7 @@ enum OnboardingStage {
   accountSelection,
   contactSelection,
   birthday,
+  verifyExistingPasscode,
   passcode,
   customiseAccount,
 }
@@ -96,8 +97,9 @@ class OnboardingProgressPlan {
           OnboardingStage.passcode,
         ],
         OnboardingFlow.keychainRecovery => const [
-          OnboardingStage.passcode,
+          OnboardingStage.verifyExistingPasscode,
           OnboardingStage.birthday,
+          OnboardingStage.passcode,
         ],
         OnboardingFlow.walletLink => const [
           OnboardingStage.linkIntro,

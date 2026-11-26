@@ -11,6 +11,7 @@
 library;
 
 const kIosPreviousWalletPath = '/previous-wallet';
+const kMobileBiometricsPath = '/onboarding/biometrics';
 
 /// Whether [matchedLocation] is [routePath] itself or one of its children.
 ///

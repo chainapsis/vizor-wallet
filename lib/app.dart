@@ -645,7 +645,15 @@ final _routerProvider = Provider<_AppRouter>((ref) {
               ...appAuthRoutes(
                 ref,
                 bootstrap,
-                unlockScreen: const MobileUnlockScreen(),
+                unlockScreen: Consumer(
+                  builder: (context, ref, child) => MobileUnlockScreen(
+                    finishingIosRecovery: ref.watch(
+                      appSecurityProvider.select(
+                        (security) => security.iosRecoveryBiometricsPending,
+                      ),
+                    ),
+                  ),
+                ),
               ),
               ...mobileOnboardingRoutes(),
             ],
@@ -744,6 +752,14 @@ String? appRedirect({
   if (security.iosKeychainRecoveryPending && !hasWallet) {
     if (isPreviousWalletFlow || isPublicLegal) return null;
     return kIosPreviousWalletPath;
+  }
+  if (hasWallet && security.iosRecoveryBiometricsPending && !isPublicLegal) {
+    if (!security.isUnlocked) {
+      return isUnlockFlowLocation(state.matchedLocation) ? null : '/unlock';
+    }
+    return state.matchedLocation == kMobileBiometricsPath
+        ? null
+        : kMobileBiometricsPath;
   }
   if (isPreviousWalletFlow) {
     return hasWallet ? (requiresUnlock ? '/unlock' : '/home') : '/welcome';
@@ -2192,6 +2208,12 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
       (_, _) => _openPendingPaymentLink(),
     );
     ref.listen(networkPrivacyProvider, (_, _) => _openPendingPaymentLink());
+    ref.listen(
+      appSecurityProvider.select((state) => state.iosRecoveryBiometricsPending),
+      (previous, next) {
+        if (previous == true && !next) _schedulePendingDrain();
+      },
+    );
 
     ref.listen<AsyncValue<WalletState>>(walletProvider, (_, next) {
       final wallet = next.value;
@@ -2564,6 +2586,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
       hasWallet: walletAsync.value?.hasWallet ?? bootstrap.hasWallet,
       isUnlocked: security.isUnlocked,
       matchedLocation: widget.router.state.matchedLocation,
+      iosRecoveryBiometricsPending: security.iosRecoveryBiometricsPending,
       // In-progress surfaces that own no route of their own — the desktop
       // Keystone shield signing overlay on `/home`, and the Gift Card funding
       // overlay on `/payment-links`.

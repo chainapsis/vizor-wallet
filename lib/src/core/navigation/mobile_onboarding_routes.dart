@@ -166,7 +166,7 @@ List<RouteBase> mobileOnboardingRoutes() => [
     ),
   ),
   GoRoute(
-    path: '/onboarding/biometrics',
+    path: kMobileBiometricsPath,
     pageBuilder: (context, state) =>
         _mobileOnboardingPage(state, child: const MobileBiometricsScreen()),
   ),

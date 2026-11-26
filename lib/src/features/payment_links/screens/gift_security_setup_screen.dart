@@ -105,7 +105,7 @@ class _GiftSecuritySetupState extends ConsumerState<GiftSecuritySetupScreen> {
 
   @override
   Widget build(BuildContext context) => kAppFormFactor == AppFormFactor.mobile
-      ? MobilePasscodeScreen.giftCard(
+      ? MobilePasscodeScreen.confirmNew(
           position: OnboardingProgressPlan.forFlow(
             OnboardingFlow.gift,
             setupMode: OnboardingSetupMode.createPasscode,

@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/security/password_policy.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
@@ -105,9 +106,11 @@ void main() {
 
   Future<bool> recover({
     String passcode = '123456',
+    String newPasscode = '23456789',
     bool Function()? current,
   }) => accounts.recoverIosKeychainWallet(
     passcode: passcode,
+    newPasscode: newPasscode,
     birthdayHeight: 2400000,
     isCurrentRequest: current ?? () => true,
     onDatabaseChanged: () => databaseChanged++,
@@ -144,6 +147,15 @@ void main() {
       expect(store.secrets.keys, unorderedEquals(['new-0', 'new-7']));
       expect(store.secrets['new-7']?.bip39Passphrase, 'preserved passphrase');
       expect(container.read(appSecurityProvider).isUnlocked, isTrue);
+      expect(
+        container.read(appSecurityProvider).iosRecoveryBiometricsPending,
+        isTrue,
+      );
+      expect(store.requireSessionPasswordForNativeSecretUse(), '23456789');
+      expect(
+        await store.readPlain(kIosRecoveryBiometricsDbNameKey),
+        await store.readPlain(kWalletDbNameKey),
+      );
       expect(databaseChanged, 1);
     },
   );
@@ -182,6 +194,33 @@ void main() {
       expect(store.hasSessionPassword, isFalse);
     },
   );
+
+  test(
+    'recovery rejects reusing the old passcode before staging a wallet',
+    () async {
+      await expectLater(
+        recover(newPasscode: '123456'),
+        throwsA(isA<PasswordPolicyViolation>()),
+      );
+      expect(store.verifications, 0);
+      expect(rust.imports, isEmpty);
+      expect(await IosKeychainRecoveryJournal.read(store), isNull);
+    },
+  );
+
+  test('locking after the commit keeps the recovered wallet locked', () async {
+    final security = container.read(appSecurityProvider.notifier);
+    store.onApplyRotation = security.lock;
+
+    expect(await recover(), isTrue);
+    expect(container.read(accountProvider).requireValue.hasAccounts, isTrue);
+    expect(container.read(appSecurityProvider).isUnlocked, isFalse);
+    expect(
+      container.read(appSecurityProvider).iosRecoveryBiometricsPending,
+      isTrue,
+    );
+    expect(store.hasSessionPassword, isFalse);
+  });
 }
 
 class _RecoveryStore extends AppSecureStore {
@@ -190,6 +229,25 @@ class _RecoveryStore extends AppSecureStore {
 
   final Map<String, SoftwareWalletSecret> secrets;
   var verifications = 0;
+  String? _preparedPassword;
+  void Function()? onApplyRotation;
+
+  @override
+  Future<String> prepareIosRecoveryPasswordRotation({
+    required String newPassword,
+    required int generation,
+    required Iterable<String> recoveredAccountUuids,
+  }) async {
+    _preparedPassword = newPassword;
+    return 'prepared rotation';
+  }
+
+  @override
+  Future<void> applyIosRecoveryPasswordRotation(String record) async {
+    expect(record, 'prepared rotation');
+    expect(_preparedPassword, '23456789');
+    onApplyRotation?.call();
+  }
 
   @override
   Future<bool> verifyPassword(String password) async {

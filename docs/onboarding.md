@@ -58,11 +58,13 @@ Existing local accounts with no stored index use index zero. The app backfills
 missing indices when the original DB is readable. Hardware wallets and older
 Wallet Link accounts with an unknown index can be imported again.
 
-Recovery verifies the existing passcode, then uses the standard mobile wallet
-birthday screen. One creation time applies to the recovered accounts. Users
-with several accounts select the earliest date. The replacement database and
-encrypted per-account secrets are built under new IDs before the active
-wallet changes. Bootstrap finishes an interrupted publication while locked.
+Recovery verifies the existing passcode, asks for the wallet birthday, then
+asks the user to enter and confirm a new passcode. One creation time applies
+to the recovered accounts. Users with several accounts select the earliest
+date. The replacement database and password rotation commit together.
+Bootstrap finishes an interrupted commit while locked. Recovered wallets then
+offer biometric unlock for the new passcode. If the app closes before the
+choice is complete, the next unlock resumes that choice.
 Starting fresh from the previous-wallet screen requires confirmation and the
 existing device-owner check. On a confirmed reinstall with no recoverable
 accounts, startup clears the leftover wallet records and credentials before

@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_biometrics_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_birthday_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_previous_wallet_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_welcome_screen.dart';
@@ -21,6 +22,7 @@ import 'package:zcash_wallet/src/providers/device_owner_auth_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/services/device_owner_auth.dart';
+import 'package:zcash_wallet/src/services/biometric_unlock.dart';
 
 final _recover = find.byKey(const ValueKey('mobile_previous_wallet_recover'));
 final _startFresh = find.byKey(
@@ -28,6 +30,14 @@ final _startFresh = find.byKey(
 );
 
 void main() {
+  Future<void> enter(WidgetTester tester, String passcode) async {
+    for (final digit in passcode.split('')) {
+      await tester.tap(find.bySemanticsLabel('Digit $digit'));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
   Future<void> open(
     WidgetTester tester, {
     _RecoverySecurity? security,
@@ -77,18 +87,10 @@ void main() {
     await tester.tap(_recover);
     await tester.pumpAndSettle();
 
-    Future<void> enter(String passcode) async {
-      for (final digit in passcode.split('')) {
-        await tester.tap(find.bySemanticsLabel('Digit $digit'));
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-    }
-
-    await enter('999999');
+    await enter(tester, '999999');
     expect(find.text('Incorrect Passcode'), findsOneWidget);
     expect(find.byType(MobileImportBirthdayScreen), findsNothing);
-    await enter('123456');
+    await enter(tester, '123456');
     expect(find.byType(MobileImportBirthdayScreen), findsOneWidget);
     expect(security.unlocked, isFalse);
 
@@ -99,6 +101,48 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Back'));
     await tester.pumpAndSettle();
     expect(_recover, findsOneWidget);
+  });
+
+  testWidgets('recovery waits for a matching new passcode before biometrics', (
+    tester,
+  ) async {
+    final account = _Account();
+    await open(tester, account: account);
+    await tester.tap(_recover);
+    await tester.pumpAndSettle();
+    await enter(tester, '123456');
+    Future<void> enterHeight() async {
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_import_birthday_mode_height')),
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('mobile_import_birthday_height')),
+        '2500000',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_import_birthday_continue')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await enterHeight();
+    expect(account.recoveryInput, isNull);
+    await tester.tap(find.bySemanticsLabel('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileImportBirthdayScreen), findsOneWidget);
+    await enterHeight();
+
+    await enter(tester, '654321');
+    await enter(tester, '654322');
+    expect(account.recoveryInput, isNull);
+    expect(find.byType(MobileBiometricsScreen), findsNothing);
+
+    await enter(tester, '654321');
+    await enter(tester, '654321');
+    expect(account.recoveryInput, ('123456', '654321', 2500000));
+    expect(find.byType(MobileBiometricsScreen), findsOneWidget);
   });
 
   testWidgets('cancelling the warning keeps the previous-wallet choices', (
@@ -170,6 +214,14 @@ class _RecoverySecurity extends AppSecurityNotifier {
   Future<bool> confirmPassword(String password) async => password == '123456';
 
   bool get unlocked => state.isUnlocked;
+
+  void markRestored() {
+    state = const AppSecurityState(
+      isPasswordConfigured: true,
+      isUnlocked: true,
+      iosRecoveryBiometricsPending: true,
+    );
+  }
 }
 
 class _DeviceAuth extends DeviceOwnerAuth {
@@ -188,6 +240,21 @@ class _DeviceAuth extends DeviceOwnerAuth {
 class _Account extends AccountNotifier {
   bool fail = false;
   int discards = 0;
+  (String, String, int)? recoveryInput;
+
+  @override
+  Future<bool> recoverIosKeychainWallet({
+    required String passcode,
+    required String newPasscode,
+    required int birthdayHeight,
+    required bool Function() isCurrentRequest,
+    required void Function() onDatabaseChanged,
+  }) async {
+    recoveryInput = (passcode, newPasscode, birthdayHeight);
+    (ref.read(appSecurityProvider.notifier) as _RecoverySecurity)
+        .markRestored();
+    return true;
+  }
 
   @override
   Future<void> discardIosKeychainWallet() async {
@@ -210,7 +277,14 @@ class _Sync extends SyncNotifier {
 
 class _Biometric extends BiometricUnlockNotifier {
   @override
-  Future<BiometricUnlockState> build() async => BiometricUnlockState.initial;
+  Future<BiometricUnlockState> build() async => const BiometricUnlockState(
+    availability: BiometricAvailability(
+      supported: true,
+      enrolled: true,
+      kind: BiometricKind.face,
+    ),
+    enabled: false,
+  );
 
   @override
   Future<void> disable() async {}

@@ -10,6 +10,8 @@ import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/security/password_policy.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import '../../support/test_l10n.dart';
@@ -107,6 +109,74 @@ void main() {
     expect(await store.verifyPassword(_newPassword), isTrue);
     expect(await store.readAccountMnemonic(_accountUuid), _mnemonic);
   });
+
+  test(
+    'iOS recovery keeps the old password until its journal is committed',
+    () async {
+      await store.configurePassword(_oldPassword);
+      await store.writePlain(kWalletDbNameKey, 'previous.db');
+      await store.writeAccountMnemonic(_accountUuid, _mnemonic);
+      final stage = IosKeychainRecoveryJournal.staging(store);
+      await stage.write(store);
+      await store.prepareIosRecoveryPasswordRotation(
+        newPassword: _newPassword,
+        generation: store.authenticationGeneration,
+        recoveredAccountUuids: [_accountUuid],
+      );
+
+      store.clearSessionPassword();
+      await (await IosKeychainRecoveryJournal.read(store))!.publish(store);
+      expect(await store.readPlain(kWalletDbNameKey), 'previous.db');
+      expect(await store.verifyPasswordOnly(_newPassword), isFalse);
+      expect(await store.verifyPassword(_oldPassword), isTrue);
+      expect(await store.readAccountMnemonic(_accountUuid), _mnemonic);
+      expect(await store.readPlain(kIosRecoveryBiometricsDbNameKey), isNull);
+    },
+  );
+
+  test(
+    'a committed iOS recovery replays an interrupted save while locked',
+    () async {
+      final backend = _FailingWriteStorage(failKey: kWalletDbNameKey);
+      final recoveryStore = AppSecureStore.testing(storage: backend);
+      await recoveryStore.configurePassword(_oldPassword);
+      await recoveryStore.writePlain(kWalletDbNameKey, 'previous.db');
+      await recoveryStore.writeAccountMnemonic(_accountUuid, _mnemonic);
+      const excludedKey = 'zcash_account_mnemonic_excluded';
+      const excludedPayload = '{"v":1,"n":"AA==","c":"AA==","m":"AA=="}';
+      await recoveryStore.writePlain(excludedKey, excludedPayload);
+      final stage = IosKeychainRecoveryJournal.staging(recoveryStore);
+      final ready = stage.ready(
+        const [AccountInfo(uuid: _accountUuid, name: 'Wallet', order: 0)],
+        _accountUuid,
+        sourceUuids: const [],
+        passwordRotation: await recoveryStore
+            .prepareIosRecoveryPasswordRotation(
+              newPassword: _newPassword,
+              generation: recoveryStore.authenticationGeneration,
+              recoveredAccountUuids: [_accountUuid],
+            ),
+      );
+      await ready.write(recoveryStore);
+      backend.failNextMatchingWrite = true;
+      await expectLater(ready.publish(recoveryStore), throwsStateError);
+
+      final restarted = AppSecureStore.testing(storage: backend);
+      final journal = (await IosKeychainRecoveryJournal.read(restarted))!;
+      await journal.publish(restarted);
+      expect(restarted.hasSessionPassword, isFalse);
+      expect(await restarted.readPlain(kWalletDbNameKey), journal.dbName);
+      expect(
+        await restarted.readPlain(kIosRecoveryBiometricsDbNameKey),
+        journal.dbName,
+      );
+      expect(await IosKeychainRecoveryJournal.read(restarted), isNull);
+      expect(await restarted.verifyPasswordOnly(_oldPassword), isFalse);
+      expect(await restarted.verifyPassword(_newPassword), isTrue);
+      expect(await restarted.readAccountMnemonic(_accountUuid), _mnemonic);
+      expect(await restarted.readPlain(excludedKey), excludedPayload);
+    },
+  );
 
   test('payment-link secrets stay encrypted across password rotation', () async {
     const recoveryPayload =

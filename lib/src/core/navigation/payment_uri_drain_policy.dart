@@ -223,6 +223,7 @@ PaymentUriDrainDecision decidePaymentUriDrain({
   required bool hasWallet,
   required bool isUnlocked,
   required String matchedLocation,
+  bool iosRecoveryBiometricsPending = false,
   bool hasBusySurface = false,
   bool navigationBlocked = false,
   bool hasActiveSendProposal = false,
@@ -253,6 +254,11 @@ PaymentUriDrainDecision decidePaymentUriDrain({
 
   // Wallet existence is not known yet; a later emission re-runs the drain.
   if (walletIsLoading) return _waitDecision;
+
+  if (iosRecoveryBiometricsPending &&
+      matchedLocation == kMobileBiometricsPath) {
+    return _waitDecision;
+  }
 
   // Setup flows hold state that only lives in the widget tree (a typed seed
   // phrase, a freshly generated mnemonic, an in-flight account creation).
