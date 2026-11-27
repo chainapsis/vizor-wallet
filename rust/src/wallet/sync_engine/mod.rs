@@ -1505,27 +1505,29 @@ fn queue_witness_repairs_if_needed(
     }
 
     let rescan_ranges = with_wallet_db_write_lock("sync_engine.check_witnesses", || {
-        match db.check_witnesses() {
-            Ok(ranges) => Ok(ranges),
-            Err(error) if is_witness_position_beyond_tree(&error) => {
-                let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
-                if cleared == 0 {
-                    return Err(SyncError::db(format!("check_witnesses: {error}")));
-                }
-
+        let result = db.check_witnesses();
+        // An orphan's old position can now be inside the replacement tree. In
+        // that case the SDK can return repair ranges instead of NotContained.
+        let may_have_stale_positions = match &result {
+            Ok(ranges) => !ranges.is_empty(),
+            Err(error) => is_witness_position_beyond_tree(error),
+        };
+        if may_have_stale_positions {
+            let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
+            if cleared > 0 {
                 log::warn!(
                     "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
                     elapsed(),
                     cleared,
                 );
-                db.check_witnesses().map_err(|retry_error| {
+                return db.check_witnesses().map_err(|error| {
                     SyncError::db(format!(
-                        "check_witnesses after clearing unmined note positions: {retry_error}"
+                        "check_witnesses after clearing unmined note positions: {error}"
                     ))
-                })
+                });
             }
-            Err(error) => Err(SyncError::db(format!("check_witnesses: {error}"))),
         }
+        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))
     })?;
 
     let Some(nonempty_ranges) = NonEmpty::from_vec(rescan_ranges) else {
@@ -8830,6 +8832,91 @@ mod tests {
             QueryError::TreeIncomplete(vec![]),
         ));
         assert!(!is_witness_position_beyond_tree(&incomplete));
+    }
+
+    #[test]
+    fn orphaned_orchard_position_does_not_queue_witness_repairs() {
+        use zcash_client_backend::data_api::testing::{
+            orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, TestBuilder,
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::value::Zatoshis;
+
+        let mut chain = TestBuilder::new()
+            .with_data_store_factory(TestDbFactory::default())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .build();
+        let ours = OrchardPoolTester::test_account_fvk(&chain);
+        let other = OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(&[42; 32]));
+        let receive = AddressType::DefaultExternal;
+        let value = Zatoshis::const_from_u64;
+        let (first, _, _) = chain.generate_next_block(&ours, receive, value(125_000_000));
+        for _ in 0..3 {
+            chain.generate_next_block(&other, receive, value(10_000));
+        }
+        chain.scan_cached_blocks(first, 4);
+        let (second, _, _) = chain.generate_next_block(&ours, receive, value(75_000_000));
+        chain.scan_cached_blocks(second, 1);
+        chain.truncate_to_height(second - 1);
+
+        // The replacement chain reuses the orphan's position for an unmarked
+        // leaf. Only its subtree root is needed after older checkpoints expire.
+        for _ in 0..8 {
+            chain.generate_next_block(&other, receive, value(10_000));
+        }
+        for _ in 0..110 {
+            chain.generate_empty_block();
+        }
+        let tip = chain.latest_cached_block().unwrap().height();
+        chain.scan_cached_blocks(second, (tip - second + 1) as usize);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        chain
+            .wallet()
+            .conn()
+            .execute("VACUUM INTO ?1", [path])
+            .unwrap();
+        let mut db = open_db(path, WalletNetwork::Regtest).unwrap();
+        assert!(!db.check_witnesses().unwrap().is_empty());
+        let mut passes = 0;
+        let tip = u64::from(u32::from(tip));
+        assert_eq!(
+            queue_witness_repairs_if_needed(
+                &mut WalletDbReader::new(path),
+                &mut db,
+                tip,
+                &mut passes,
+                true,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(passes, 0);
+        assert!(db.check_witnesses().unwrap().is_empty());
+
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let notes: Vec<(u64, Option<u32>, Option<u64>)> = conn
+            .prepare(
+                "SELECT n.value, t.mined_height, n.commitment_tree_position
+                 FROM orchard_received_notes n JOIN transactions t ON t.id_tx = n.transaction_id
+                 ORDER BY n.value DESC",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            notes,
+            [
+                (125_000_000, Some(u32::from(first)), Some(0)),
+                (75_000_000, None, None)
+            ]
+        );
     }
 
     #[test]
