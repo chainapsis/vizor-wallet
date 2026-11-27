@@ -4085,17 +4085,27 @@ async fn run_sync_impl(
         .await;
     }
 
-    // 3. Download subtree roots (incremental)
-    let Some(subtree_roots) = unless_exiting(
-        &should_exit,
-        download_subtree_roots(&mut client, &mut db, network, tip_height),
-    )
-    .await
-    else {
-        log::info!("[{}] sync: exiting during subtree root download", elapsed());
-        return Ok(());
-    };
-    subtree_roots?;
+    // 3. Download subtree roots (incremental). A first attempt that follows a
+    // fully scanned wallet a short way keeps the stored roots while the
+    // download could only return the one it already has.
+    if !fresh_circuit && lwd::stored_subtree_roots_settled(db_data_path, &db, network, tip_height)?
+    {
+        log::info!(
+            "[{}] sync: subtree roots settled; download skipped",
+            elapsed()
+        );
+    } else {
+        let Some(subtree_roots) = unless_exiting(
+            &should_exit,
+            download_subtree_roots(&mut client, &mut db, network, tip_height),
+        )
+        .await
+        else {
+            log::info!("[{}] sync: exiting during subtree root download", elapsed());
+            return Ok(());
+        };
+        subtree_roots?;
+    }
 
     if migration_anchor_retention_required {
         with_wallet_db_write_lock(

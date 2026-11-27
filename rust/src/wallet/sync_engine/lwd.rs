@@ -828,6 +828,113 @@ pub(super) fn next_subtree_indices(
     ))
 }
 
+/// The longest gap a sync may catch up without the subtree root download.
+/// It is shorter than any shard's span on mainnet (3,000 blocks or more),
+/// so no note-free shard can lie inside it for history insertion to skip.
+const SUBTREE_ROOTS_SKIP_MAX_GAP: u32 = 1_000;
+
+/// How far below the scanned tip the newest stored root must end before a
+/// sync may rely on it. A reorg the wallet can recover from cannot reach it,
+/// so the download's overlap would return the same root.
+const SUBTREE_ROOT_SETTLED_DEPTH: u32 = 100;
+
+/// One pool's stored roots against the wallet's tree after its last
+/// scanned block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PoolRoots {
+    /// Leaves in the wallet's tree after its last scanned block.
+    pub(super) tree_size: u32,
+    /// Shards with a downloaded root: one past the highest such index.
+    pub(super) rooted_shards: u64,
+    /// End height of the newest downloaded root.
+    pub(super) latest_root_end: Option<u32>,
+}
+
+/// Whether a download could add or change nothing the sync uses. Only a
+/// first attempt on a fully scanned wallet with a short gap qualifies, and
+/// only while every shard the wallet has completed has its root and the
+/// newest root is settled. The first sync after a shard completes downloads
+/// as before, so its end height still reaches note stabilization.
+pub(super) fn subtree_roots_settled(
+    max_scanned: u32,
+    fully_scanned: u32,
+    tip: u32,
+    pools: &[PoolRoots],
+) -> bool {
+    const SHARD_HEIGHT: u8 = zcash_client_backend::data_api::ORCHARD_SHARD_HEIGHT;
+    const _: () = assert!(
+        zcash_client_backend::data_api::SAPLING_SHARD_HEIGHT == SHARD_HEIGHT
+            && zcash_client_backend::data_api::IRONWOOD_SHARD_HEIGHT == SHARD_HEIGHT
+    );
+    fully_scanned == max_scanned
+        && tip.saturating_sub(max_scanned) <= SUBTREE_ROOTS_SKIP_MAX_GAP
+        && pools.iter().all(|pool| {
+            u64::from(pool.tree_size) < (pool.rooted_shards + 1) << SHARD_HEIGHT
+                && pool.latest_root_end.is_some_and(|end| {
+                    max_scanned >= end.saturating_add(SUBTREE_ROOT_SETTLED_DEPTH)
+                })
+        })
+}
+
+/// Reads [`subtree_roots_settled`]'s inputs for the pools the sync covers.
+/// A wallet with no scanned block, or a pool without a tree size or root,
+/// never qualifies.
+pub(super) fn stored_subtree_roots_settled(
+    db_path: &str,
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    tip: BlockHeight,
+) -> Result<bool, SyncError> {
+    use zcash_client_backend::data_api::WalletRead;
+    let (Some(max), Some(full)) = (
+        db.block_max_scanned()
+            .map_err(|e| SyncError::db(format!("block_max_scanned: {e}")))?,
+        db.block_fully_scanned()
+            .map_err(|e| SyncError::db(format!("block_fully_scanned: {e}")))?,
+    ) else {
+        return Ok(false);
+    };
+    let conn = crate::wallet::db::open_readonly_conn_with_timeout(
+        db_path,
+        Some(crate::wallet::db::SYNC_DB_BUSY_TIMEOUT),
+    )
+    .map_err(SyncError::db)?;
+    let mut pools = vec![
+        ("sapling", max.sapling_tree_size()),
+        ("orchard", max.orchard_tree_size()),
+    ];
+    if ironwood_sync_enabled(network, tip) {
+        pools.push(("ironwood", max.ironwood_tree_size()));
+    }
+    let mut states = Vec::with_capacity(pools.len());
+    for (pool, tree_size) in pools {
+        let Some(tree_size) = tree_size else {
+            return Ok(false);
+        };
+        let (highest, latest_root_end): (Option<u64>, Option<u32>) = conn
+            .query_row(
+                &format!(
+                    "SELECT MAX(shard_index), MAX(subtree_end_height) FROM {pool}_tree_shards
+                     WHERE subtree_end_height IS NOT NULL"
+                ),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| SyncError::db(format!("{pool} shard roots: {e}")))?;
+        states.push(PoolRoots {
+            tree_size,
+            rooted_shards: highest.map_or(0, |index| index + 1),
+            latest_root_end,
+        });
+    }
+    Ok(subtree_roots_settled(
+        u32::from(max.block_height()),
+        u32::from(full.block_height()),
+        u32::from(tip),
+        &states,
+    ))
+}
+
 /// Pulls the latest shielded subtree roots from lightwalletd
 /// and writes them into `db` via `put_*_subtree_roots`. The starting
 /// index for each protocol comes from the shard roots already stored in
@@ -1767,6 +1874,60 @@ mod tests {
         db.put_ironwood_subtree_roots(0, &roots::<MerkleHashOrchard>(ironwood))
             .unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn subtree_roots_stay_settled_only_while_no_new_root_can_exist() {
+        const SHARD: u64 = 1 << 16;
+        // Three rooted shards; the wallet is inside the fourth.
+        let pool = |tree_size: u64, latest_root_end| PoolRoots {
+            tree_size: tree_size as u32,
+            rooted_shards: 3,
+            latest_root_end,
+        };
+        let settled =
+            |max, full, tip, pools: &[PoolRoots]| subtree_roots_settled(max, full, tip, pools);
+        let open = pool(3 * SHARD + 10, Some(800));
+        assert!(settled(1_000, 1_000, 1_001, &[open, open, open]));
+        assert!(settled(1_000, 1_000, 2_000, &[open]), "a 1,000-block gap");
+        assert!(!settled(1_000, 1_000, 2_001, &[open]), "a longer gap");
+        assert!(
+            !settled(1_000, 900, 1_001, &[open]),
+            "unscanned blocks below the tip"
+        );
+        // The fourth shard completed in scanned blocks without its root.
+        assert!(!settled(
+            1_000,
+            1_000,
+            1_001,
+            &[open, pool(4 * SHARD, Some(800))]
+        ));
+        assert!(settled(
+            1_000,
+            1_000,
+            1_001,
+            &[pool(4 * SHARD - 1, Some(800))]
+        ));
+        // The newest root is within reorg reach of the scanned tip.
+        assert!(!settled(1_000, 1_000, 1_001, &[pool(3 * SHARD, Some(901))]));
+        assert!(settled(1_000, 1_000, 1_001, &[pool(3 * SHARD, Some(900))]));
+        assert!(
+            !settled(1_000, 1_000, 1_001, &[pool(10, None)]),
+            "no root yet"
+        );
+    }
+
+    #[test]
+    fn a_wallet_without_scanned_blocks_downloads_its_roots() {
+        let (dir, db) = wallet_with_roots((5, 3, 4));
+        let path = dir.path().join("wallet.db");
+        assert!(!stored_subtree_roots_settled(
+            path.to_str().unwrap(),
+            &db,
+            WalletNetwork::Main,
+            BlockHeight::from_u32(3_600_000),
+        )
+        .unwrap());
     }
 
     #[test]
