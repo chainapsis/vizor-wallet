@@ -182,34 +182,21 @@ Future<ApiDelegateBallotSearch> delegateBallotPage({
   delegateIndex: delegateIndex,
 );
 
-/// The `vote` store key, lowercase hex, of `delegate_index`'s pool share
-/// count in round `round_id` (`pool_share_count_store_key`), which Dart
-/// reads with a raw store query.
-Future<String> delegatePoolShareCountKey({
-  required String roundId,
-  required int delegateIndex,
-}) => RustLib.instance.api.crateApiProxyDelegateDelegatePoolShareCountKey(
-  roundId: roundId,
-  delegateIndex: delegateIndex,
-);
-
 /// One round as the delegate sees it (`delegate_round`). `entry` is the
-/// delegate's proven entry, `chain_ballot` its ballot from the round's
-/// whole list and `pool_share_count` the raw store value, `None` when
-/// absent.
+/// delegate's proven entry and `chain_ballot` its ballot from the round's
+/// whole list. Vizor shows no delegation count, so the pool share count is
+/// not read.
 Future<ApiDelegateRound> delegateRoundView({
   required ApiDelegateModeScope scope,
   required ApiDelegateRoundTiming round,
   ApiProvenRegistryEntry? entry,
   ApiChainDelegateBallot? chainBallot,
-  Uint8List? poolShareCount,
   required BigInt nowSeconds,
 }) => RustLib.instance.api.crateApiProxyDelegateDelegateRoundView(
   scope: scope,
   round: round,
   entry: entry,
   chainBallot: chainBallot,
-  poolShareCount: poolShareCount,
   nowSeconds: nowSeconds,
 );
 
@@ -580,9 +567,6 @@ class ApiDelegateRound {
   /// The round's vote end.
   final BigInt voteEndTime;
 
-  /// R, the pool shares revealed to the delegate.
-  final BigInt revealedShares;
-
   /// The delegate's ballot as published.
   final ApiDelegateBallotView ballot;
 
@@ -595,7 +579,6 @@ class ApiDelegateRound {
   const ApiDelegateRound({
     required this.roundId,
     required this.voteEndTime,
-    required this.revealedShares,
     required this.ballot,
     this.storedBallot,
     this.ballotBlock,
@@ -605,7 +588,6 @@ class ApiDelegateRound {
   int get hashCode =>
       roundId.hashCode ^
       voteEndTime.hashCode ^
-      revealedShares.hashCode ^
       ballot.hashCode ^
       storedBallot.hashCode ^
       ballotBlock.hashCode;
@@ -617,7 +599,6 @@ class ApiDelegateRound {
           runtimeType == other.runtimeType &&
           roundId == other.roundId &&
           voteEndTime == other.voteEndTime &&
-          revealedShares == other.revealedShares &&
           ballot == other.ballot &&
           storedBallot == other.storedBallot &&
           ballotBlock == other.ballotBlock;

@@ -105,7 +105,7 @@ void main() {
   });
 
   group('DG-8 dashboard', () {
-    testWidgets('shows "at least N" and whether the ballot is on chain', (
+    testWidgets('shows whether the ballot is on chain and no count', (
       tester,
     ) async {
       final harness = await pumpDelegateRoute(
@@ -117,8 +117,8 @@ void main() {
       expect(find.text('@alice_votes'), findsOne);
       expect(find.text('#17 · ${kDelegateTestKey.fingerprint}'), findsWidgets);
       expect(
-        _text(tester, 'delegate_round_count_$_round'),
-        'At least 3 delegations',
+        find.byKey(const ValueKey('delegate_round_count_$_round')),
+        findsNothing,
       );
       expect(
         _text(tester, 'delegate_round_ballot_$_round'),
@@ -133,7 +133,7 @@ void main() {
         ),
         findsOne,
       );
-      expectNoDelegateTotals(tester, countAllowed: true);
+      expectNoDelegateTotals(tester);
       await tapDelegateKey(tester, 'delegate_round_open_$_round');
       expect(harness.location, delegateBallotRoute(_round));
     });

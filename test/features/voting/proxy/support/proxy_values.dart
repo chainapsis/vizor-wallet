@@ -75,7 +75,7 @@ DelegateModeView delegateModeView({
   String handle = 'alice_votes',
   DelegateEntryStatus entryStatus = DelegateEntryStatus.active,
   bool registrationPending = false,
-  ProxyDelegatePicture? picture,
+  bool listed = false,
 }) => DelegateModeView(
   status: key == null
       ? null
@@ -93,7 +93,7 @@ DelegateModeView delegateModeView({
                 ),
           registrationPending: registrationPending,
         ),
-  picture: picture,
+  listed: listed,
 );
 
 /// [view] with its entry's status changed to [entryStatus].
@@ -106,7 +106,7 @@ DelegateModeView delegateModeViewWith(
   provider: view.entry?.provider ?? ProxyDelegateProvider.x,
   handle: view.entry?.handle ?? '',
   entryStatus: entryStatus,
-  picture: view.picture,
+  listed: view.listed,
 );
 
 /// A ballot's submit outcome of [kind].

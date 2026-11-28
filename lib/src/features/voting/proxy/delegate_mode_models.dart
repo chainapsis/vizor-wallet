@@ -30,10 +30,6 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         DelegateVerifierError,
         DelegateVerifierRefusal;
 
-/// Revealed pool shares per delegation commitment at most. A pool's reveal
-/// count R bounds its delegations between `ceil(R / 16)` and R.
-const kDelegateSharesPerDelegation = 16;
-
 /// Equality for variants without fields: any two instances are equal.
 mixin _UnitVariant {
   @override
@@ -54,20 +50,21 @@ extension DelegateBallotSubmitOutcome on ApiBallotSubmitResult {
   bool get blocksForNow => rejected && codespace == 'vote' && code == 54;
 }
 
-/// The delegate key this device holds and its registry entry, with the
-/// delegate's picture in Vizor's list. Delegate mode is app-level: it does
+/// The delegate key this device holds and its registry entry, and whether
+/// Vizor's list names the key. Delegate mode is app-level: it does
 /// not belong to a wallet account. The entry's fields come from its proof,
 /// never from the device's records alone.
 @immutable
 class DelegateModeView {
   /// Creates the view.
-  const DelegateModeView({this.status, this.picture});
+  const DelegateModeView({this.status, this.listed = false});
 
   /// zcash_voting's status, or null when the device holds no key.
   final DelegateModeStatus? status;
 
-  /// This delegate's picture in Vizor's list, when the list names it.
-  final ProxyDelegatePicture? picture;
+  /// Whether Vizor's list has a row for the entry with this key, so its
+  /// bundled picture may show.
+  final bool listed;
 
   /// The device's delegate key, or null when it holds none.
   DelegateKeyInfo? get key => status?.key;

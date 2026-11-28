@@ -2769,20 +2769,6 @@
   "@delegateCopyMarkerLabel": {
     "description": "Label or button on the delegate registration screen."
   },
-  "delegateCountAtLeast": "{count, plural, =1{At least {count} delegation} other{At least {count} delegations}}",
-  "@delegateCountAtLeast": {
-    "description": "Delegate mode dashboard: the approximate count of delegations to this delegate, the only delegation count Vizor shows.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
-  },
-  "delegateCountNone": "No delegations revealed yet",
-  "@delegateCountNone": {
-    "description": "Delegate mode dashboard: the approximate delegation count before any delegation is revealed."
-  },
   "delegateCreateKeyError": "Couldn't create your delegate key. Nothing was stored. Try again.",
   "@delegateCreateKeyError": {
     "description": "Message on the delegate mode dashboard."
@@ -11797,7 +11783,7 @@
   "@proxyCountsOnlyWithBallot": {
     "description": "Message on the round screen's delegation section and the vote review's delegation section."
   },
-  "proxyDelegateIntroCount": "An approximate count of delegations to you is public on the voting chain. Vizor shows it only on your dashboard.",
+  "proxyDelegateIntroCount": "An approximate count of delegations to you is public on the voting chain.",
   "@proxyDelegateIntroCount": {
     "description": "Message on the delegate mode dashboard."
   },

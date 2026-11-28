@@ -11,7 +11,7 @@ import '../delegate_mode_presentation.dart';
 import '../proxy_delegation_repository.dart';
 import 'proxy_delegate_widgets.dart';
 
-/// A delegate key: its identicon, or the delegate's pinned picture, and
+/// A delegate key: its identicon, or Vizor's bundled picture of it, and
 /// its display form, `#17 · xxxx-xxxx-…` once the entry has an index. The
 /// avatar is decoration, not verification.
 class DelegateKeyLine extends StatelessWidget {
@@ -21,7 +21,7 @@ class DelegateKeyLine extends StatelessWidget {
     this.delegateIndex,
     this.label,
     this.trailing,
-    this.picture,
+    this.listed = false,
     super.key,
   });
 
@@ -37,8 +37,8 @@ class DelegateKeyLine extends StatelessWidget {
   /// Widget after the text, for example an action.
   final Widget? trailing;
 
-  /// The delegate's pinned picture, shown in place of the identicon.
-  final ProxyDelegatePicture? picture;
+  /// Whether Vizor's list names the key, so its bundled picture may show.
+  final bool listed;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +49,7 @@ class DelegateKeyLine extends StatelessWidget {
       children: [
         ProxyDelegateAvatar(
           fingerprint: keyInfo.fingerprint,
-          picture: picture,
+          pictureKey: listed ? keyInfo.dk : null,
           size: 32,
         ),
         const SizedBox(width: AppSpacing.s),

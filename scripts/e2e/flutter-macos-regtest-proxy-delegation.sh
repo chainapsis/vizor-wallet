@@ -420,11 +420,6 @@ import base64, json, sys, urllib.request
 
 rest, chain_id, now = sys.argv[1], sys.argv[2], int(sys.argv[3])
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-# Two 128 x 128 lossless WebP pictures, a checkerboard each.
-PICTURES = [
-    "UklGRjYAAABXRUJQVlA4TCkAAAAvf8AfAA/wvP+f/z/lf/7jAWTSNvFvuhrGnoj+v4ECqnYHqmB34P7vAAA=",
-    "UklGRjYAAABXRUJQVlA4TCkAAAAvf8AfAA/wvP+n/P/8f/7jAWTSNvFvuhrGnoj+v4ECqnYHqmB34P7vAAA=",
-]
 
 
 def polymod(values):
@@ -466,8 +461,6 @@ while True:
             "handle": entry["handle"],
             "dk": zvdk(base64.b64decode(entry["dk"])),
             "name": f"Regtest {entry['handle']}"[:50],
-            "statement": f"Test delegate #{entry['index']} on the local proxy delegation stack.",
-            "picture": PICTURES[len(rows) % len(PICTURES)],
         })
     start_after = int(page.get("next_start_after", 0))
     if start_after == 0:

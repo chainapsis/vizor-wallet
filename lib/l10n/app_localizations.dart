@@ -3617,18 +3617,6 @@ abstract class AppLocalizations {
   /// **'Copy marker'**
   String get delegateCopyMarkerLabel;
 
-  /// Delegate mode dashboard: the approximate count of delegations to this delegate, the only delegation count Vizor shows.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{At least {count} delegation} other{At least {count} delegations}}'**
-  String delegateCountAtLeast(int count);
-
-  /// Delegate mode dashboard: the approximate delegation count before any delegation is revealed.
-  ///
-  /// In en, this message translates to:
-  /// **'No delegations revealed yet'**
-  String get delegateCountNone;
-
   /// Message on the delegate mode dashboard.
   ///
   /// In en, this message translates to:
@@ -15143,7 +15131,7 @@ abstract class AppLocalizations {
   /// Message on the delegate mode dashboard.
   ///
   /// In en, this message translates to:
-  /// **'An approximate count of delegations to you is public on the voting chain. Vizor shows it only on your dashboard.'**
+  /// **'An approximate count of delegations to you is public on the voting chain.'**
   String get proxyDelegateIntroCount;
 
   /// Message on the delegate mode dashboard.

@@ -57,13 +57,6 @@ String delegateRegisterRejectionCopy(
   };
 }
 
-/// DG-8's approximate count for [atLeast] delegations, the only delegation
-/// count Vizor shows anywhere.
-String delegateCountCopy(AppLocalizations l10n, BigInt atLeast) =>
-    atLeast == BigInt.zero
-    ? l10n.delegateCountNone
-    : l10n.delegateCountAtLeast(atLeast.toInt());
-
 /// Copy for a ballot rejection (contracts section 6).
 String delegateBallotRejectionCopy(
   AppLocalizations l10n,

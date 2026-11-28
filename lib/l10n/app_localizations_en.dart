@@ -2077,20 +2077,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get delegateCopyMarkerLabel => 'Copy marker';
 
   @override
-  String delegateCountAtLeast(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'At least $count delegations',
-      one: 'At least $count delegation',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get delegateCountNone => 'No delegations revealed yet';
-
-  @override
   String get delegateCreateKeyError =>
       'Couldn\'t create your delegate key. Nothing was stored. Try again.';
 
@@ -9273,7 +9259,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyDelegateIntroCount =>
-      'An approximate count of delegations to you is public on the voting chain. Vizor shows it only on your dashboard.';
+      'An approximate count of delegations to you is public on the voting chain.';
 
   @override
   String get proxyDelegateIntroPrivateVotes =>

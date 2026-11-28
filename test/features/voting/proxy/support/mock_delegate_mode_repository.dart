@@ -22,11 +22,9 @@ class DelegateMockRound {
     required this.title,
     required this.proposals,
     required this.voteEndTime,
-    BigInt? revealedShares,
     ApiDelegateBallotView? ballot,
     this.storedBallot,
-  }) : revealedShares = revealedShares ?? BigInt.zero,
-       ballot = ballot ?? proxyBallot(ApiDelegateBallotKind.noBallotYet);
+  }) : ballot = ballot ?? proxyBallot(ApiDelegateBallotKind.noBallotYet);
 
   /// Round id.
   final String roundId;
@@ -39,9 +37,6 @@ class DelegateMockRound {
 
   /// `vote_end_time`.
   DateTime voteEndTime;
-
-  /// Revealed pool shares R.
-  BigInt revealedShares;
 
   /// The delegate's published ballot.
   ApiDelegateBallotView ballot;
@@ -263,7 +258,7 @@ class MockDelegateModeRepository implements DelegateModeRepository {
       delegateIndex: index,
       provider: attestation.provider,
       handle: attestation.handle,
-      picture: scenario.status.picture,
+      listed: scenario.status.listed,
     );
     return DelegateRegisterResult.registered(delegateIndex: index);
   }
@@ -409,7 +404,6 @@ class MockDelegateModeRepository implements DelegateModeRepository {
     view: ApiDelegateRound(
       roundId: round.roundId,
       voteEndTime: proxyUnixSeconds(round.voteEndTime),
-      revealedShares: round.revealedShares,
       ballot: round.ballot,
       storedBallot: switch (round.storedBallot) {
         final stored? => Uint32List.fromList(stored),

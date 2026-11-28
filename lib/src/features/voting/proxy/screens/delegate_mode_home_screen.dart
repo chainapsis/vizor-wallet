@@ -489,7 +489,7 @@ class DelegateDashboardContent extends StatelessWidget {
                 DelegateKeyLine(
                   keyInfo: key,
                   delegateIndex: status.entry?.delegateIndex,
-                  picture: status.picture,
+                  listed: status.listed,
                 ),
               ],
             ],
@@ -635,15 +635,6 @@ class DelegateRoundCard extends StatelessWidget {
             ),
           ),
           ProxyBodyText(context.l10n.delegateVotingEnds(endTime)),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            delegateCountText(context.l10n, round.view.revealedShares),
-            key: ValueKey('delegate_round_count_$id'),
-            style: AppTypography.bodyMediumStrong.copyWith(
-              color: colors.text.accent,
-            ),
-          ),
-          ProxyBodyText(context.l10n.proxyDelegateIntroCount),
           const SizedBox(height: AppSpacing.xs),
           Text(
             pending

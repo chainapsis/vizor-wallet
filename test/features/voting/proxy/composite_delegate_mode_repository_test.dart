@@ -168,10 +168,10 @@ void main() {
     test('the handle, provider and status come from the proven entry, and '
         'an entry the reader cannot prove is cannot-verify', () async {
       final entry = mode.registeredKey(1, handle: 'alice_votes');
-      mode.host.pictures[17] = ProxyDelegatePicture.of(Uint8List(4));
+      mode.host.listedKeys[17] = mockDelegateKey(1).dk;
       var status = await mode.repository.status();
       expect(
-        (status.entry?.handle, status.entry?.status, status.picture != null),
+        (status.entry?.handle, status.entry?.status, status.listed),
         ('alice_votes', DelegateEntryStatus.active, true),
       );
       expect(mode.chain.reads, isEmpty, reason: 'the entry is recorded');
@@ -396,7 +396,6 @@ void main() {
 
     setUp(() {
       entry = mode.registeredKey(1);
-      mode.chain.shareCounts[_round] = {17: 37};
     });
 
     /// Stores a signed ballot of [1, 2] whose posts got no answer.
@@ -410,34 +409,25 @@ void main() {
       );
     }
 
-    test(
-      'each proxy round shows the count, the ballot and what blocks it',
-      () async {
-        mode.chain.ballots[_closed] = {
-          17: [0, 2],
-        };
-        final rounds = await mode.repository.rounds();
-        expect(rounds.map((round) => round.view.roundId), [_round, _closed]);
-        final [running, closed] = rounds;
-        expect(running.title, 'Q4 funding');
-        expect(running.proposals, hasLength(2));
-        expect(running.view.revealedShares, BigInt.from(37));
-        expect(
-          running.view.ballot,
-          isProxyBallot(ApiDelegateBallotKind.noBallotYet),
-        );
-        expect(running.view.ballotBlock, isNull);
-        expect(
-          closed.view.ballot,
-          isProxyBallot(ApiDelegateBallotKind.counted, [0, 2]),
-        );
-        expect(closed.view.revealedShares, BigInt.zero);
-        expect(
-          (await mode.repository.round(_round)).view.revealedShares,
-          BigInt.from(37),
-        );
-      },
-    );
+    test('each proxy round shows the ballot and what blocks it', () async {
+      mode.chain.ballots[_closed] = {
+        17: [0, 2],
+      };
+      final rounds = await mode.repository.rounds();
+      expect(rounds.map((round) => round.view.roundId), [_round, _closed]);
+      final [running, closed] = rounds;
+      expect(running.title, 'Q4 funding');
+      expect(running.proposals, hasLength(2));
+      expect(
+        running.view.ballot,
+        isProxyBallot(ApiDelegateBallotKind.noBallotYet),
+      );
+      expect(running.view.ballotBlock, isNull);
+      expect(
+        closed.view.ballot,
+        isProxyBallot(ApiDelegateBallotKind.counted, [0, 2]),
+      );
+    });
 
     test('preflight compares with the ballot on chain', () async {
       Matcher found(bool submitted, List<int> options, bool same) =>

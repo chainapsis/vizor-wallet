@@ -207,8 +207,6 @@ pub struct ApiDelegateRound {
     pub round_id: String,
     /// The round's vote end.
     pub vote_end_time: u64,
-    /// R, the pool shares revealed to the delegate.
-    pub revealed_shares: u64,
     /// The delegate's ballot as published.
     pub ballot: ApiDelegateBallotView,
     /// A ballot this device signed that is not on chain yet.
@@ -540,29 +538,15 @@ pub fn delegate_ballot_page(
     })
 }
 
-/// The `vote` store key, lowercase hex, of `delegate_index`'s pool share
-/// count in round `round_id` (`pool_share_count_store_key`), which Dart
-/// reads with a raw store query.
-pub fn delegate_pool_share_count_key(
-    round_id: String,
-    delegate_index: u32,
-) -> Result<String, ApiDelegateModeError> {
-    Ok(hex::encode(delegate::pool_share_count_store_key(
-        &round_bytes(&round_id)?,
-        delegate_index,
-    )))
-}
-
 /// One round as the delegate sees it (`delegate_round`). `entry` is the
-/// delegate's proven entry, `chain_ballot` its ballot from the round's
-/// whole list and `pool_share_count` the raw store value, `None` when
-/// absent.
+/// delegate's proven entry and `chain_ballot` its ballot from the round's
+/// whole list. Vizor shows no delegation count, so the pool share count is
+/// not read.
 pub fn delegate_round_view(
     scope: ApiDelegateModeScope,
     round: ApiDelegateRoundTiming,
     entry: Option<ApiProvenRegistryEntry>,
     chain_ballot: Option<ApiChainDelegateBallot>,
-    pool_share_count: Option<Vec<u8>>,
     now_seconds: u64,
 ) -> Result<ApiDelegateRound, ApiDelegateModeError> {
     let (db, chain) = open(&scope)?;
@@ -575,14 +559,13 @@ pub fn delegate_round_view(
         &timing,
         entry.as_ref(),
         chain_ballot.as_ref(),
-        pool_share_count.as_deref(),
+        None,
         now_seconds,
     )
     .map_err(mode_error)?;
     Ok(ApiDelegateRound {
         round_id: view.round_id,
         vote_end_time: view.vote_end_time,
-        revealed_shares: view.revealed_shares,
         ballot: ballot_view(view.ballot),
         stored_ballot: view.stored_ballot,
         ballot_block: view.ballot_block,

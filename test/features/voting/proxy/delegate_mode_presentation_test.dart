@@ -54,17 +54,6 @@ void main() {
   });
 
   group('dashboard', () {
-    test('the count is ceil(R / 16), never R itself', () {
-      final cases = {0: 0, 1: 1, 15: 1, 16: 1, 17: 2, 32: 2, 33: 3, 160: 10};
-      for (final MapEntry(key: shares, value: count) in cases.entries) {
-        expect(
-          delegateApproxCount(BigInt.from(shares)),
-          BigInt.from(count),
-          reason: 'R = $shares',
-        );
-      }
-    });
-
     test('urgency runs reminder, final minutes, final seconds, closed', () {
       final end = DateTime(2026, 10, 7, 12);
 
@@ -169,7 +158,6 @@ void main() {
         view: ApiDelegateRound(
           roundId: 'r',
           voteEndTime: proxyUnixSeconds(now.add(const Duration(hours: 1))),
-          revealedShares: BigInt.zero,
           ballot: ballot ?? proxyBallot(ApiDelegateBallotKind.noBallotYet),
           ballotBlock: block,
           storedBallot: stored == null ? null : Uint32List.fromList(stored),

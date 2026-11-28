@@ -444,30 +444,22 @@ fn the_status_takes_only_the_device_key_s_proven_entry() {
 }
 
 #[test]
-fn a_round_view_reads_the_ballot_and_the_count() {
+fn a_round_view_reads_the_ballot() {
     let device = Device::new();
     let held = device.holds_new_key();
     let account = entry(17, &held);
     let view = |entry: Option<ApiProvenRegistryEntry>,
-                ballot: Option<ApiChainDelegateBallot>,
-                count: Option<Vec<u8>>| {
-        delegate_round_view(device.scope(), running_round(), entry, ballot, count, NOW)
+                ballot: Option<ApiChainDelegateBallot>| {
+        delegate_round_view(device.scope(), running_round(), entry, ballot, NOW)
     };
 
-    let running = view(
-        Some(account.clone()),
-        None,
-        Some(37u64.to_be_bytes().to_vec()),
-    )
-    .unwrap();
+    let running = view(Some(account.clone()), None).unwrap();
     assert_eq!(running.round_id, ROUND_ID);
     assert_eq!(running.vote_end_time, NOW + 86_400);
-    assert_eq!(running.revealed_shares, 37);
     assert_eq!(running.ballot.kind, ApiDelegateBallotKind::NoBallotYet);
     assert_eq!(running.ballot_block, None);
 
-    let submitted = view(Some(account), Some(listed(17, &[1, 2])), None).unwrap();
-    assert_eq!(submitted.revealed_shares, 0, "an absent count is 0");
+    let submitted = view(Some(account), Some(listed(17, &[1, 2]))).unwrap();
     assert_eq!(submitted.ballot.kind, ApiDelegateBallotKind::Submitted);
     assert_eq!(submitted.ballot.options, vec![1, 2]);
 }
@@ -522,10 +514,6 @@ fn ballot_pages_chain_by_their_last_delegate() {
         kind(delegate_ballot_page("01".to_owned(), 0, first, None)),
         ApiDelegateModeErrorKind::Other,
         "a round id that is not 32 bytes"
-    );
-    assert_eq!(
-        delegate_pool_share_count_key(ROUND_ID.to_owned(), 17).unwrap(),
-        format!("0b{ROUND_ID}0000000000000011")
     );
 }
 

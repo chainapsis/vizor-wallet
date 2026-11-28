@@ -104,19 +104,6 @@ bool delegateProofUrlLooksRight(ProxyDelegateProvider provider, String url) {
   };
 }
 
-/// The approximate delegation count `ceil(R / 16)` for [revealedShares]
-/// R. The true count lies between this and R (plan section 5 (iv)).
-BigInt delegateApproxCount(BigInt revealedShares) {
-  if (revealedShares <= BigInt.zero) return BigInt.zero;
-  const perDelegation = kDelegateSharesPerDelegation;
-  return (revealedShares + BigInt.from(perDelegation - 1)) ~/
-      BigInt.from(perDelegation);
-}
-
-/// DG-8 count line for [revealedShares].
-String delegateCountText(AppLocalizations l10n, BigInt revealedShares) =>
-    delegateCountCopy(l10n, delegateApproxCount(revealedShares));
-
 /// How close the ballot deadline is (plan section 4.5, Delegate mode).
 enum DelegateBallotUrgency {
   /// A ballot is on chain; nothing to remind.

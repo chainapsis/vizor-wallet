@@ -135,9 +135,6 @@ class FakeDelegateChain implements VotingHttpClient {
   /// Ballots by round, then entry.
   final ballots = <String, Map<int, List<int>>>{};
 
-  /// Pool share counts R by round, then entry.
-  final shareCounts = <String, Map<int, int>>{};
-
   /// Whether an accepted op lands at once; otherwise it waits in the
   /// mempool until [land].
   bool landOps = true;
@@ -718,17 +715,11 @@ class FakeProxyDelegateRust {
     );
   }
 
-  Future<String> poolShareCountKey({
-    required String roundId,
-    required int delegateIndex,
-  }) async => '0b$roundId/$delegateIndex';
-
   Future<rust.ApiDelegateRound> roundView(
     rust.ApiDelegateModeScope scope, {
     required rust.ApiDelegateRoundTiming round,
     required rust_proofs.ApiProvenRegistryEntry? entry,
     required rust.ApiChainDelegateBallot? chainBallot,
-    required Uint8List? poolShareCount,
     required BigInt nowSeconds,
   }) async {
     final proven = entry == null ? null : _entry(entry);
@@ -740,9 +731,6 @@ class FakeProxyDelegateRust {
     return rust.ApiDelegateRound(
       roundId: round.roundId,
       voteEndTime: round.voteEndTime,
-      revealedShares: poolShareCount == null
-          ? BigInt.zero
-          : BigInt.from(ByteData.sublistView(poolShareCount).getUint64(0)),
       ballot: rust_delegator.ApiDelegateBallotView(
         kind: switch ((options != null, closed)) {
           (true, false) => rust_delegator.ApiDelegateBallotKind.submitted,
@@ -1024,8 +1012,8 @@ class FakeDelegateModeHost implements DelegateModeHost {
   /// proves the entry absent.
   int laggingProofs = 0;
 
-  /// Vizor's list pictures by entry.
-  final pictures = <int, ProxyDelegatePicture>{};
+  /// The entries Vizor's list names, with the key each row names.
+  final listedKeys = <int, String>{};
 
   /// The destructive-operation drain.
   final drain = VotingShareTrackingRegistry();
@@ -1096,16 +1084,8 @@ class FakeDelegateModeHost implements DelegateModeHost {
   }
 
   @override
-  Future<Uint8List?> storeValue(String keyHex) async {
-    final [round, index] = keyHex.substring(2).split('/');
-    final count = chain.shareCounts[round]?[int.parse(index)];
-    if (count == null) return null;
-    return (ByteData(8)..setUint64(0, count)).buffer.asUint8List();
-  }
-
-  @override
-  Future<ProxyDelegatePicture?> listPicture(int delegateIndex) async =>
-      pictures[delegateIndex];
+  Future<bool> listsKey(int delegateIndex, String dk) async =>
+      listedKeys[delegateIndex] == dk;
 
   @override
   VoidCallback? beginWork() => drain.beginBackgroundWork();

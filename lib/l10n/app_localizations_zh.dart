@@ -1991,20 +1991,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get delegateCopyMarkerLabel => '复制标记文本';
 
   @override
-  String delegateCountAtLeast(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '至少 $count 次委托',
-      one: '至少 $count 次委托',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get delegateCountNone => '暂无已公开的委托';
-
-  @override
   String get delegateCreateKeyError => '无法创建代理人密钥。未保存任何内容。请重试。';
 
   @override
@@ -8560,8 +8546,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '只有你的代理人在投票结束前提交完整选票，你委托的 ZEC 才会计入。否则，本轮不计入。';
 
   @override
-  String get proxyDelegateIntroCount =>
-      '投票链上会公开你收到的委托的大致数量。Vizor 只在你的控制面板上显示它。';
+  String get proxyDelegateIntroCount => '投票链上会公开你收到的委托的大致数量。';
 
   @override
   String get proxyDelegateIntroPrivateVotes =>

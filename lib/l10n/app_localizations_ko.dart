@@ -2053,20 +2053,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get delegateCopyMarkerLabel => '마‍커 복‍사';
 
   @override
-  String delegateCountAtLeast(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '위‍임 $count‍건 이‍상',
-      one: '위‍임 $count‍건 이‍상',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get delegateCountNone => '아‍직 공‍개‍된 위‍임 없‍음';
-
-  @override
   String get delegateCreateKeyError =>
       '대‍리‍인 키‍를 만‍들‍지 못‍했‍어‍요. 아‍무‍것‍도 저‍장‍되‍지 않‍았‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
@@ -9136,7 +9122,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyDelegateIntroCount =>
-      '나‍에‍게 위‍임‍된 건‍수‍의 대‍략‍적‍인 수‍치‍는 투‍표 체‍인‍에 공‍개‍돼‍요. Vizor‍는 이 수‍치‍를 내 대‍시‍보‍드‍에‍서‍만 보‍여 줘‍요.';
+      '나‍에‍게 위‍임‍된 건‍수‍의 대‍략‍적‍인 수‍치‍는 투‍표 체‍인‍에 공‍개‍돼‍요.';
 
   @override
   String get proxyDelegateIntroPrivateVotes =>

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/voting/proxy/composite_delegate_mode_repository.dart';
 import '../../features/voting/proxy/proxy_delegation_providers.dart';
-import '../../features/voting/proxy/proxy_delegation_repository.dart';
 import '../../features/voting/proxy/proxy_registry_client.dart';
 import '../../features/voting/proxy/proxy_registry_providers.dart';
 import '../../features/voting/voting_flow_models.dart';
@@ -97,11 +96,8 @@ class AppDelegateModeHost implements DelegateModeHost {
   ) => _registry.proveEntries(delegateIndices);
 
   @override
-  Future<Uint8List?> storeValue(String keyHex) => _registry.storeValue(keyHex);
-
-  @override
-  Future<ProxyDelegatePicture?> listPicture(int delegateIndex) =>
-      _registry.listPicture(delegateIndex);
+  Future<bool> listsKey(int delegateIndex, String dk) =>
+      _registry.listsKey(delegateIndex, dk);
 
   @override
   VoidCallback? beginWork() =>

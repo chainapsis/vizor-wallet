@@ -84,12 +84,9 @@ abstract interface class DelegateModeHost {
     List<int> delegateIndices,
   );
 
-  /// The raw `vote` store value at [keyHex], unproven, or null when the key
-  /// is absent.
-  Future<Uint8List?> storeValue(String keyHex);
-
-  /// The picture Vizor's list gives entry [delegateIndex], or null.
-  Future<ProxyDelegatePicture?> listPicture(int delegateIndex);
+  /// Whether Vizor's list has a row for entry [delegateIndex] with key
+  /// [dk].
+  Future<bool> listsKey(int delegateIndex, String dk);
 
   /// Takes the voting destructive-operation lease, or returns null while
   /// account deletion or wallet reset holds the data.
@@ -172,7 +169,6 @@ class CompositeDelegateModeRepository implements DelegateModeRepository {
   ({DateTime at, DelegateModeRounds read})? _rounds;
   ({DateTime at, rust_proofs.ApiProvenRegistryEntry entry})? _proof;
   late final DelegateBallotPager _ballotLists;
-  final _lastCounts = <String, Uint8List?>{};
 
   @override
   Future<DelegateModeView> status() => _call(() async {
@@ -205,15 +201,15 @@ class CompositeDelegateModeRepository implements DelegateModeRepository {
       _log('the looked-up entry is not the key\'s', error);
       status = await rust.delegateModeStatus(scope: scope, entry: null);
     }
-    ProxyDelegatePicture? picture;
-    if (status?.entry case final view?) {
+    var listed = false;
+    if (status case DelegateModeStatus(entry: final view?, :final key)) {
       try {
-        picture = await _host.listPicture(view.delegateIndex);
+        listed = await _host.listsKey(view.delegateIndex, key.dk);
       } catch (error) {
-        _log('no picture for the dashboard', error);
+        _log("couldn't read Vizor's list for the dashboard", error);
       }
     }
-    return DelegateModeView(status: status, picture: picture);
+    return DelegateModeView(status: status, listed: listed);
   });
 
   @override
@@ -635,7 +631,6 @@ class CompositeDelegateModeRepository implements DelegateModeRepository {
     round: _timing(round),
     entry: entry,
     chainBallot: null,
-    poolShareCount: null,
     nowSeconds: _now(),
   )).ballotBlock;
 
@@ -797,9 +792,6 @@ class CompositeDelegateModeRepository implements DelegateModeRepository {
       chainBallot: index == null
           ? null
           : await _chainBallot(round.roundId, index),
-      poolShareCount: index == null
-          ? null
-          : await _shareCount(round.roundId, index),
       nowSeconds: _now(),
     );
     return DelegateRound(
@@ -854,26 +846,6 @@ class CompositeDelegateModeRepository implements DelegateModeRepository {
           };
         },
       );
-
-  /// Entry [index]'s pool share count in [roundId], the raw store value.
-  /// The count is display only, so a failed read shows the last value read
-  /// this session, or none.
-  Future<Uint8List?> _shareCount(String roundId, int index) async {
-    final key = '$roundId/$index';
-    try {
-      final value = await _host.storeValue(
-        await rust.delegatePoolShareCountKey(
-          roundId: roundId,
-          delegateIndex: index,
-        ),
-      );
-      _lastCounts[key] = value;
-      return value;
-    } catch (error) {
-      _log('the share count keeps its last value', error);
-      return _lastCounts[key];
-    }
-  }
 
   /// The proxy rounds the host could read.
   Future<List<DelegateModeRound>> _roundList() async =>

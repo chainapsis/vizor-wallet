@@ -29,7 +29,6 @@ DelegateMockRound delegateTestRound({
     title: 'Test proxy round',
     proposals: delegator.round.proposals,
     voteEndTime: voteEnd ?? kProxyTestNow.add(const Duration(days: 3)),
-    revealedShares: BigInt.from(37),
     ballot: ballot,
   );
 }

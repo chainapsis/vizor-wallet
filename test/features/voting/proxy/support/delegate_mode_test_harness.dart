@@ -177,15 +177,14 @@ Future<void> tapDelegateKey(WidgetTester tester, String key) async {
 /// shows one: there are no ZEC totals in delegate mode.
 final kDelegateZecAmount = RegExp(r'\d[\d,.]*\s*ZEC');
 
-/// A delegation count, which only DG-8 may show.
+/// A delegation count. No delegate-mode screen shows one.
 final kDelegateCount = RegExp(
   r'\bat least \d|\b\d[\d,]*\s+(delegations?|delegators?)\b',
   caseSensitive: false,
 );
 
-/// Fails when a rendered text shows a ZEC amount, or, unless
-/// [countAllowed], a delegation count.
-void expectNoDelegateTotals(WidgetTester tester, {bool countAllowed = false}) {
+/// Fails when a rendered text shows a ZEC amount or a delegation count.
+void expectNoDelegateTotals(WidgetTester tester) {
   final texts = renderedTexts(tester);
   expect(texts, isNotEmpty);
   for (final text in texts) {
@@ -194,12 +193,10 @@ void expectNoDelegateTotals(WidgetTester tester, {bool countAllowed = false}) {
       isFalse,
       reason: '"$text" shows a ZEC amount',
     );
-    if (!countAllowed) {
-      expect(
-        kDelegateCount.hasMatch(text),
-        isFalse,
-        reason: '"$text" shows a delegation count',
-      );
-    }
+    expect(
+      kDelegateCount.hasMatch(text),
+      isFalse,
+      reason: '"$text" shows a delegation count',
+    );
   }
 }

@@ -384,28 +384,17 @@ class ProxyRustFake implements RustLibApi {
   }) => _delegate.ballotsPagePath(roundId: roundId, startAfter: startAfter);
 
   @override
-  Future<String> crateApiProxyDelegateDelegatePoolShareCountKey({
-    required String roundId,
-    required int delegateIndex,
-  }) => _delegate.poolShareCountKey(
-    roundId: roundId,
-    delegateIndex: delegateIndex,
-  );
-
-  @override
   Future<ApiDelegateRound> crateApiProxyDelegateDelegateRoundView({
     required ApiDelegateModeScope scope,
     required ApiDelegateRoundTiming round,
     ApiProvenRegistryEntry? entry,
     ApiChainDelegateBallot? chainBallot,
-    Uint8List? poolShareCount,
     required BigInt nowSeconds,
   }) => _delegate.roundView(
     scope,
     round: round,
     entry: entry,
     chainBallot: chainBallot,
-    poolShareCount: poolShareCount,
     nowSeconds: nowSeconds,
   );
 
