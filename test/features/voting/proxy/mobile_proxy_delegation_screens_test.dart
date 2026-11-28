@@ -134,7 +134,6 @@ void main() {
     );
     draft.toggle(proxyEntry(scenario, 'alice_votes'));
     draft.toggle(proxyEntry(scenario, 'dana_research'));
-    draft.splitEvenly();
     harness.router.push(proxyAllocationRoute(kProxyTestRoundId));
     await settleProxy(tester);
     expect(tester.takeException(), isNull);
@@ -161,7 +160,6 @@ void main() {
         );
         draft.toggle(proxyEntry(scenario, 'alice_votes'));
         draft.toggle(proxyEntry(scenario, 'dana_research'));
-        draft.splitEvenly();
         harness.router.push(votingReviewRoute(kProxyTestRoundId));
         await settleProxy(tester);
         expect(tester.takeException(), isNull);
@@ -189,11 +187,9 @@ void main() {
         expect(cta.bottom, lessThanOrEqualTo(size.height));
 
         expect(tester.widget<AppButton>(delegate).onPressed, isNull);
-        expect(find.text(testL10n.proxyConfirmCheckboxHint), findsOne);
         await tester.tap(checkbox);
         await settleProxy(tester);
         expect(tester.widget<AppButton>(delegate).onPressed, isNotNull);
-        expect(find.text(testL10n.proxyConfirmCheckboxHint), findsNothing);
         expect(tester.takeException(), isNull);
       });
     }

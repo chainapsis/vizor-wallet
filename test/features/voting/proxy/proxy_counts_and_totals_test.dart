@@ -25,7 +25,7 @@ void main() {
       proxyAllocationDraftProvider(kProxyTestKey).notifier,
     );
     draft.toggle(proxyEntry(scenario, 'alice_votes'));
-    draft.setPercent(0, 5000);
+    draft.setDelegated(5000);
     harness.router.push(proxyAllocationRoute(round));
     await settleProxy(tester);
     expectNoProxyCountsOrTotals(tester);
@@ -34,8 +34,8 @@ void main() {
     expectNoProxyCountsOrTotals(tester);
   });
 
-  test('delegate pictures never use a platform image decoder', () {
-    // CMP-14: pictures are decoded in Rust and drawn from pixels.
+  test('voting never decodes image bytes it did not ship', () {
+    // Delegate pictures are bundled assets, so nothing fetched is decoded.
     final banned = RegExp(
       r'Image\.network|Image\.memory|Image\.file|NetworkImage|MemoryImage|'
       r'FileImage|instantiateImageCodec|decodeImageFromList|'
@@ -52,11 +52,6 @@ void main() {
         reason: '${file.path} uses a banned image API',
       );
     }
-    final pictures = File(
-      'lib/src/features/voting/proxy/delegate_picture.dart',
-    ).readAsStringSync();
-    expect(pictures, contains('rust.decodeDelegatePicture('));
-    expect(pictures, contains('decodeImageFromPixels('));
   });
 
   test('route builders match the registered patterns', () {

@@ -353,13 +353,25 @@ class ProxyDraftDelegate {
 }
 
 /// The PD-2 to PD-5 selection and split, before the review commits it.
+/// Unless [custom], [delegatedBps] is split evenly across the delegates,
+/// whose shares the notifier keeps in step with it.
 @immutable
 class ProxyAllocationDraft {
   /// Creates a draft.
-  const ProxyAllocationDraft({this.delegates = const []});
+  const ProxyAllocationDraft({
+    this.delegates = const [],
+    this.custom = false,
+    this.delegatedBps = kProxyFullBps,
+  });
 
   /// Chosen delegates in selection order, at most [kProxyMaxDelegates].
   final List<ProxyDraftDelegate> delegates;
+
+  /// Whether the user sets each delegate's amount.
+  final bool custom;
+
+  /// The share delegated in all, split evenly while not [custom].
+  final int delegatedBps;
 
   /// Whether the picker has stopped at [kProxyMaxDelegates].
   bool get isFull => delegates.length >= kProxyMaxDelegates;
@@ -402,17 +414,38 @@ enum ProxyDraftIssue { noDelegates, missingPercent, overAllocated }
 String proxyDraftIssueCopy(AppLocalizations l10n, ProxyDraftIssue issue) =>
     switch (issue) {
       ProxyDraftIssue.noDelegates => l10n.proxyNoDelegates,
-      ProxyDraftIssue.missingPercent => l10n.proxyPercentRequired,
-      ProxyDraftIssue.overAllocated => l10n.proxyPercentOver,
+      ProxyDraftIssue.missingPercent => l10n.proxyAmountRequired,
+      ProxyDraftIssue.overAllocated => l10n.proxyAmountOver,
     };
 
-/// Even shares for [count] delegates summing to [kProxyFullBps]; earlier
-/// rows take the leftover basis points.
-List<int> proxyEvenSplit(int count) {
+/// Even shares for [count] delegates summing to [totalBps]; earlier rows
+/// take the leftover basis points.
+List<int> proxyEvenSplit(int count, [int totalBps = kProxyFullBps]) {
   if (count <= 0) return const [];
-  final base = kProxyFullBps ~/ count;
-  final extra = kProxyFullBps % count;
+  final base = totalBps ~/ count;
+  final extra = totalBps % count;
   return [for (var i = 0; i < count; i++) base + (i < extra ? 1 : 0)];
+}
+
+/// The ballots [bps] of [eligible] ballots comes to, rounded down.
+BigInt proxyBallotsOfBps(BigInt eligible, int bps) =>
+    eligible * BigInt.from(bps) ~/ BigInt.from(kProxyFullBps);
+
+/// The least share, in basis points, that comes to [ballots] of
+/// [eligible] under [proxyBallotsOfBps], at most all of it; 0 when
+/// [eligible] is.
+int proxyBpsOfBallots(BigInt eligible, BigInt ballots) {
+  if (eligible <= BigInt.zero) return 0;
+  final full = BigInt.from(kProxyFullBps);
+  final bps = (ballots * full + eligible - BigInt.one) ~/ eligible;
+  return bps > full ? kProxyFullBps : bps.toInt();
+}
+
+/// Whole ballots in a ZEC amount typed as [text], or null when it isn't
+/// one.
+BigInt? parseProxyZecBallots(String text) {
+  final amount = ZecAmount.tryParse(text.trim());
+  return amount == null ? null : amount.zatoshi ~/ kProxyZatoshiPerBallot;
 }
 
 /// What a person typed as a handle: trimmed, without a leading `@`.

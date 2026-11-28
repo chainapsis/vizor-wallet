@@ -235,9 +235,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiDelegateModeErrorKind dco_decode_api_delegate_mode_error_kind(dynamic raw);
 
   @protected
-  ApiDelegatePicture dco_decode_api_delegate_picture(dynamic raw);
-
-  @protected
   ApiDelegationSignerInput dco_decode_api_delegation_signer_input(dynamic raw);
 
   @protected
@@ -2084,11 +2081,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegateModeErrorKind sse_decode_api_delegate_mode_error_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiDelegatePicture sse_decode_api_delegate_picture(
     SseDeserializer deserializer,
   );
 
@@ -4468,12 +4460,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_delegate_mode_error_kind(
     ApiDelegateModeErrorKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_delegate_picture(
-    ApiDelegatePicture self,
     SseSerializer serializer,
   );
 

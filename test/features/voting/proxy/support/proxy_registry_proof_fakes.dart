@@ -44,7 +44,6 @@ class FakeProofHosts implements VotingHttpClient {
     this.failing = const {},
     this.statuses = const {},
     this.oversized = const {},
-    this.storeValues = const {},
     this.onRequest,
   });
 
@@ -56,10 +55,6 @@ class FakeProofHosts implements VotingHttpClient {
 
   /// Hosts whose answers exceed the client's size limit.
   final Set<String> oversized;
-
-  /// Raw store values by queried `data`, `0x` and the key's hex; an
-  /// unproven query for any other key finds it absent.
-  final Map<String, Uint8List> storeValues;
 
   /// Runs before each request is answered.
   final void Function()? onRequest;
@@ -90,14 +85,6 @@ class FakeProofHosts implements VotingHttpClient {
         statusCode: 200,
         bodyBytes: Uint8List(ProxyRegistryProofClient.maxResponseBytes + 1),
       );
-    }
-    final stored = storeValues[uri.queryParameters['data']];
-    if (stored != null && !uri.queryParameters.containsKey('prove')) {
-      return proofJson({
-        'result': {
-          'response': {'code': 0, 'value': base64Encode(stored)},
-        },
-      });
     }
     return proofHostAnswer(uri, 101);
   }

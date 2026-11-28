@@ -1,4 +1,3 @@
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../voting_flow_models.dart';
@@ -104,35 +103,4 @@ class ProxyRoundContext {
 
   /// Voting power the wallet can still allocate, in ballots.
   final BigInt eligibleBallots;
-}
-
-/// A wallet list row's picture: WebP bytes from Vizor's signed list
-/// (contracts-v1 section 12.3), decoded in Rust.
-@immutable
-class ProxyDelegatePicture {
-  /// Creates the picture; [key] identifies the bytes in the picture cache.
-  const ProxyDelegatePicture({required this.webp, required this.key});
-
-  /// The picture for [webp], keyed by its SHA-256.
-  factory ProxyDelegatePicture.of(Uint8List webp) =>
-      ProxyDelegatePicture(webp: webp, key: sha256.convert(webp).toString());
-
-  /// WebP bytes, at most 12,288 of them.
-  final Uint8List webp;
-
-  /// Lowercase hex SHA-256 of [webp].
-  final String key;
-}
-
-/// A listing's picture from Vizor's list, keyed for the picture cache.
-extension ProxyDelegateListingPicture on ProxyDelegateListing {
-  /// The row's picture, or null without one. The key is computed once per
-  /// picture.
-  ProxyDelegatePicture? get listPicture {
-    final webp = picture;
-    if (webp == null) return null;
-    return _pictures[webp] ??= ProxyDelegatePicture.of(webp);
-  }
-
-  static final _pictures = Expando<ProxyDelegatePicture>();
 }

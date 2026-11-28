@@ -453,12 +453,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
-name = "byteorder-lite"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
-
-[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1822,16 +1816,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "image-webp"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
-dependencies = [
- "byteorder-lite",
- "quick-error 2.0.1",
-]
-
-[[package]]
 name = "imt-tree"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2810,12 +2794,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
 
 [[package]]
-name = "quick-error"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3127,7 +3105,6 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "ics23",
- "image-webp",
  "incrementalmerkletree",
  "ipir-sp",
  "libc",
@@ -3285,7 +3262,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc6bf79ff24e648f6da1f8d1f011e9cac26491b619e6b9280f2b47f1774e6ee2"
 dependencies = [
  "fnv",
- "quick-error 1.2.3",
+ "quick-error",
  "tempfile",
  "wait-timeout",
 ]
@@ -4280,7 +4257,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.9.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=5a7e35e4962d66d700620af2406e27f991e45b8c#5a7e35e4962d66d700620af2406e27f991e45b8c"
+source = "git+https://github.com/valargroup/zcash_voting?rev=f148c7d6f3cf561200d0ff8a20731907f15c644e#f148c7d6f3cf561200d0ff8a20731907f15c644e"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4291,7 +4268,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.11.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=5a7e35e4962d66d700620af2406e27f991e45b8c#5a7e35e4962d66d700620af2406e27f991e45b8c"
+source = "git+https://github.com/valargroup/zcash_voting?rev=f148c7d6f3cf561200d0ff8a20731907f15c644e#f148c7d6f3cf561200d0ff8a20731907f15c644e"
 dependencies = [
  "base64",
  "hex",
@@ -6444,7 +6421,7 @@ dependencies = [
 [[package]]
 name = "zcash_vote_delegate"
 version = "0.1.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=5a7e35e4962d66d700620af2406e27f991e45b8c#5a7e35e4962d66d700620af2406e27f991e45b8c"
+source = "git+https://github.com/valargroup/zcash_voting?rev=f148c7d6f3cf561200d0ff8a20731907f15c644e#f148c7d6f3cf561200d0ff8a20731907f15c644e"
 dependencies = [
  "base64",
  "bech32",
@@ -6460,7 +6437,7 @@ dependencies = [
 [[package]]
 name = "zcash_voting"
 version = "5.4.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=5a7e35e4962d66d700620af2406e27f991e45b8c#5a7e35e4962d66d700620af2406e27f991e45b8c"
+source = "git+https://github.com/valargroup/zcash_voting?rev=f148c7d6f3cf561200d0ff8a20731907f15c644e#f148c7d6f3cf561200d0ff8a20731907f15c644e"
 dependencies = [
  "anyhow",
  "base64",

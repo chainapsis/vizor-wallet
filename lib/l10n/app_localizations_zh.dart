@@ -8000,7 +8000,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profilePictureUpdateFailed => '无法更改头像。';
 
   @override
-  String get proxyAddDelegateLabel => '添加代理人';
+  String get proxyAddAnotherDelegateLabel => '再添加一位代理人';
 
   @override
   String get proxyAddDialogBody =>
@@ -8020,6 +8020,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxyAlreadyVoted => '你已在本轮投票，因此无法委托。';
+
+  @override
+  String proxyAmountLabel(String name) {
+    return '$name 的金额';
+  }
+
+  @override
+  String get proxyAmountOver => '金额总和不能超过你的投票权。';
+
+  @override
+  String get proxyAmountRequired => '请为每位代理人输入金额。';
 
   @override
   String get proxyAnswerKeptShare => '提交前，请为你保留的 ZEC 至少回答一个问题，或将其全部委托出去。';
@@ -8076,9 +8087,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyCommitError => '无法开始委托。未发送任何内容。请重试。';
 
   @override
-  String get proxyConfirmCheckboxHint => '勾选上方的复选框即可委托。';
-
-  @override
   String get proxyCountedLabel => '已计入';
 
   @override
@@ -8091,7 +8099,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyDelegateVoteBody => '让你信任的人代你作答。';
+  String get proxyDelegateVoteBody => '选择一位代理人代你投票。';
 
   @override
   String get proxyDelegateVoteTitle => '委托你的投票';
@@ -8152,6 +8160,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxyDirectoryTitle => '选择代理人';
+
+  @override
+  String get proxyDontDelegateLabel => '不委托';
 
   @override
   String get proxyFinality => '每轮只能委托一次。确认后无法更改。';
@@ -8296,15 +8307,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyPaused => '本轮委托已暂停。已完成的委托不受影响，你仍然可以投票。';
 
   @override
-  String get proxyPercentLabel => '份额';
-
-  @override
-  String get proxyPercentOver => '份额总和不能超过 100%。';
-
-  @override
-  String get proxyPercentRequired => '请为每位代理人输入份额。';
-
-  @override
   String get proxyPickerFull => '最多可选择 8 位代理人。';
 
   @override
@@ -8328,9 +8330,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxyRegistrationUnusable => '此钱包的投票授权目前无法用于委托。未发送任何内容。';
-
-  @override
-  String get proxyRemoveDelegationLabel => '移除委托';
 
   @override
   String get proxyResultsNote => '这些总数包含你委托的 ZEC。本轮会显示你的代理人的投票方式。';
@@ -8358,7 +8357,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxySearchLabel => '搜索 Vizor 列表';
 
   @override
-  String get proxySplitEvenlyLabel => '平均分配';
+  String get proxySplitAllLabel => '全部';
+
+  @override
+  String get proxySplitAllToDelegates => '你的代理人会回答所有问题。';
+
+  @override
+  String get proxySplitAmountLabel => '委托金额';
+
+  @override
+  String proxySplitBetween(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '分给 $count 位代理人',
+      one: '交给 1 位代理人',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get proxySplitHalfLabel => '一半';
+
+  @override
+  String get proxySplitModeCustom => '自定义';
+
+  @override
+  String get proxySplitModeEvenly => '平均';
+
+  @override
+  String proxySplitOfTotal(String total) {
+    return '/ $total';
+  }
+
+  @override
+  String get proxySplitQuestion => '你想委托多少？';
+
+  @override
+  String proxySplitRestForYou(String amount) {
+    return '其余 $amount 由你回答问题。';
+  }
 
   @override
   String proxySplitTo(String amount, String name) {
@@ -8413,11 +8451,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String proxyVotingEnds(String time) {
     return '与投票一样，你可以在 $time 投票结束前进行委托。';
-  }
-
-  @override
-  String proxyVotingPower(String amount) {
-    return '你的投票权：$amount';
   }
 
   @override

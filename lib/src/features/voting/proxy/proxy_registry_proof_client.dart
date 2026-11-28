@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import '../../../rust/api/proxy_delegation.dart' as rust;
 import '../../../services/voting/voting_http.dart';
@@ -85,42 +84,6 @@ class ProxyRegistryProofClient {
       }
     }
     throw _cannotVerify;
-  }
-
-  /// The raw value at the `vote` store key [keyHex] from the first of
-  /// [proofRpcUrls] that answers, or null when the key is absent.
-  ///
-  /// The query is not proven: it serves values the contract leaves
-  /// unproven, such as a delegate's pool share count (contracts section 8).
-  /// Hosts are tried as for [prove]. Throws [StateError] when none answers.
-  Future<Uint8List?> storeValue({
-    required String network,
-    required List<Uri> proofRpcUrls,
-    required String keyHex,
-  }) async {
-    final end = _clock().add(deadline);
-    for (final host in proofRpcUrls) {
-      if (!_clock().isBefore(end)) break;
-      if (!proxyRegistryHostAllowed(network, host)) continue;
-      try {
-        final answer = await _get(host, '/abci_query', {
-          'path': '"/store/vote/key"',
-          'data': '0x$keyHex',
-        }, end);
-        final response =
-            (answer['result'] as Map)['response'] as Map<String, dynamic>;
-        final code = response['code'];
-        if (code != null && code != 0) {
-          throw StateError('Store query refused');
-        }
-        final value = response['value'];
-        if (value == null || value == '') return null;
-        return base64Decode(value as String);
-      } catch (_) {
-        // The next host may answer.
-      }
-    }
-    throw StateError('No proof host answered the store query');
   }
 
   static const _cannotVerify = ProxyDelegationError(

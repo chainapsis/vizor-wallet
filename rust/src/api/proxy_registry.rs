@@ -205,19 +205,19 @@ pub fn resolve_proxy_wallet_list(
     })
 }
 
-/// The picture Vizor's stored list gives entry `delegate_index`, for the
-/// delegate's own dashboard; `None` when the list does not verify, has no
-/// row for the entry or the row has no picture.
-pub fn proxy_wallet_list_picture(
+/// Whether Vizor's stored list has a row for entry `delegate_index` with
+/// key `dk` (`zvdk1…`), for the delegate's own dashboard: Vizor's bundled
+/// picture for a key shows only while the list names it. False when the
+/// list does not verify.
+pub fn proxy_wallet_list_names_key(
     network: String,
     wallet_list: Vec<u8>,
     delegate_index: u32,
-) -> Option<Vec<u8>> {
-    verified_list(&network, Some(&wallet_list))?
-        .list()
-        .row(delegate_index)?
-        .picture
-        .clone()
+    dk: String,
+) -> bool {
+    verified_list(&network, Some(&wallet_list))
+        .and_then(|list| list.list().row(delegate_index).map(|row| row.dk == dk))
+        .unwrap_or(false)
 }
 
 /// What a delegator has for finding delegates in one round.

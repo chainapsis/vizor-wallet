@@ -1,7 +1,7 @@
 //! Proxy delegation calls for Dart. Nothing reaches them while the
 //! `VIZOR_PROXY_DELEGATION_ENABLED` build flag is off.
 
-use crate::wallet::voting::{delegate_picture, participation};
+use crate::wallet::voting::participation;
 
 /// The `vote` store keys, lowercase hex, that prove delegate entries
 /// `delegate_indices`, in order. A check names 1 to 8 distinct indices,
@@ -48,27 +48,4 @@ pub fn verify_proxy_registry_entries(
             entry,
         })
         .collect())
-}
-
-/// A decoded delegate picture: `width` by `height` pixels, rows top to
-/// bottom, RGBA with premultiplied alpha.
-pub struct ApiDelegatePicture {
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// `width * height * 4` bytes.
-    pub rgba: Vec<u8>,
-}
-
-/// Decodes a wallet list row's `webp` picture in Rust within the caps in
-/// `delegate_picture`. The signed list already bounds its size and shape;
-/// any error means Vizor draws the identicon instead.
-pub fn decode_delegate_picture(webp: Vec<u8>) -> Result<ApiDelegatePicture, String> {
-    let picture = delegate_picture::decode(&webp).map_err(|error| format!("{error:?}"))?;
-    Ok(ApiDelegatePicture {
-        width: picture.width,
-        height: picture.height,
-        rgba: picture.rgba,
-    })
 }

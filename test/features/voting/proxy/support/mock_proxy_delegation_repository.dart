@@ -329,7 +329,6 @@ DelegateKeyInfo mockProxyDelegateKey(String seed) {
 typedef _DevelopmentDelegate = ({
   String handle,
   String? name,
-  String? statement,
   bool listed,
   ProxyDelegateProvider provider,
   bool retired,
@@ -341,7 +340,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'alice_votes',
     name: 'Alice Moreau',
-    statement: 'I vote for privacy upgrades and a careful fee policy.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -351,7 +349,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'bjorn_dev',
     name: 'Bjorn Lindqvist',
-    statement: null,
     listed: true,
     provider: ProxyDelegateProvider.gitHub,
     retired: false,
@@ -361,7 +358,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'chidi_node',
     name: 'Chidi Okafor',
-    statement: 'Node operator. I post my reasoning before every vote.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -371,7 +367,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'dana_research',
     name: 'Dana Reyes',
-    statement: 'Protocol researcher.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -381,7 +376,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'emeka',
     name: 'Emeka Nwosu',
-    statement: null,
     listed: true,
     provider: ProxyDelegateProvider.gitHub,
     retired: false,
@@ -391,7 +385,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'freya_z',
     name: 'Freya Holm',
-    statement: 'Wallet developer.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -401,7 +394,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'gustavo',
     name: 'Gustavo Prado',
-    statement: null,
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -411,7 +403,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'hana_k',
     name: 'Hana Kobayashi',
-    statement: 'Grants reviewer.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -421,7 +412,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'ines_p',
     name: 'Ines Pereira',
-    statement: null,
     listed: true,
     provider: ProxyDelegateProvider.gitHub,
     retired: false,
@@ -431,7 +421,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'jonas_vote',
     name: 'Jonas Weber',
-    statement: 'Community organizer.',
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -441,7 +430,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'a1ice_votes',
     name: null,
-    statement: null,
     listed: false,
     provider: ProxyDelegateProvider.x,
     retired: false,
@@ -451,7 +439,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'kofi_m',
     name: null,
-    statement: null,
     listed: false,
     provider: ProxyDelegateProvider.gitHub,
     retired: false,
@@ -461,7 +448,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
   (
     handle: 'lena_old',
     name: 'Lena Fischer',
-    statement: null,
     listed: true,
     provider: ProxyDelegateProvider.x,
     retired: true,
@@ -479,43 +465,13 @@ ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
     provider: seed.provider,
     handle: seed.handle,
     displayName: seed.listed ? seed.name : null,
-    statement: seed.listed ? seed.statement : null,
     newThisRound: seed.newThisRound,
     status: seed.retired
         ? DelegateEntryStatus.retired
         : DelegateEntryStatus.active,
     lookalikeOf: seed.lookalikeOf,
-    picture: switch (seed.listed ? _developmentPictureOf[seed.handle] : null) {
-      final picture? => base64Decode(_developmentPictures[picture]),
-      null => null,
-    },
   );
 }
-
-/// Two 128 px lossless WebP silhouettes.
-const _developmentPictures = [
-  'UklGRqgBAABXRUJQVlA4TJsBAAAvf8AfAM1VICICHghYDiwJAIACAAAAAAAAAAAAAIAD'
-      'ANAAAAAACgAAAAAAAAAAAAAAAADo+RhJ8jLzl13ngWwCAAAAAJz/AAAAAAAHAAAAAAAA'
-      'AAAAAAAAAAAAAAAAAAAQCAAAAADggWwCAAAAAJz/AAAAAIBAAAAAAAAAAAAAAAAAAAAA'
-      'AAAAAAAAOAAAAAAQ+W+H/7da93CcdcG9dcFJVsOI1XCMBaMWHGLBuAUnWA0zVkO8BbMW'
-      'vJwF8xZEW7DCgmAL1ljwWhassuBLtWCdBX9T6oN19cGXWh+sqg9eqz5YUx8E1wcr6oPo'
-      '+mC+Pni5+mC2Poivr2GmvoYT6oPx+uCQ+mC0PjimvoaR+hpOqu+C+/ouOK6+e/hzY43A'
-      'OdYHRqwPnGA1zFgN4dYFs9YFuVbDGqsh02pYZzUEWrDWgjSrYbXVEGXBDguCLNhjQYrV'
-      'sMtqiLBgpwUBFuy1YLsFuy3YbMF+Cx7dggQLNlqQYcE2C1IseGgLcizYYkGSBQ9sQZYF'
-      'j2tBmgVflgV5FjyqBYkW/KAsyLTgVwIA',
-  'UklGRqgBAABXRUJQVlA4TJsBAAAvf8AfAM1VICICHghYDiwJAIACAAAAAAAAAADgAADQ'
-      'AAAAAAAAAAAKAAAAAAAAAAAAAADo+RhJ8jLzl13ngWwCAAAAAJz/AAAAAAAAgAABAAAA'
-      'AAAAAAAAAAAAAAAAADgAAAAAAADggWwCAAAAAJz/AAAABwAAAAAAAAAAAAAAAAAAAAAA'
-      'AAAAAAAAAEAIAAAQ+e+D/7da93CcdcG9dcFJVsOI1XCMBaMWHGLBuAUnWA0zVkO8BbMW'
-      'vJwF8xZEW7DCgmAL1ljwWhassuBLtWCdBX9Taod1tcOXWjusqh1eq3ZYUzsE1w4raofo'
-      '2mG+dni52mG2doivvWGm9oYTaofx2uGQ2mG0djim9oaR2htOqv2C+9ovOK72e/hzY43A'
-      'OdYHRqwPnGA1zFgN4dYFs9YFuVbDGqsh02pYZzUEWrDWgjSrYbXVEGXBDguCLNhjQYrV'
-      'sMtqiLBgpwUBFuy1YLsFuy3YbMF+Cx7dggQLNlqQYcE2C1IseGgLcizYYkGSBQ9sQZYF'
-      'j2tBmgVflgV5FjyqBYkW/KAsyLTgVwIA',
-];
-
-/// The development delegates with a picture, by handle.
-const _developmentPictureOf = {'alice_votes': 0, 'chidi_node': 1, 'freya_z': 0};
 
 const _developmentProposals = [
   VotingProposalView(

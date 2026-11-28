@@ -371,39 +371,66 @@ class ProxyAllocationDraftNotifier extends Notifier<ProxyAllocationDraft> {
   bool toggle(ProxyDelegateListing entry) {
     final draft = state;
     if (draft.contains(entry.index)) {
-      state = ProxyAllocationDraft(
-        delegates: [
-          for (final delegate in draft.delegates)
-            if (delegate.entry.index != entry.index) delegate,
-        ],
-      );
+      state = _with([
+        for (final delegate in draft.delegates)
+          if (delegate.entry.index != entry.index) delegate,
+      ]);
       return true;
     }
     if (draft.isFull || entry.blocked) return false;
-    state = ProxyAllocationDraft(
-      delegates: [
-        ...draft.delegates,
-        ProxyDraftDelegate(entry: entry),
-      ],
-    );
+    state = _with([...draft.delegates, ProxyDraftDelegate(entry: entry)]);
     return true;
   }
 
-  /// Sets the share of the delegate at [position].
+  /// Sets how much is delegated in all, split evenly. Ignored while the
+  /// user sets each amount.
+  void setDelegated(int bps) {
+    if (state.custom) return;
+    state = _even(state.delegates, bps.clamp(0, kProxyFullBps));
+  }
+
+  /// Switches between an even split and amounts per delegate. Each switch
+  /// keeps the total delegated.
+  void setCustom(bool custom) {
+    final draft = state;
+    if (custom == draft.custom) return;
+    state = custom
+        ? ProxyAllocationDraft(
+            delegates: draft.delegates,
+            custom: true,
+            delegatedBps: draft.assignedBps,
+          )
+        : _even(draft.delegates, draft.assignedBps);
+  }
+
+  /// Sets the share of the delegate at [position], while the user sets
+  /// each amount.
   void setPercent(int position, int? bps) {
     final delegates = [...state.delegates];
     delegates[position] = delegates[position].withPercent(bps);
-    state = ProxyAllocationDraft(delegates: delegates);
+    state = _with(delegates);
   }
 
-  /// Splits 100% evenly across the chosen delegates.
-  void splitEvenly() {
-    final split = proxyEvenSplit(state.delegates.length);
-    state = ProxyAllocationDraft(
+  /// [delegates] in the current mode: split evenly, or as entered with the
+  /// total following them.
+  ProxyAllocationDraft _with(List<ProxyDraftDelegate> delegates) {
+    if (!state.custom) return _even(delegates, state.delegatedBps);
+    return ProxyAllocationDraft(
+      delegates: delegates,
+      custom: true,
+      delegatedBps: delegates.fold(0, (sum, d) => sum + (d.percentBps ?? 0)),
+    );
+  }
+
+  /// [total] split evenly across [delegates].
+  ProxyAllocationDraft _even(List<ProxyDraftDelegate> delegates, int total) {
+    final split = proxyEvenSplit(delegates.length, total);
+    return ProxyAllocationDraft(
       delegates: [
-        for (final (i, delegate) in state.delegates.indexed)
+        for (final (i, delegate) in delegates.indexed)
           delegate.withPercent(split[i]),
       ],
+      delegatedBps: total,
     );
   }
 

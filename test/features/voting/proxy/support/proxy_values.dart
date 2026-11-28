@@ -54,7 +54,6 @@ ProxyDelegateListing proxyListingOf({
   required String handle,
   required bool reviewed,
   String? displayName,
-  Uint8List? picture,
 }) => ProxyDelegateListing(
   index: index,
   provider: ProxyDelegateProvider.x,
@@ -62,7 +61,6 @@ ProxyDelegateListing proxyListingOf({
   key: DelegateKeyInfo(dk: 'zvdk1$handle', fingerprint: 'qqqs-yqcy-q5rq-wzqf'),
   reviewed: reviewed,
   displayName: displayName,
-  picture: picture,
   newThisRound: false,
   status: DelegateEntryStatus.active,
 );

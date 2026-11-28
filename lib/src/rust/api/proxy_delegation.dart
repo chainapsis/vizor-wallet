@@ -34,45 +34,6 @@ Future<List<ApiProvenRegistryEntry>> verifyProxyRegistryEntries({
   nowSeconds: nowSeconds,
 );
 
-/// Decodes a wallet list row's `webp` picture in Rust within the caps in
-/// `delegate_picture`. The signed list already bounds its size and shape;
-/// any error means Vizor draws the identicon instead.
-Future<ApiDelegatePicture> decodeDelegatePicture({required List<int> webp}) =>
-    RustLib.instance.api.crateApiProxyDelegationDecodeDelegatePicture(
-      webp: webp,
-    );
-
-/// A decoded delegate picture: `width` by `height` pixels, rows top to
-/// bottom, RGBA with premultiplied alpha.
-class ApiDelegatePicture {
-  /// Width in pixels.
-  final int width;
-
-  /// Height in pixels.
-  final int height;
-
-  /// `width * height * 4` bytes.
-  final Uint8List rgba;
-
-  const ApiDelegatePicture({
-    required this.width,
-    required this.height,
-    required this.rgba,
-  });
-
-  @override
-  int get hashCode => width.hashCode ^ height.hashCode ^ rgba.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiDelegatePicture &&
-          runtimeType == other.runtimeType &&
-          width == other.width &&
-          height == other.height &&
-          rgba == other.rgba;
-}
-
 /// One delegate's registry entry as the chain proves it.
 class ApiProvenRegistryEntry {
   /// Registry index `d`.

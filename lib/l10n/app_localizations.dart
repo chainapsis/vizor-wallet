@@ -14144,11 +14144,11 @@ abstract class AppLocalizations {
   /// **'Couldn\'t update profile picture.'**
   String get profilePictureUpdateFailed;
 
-  /// Label or button on the split screen, where the user divides voting power between delegates.
+  /// Quiet button under the split screen's delegates, back to choosing delegates.
   ///
   /// In en, this message translates to:
-  /// **'Add delegate'**
-  String get proxyAddDelegateLabel;
+  /// **'Add another delegate'**
+  String get proxyAddAnotherDelegateLabel;
 
   /// Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list.
   ///
@@ -14185,6 +14185,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You\'ve already voted in this round, so you can\'t delegate.'**
   String get proxyAlreadyVoted;
+
+  /// Screen reader label of a delegate's amount field on the split screen. {name} is the delegate's name or handle.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount for {name}'**
+  String proxyAmountLabel(String name);
+
+  /// Shown on the split screen when the delegates' amounts add up to more than the user's voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'The amounts can\'t add up to more than your voting power.'**
+  String get proxyAmountOver;
+
+  /// Shown on the split screen while a delegate's amount is empty or zero.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount for each delegate.'**
+  String get proxyAmountRequired;
 
   /// Message on the vote review screen. The review of a delegation that keeps a share with no answers yet.
   ///
@@ -14258,12 +14276,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t start the delegation. Nothing was sent. Try again.'**
   String get proxyCommitError;
 
-  /// Input placeholder on the vote review's delegation section. The review's footer under the finality checkbox while it is unticked, pointing there from the disabled submit button.
-  ///
-  /// In en, this message translates to:
-  /// **'Check the box above to delegate.'**
-  String get proxyConfirmCheckboxHint;
-
   /// Label or button on delegate mode status text and the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
@@ -14285,7 +14297,7 @@ abstract class AppLocalizations {
   /// Line under the round screen's 'Delegate your vote' card title.
   ///
   /// In en, this message translates to:
-  /// **'Let people you trust answer for you.'**
+  /// **'Choose a delegate to vote on your behalf.'**
   String get proxyDelegateVoteBody;
 
   /// Title of the round screen's delegation card before any delegate is chosen. The whole card opens the choose-delegates screen.
@@ -14371,6 +14383,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose delegates'**
   String get proxyDirectoryTitle;
+
+  /// Red text button at the bottom of the split screen. Drops the drafted delegation and returns to the round's questions; nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t delegate'**
+  String get proxyDontDelegateLabel;
 
   /// Message on the vote review's delegation section.
   ///
@@ -14594,24 +14612,6 @@ abstract class AppLocalizations {
   /// **'Delegating is paused for this round. Delegations already made aren\'t affected, and you can still vote.'**
   String get proxyPaused;
 
-  /// Label or button on the split screen, where the user divides voting power between delegates.
-  ///
-  /// In en, this message translates to:
-  /// **'Share'**
-  String get proxyPercentLabel;
-
-  /// Message on the delegator's status, progress and error text.
-  ///
-  /// In en, this message translates to:
-  /// **'Shares can\'t add up to more than 100%.'**
-  String get proxyPercentOver;
-
-  /// Message on the delegator's status, progress and error text.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a share for each delegate.'**
-  String get proxyPercentRequired;
-
   /// Message on the choose-delegates directory screen and the split screen, where the user divides voting power between delegates.
   ///
   /// In en, this message translates to:
@@ -14659,12 +14659,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This wallet\'s voting authorization can\'t carry a delegation right now. Nothing was sent.'**
   String get proxyRegistrationUnusable;
-
-  /// Button on the split screen that drops the drafted delegation and returns to the round's questions. Nothing was sent yet.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove delegation'**
-  String get proxyRemoveDelegationLabel;
 
   /// Message on the round screen's delegation section.
   ///
@@ -14714,11 +14708,65 @@ abstract class AppLocalizations {
   /// **'Search Vizor\'s list'**
   String get proxySearchLabel;
 
-  /// Label or button on the split screen, where the user divides voting power between delegates.
+  /// Small button on the split screen that delegates all of the voting power.
   ///
   /// In en, this message translates to:
-  /// **'Split evenly'**
-  String get proxySplitEvenlyLabel;
+  /// **'All'**
+  String get proxySplitAllLabel;
+
+  /// Under the amount to delegate on the split screen when all of it is delegated.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegates answer every question.'**
+  String get proxySplitAllToDelegates;
+
+  /// Screen reader label of the split screen's slider for the amount to delegate.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount to delegate'**
+  String get proxySplitAmountLabel;
+
+  /// Label above the split screen's list of chosen delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Goes to 1 delegate} other{Split between {count} delegates}}'**
+  String proxySplitBetween(int count);
+
+  /// Small button on the split screen that delegates half of the voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'Half'**
+  String get proxySplitHalfLabel;
+
+  /// Choice on the split screen: the user sets each delegate's amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get proxySplitModeCustom;
+
+  /// Choice on the split screen: the amount is split evenly between the delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'Evenly'**
+  String get proxySplitModeEvenly;
+
+  /// After the large amount to delegate on the split screen, as in 35 of 50 ZEC. {total} is the user's voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'of {total}'**
+  String proxySplitOfTotal(String total);
+
+  /// Heading on the split screen, above the amount to delegate.
+  ///
+  /// In en, this message translates to:
+  /// **'How much do you want to delegate?'**
+  String get proxySplitQuestion;
+
+  /// Under the amount to delegate on the split screen. {amount} is the ZEC the user keeps and answers for.
+  ///
+  /// In en, this message translates to:
+  /// **'You answer the questions for the other {amount}.'**
+  String proxySplitRestForYou(String amount);
 
   /// One delegate's part of the round screen's split, for example 4 ZEC to @alice.
   ///
@@ -14785,12 +14833,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can delegate until voting ends {time}, just like voting.'**
   String proxyVotingEnds(String time);
-
-  /// Line on the split screen with the user's total voting power. {amount} is a ZEC amount.
-  ///
-  /// In en, this message translates to:
-  /// **'Your voting power: {amount}'**
-  String proxyVotingPower(String amount);
 
   /// Label or button on the delegator's status, progress and error text. The wallet's own line in a question's status.
   ///
