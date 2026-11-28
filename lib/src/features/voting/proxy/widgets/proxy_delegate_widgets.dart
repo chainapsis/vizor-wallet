@@ -22,8 +22,8 @@ import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_repository.dart';
 
 /// Accepts any non-empty scan for a proxy field, after the same payload
-/// cleanup an address scan gets. The field's own lookup or import validates
-/// what was read.
+/// cleanup an address scan gets. The field's own lookup validates what was
+/// read.
 Future<MobileScanOutcome> proxyScanResolver(String raw) async {
   final text = normalizeAddressScanPayload(raw);
   return text == null || text.isEmpty
@@ -358,14 +358,14 @@ class _IdenticonPainter extends CustomPainter {
 }
 
 /// A delegate's bundled picture ([delegatePicturesProvider]) when
-/// [pictureKey] names one, and its identicon otherwise. Pass a
-/// [pictureKey] only for a delegate Vizor's current list names. Decorative,
-/// like the identicon.
+/// [pictureAddress] names one, and its identicon otherwise. Pass a
+/// [pictureAddress] only for a delegate Vizor's current list names.
+/// Decorative, like the identicon.
 class ProxyDelegateAvatar extends ConsumerWidget {
   /// Creates the avatar.
   const ProxyDelegateAvatar({
     required this.fingerprint,
-    this.pictureKey,
+    this.pictureAddress,
     this.size = 40,
     super.key,
   });
@@ -373,8 +373,8 @@ class ProxyDelegateAvatar extends ConsumerWidget {
   /// Fingerprint the identicon is drawn from.
   final String fingerprint;
 
-  /// The delegate's `zvdk1…` key when Vizor's list names it, or null.
-  final String? pictureKey;
+  /// The delegate's `sv1…` address when Vizor's list names it, or null.
+  final String? pictureAddress;
 
   /// Edge length.
   final double size;
@@ -382,10 +382,10 @@ class ProxyDelegateAvatar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final identicon = ProxyIdenticon(fingerprint: fingerprint, size: size);
-    final pictureKey = this.pictureKey;
-    final path = pictureKey == null
+    final pictureAddress = this.pictureAddress;
+    final path = pictureAddress == null
         ? null
-        : ref.watch(delegatePicturesProvider).value?[pictureKey];
+        : ref.watch(delegatePicturesProvider).value?[pictureAddress];
     if (path == null) return identicon;
     return ExcludeSemantics(
       child: ClipRRect(
@@ -536,10 +536,10 @@ class ProxyDelegateGroup extends StatelessWidget {
 }
 
 /// Identity block for a delegate: picture or identicon, Vizor's list name
-/// with a reviewed check or a not-reviewed warning, and the handle after its
-/// network's logo. The number and key fingerprint wait behind an info icon
+/// with a reviewed check or a not-reviewed warning, and the handle. The
+/// number and fingerprint wait behind an info icon
 /// ([ProxyDelegateDetailsTip]) unless [showKey] puts them inline. A delegate
-/// Vizor's list does not name shows its handle as the name.
+/// Vizor's list does not name shows its handle as the name, on one line.
 class ProxyDelegateSummary extends StatelessWidget {
   /// Creates the block.
   const ProxyDelegateSummary({
@@ -572,11 +572,12 @@ class ProxyDelegateSummary extends StatelessWidget {
       color: colors.text.secondary,
     );
     final trailing = this.trailing;
+    final tip = showKey ? null : ProxyDelegateDetailsTip(entry: entry);
     return Row(
       children: [
         ProxyDelegateAvatar(
-          fingerprint: entry.key.fingerprint,
-          pictureKey: entry.reviewed ? entry.key.dk : null,
+          fingerprint: entry.fingerprint,
+          pictureAddress: entry.reviewed ? entry.address : null,
           size: identiconSize,
         ),
         const SizedBox(width: AppSpacing.s),
@@ -608,41 +609,28 @@ class ProxyDelegateSummary extends StatelessWidget {
                           color: colors.icon.warning,
                           semanticLabel: l10n.proxyNotReviewedByVizor,
                         ),
+                  if (name == null && tip != null) tip,
                 ],
               ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  AppIcon(
-                    switch (entry.provider) {
-                      ProxyDelegateProvider.x => AppIcons.xLogo,
-                      ProxyDelegateProvider.gitHub => AppIcons.github,
-                    },
-                    size: 14,
-                    color: colors.icon.regular,
-                  ),
-                  const SizedBox(width: AppSpacing.xxs),
-                  Flexible(
-                    child: Text(
-                      name != null
-                          ? proxyListingName(entry)
-                          : switch (entry.provider) {
-                              ProxyDelegateProvider.x =>
-                                l10n.proxyProviderXLabel,
-                              ProxyDelegateProvider.gitHub =>
-                                l10n.proxyProviderGitHubLabel,
-                            },
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: secondary,
+              if (name != null) ...[
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        proxyListingName(entry),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: secondary,
+                      ),
                     ),
-                  ),
-                  if (!showKey) ProxyDelegateDetailsTip(entry: entry),
-                ],
-              ),
+                    ?tip,
+                  ],
+                ),
+              ],
               if (showKey)
                 Text(
-                  formatProxyDelegateId(entry.index, entry.key.fingerprint),
+                  formatProxyDelegateId(entry.index, entry.fingerprint),
                   style: AppTypography.codeSmall.copyWith(
                     color: colors.text.secondary,
                   ),
@@ -659,7 +647,7 @@ class ProxyDelegateSummary extends StatelessWidget {
   }
 }
 
-/// An info icon that shows a delegate's review state, number and key
+/// An info icon that shows a delegate's review state, number and
 /// fingerprint: on hover on desktop, on tap on mobile.
 class ProxyDelegateDetailsTip extends StatelessWidget {
   /// Creates the tip for [entry].
@@ -686,8 +674,8 @@ class ProxyDelegateDetailsTip extends StatelessWidget {
           ),
           if (entry.newThisRound) TextSpan(text: '\n${l10n.proxyNewThisRound}'),
           TextSpan(text: '\n${l10n.proxyDelegateNumber(entry.index)}'),
-          TextSpan(text: '\n${l10n.proxyKeyFingerprintLabel} '),
-          TextSpan(text: entry.key.fingerprint, style: code),
+          TextSpan(text: '\n${l10n.proxyFingerprintLabel} '),
+          TextSpan(text: entry.fingerprint, style: code),
         ],
       ),
       child: SizedBox(

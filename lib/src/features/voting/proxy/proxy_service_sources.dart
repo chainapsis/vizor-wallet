@@ -5,22 +5,15 @@ import '../../../services/voting/voting_config_loader.dart';
 import 'proxy_delegation_models.dart';
 
 /// Where a network's proxy services are, as the latest dynamic config load
-/// named them (contracts-v1 section 12.1). The URL lists are unsigned:
-/// what they serve proves or authenticates itself, or is display data.
+/// named them (contracts-v1 section 12.1). The URL list is unsigned: every
+/// proof fetched from it authenticates itself.
 @immutable
 class ProxyRegistrySources {
   /// Creates the sources.
-  const ProxyRegistrySources({
-    this.proofRpcUrls = const [],
-    this.verifierApiUrls = const [],
-  });
+  const ProxyRegistrySources({this.proofRpcUrls = const []});
 
   /// The hosts that serve the participation reader's proofs.
   final List<String> proofRpcUrls;
-
-  /// The attester API delegate mode registers through, most preferred
-  /// first.
-  final List<String> verifierApiUrls;
 }
 
 /// Each network's [ProxyRegistrySources], fed by every dynamic config
@@ -30,7 +23,7 @@ class ProxyServiceSources {
   final _sources = <String, ProxyRegistrySources>{};
 
   /// Reads `extensions.proxy_delegation_v1` from each document of [fetch],
-  /// in fetch order, and keeps the last one's URL lists for [network].
+  /// in fetch order, and keeps the last one's URL list for [network].
   /// A document without the extension, or one that does not parse, changes
   /// nothing; nothing here throws.
   Future<void> ingest(
@@ -43,7 +36,6 @@ class ProxyServiceSources {
         if (urls == null) continue;
         _sources[network] = ProxyRegistrySources(
           proofRpcUrls: List.unmodifiable(urls.proofRpcUrls),
-          verifierApiUrls: List.unmodifiable(urls.verifierApiUrls),
         );
       } catch (error) {
         debugPrint(

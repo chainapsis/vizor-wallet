@@ -190,13 +190,13 @@ class VotingApiClient {
 
   /// The vote chain's answer to `GET` [path], a path under a vote server's
   /// base URL that zcash_voting names, such as
-  /// `/shielded-vote/v1/delegates/by-key/{hex}`, with its query. It asks
-  /// for the codespace ([kVotingCodespaceHeaders]).
+  /// `/shielded-vote/v1/delegates?start_after=0&limit=1000`, with its query.
+  /// It asks for the codespace ([kVotingCodespaceHeaders]).
   ///
   /// Every answer below HTTP 500 other than 429 is returned unread, so a
-  /// 404 reaches zcash_voting, which tells an enabled node's not-found from
-  /// a dormant one. A transport failure or a transient status is retried,
-  /// then the next vote server is tried; the last failure is thrown.
+  /// 404 reaches zcash_voting, which reads it. A transport failure or a
+  /// transient status is retried, then the next vote server is tried; the
+  /// last failure is thrown.
   Future<VotingChainAnswer> getChainAnswer(String path) async {
     final target = Uri.parse(path);
     final response = await _withVoteServerFailover(

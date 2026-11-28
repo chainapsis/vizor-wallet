@@ -26,13 +26,11 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
     show
         DelegateCheck,
         DelegateEntryStatus,
-        DelegateKeyInfo,
         ProxyAllocationPreview,
         ProxyAllocationRequest,
         ProxyDelegateBrowse,
         ProxyDelegateChoice,
         ProxyDelegateListing,
-        ProxyDelegateProvider,
         ProxyDelegationError,
         ProxyDelegationErrorKind,
         ProxyDelegationStage,
@@ -80,13 +78,12 @@ extension ProxyDelegateListingChoice on ProxyDelegateListing {
 
   /// The choice this entry contributes to an allocation request: the
   /// pre-proving check requires the proven entry at its index to hold
-  /// exactly this provider, handle and key (contracts-v1 section 11.11).
+  /// exactly this handle and address (contracts-v1 section 11.11).
   ProxyDelegateChoice choice(int percentBps) => ProxyDelegateChoice(
     delegateIndex: index,
     percentBps: percentBps,
-    provider: provider,
     handle: handle,
-    dk: key.dk,
+    address: address,
   );
 }
 

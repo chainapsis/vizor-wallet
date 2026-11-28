@@ -51,7 +51,6 @@ ApiProxyAllocationStatus proxyStatus(
       for (final handle in handles)
         ApiProxyDelegationView(
           delegateIndex: proxyEntry(scenario, handle).index,
-          provider: proxyEntry(scenario, handle).provider,
           handle: handle,
           ballots: BigInt.from(ballotsEach),
           stage: stage,

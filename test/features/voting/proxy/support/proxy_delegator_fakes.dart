@@ -147,11 +147,10 @@ class FakeProxyDelegatorRust {
 
   Future<int?> ballotsNextStartAfter({
     required String roundId,
-    required int startAfter,
-    required Uint8List page,
+    required List<Uint8List> pages,
   }) async {
     final next =
-        (jsonDecode(utf8.decode(page)) as Map)['next_start_after'] as int;
+        (jsonDecode(utf8.decode(pages.last)) as Map)['next_start_after'] as int;
     return next == 0 ? null : next;
   }
 

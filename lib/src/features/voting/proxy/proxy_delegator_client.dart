@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../rust/api/proxy_delegate.dart' as rust_delegate;
 import '../../../rust/api/proxy_delegator.dart' as rust;
 import '../../../services/voting/voting_api_client.dart';
 import '../voting_flow_models.dart';
@@ -132,21 +131,8 @@ class ProxyDelegatorClient {
     _ballots = DelegateBallotPager(
       maxAge: ballotListMaxAge,
       clock: _clock,
-      nextStartAfter: (roundId, startAfter, page) async {
-        try {
-          final search = await rust_delegate.delegateBallotPage(
-            roundId: roundId,
-            startAfter: startAfter,
-            page: page,
-          );
-          return search.nextStartAfter;
-        } on rust_delegate.ApiDelegateModeError catch (error) {
-          throw ProxyDelegationError(
-            kind: ProxyDelegationErrorKind.other,
-            detail: error.message,
-          );
-        }
-      },
+      nextStartAfter: (roundId, pages) =>
+          rust.delegateBallotsNextStartAfter(roundId: roundId, pages: pages),
       tooManyPages: () => const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.other,
         detail:

@@ -96,7 +96,7 @@ void main() {
       await pumpProxyRoute(tester, _directory, scenario: scenario);
       final alice = proxyEntry(scenario, 'alice_votes');
       expect(
-        find.text(formatProxyDelegateId(alice.index, alice.key.fingerprint)),
+        find.text(formatProxyDelegateId(alice.index, alice.fingerprint)),
         findsNothing,
       );
       final tip = tester.widget<AppTooltip>(
@@ -105,7 +105,7 @@ void main() {
       final bubble = tip.richMessage!.toPlainText();
       expect(bubble, contains(testL10n.proxyReviewedByVizor));
       expect(bubble, contains(testL10n.proxyDelegateNumber(alice.index)));
-      expect(bubble, contains(alice.key.fingerprint));
+      expect(bubble, contains(alice.fingerprint));
     });
 
     testWidgets('search filters by name or handle as you type', (tester) async {
@@ -188,7 +188,7 @@ void main() {
       final kofi = proxyEntry(scenario, 'kofi_m');
       await _add(tester, '@kofi_m');
       expect(
-        find.text(formatProxyDelegateId(kofi.index, kofi.key.fingerprint)),
+        find.text(formatProxyDelegateId(kofi.index, kofi.fingerprint)),
         findsOne,
       );
       expect(find.text(testL10n.proxyNotReviewed), findsOne);
@@ -208,18 +208,17 @@ void main() {
         ProxyDelegateChoice(
           delegateIndex: kofi.index,
           percentBps: kProxyFullBps,
-          provider: kofi.provider,
           handle: 'kofi_m',
-          dk: kofi.key.dk,
+          address: kofi.address,
         ),
         reason: 'the choice carries what the dialog showed',
       );
     });
 
-    testWidgets('a pasted key finds its delegate', (tester) async {
+    testWidgets('a pasted address finds its delegate', (tester) async {
       final scenario = proxyTestScenario();
       await pumpProxyRoute(tester, _directory, scenario: scenario);
-      await _add(tester, mockProxyDelegateKey('kofi_m').dk);
+      await _add(tester, mockProxyDelegateAddress('kofi_m').address);
       expect(_row(proxyEntry(scenario, 'kofi_m').index), findsOne);
     });
 

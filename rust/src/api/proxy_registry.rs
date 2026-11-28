@@ -55,16 +55,14 @@ pub struct ApiProxyRegistryError {
     pub message: String,
 }
 
-/// The unsigned URL lists of `extensions.proxy_delegation_v1` (§12.1).
+/// The unsigned URL list of `extensions.proxy_delegation_v1` (§12.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApiProxyServiceUrls {
-    /// The verifier API the delegate app registers through.
-    pub verifier_api_urls: Vec<String>,
     /// RPC hosts that serve the participation reader's proofs.
     pub proof_rpc_urls: Vec<String>,
 }
 
-/// The URL lists of one dynamic config document, or `None` when it has no
+/// The URL list of one dynamic config document, or `None` when it has no
 /// `extensions.proxy_delegation_v1` (zcash_voting `proxy_service_urls`).
 pub fn proxy_service_urls(
     dynamic_config_bytes: Vec<u8>,
@@ -72,7 +70,6 @@ pub fn proxy_service_urls(
     Ok(registry::proxy_service_urls(&dynamic_config_bytes)
         .map_err(registry_error)?
         .map(|urls| ApiProxyServiceUrls {
-            verifier_api_urls: urls.verifier_api_urls,
             proof_rpc_urls: urls.proof_rpc_urls,
         }))
 }
@@ -205,21 +202,6 @@ pub fn resolve_proxy_wallet_list(
     })
 }
 
-/// Whether Vizor's stored list has a row for entry `delegate_index` with
-/// key `dk` (`zvdk1…`), for the delegate's own dashboard: Vizor's bundled
-/// picture for a key shows only while the list names it. False when the
-/// list does not verify.
-pub fn proxy_wallet_list_names_key(
-    network: String,
-    wallet_list: Vec<u8>,
-    delegate_index: u32,
-    dk: String,
-) -> bool {
-    verified_list(&network, Some(&wallet_list))
-        .and_then(|list| list.list().row(delegate_index).map(|row| row.dk == dk))
-        .unwrap_or(false)
-}
-
 /// What a delegator has for finding delegates in one round.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiProxyRegistryView {
@@ -261,7 +243,7 @@ pub enum ApiDelegateLookupKind {
     Found,
     /// The text names no delegate in the registry cache.
     NotFound,
-    /// The text is not a marker post, a key, an index or a fingerprint.
+    /// The text is not a marker post, an address, an index or a fingerprint.
     Unrecognized,
 }
 
@@ -274,7 +256,7 @@ pub struct ApiDelegateLookup {
     pub listing: Option<ProxyDelegateListing>,
 }
 
-/// Paste or scan of a marker post, `zvdk1…` key, index or fingerprint
+/// Paste or scan of a marker post, `sv1…` address, index or fingerprint
 /// (zcash_voting `RegistryView::lookup`).
 pub fn lookup_proxy_delegate(
     view: ApiProxyRegistryView,

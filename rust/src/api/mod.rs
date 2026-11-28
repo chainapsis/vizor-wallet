@@ -4,7 +4,6 @@ pub mod ledger;
 pub mod network_privacy;
 pub mod one_time_ivk;
 pub mod pir_config;
-pub mod proxy_delegate;
 pub mod proxy_delegation;
 pub mod proxy_delegator;
 pub mod proxy_registry;

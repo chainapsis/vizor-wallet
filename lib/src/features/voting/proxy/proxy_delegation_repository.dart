@@ -32,7 +32,7 @@ abstract interface class ProxyDelegationRepository {
   Future<List<ProxyDelegateListing>> search(String roundId, String query);
 
   /// Paste or scan: the registry cache's entry [text] names, as a marker
-  /// post, a `zvdk1…` key, an index or a fingerprint.
+  /// post, an `sv1…` address, an index or a fingerprint.
   Future<ApiDelegateLookup> lookup(String roundId, String text);
 
   /// The planner's exact split of [request]; nothing is recorded.

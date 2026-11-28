@@ -18,8 +18,8 @@ use zcash_voting::proxy::{
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
     DelegateBallotView, DelegateCheck, ProxyAllocationPreview, ProxyAllocationRequest,
-    ProxyAllocationStatus, ProxyAvailability, ProxyDelegateProvider, ProxyDelegationError,
-    ProxyDelegationProgress, ProxyDelegationStage, ProxyDelegationView,
+    ProxyAllocationStatus, ProxyAvailability, ProxyDelegationError, ProxyDelegationProgress,
+    ProxyDelegationStage, ProxyDelegationView,
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
@@ -192,9 +192,7 @@ pub struct ApiDelegateBallotView {
 pub struct ApiProxyDelegationView {
     /// The delegate's registry index.
     pub delegate_index: u32,
-    /// The provider of the delegate's account.
-    pub provider: ProxyDelegateProvider,
-    /// The delegate's handle, without `@`.
+    /// The delegate's X handle, without `@`.
     pub handle: String,
     /// The ballots delegated.
     pub ballots: u64,
@@ -251,6 +249,17 @@ pub fn proxy_allocation_status(
             },
         ),
     )
+}
+
+/// Where the next page of `round_id`'s delegate ballot list starts, or
+/// `None` once `pages` holds the whole list. `pages` are the pages fetched
+/// so far, in order from `start_after = 0`, and zcash_voting checks each and
+/// how they chain.
+pub fn delegate_ballots_next_start_after(
+    round_id: String,
+    pages: Vec<Vec<u8>>,
+) -> Result<Option<u32>, ProxyDelegationError> {
+    Ok(ballot_list(&round_id, &pages)?.next_start_after())
 }
 
 /// The delegation job's view of the account's committed allocation in
@@ -415,7 +424,6 @@ fn delegation_view(view: ProxyDelegationView) -> ApiProxyDelegationView {
     };
     ApiProxyDelegationView {
         delegate_index: view.delegate_index,
-        provider: view.provider,
         handle: view.handle,
         ballots: view.ballots,
         stage: view.stage,

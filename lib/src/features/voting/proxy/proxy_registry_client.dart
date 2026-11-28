@@ -12,9 +12,9 @@ import 'proxy_registry_store.dart';
 import 'proxy_service_sources.dart';
 import 'proxy_wallet_list_source.dart';
 
-/// The registry side of the delegator screens and delegate mode
-/// (contracts-v1 sections 11.10, 11.11 and 12): the registry cache, Vizor's
-/// signed wallet list, finding delegates and the pre-proving check.
+/// The registry side of the delegator screens (contracts-v1 sections
+/// 11.10, 11.11 and 12): the registry cache, Vizor's signed wallet list,
+/// finding delegates and the pre-proving check.
 ///
 /// zcash_voting makes every check behind the Rust bridge
 /// (`rust/src/api/proxy_registry.rs`); this class fetches the documents and
@@ -134,7 +134,7 @@ class ProxyRegistryClient {
     List<ProxyDelegateChoice> choices,
   ) => _exclusive(() async {
     final walletList = await _walletList();
-    final proven = await proveEntries(
+    final proven = await _proveEntries(
       {for (final choice in choices) choice.delegateIndex}.toList(),
     );
     return rust.checkProxyDelegates(
@@ -147,36 +147,17 @@ class ProxyRegistryClient {
   });
 
   /// Proves the registry entries of [delegateIndices] on the proof hosts
-  /// with the participation reader, in order. Delegate mode proves its own
-  /// entry this way.
+  /// with the participation reader, in order.
   ///
   /// Throws [ProxyDelegationErrorKind.cannotVerify] when no proof host
   /// serves evidence the reader verifies.
-  Future<List<rust_proofs.ApiProvenRegistryEntry>> proveEntries(
+  Future<List<rust_proofs.ApiProvenRegistryEntry>> _proveEntries(
     List<int> delegateIndices,
   ) => _proofs.prove(
     network: network,
     proofRpcUrls: _proofHosts(),
     delegateIndices: delegateIndices,
   );
-
-  /// Whether Vizor's list has a row for entry [delegateIndex] with key
-  /// [dk], for the delegate's own dashboard.
-  Future<bool> listsKey(int delegateIndex, String dk) => _exclusive(() async {
-    final list = await _walletList();
-    if (list == null) return false;
-    return rust.proxyWalletListNamesKey(
-      network: network,
-      walletList: list,
-      delegateIndex: delegateIndex,
-      dk: dk,
-    );
-  });
-
-  /// The verifier API URLs the latest config load named, most preferred
-  /// first; none before one.
-  List<String> verifierApiUrls() =>
-      _sources.of(network)?.verifierApiUrls ?? const [];
 
   /// The proof hosts: the config's `proof_rpc_urls`, then Vizor's own host,
   /// so a substituted URL list cannot block verification.

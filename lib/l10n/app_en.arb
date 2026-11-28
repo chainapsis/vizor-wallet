@@ -11631,7 +11631,7 @@
   "@proxyAddAnotherDelegateLabel": {
     "description": "Quiet button under the split screen's delegates, back to choosing delegates."
   },
-  "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X or GitHub handle, or paste their delegate key.",
+  "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X handle, or paste their delegate address.",
   "@proxyAddDialogBody": {
     "description": "Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list."
   },
@@ -11735,7 +11735,7 @@
   },
   "proxyCannotVerify": "Can't verify delegates right now. Try again later.",
   "@proxyCannotVerify": {
-    "description": "Message on delegate mode status text and the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section."
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section."
   },
   "proxyCheckingDelegates": "Checking your delegates on the voting chain.",
   "@proxyCheckingDelegates": {
@@ -11777,7 +11777,7 @@
   },
   "proxyCountedLabel": "Counted",
   "@proxyCountedLabel": {
-    "description": "Label or button on delegate mode status text and the delegator's status, progress and error text."
+    "description": "Label or button on the delegator's status, progress and error text."
   },
   "proxyCountsOnlyWithBallot": "Your delegated ZEC counts only if your delegate submits a complete ballot before voting ends. If they don't, it isn't counted this round.",
   "@proxyCountsOnlyWithBallot": {
@@ -11947,6 +11947,10 @@
   "@proxyFinality": {
     "description": "Message on the vote review's delegation section."
   },
+  "proxyFingerprintLabel": "Fingerprint",
+  "@proxyFingerprintLabel": {
+    "description": "Label in a delegate's info bubble, followed by the fingerprint of the delegate's address such as qqqs-yqcy-q5rq-wzqf."
+  },
   "proxyHandedOffLabel": "Sent",
   "@proxyHandedOffLabel": {
     "description": "Label or button on the delegator's status, progress and error text."
@@ -11981,10 +11985,6 @@
   "@proxyKeptShareUnanswered": {
     "description": "Message on the delegator's status, progress and error text. Commit refused because the kept share's answers were not recorded. The submit records them first, so this only shows for a bug."
   },
-  "proxyKeyFingerprintLabel": "Key fingerprint",
-  "@proxyKeyFingerprintLabel": {
-    "description": "Label in a delegate's info bubble, followed by the delegate key's fingerprint such as qqqs-yqcy-q5rq-wzqf."
-  },
   "proxyListCount": "{count, plural, =1{1 delegate} other{{count} delegates}}",
   "@proxyListCount": {
     "description": "How many delegates Vizor's list holds, beside the list label on the choose-delegates screen.",
@@ -12013,7 +12013,7 @@
       }
     }
   },
-  "proxyListUnavailable": "Vizor's delegate list isn't available right now. You can still add a delegate by their handle or key.",
+  "proxyListUnavailable": "Vizor's delegate list isn't available right now. You can still add a delegate by their handle or address.",
   "@proxyListUnavailable": {
     "description": "Message on the choose-delegates directory screen."
   },
@@ -12031,21 +12031,21 @@
       }
     }
   },
-  "proxyLookupNotFound": "No delegate is registered with that key, number or fingerprint.",
+  "proxyLookupNotFound": "No delegate is registered with that address, number or fingerprint.",
   "@proxyLookupNotFound": {
     "description": "Message on the choose-delegates directory screen."
   },
-  "proxyManualFieldHint": "X or GitHub handle, or zvdk1...",
+  "proxyManualFieldHint": "X handle, or sv1...",
   "@proxyManualFieldHint": {
-    "description": "Placeholder in the add-a-delegate dialog's field. zvdk1 is the start of a delegate key and stays as is."
+    "description": "Placeholder in the add-a-delegate dialog's field. sv1 is the start of a delegate address and stays as is."
   },
-  "proxyManualFieldLabel": "Handle or delegate key",
+  "proxyManualFieldLabel": "Handle or delegate address",
   "@proxyManualFieldLabel": {
-    "description": "Label of the field in the add-a-delegate dialog. It takes an X or GitHub handle or a pasted delegate key."
+    "description": "Label of the field in the add-a-delegate dialog. It takes an X handle or a pasted delegate address."
   },
   "proxyMismatch": "The details Vizor showed for {name} didn't match the voting chain, so you can't delegate to them.",
   "@proxyMismatch": {
-    "description": "Review check that found a different key, provider or handle on the voting chain. {name} is the delegate's name.",
+    "description": "Review check that found a different address or handle on the voting chain. {name} is the delegate's name.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -12083,11 +12083,11 @@
   },
   "proxyNoBallotNotCountedLabel": "No ballot. Not counted this round.",
   "@proxyNoBallotNotCountedLabel": {
-    "description": "Label or button on delegate mode status text and the delegator's status, progress and error text."
+    "description": "Label or button on the delegator's status, progress and error text."
   },
   "proxyNoBallotYetLabel": "No ballot yet",
   "@proxyNoBallotYetLabel": {
-    "description": "Label or button on delegate mode status text and the delegator's status, progress and error text."
+    "description": "Label or button on the delegator's status, progress and error text."
   },
   "proxyNoDelegates": "Choose at least one delegate.",
   "@proxyNoDelegates": {
@@ -12180,14 +12180,6 @@
   "proxyProgressTitle": "Delegating",
   "@proxyProgressTitle": {
     "description": "Title on the vote status screen."
-  },
-  "proxyProviderGitHubLabel": "GitHub",
-  "@proxyProviderGitHubLabel": {
-    "description": "Label or button on shared delegator widgets (delegate rows and notices) and the delegate mode dashboard and the delegate registration screen."
-  },
-  "proxyProviderXLabel": "X",
-  "@proxyProviderXLabel": {
-    "description": "Label or button on shared delegator widgets (delegate rows and notices) and the delegate mode dashboard and the delegate registration screen."
   },
   "proxyRefused": "The voting chain hasn't accepted this delegation yet. Vizor keeps trying until voting ends.",
   "@proxyRefused": {

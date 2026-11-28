@@ -3,7 +3,7 @@
 //! pending-round scan). zcash_voting's own tests cover the rules behind
 //! each call.
 
-use zcash_vote_delegate::DelegateSigningKey;
+use zcash_vote_delegate::DelegateAddress;
 use zcash_voting::governance::BALLOT_DIVISOR;
 use zcash_voting::session::Decision;
 use zcash_voting::storage::queries;
@@ -138,11 +138,9 @@ fn early() -> ApiProxyRoundTiming {
     }
 }
 
-/// Delegate `index`'s key, derived from a fixed seed.
-fn delegate_key(index: u32) -> String {
-    DelegateSigningKey::from_secret_seed([index as u8; 32])
-        .delegate_key()
-        .encode()
+/// Delegate `index`'s address, from fixed bytes.
+fn delegate_address(index: u32) -> String {
+    DelegateAddress::from_bytes([index as u8; 20]).encode()
 }
 
 /// Delegates 3 and 4 with half and a quarter of the weight, keeping the
@@ -151,9 +149,8 @@ fn request() -> ProxyAllocationRequest {
     let choice = |delegate_index: u32, percent_bps: u16| ProxyDelegateChoice {
         delegate_index,
         percent_bps,
-        provider: ProxyDelegateProvider::X,
         handle: format!("delegate{delegate_index}"),
-        dk: delegate_key(delegate_index),
+        address: delegate_address(delegate_index),
     };
     ProxyAllocationRequest {
         round_id: ROUND_ID.to_owned(),
@@ -270,6 +267,23 @@ fn a_committed_allocation_owes_work() {
             round_id: ROUND_ID.to_owned(),
         }]
     );
+}
+
+#[test]
+fn ballot_pages_chain_by_their_last_delegate() {
+    let next = |pages: &[&[u8]]| {
+        delegate_ballots_next_start_after(
+            ROUND_ID.to_owned(),
+            pages.iter().map(|page| page.to_vec()).collect(),
+        )
+    };
+    let first = ballot_page(&[(2, &[0, 1]), (5, &[1, 1])], 5);
+    let last = ballot_page(&[(9, &[1, 0])], 0);
+    assert_eq!(next(&[&first]).unwrap(), Some(5));
+    assert_eq!(next(&[&first, &last]).unwrap(), None);
+    assert_eq!(next(&[b"{}"]).unwrap(), None);
+    // A page that continues after another delegate than its last.
+    assert!(next(&[&ballot_page(&[(2, &[0])], 7)]).is_err());
 }
 
 #[test]

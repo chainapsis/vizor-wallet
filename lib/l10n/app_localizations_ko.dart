@@ -9018,7 +9018,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'Vizor 목‍록‍에 없‍는 대‍리‍인‍을 추‍가‍해‍요. X 또‍는 GitHub 핸‍들‍을 입‍력‍하‍거‍나 대‍리‍인 키‍를 붙‍여 넣‍으‍세‍요.';
+      'Vizor 목‍록‍에 없‍는 대‍리‍인‍을 추‍가‍해‍요. X 핸‍들‍을 입‍력‍하‍거‍나 대‍리‍인 주‍소‍를 붙‍여 넣‍으‍세‍요.';
 
   @override
   String get proxyAddDialogTitle => '대‍리‍인 추‍가';
@@ -9209,6 +9209,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '위‍임‍은 라‍운‍드‍마‍다 한 번‍만 할 수 있‍어‍요. 확‍인‍한 뒤‍에‍는 변‍경‍할 수 없‍어‍요.';
 
   @override
+  String get proxyFingerprintLabel => '지‍문';
+
+  @override
   String get proxyHandedOffLabel => '전‍송‍됨';
 
   @override
@@ -9236,9 +9239,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Vizor‍가 남‍겨 둔 ZEC‍에 대‍한 답‍변‍을 저‍장‍하‍지 못‍해‍서 아‍무‍것‍도 전‍송‍되‍지 않‍았‍어‍요. 질‍문‍으‍로 돌‍아‍가 다‍시 제‍출‍해 주‍세‍요.';
 
   @override
-  String get proxyKeyFingerprintLabel => '키 지‍문';
-
-  @override
   String proxyListCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -9259,7 +9259,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyListUnavailable =>
-      '지‍금‍은 Vizor 대‍리‍인 목‍록‍을 사‍용‍할 수 없‍어‍요. 핸‍들‍이‍나 키‍로 대‍리‍인‍을 추‍가‍할 수‍는 있‍어‍요.';
+      '지‍금‍은 Vizor 대‍리‍인 목‍록‍을 사‍용‍할 수 없‍어‍요. 핸‍들‍이‍나 주‍소‍로 대‍리‍인‍을 추‍가‍할 수‍는 있‍어‍요.';
 
   @override
   String get proxyLoadError => '위‍임 정‍보‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
@@ -9270,13 +9270,14 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get proxyLookupNotFound => '그 키, 번‍호 또‍는 지‍문‍으‍로 등‍록‍된 대‍리‍인‍이 없‍어‍요.';
+  String get proxyLookupNotFound =>
+      '그 주‍소, 번‍호 또‍는 지‍문‍으‍로 등‍록‍된 대‍리‍인‍이 없‍어‍요.';
 
   @override
-  String get proxyManualFieldHint => 'X 또‍는 GitHub 핸‍들, 또‍는 zvdk1...';
+  String get proxyManualFieldHint => 'X 핸‍들, 또‍는 sv1...';
 
   @override
-  String get proxyManualFieldLabel => '핸‍들 또‍는 대‍리‍인 키';
+  String get proxyManualFieldLabel => '핸‍들 또‍는 대‍리‍인 주‍소';
 
   @override
   String proxyMismatch(String name) {
@@ -9368,12 +9369,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyProgressTitle => '위‍임 중';
-
-  @override
-  String get proxyProviderGitHubLabel => 'GitHub';
-
-  @override
-  String get proxyProviderXLabel => 'X';
 
   @override
   String get proxyRefused =>

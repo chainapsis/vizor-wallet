@@ -316,13 +316,13 @@ opt-level = 3
 # Proxy delegation, until zcash_voting and voting-circuits tag releases with
 # it: each crate family comes from one commit of its repository, so a single
 # copy of every crate builds. The zcash_voting rev is the top of its proxy
-# delegation stack, the first with the delegate ballot list reader that the
-# delegator's status also uses. The voting-circuits rev adds ZKP4 to 0.15.0.
+# delegation stack, which adds the delegate ballot list reader the
+# delegator's status uses. The voting-circuits rev adds ZKP4 to 0.15.0.
 # The direct voting-crypto-deps and test vote-commitment-tree pins follow
 # these revs too.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
-zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "dc928678d768f0a6084dda8e0b7f8af918f75174" }
+zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "dc928678d768f0a6084dda8e0b7f8af918f75174" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "dc928678d768f0a6084dda8e0b7f8af918f75174" }
 voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }

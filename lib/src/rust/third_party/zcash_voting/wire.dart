@@ -7,38 +7,11 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BallotPreflight`, `BallotSubmitResult`, `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookup`, `DelegateRegisterResult`, `DelegateRetireResult`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyAvailability`, `ProxyDelegationProgress`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyAvailability`, `ProxyDelegationProgress`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<DelegateBallotView>>
 abstract class DelegateBallotView implements RustOpaqueInterface {}
-
-// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<DelegateRound>>
-abstract class DelegateRound implements RustOpaqueInterface {
-  DelegateBallotView get ballot;
-
-  DelegateBallotBlock? get ballotBlock;
-
-  BigInt get revealedShares;
-
-  String get roundId;
-
-  Uint32List? get storedBallot;
-
-  BigInt get voteEndTime;
-
-  set ballot(DelegateBallotView ballot);
-
-  set ballotBlock(DelegateBallotBlock? ballotBlock);
-
-  set revealedShares(BigInt revealedShares);
-
-  set roundId(String roundId);
-
-  set storedBallot(Uint32List? storedBallot);
-
-  set voteEndTime(BigInt voteEndTime);
-}
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ProxyDelegationView>>
 abstract class ProxyDelegationView implements RustOpaqueInterface {
@@ -50,8 +23,6 @@ abstract class ProxyDelegationView implements RustOpaqueInterface {
 
   String get handle;
 
-  ProxyDelegateProvider get provider;
-
   ProxyDelegationStage get stage;
 
   set ballot(DelegateBallotView ballot);
@@ -61,8 +32,6 @@ abstract class ProxyDelegationView implements RustOpaqueInterface {
   set delegateIndex(int delegateIndex);
 
   set handle(String handle);
-
-  set provider(ProxyDelegateProvider provider);
 
   set stage(ProxyDelegationStage stage);
 }
@@ -235,108 +204,10 @@ class CompletedVoteDisplayView {
           votedAt == other.votedAt;
 }
 
-/// The attester's answer to `POST /v1/attest` (contract §12.4). The host
-/// passes it to register while its attestations are valid.
-class DelegateAttestation {
-  /// The attested key.
-  final DelegateKeyInfo key;
-
-  /// The account's provider.
-  final ProxyDelegateProvider provider;
-
-  /// The account's canonical handle, without `@`.
-  final String handle;
-
-  /// The canonical id of the post or gist that carries the marker.
-  final String proofId;
-
-  /// One signature per verifier.
-  final List<DelegateAttestationSignature> attestations;
-
-  const DelegateAttestation({
-    required this.key,
-    required this.provider,
-    required this.handle,
-    required this.proofId,
-    required this.attestations,
-  });
-
-  @override
-  int get hashCode =>
-      key.hashCode ^
-      provider.hashCode ^
-      handle.hashCode ^
-      proofId.hashCode ^
-      attestations.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateAttestation &&
-          runtimeType == other.runtimeType &&
-          key == other.key &&
-          provider == other.provider &&
-          handle == other.handle &&
-          proofId == other.proofId &&
-          attestations == other.attestations;
-}
-
-/// One verifier signature over ATTEST (contract §12.4).
-class DelegateAttestationSignature {
-  /// The verifier's id in the chain's params verifier set.
-  final int verifierId;
-
-  /// First second at which the chain accepts the attestation.
-  final BigInt notBefore;
-
-  /// First second at which it no longer does, at most 72 hours later.
-  final BigInt expiresAt;
-
-  /// The 64-byte Ed25519 signature, as padded standard base64.
-  final String sig;
-
-  const DelegateAttestationSignature({
-    required this.verifierId,
-    required this.notBefore,
-    required this.expiresAt,
-    required this.sig,
-  });
-
-  @override
-  int get hashCode =>
-      verifierId.hashCode ^
-      notBefore.hashCode ^
-      expiresAt.hashCode ^
-      sig.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateAttestationSignature &&
-          runtimeType == other.runtimeType &&
-          verifierId == other.verifierId &&
-          notBefore == other.notBefore &&
-          expiresAt == other.expiresAt &&
-          sig == other.sig;
-}
-
-/// Why the device cannot sign a round's ballot.
-enum DelegateBallotBlock {
-  /// The device's key has no registry entry.
-  notRegistered,
-
-  /// Coordinators suspended the entry.
-  suspended,
-
-  /// The entry is retired.
-  retired,
-}
-
 /// The pre-proving check's verdict on one chosen delegate, at confirm
 /// (contract §11.11). Only `Ok` lets a commit through.
 enum DelegateCheck {
-  /// The proven entry is active and holds the choice's key, provider and
-  /// handle.
+  /// The proven entry is active and holds the choice's handle and address.
   ok,
 
   /// Coordinators suspended the entry.
@@ -348,8 +219,8 @@ enum DelegateCheck {
   /// The chain has no entry with this index.
   notFound,
 
-  /// The proven entry's key, provider or handle is not the choice's, so it
-  /// is not the delegate the delegator picked.
+  /// The proven entry's address or handle is not the choice's, so it is
+  /// not the delegate the delegator picked.
   mismatch,
 
   /// The entry could not be proven. Retry later.
@@ -364,164 +235,8 @@ enum DelegateEntryStatus {
   /// Coordinators suspended the entry, so it cannot ballot or retire.
   suspended,
 
-  /// The entry is retired for good, by its own key or by coordinators.
+  /// The entry is retired for good, by its own address or by coordinators.
   retired,
-}
-
-/// The device's delegate entry, from its proven registry entry.
-class DelegateEntryView {
-  /// Registry index `d`.
-  final int delegateIndex;
-
-  /// The provider of the entry's account.
-  final ProxyDelegateProvider provider;
-
-  /// The entry's handle, without `@`.
-  final String handle;
-
-  /// The id of the post or gist that carries the marker.
-  final String proofId;
-
-  /// Whether the entry is active, suspended or retired.
-  final DelegateEntryStatus status;
-
-  /// The coordinators' reason code for the status, or 0.
-  final int statusReason;
-
-  const DelegateEntryView({
-    required this.delegateIndex,
-    required this.provider,
-    required this.handle,
-    required this.proofId,
-    required this.status,
-    required this.statusReason,
-  });
-
-  @override
-  int get hashCode =>
-      delegateIndex.hashCode ^
-      provider.hashCode ^
-      handle.hashCode ^
-      proofId.hashCode ^
-      status.hashCode ^
-      statusReason.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateEntryView &&
-          runtimeType == other.runtimeType &&
-          delegateIndex == other.delegateIndex &&
-          provider == other.provider &&
-          handle == other.handle &&
-          proofId == other.proofId &&
-          status == other.status &&
-          statusReason == other.statusReason;
-}
-
-/// A delegate key as people compare it: its `zvdk1…` string and fingerprint.
-class DelegateKeyInfo {
-  /// The key's canonical lower-case bech32m string, `zvdk1…`.
-  final String dk;
-
-  /// The key's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
-  final String fingerprint;
-
-  const DelegateKeyInfo({required this.dk, required this.fingerprint});
-
-  @override
-  int get hashCode => dk.hashCode ^ fingerprint.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateKeyInfo &&
-          runtimeType == other.runtimeType &&
-          dk == other.dk &&
-          fingerprint == other.fingerprint;
-}
-
-/// The one delegate key this device holds on a chain, and its entry.
-class DelegateModeStatus {
-  /// The device's key.
-  final DelegateKeyInfo key;
-
-  /// The key's entry. `None` until a registration lands.
-  final DelegateEntryView? entry;
-
-  /// A signed register op is stored and its registration has not landed.
-  final bool registrationPending;
-
-  const DelegateModeStatus({
-    required this.key,
-    this.entry,
-    required this.registrationPending,
-  });
-
-  @override
-  int get hashCode =>
-      key.hashCode ^ entry.hashCode ^ registrationPending.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateModeStatus &&
-          runtimeType == other.runtimeType &&
-          key == other.key &&
-          entry == other.entry &&
-          registrationPending == other.registrationPending;
-}
-
-/// An attester API error code (contract §12.4).
-enum DelegateVerifierError {
-  /// 400: a malformed request or unsupported provider.
-  badRequest,
-
-  /// 404: no post or gist at the proof URL.
-  postNotFound,
-
-  /// 409: the post's text or the gist's file is not the marker for this key.
-  markerMismatch,
-
-  /// 429: the per-address or daily limit is reached until `retry_after`.
-  rateLimited,
-
-  /// 503: the provider could not be read. Retry later.
-  providerUnavailable,
-
-  /// An unknown code, a code under a status it is not paired with, or an
-  /// answer that is not the API's JSON.
-  unknown,
-}
-
-/// An attester answer other than success.
-class DelegateVerifierRefusal implements FrbException {
-  /// What the attester said.
-  final DelegateVerifierError error;
-
-  /// The unix second after which a retry can succeed, when given.
-  final BigInt? retryAfter;
-
-  /// The answer's `message` or what was wrong with it. Diagnostic only.
-  final String? detail;
-
-  const DelegateVerifierRefusal({
-    required this.error,
-    this.retryAfter,
-    this.detail,
-  });
-
-  @override
-  int get hashCode => error.hashCode ^ retryAfter.hashCode ^ detail.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateVerifierRefusal &&
-          runtimeType == other.runtimeType &&
-          error == other.error &&
-          retryAfter == other.retryAfter &&
-          detail == other.detail;
 }
 
 /// Delegation proving and signing stages.
@@ -968,10 +683,10 @@ class ProxyDelegateBrowse {
 
 /// One delegate the delegator chose and its share of the round's weight.
 ///
-/// `provider`, `handle` and `dk` are the listing's the delegator picked. An
-/// entry keeps all three for life, so the pre-proving check requires the
-/// proven entry at `delegate_index` to hold exactly them, and a lying or
-/// stale registry cache cannot redirect the delegation.
+/// `handle` and `address` are the listing's the delegator picked. An entry
+/// keeps both for life, so the pre-proving check requires the proven entry at
+/// `delegate_index` to hold exactly them, and a lying or stale registry cache
+/// cannot redirect the delegation.
 class ProxyDelegateChoice {
   /// The delegate's registry index, at least 1.
   final int delegateIndex;
@@ -979,30 +694,25 @@ class ProxyDelegateChoice {
   /// The delegate's share of the round's weight, in basis points.
   final int percentBps;
 
-  /// The provider of the delegate's account.
-  final ProxyDelegateProvider provider;
-
-  /// The delegate's canonical handle, without `@`.
+  /// The delegate's canonical X handle, without `@`.
   final String handle;
 
-  /// The delegate's key, `zvdk1…`.
-  final String dk;
+  /// The delegate's address, `sv1…`.
+  final String address;
 
   const ProxyDelegateChoice({
     required this.delegateIndex,
     required this.percentBps,
-    required this.provider,
     required this.handle,
-    required this.dk,
+    required this.address,
   });
 
   @override
   int get hashCode =>
       delegateIndex.hashCode ^
       percentBps.hashCode ^
-      provider.hashCode ^
       handle.hashCode ^
-      dk.hashCode;
+      address.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1011,9 +721,8 @@ class ProxyDelegateChoice {
           runtimeType == other.runtimeType &&
           delegateIndex == other.delegateIndex &&
           percentBps == other.percentBps &&
-          provider == other.provider &&
           handle == other.handle &&
-          dk == other.dk;
+          address == other.address;
 }
 
 /// One delegate as Vizor shows it (contract §15.1), from the registry cache,
@@ -1022,18 +731,18 @@ class ProxyDelegateListing {
   /// The registry index.
   final int index;
 
-  /// The provider of the entry's account.
-  final ProxyDelegateProvider provider;
-
-  /// The entry's handle, without `@`.
+  /// The entry's X handle, without `@`.
   final String handle;
 
-  /// The entry's key. A choice of this delegate carries the index,
-  /// provider, handle and key shown here.
-  final DelegateKeyInfo key;
+  /// The entry's address, `sv1…`. A choice of this delegate carries the
+  /// index, handle and address shown here.
+  final String address;
+
+  /// The address's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
+  final String fingerprint;
 
   /// A label: the wallet's list has a row for this index with the entry's
-  /// key, provider and handle, and the entry is active.
+  /// handle and address, and the entry is active.
   final bool reviewed;
 
   /// The name in the wallet list's row for this index, if it has one.
@@ -1051,9 +760,9 @@ class ProxyDelegateListing {
 
   const ProxyDelegateListing({
     required this.index,
-    required this.provider,
     required this.handle,
-    required this.key,
+    required this.address,
+    required this.fingerprint,
     required this.reviewed,
     this.displayName,
     required this.newThisRound,
@@ -1064,9 +773,9 @@ class ProxyDelegateListing {
   @override
   int get hashCode =>
       index.hashCode ^
-      provider.hashCode ^
       handle.hashCode ^
-      key.hashCode ^
+      address.hashCode ^
+      fingerprint.hashCode ^
       reviewed.hashCode ^
       displayName.hashCode ^
       newThisRound.hashCode ^
@@ -1079,23 +788,14 @@ class ProxyDelegateListing {
       other is ProxyDelegateListing &&
           runtimeType == other.runtimeType &&
           index == other.index &&
-          provider == other.provider &&
           handle == other.handle &&
-          key == other.key &&
+          address == other.address &&
+          fingerprint == other.fingerprint &&
           reviewed == other.reviewed &&
           displayName == other.displayName &&
           newThisRound == other.newThisRound &&
           status == other.status &&
           lookalikeOf == other.lookalikeOf;
-}
-
-/// The identity provider of a delegate entry's account.
-enum ProxyDelegateProvider {
-  /// X, wire code 1.
-  x,
-
-  /// GitHub, wire code 2.
-  gitHub,
 }
 
 /// A failed delegator call.

@@ -49,12 +49,12 @@ Future<void> _pump(
 
 void main() {
   group('ProxyDelegateAvatar', () {
-    testWidgets('a reviewed delegate shows the picture bundled for its key', (
+    testWidgets('a reviewed delegate shows the picture of its address', (
       tester,
     ) async {
       final alice = _alice();
       await _pump(tester, ProxyDelegateSummary(entry: alice), {
-        alice.key.dk: _picturePath,
+        alice.address: _picturePath,
       });
 
       expect(find.image(const AssetImage(_picturePath)), findsOne);
@@ -65,7 +65,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, ProxyDelegateSummary(entry: _alice()), {
-        'zvdk1someone_else': _picturePath,
+        'sv1someone_else': _picturePath,
       });
 
       expect(find.byType(ProxyIdenticon), findsOne);
@@ -77,7 +77,7 @@ void main() {
     ) async {
       final alice = _alice(reviewed: false);
       await _pump(tester, ProxyDelegateSummary(entry: alice), {
-        alice.key.dk: _picturePath,
+        alice.address: _picturePath,
       });
 
       expect(find.byType(ProxyIdenticon), findsOne);
@@ -97,7 +97,7 @@ void main() {
         tester,
         proxyDelegateDirectoryRoute(kProxyTestRoundId),
         scenario: scenario,
-        pictures: {alice.key.dk: _picturePath},
+        pictures: {alice.address: _picturePath},
       );
       Finder inRow(ProxyDelegateListing entry, Finder matching) =>
           find.descendant(
