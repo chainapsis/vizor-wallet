@@ -34,9 +34,8 @@ This document focuses on what Vizor's integration is responsible for.
 | `../../api/voting_session.rs` | `VotingRoundSession`, the opaque FRB handle over `zcash_voting::RoundExecutor`. One session binds the sidecar, account, round, proposal roster, routed transports, and hotkey; Dart records ballot intents, reads the plan, and advances steps. |
 | `../../api/voting.rs` | The remaining stage-level FRB boundary: hotkey generation, delegation preparation, Keystone signature storage, vote-tree warm-up, share tracking passes, recovery reads, resets, and config resolution. |
 | `../../api/proxy_delegation.rs` | Proxy delegation FRB calls, reached only behind `VIZOR_PROXY_DELEGATION_ENABLED`: the registry entry keys to prove, and the verification of their proofs. |
-| `../../api/proxy_delegate.rs` | zcash_voting's delegate-mode calls for Dart, behind the same flag: the device's one delegate key and its record, the lookup by key, the marker, attester requests and answers, register and retire ops, ballots and the status and round views. Delegate mode is app-level, so every call opens the sidecar's one `vizor-delegate-mode` scope. Dart posts the signed bodies byte for byte, runs the participation reader's proofs and keeps the key's `zvdsk1…` export in secure storage, passing it only to the call that signs. |
-| `../../api/proxy_delegator.rs` | zcash_voting's delegator calls for Dart, behind the same flag: availability, preview, commit, status and progress over the account's voting sidecar. Dart fetches the chain's answers and the round's delegate ballot pages as bytes zcash_voting reads; the enums with data cross as flat views. |
-| `../../api/proxy_registry.rs` | zcash_voting's proxy registry client for Dart, behind the same flag (contracts-v1 §11.10 to §12): the config's service URLs, the registry cache built from `GET /delegates` pages, Vizor's signed wallet list under the signer it pins per network, browse, exact handle search, paste or scan, and the pre-proving check over the entries the participation reader proved. Dart fetches the documents and stores them; every call reads stored copies again. |
+| `../../api/proxy_delegator.rs` | zcash_voting's delegator calls for Dart, behind the same flag: availability, preview, commit, status and progress over the account's voting sidecar, and the paging of the round's delegate ballot list. Dart fetches the chain's answers and the ballot pages as bytes zcash_voting reads; the enums with data cross as flat views. |
+| `../../api/proxy_registry.rs` | zcash_voting's proxy registry client for Dart, behind the same flag (contracts-v1 §11.10 to §12): the config's proof RPC URLs, the registry cache built from `GET /delegates` pages, Vizor's signed wallet list under the signer it pins per network, browse, exact handle search, paste or scan, and the pre-proving check over the entries the participation reader proved. Dart fetches the documents and stores them; every call reads stored copies again. |
 | `../../api/voting_helpers.rs` | API-only helper glue for delegation input resolution and bundle-parameter construction used by the FRB boundary. |
 
 `zcash_voting::proxy::PROXY_DELEGATION_ENABLED` stays off in every shipped
@@ -350,7 +349,7 @@ changes; an unavailable selected Tor route must never fall back to direct.
 | Proxy batches and DC shares | The round executor and helper client above, as for votes |
 
 The proxy hosts come from the dynamic config's unsigned
-`extensions.proxy_delegation_v1` URL lists (contracts-v1 §12.1), and
+`extensions.proxy_delegation_v1` URL list (contracts-v1 §12.1), and
 Vizor's wallet list URLs from the build. Proofs and the signed list count only
 after verification; the registry cache is display data that the
 pre-proving check proves again at confirm. A client may fail over to the next

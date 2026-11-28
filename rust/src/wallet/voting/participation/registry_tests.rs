@@ -11,8 +11,7 @@ use ics23::{
 use prost13::Message as _;
 use tendermint::block::signed_header::SignedHeader;
 use zcash_vote_delegate::{
-    delegate_entry_store_key, DelegateSigningKey, DelegateStatus, IdentityProvider,
-    ProxyDelegateEntry,
+    delegate_entry_store_key, DelegateAddress, DelegateStatus, ProxyDelegateEntry,
 };
 use zcash_voting::proxy::registry::MAX_REGISTRY_ENTRY_BYTES;
 
@@ -20,8 +19,7 @@ use zcash_voting::proxy::registry::MAX_REGISTRY_ENTRY_BYTES;
 fn entry_1() -> Vec<u8> {
     ProxyDelegateEntry {
         index: 1,
-        dk: DelegateSigningKey::from_secret_seed([1; 32]).delegate_key(),
-        provider: IdentityProvider::X,
+        address: DelegateAddress::from_bytes([1; 20]),
         handle: "alice".to_owned(),
         proof_id: "1790000000000000000".to_owned(),
         status: DelegateStatus::Active,

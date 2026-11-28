@@ -8,10 +8,9 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use ed25519_consensus::SigningKey;
 use serde_json::{json, Value};
 use zcash_vote_delegate::{
-    DelegateKey, DelegateSigningKey, DelegateStatus, IdentityProvider, ProxyDelegateEntry,
-    WalletList, WalletListRow,
+    DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
 };
-use zcash_voting::wire::{DelegateEntryStatus, ProxyDelegateChoice, ProxyDelegateProvider};
+use zcash_voting::wire::{DelegateEntryStatus, ProxyDelegateChoice};
 
 use super::*;
 
@@ -41,17 +40,16 @@ fn pin_regtest() {
     .unwrap();
 }
 
-/// Delegate key number `seed`.
-fn dk(seed: u8) -> DelegateKey {
-    DelegateSigningKey::from_secret_seed([seed; 32]).delegate_key()
+/// Delegate address number `seed`.
+fn address(seed: u8) -> DelegateAddress {
+    DelegateAddress::from_bytes([seed; 20])
 }
 
-/// The active X entry `index` of `handle`, with key number `index`.
+/// The active entry `index` of `handle`, with address number `index`.
 fn entry(index: u32, handle: &str) -> ProxyDelegateEntry {
     ProxyDelegateEntry {
         index,
-        dk: dk(index as u8),
-        provider: IdentityProvider::X,
+        address: address(index as u8),
         handle: handle.to_owned(),
         proof_id: format!("17900000000000000{index:02}"),
         status: DelegateStatus::Active,
@@ -82,8 +80,7 @@ fn registry() -> Vec<ProxyDelegateEntry> {
 fn entry_json(entry: &ProxyDelegateEntry) -> Value {
     let mut value = json!({
         "index": entry.index,
-        "dk": BASE64.encode(entry.dk.to_bytes()),
-        "provider": entry.provider.code(),
+        "address": entry.address.encode(),
         "handle": entry.handle,
         "proof_id": entry.proof_id,
         "registered_height": entry.registered_height,
@@ -129,9 +126,8 @@ fn cache_json() -> String {
 fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
     WalletListRow {
         index: entry.index,
-        provider: entry.provider.code(),
         handle: entry.handle.clone(),
-        dk: entry.dk.encode(),
+        address: entry.address.encode(),
         name: format!("Delegate {}", entry.index),
     }
 }
@@ -158,9 +154,8 @@ fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8
         .map(|row| {
             json!({
                 "index": row.index,
-                "provider": row.provider,
                 "handle": row.handle,
-                "dk": row.dk,
+                "address": row.address,
                 "name": row.name,
             })
         })
@@ -216,24 +211,21 @@ fn choice(listing: &ProxyDelegateListing) -> ProxyDelegateChoice {
     ProxyDelegateChoice {
         delegate_index: listing.index,
         percent_bps: 1_000,
-        provider: listing.provider,
         handle: listing.handle.clone(),
-        dk: listing.key.dk.clone(),
+        address: listing.address.clone(),
     }
 }
 
 #[test]
-fn service_urls_read_the_config_lists() {
+fn service_urls_read_the_config_list() {
     let document = json!({
         "extensions": {"proxy_delegation_v1": {
-            "verifier_api_urls": ["https://verifier.example"],
             "proof_rpc_urls": ["https://rpc-a.example", "https://rpc-b.example"],
         }}
     });
     assert_eq!(
         proxy_service_urls(document.to_string().into_bytes()).unwrap(),
         Some(ApiProxyServiceUrls {
-            verifier_api_urls: vec!["https://verifier.example".to_owned()],
             proof_rpc_urls: vec![
                 "https://rpc-a.example".to_owned(),
                 "https://rpc-b.example".to_owned()
@@ -388,29 +380,9 @@ fn browse_shows_the_list_rows_in_list_order_with_their_content() {
         ]
     );
     let alice = &browse.listed[0];
-    assert_eq!(alice.provider, ProxyDelegateProvider::X);
     assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
-    assert_eq!(alice.key.dk, dk(1).encode());
-    assert_eq!(alice.key.fingerprint, dk(1).fingerprint().to_string());
-
-    assert!(proxy_wallet_list_names_key(
-        NETWORK.to_owned(),
-        signed_list(1),
-        2,
-        dk(2).encode()
-    ));
-    assert!(!proxy_wallet_list_names_key(
-        NETWORK.to_owned(),
-        signed_list(1),
-        2,
-        dk(1).encode()
-    ));
-    assert!(!proxy_wallet_list_names_key(
-        NETWORK.to_owned(),
-        signed_list(1),
-        21,
-        dk(21).encode()
-    ));
+    assert_eq!(alice.address, address(1).encode());
+    assert_eq!(alice.fingerprint, address(1).fingerprint().to_string());
 }
 
 #[test]
@@ -427,7 +399,7 @@ fn search_finds_a_handle_in_the_cache_labelled_for_its_round() {
 #[test]
 fn paste_finds_a_delegate_or_says_why_not() {
     let lookup = |text: String| lookup_proxy_delegate(view(), text).unwrap();
-    let found = lookup(dk(1).encode());
+    let found = lookup(address(1).encode());
     assert_eq!(found.kind, ApiDelegateLookupKind::Found);
     let listing = found.listing.unwrap();
     assert_eq!((listing.index, listing.handle.as_str()), (1, "alice"));
@@ -436,7 +408,7 @@ fn paste_finds_a_delegate_or_says_why_not() {
         (unrecognized.kind, unrecognized.listing),
         (ApiDelegateLookupKind::Unrecognized, None)
     );
-    let not_found = lookup(dk(99).encode());
+    let not_found = lookup(address(99).encode());
     assert_eq!(
         (not_found.kind, not_found.listing),
         (ApiDelegateLookupKind::NotFound, None)
@@ -451,7 +423,7 @@ fn the_pre_proving_check_gives_each_choice_its_verdict_and_listing() {
     let new = ProxyDelegateChoice {
         delegate_index: 21,
         handle: "a1ice".to_owned(),
-        dk: dk(21).encode(),
+        address: address(21).encode(),
         ..alice.clone()
     };
     let absent = ProxyDelegateChoice {
