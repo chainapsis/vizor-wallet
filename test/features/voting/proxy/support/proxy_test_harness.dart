@@ -62,8 +62,7 @@ String topRouteLocation(GoRouter router) {
 }
 
 /// Pumps [router] at [size] and [textScale] in the light theme under
-/// [overrides], settles it, and returns its provider container. Both the
-/// delegator and the delegate-mode harnesses pump through it.
+/// [overrides], settles it, and returns its provider container.
 Future<ProviderContainer> pumpProxyApp(
   WidgetTester tester,
   GoRouter router, {
