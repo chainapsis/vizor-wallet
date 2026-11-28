@@ -244,9 +244,8 @@ class ProxyBeforeYouDelegate extends StatelessWidget {
 /// The review's pinned footer when the ballot carries a delegation: the
 /// finality checkbox and its "Counts only with a ballot" line directly above
 /// the submit [button]. The checkbox and the button never scroll; on a pane
-/// too short for everything, the lines under the checkbox scroll inside the
-/// footer instead. While the box is unticked, the first of them points there
-/// from the disabled button.
+/// too short for everything, the line under the checkbox scrolls inside the
+/// footer instead.
 class ProxyConfirmFooter extends StatelessWidget {
   /// Creates the footer.
   const ProxyConfirmFooter({
@@ -272,7 +271,6 @@ class ProxyConfirmFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final error = this.error;
-    final colors = context.colors;
     return Column(
       key: const ValueKey('proxy_confirm_footer'),
       mainAxisSize: MainAxisSize.min,
@@ -284,39 +282,10 @@ class ProxyConfirmFooter extends StatelessWidget {
         ),
         Flexible(
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!acknowledged)
-                  Padding(
-                    key: const ValueKey('proxy_confirm_checkbox_hint'),
-                    padding: const EdgeInsets.only(left: 48),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.arrow_upward,
-                          size: 16,
-                          color: colors.text.secondary,
-                        ),
-                        const SizedBox(width: AppSpacing.xxs),
-                        Expanded(
-                          child: Text(
-                            context.l10n.proxyConfirmCheckboxHint,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: colors.text.secondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: AppSpacing.xxs),
-                Padding(
-                  key: const ValueKey('proxy_counts_only_with_ballot'),
-                  padding: const EdgeInsets.only(left: 48),
-                  child: ProxyBodyText(context.l10n.proxyCountsOnlyWithBallot),
-                ),
-              ],
+            child: Padding(
+              key: const ValueKey('proxy_counts_only_with_ballot'),
+              padding: const EdgeInsets.only(left: 48, top: AppSpacing.xxs),
+              child: ProxyBodyText(context.l10n.proxyCountsOnlyWithBallot),
             ),
           ),
         ),

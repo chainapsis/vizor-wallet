@@ -73,17 +73,20 @@ Future<ApiWalletListResolution> resolveProxyWalletList({
   stored: stored,
 );
 
-/// The picture Vizor's stored list gives entry `delegate_index`, for the
-/// delegate's own dashboard; `None` when the list does not verify, has no
-/// row for the entry or the row has no picture.
-Future<Uint8List?> proxyWalletListPicture({
+/// Whether Vizor's stored list has a row for entry `delegate_index` with
+/// key `dk` (`zvdk1…`), for the delegate's own dashboard: Vizor's bundled
+/// picture for a key shows only while the list names it. False when the
+/// list does not verify.
+Future<bool> proxyWalletListNamesKey({
   required String network,
   required List<int> walletList,
   required int delegateIndex,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyWalletListPicture(
+  required String dk,
+}) => RustLib.instance.api.crateApiProxyRegistryProxyWalletListNamesKey(
   network: network,
   walletList: walletList,
   delegateIndex: delegateIndex,
+  dk: dk,
 );
 
 /// Browse: Vizor's list rows in list order (zcash_voting

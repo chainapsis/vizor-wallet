@@ -61,7 +61,6 @@ class FakeListing {
     this.index,
     this.handle, {
     this.name,
-    this.picture,
     this.status = rust_wire.DelegateEntryStatus.active,
   });
 
@@ -73,9 +72,6 @@ class FakeListing {
 
   /// The wallet list's name.
   final String? name;
-
-  /// The wallet list's picture.
-  final List<int>? picture;
 
   /// Whether the entry is active, suspended or retired.
   final rust_wire.DelegateEntryStatus status;
@@ -97,7 +93,6 @@ class FakeListing {
     bool inList = false,
     int? firstNewIndex,
   }) {
-    final picture = this.picture;
     return rust_wire.ProxyDelegateListing(
       index: index,
       provider: provider,
@@ -105,8 +100,6 @@ class FakeListing {
       key: rust_wire.DelegateKeyInfo(dk: dk, fingerprint: fingerprint),
       reviewed: inList && status == rust_wire.DelegateEntryStatus.active,
       displayName: inList ? name : null,
-      statement: null,
-      picture: inList && picture != null ? Uint8List.fromList(picture) : null,
       newThisRound: firstNewIndex != null && index >= firstNewIndex,
       status: status,
     );
@@ -212,15 +205,14 @@ class FakeProxyRegistryRust {
     );
   }
 
-  Future<Uint8List?> walletListPicture({
+  Future<bool> walletListNamesKey({
     required String network,
     required List<int> walletList,
     required int delegateIndex,
-  }) async {
-    if (!_rows(walletList).contains(delegateIndex)) return null;
-    final picture = listings[delegateIndex]?.picture;
-    return picture == null ? null : Uint8List.fromList(picture);
-  }
+    required String dk,
+  }) async =>
+      _rows(walletList).contains(delegateIndex) &&
+      listings[delegateIndex]?.dk == dk;
 
   Future<rust_wire.ProxyDelegateBrowse> browse(
     rust.ApiProxyRegistryView view,

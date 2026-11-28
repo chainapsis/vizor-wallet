@@ -160,28 +160,18 @@ class ProxyRegistryClient {
     delegateIndices: delegateIndices,
   );
 
-  /// The raw `vote` store value at [keyHex] from the proof hosts, unproven,
-  /// or null when the key is absent. Throws [StateError] when no host
-  /// answers.
-  Future<Uint8List?> storeValue(String keyHex) => _proofs.storeValue(
-    network: network,
-    proofRpcUrls: _proofHosts(),
-    keyHex: keyHex,
-  );
-
-  /// The picture Vizor's list gives entry [delegateIndex], for the
-  /// delegate's own dashboard, or null.
-  Future<ProxyDelegatePicture?> listPicture(int delegateIndex) =>
-      _exclusive(() async {
-        final list = await _walletList();
-        if (list == null) return null;
-        final webp = await rust.proxyWalletListPicture(
-          network: network,
-          walletList: list,
-          delegateIndex: delegateIndex,
-        );
-        return webp == null ? null : ProxyDelegatePicture.of(webp);
-      });
+  /// Whether Vizor's list has a row for entry [delegateIndex] with key
+  /// [dk], for the delegate's own dashboard.
+  Future<bool> listsKey(int delegateIndex, String dk) => _exclusive(() async {
+    final list = await _walletList();
+    if (list == null) return false;
+    return rust.proxyWalletListNamesKey(
+      network: network,
+      walletList: list,
+      delegateIndex: delegateIndex,
+      dk: dk,
+    );
+  });
 
   /// The verifier API URLs the latest config load named, most preferred
   /// first; none before one.

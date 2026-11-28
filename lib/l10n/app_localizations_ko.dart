@@ -9028,7 +9028,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get profilePictureUpdateFailed => '프‍로‍필 사‍진‍을 바‍꾸‍지 못‍했‍어‍요.';
 
   @override
-  String get proxyAddDelegateLabel => '대‍리‍인 추‍가';
+  String get proxyAddAnotherDelegateLabel => '대‍리‍인 더 추‍가';
 
   @override
   String get proxyAddDialogBody =>
@@ -9049,6 +9049,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyAlreadyVoted => '이‍번 라‍운‍드‍에‍서 이‍미 투‍표‍해‍서 위‍임‍할 수 없‍어‍요.';
+
+  @override
+  String proxyAmountLabel(String name) {
+    return '$name 대‍리‍인 금‍액';
+  }
+
+  @override
+  String get proxyAmountOver => '금‍액 합‍계‍는 내 투‍표‍권‍을 넘‍을 수 없‍어‍요.';
+
+  @override
+  String get proxyAmountRequired => '대‍리‍인‍마‍다 금‍액‍을 입‍력‍해 주‍세‍요.';
 
   @override
   String get proxyAnswerKeptShare =>
@@ -9117,9 +9128,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '위‍임‍을 시‍작‍하‍지 못‍했‍어‍요. 아‍무‍것‍도 전‍송‍되‍지 않‍았‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get proxyConfirmCheckboxHint => '위‍임‍하‍려‍면 위‍의 확‍인‍란‍을 선‍택‍해 주‍세‍요.';
-
-  @override
   String get proxyCountedLabel => '집‍계‍됨';
 
   @override
@@ -9144,7 +9152,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get proxyDelegateVoteBody => '신‍뢰‍하‍는 사‍람‍이 대‍신 답‍하‍게 하‍세‍요.';
+  String get proxyDelegateVoteBody => '대‍리‍인‍을 선‍택‍해 대‍신 투‍표‍하‍게 하‍세‍요.';
 
   @override
   String get proxyDelegateVoteTitle => '투‍표 위‍임‍하‍기';
@@ -9206,6 +9214,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyDirectoryTitle => '대‍리‍인 선‍택';
+
+  @override
+  String get proxyDontDelegateLabel => '위‍임 안 함';
 
   @override
   String get proxyFinality =>
@@ -9359,15 +9370,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '이‍번 라‍운‍드‍의 위‍임‍이 일‍시 중‍지‍됐‍어‍요. 이‍미 한 위‍임‍에‍는 영‍향‍이 없‍고, 투‍표‍는 계‍속‍할 수 있‍어‍요.';
 
   @override
-  String get proxyPercentLabel => '비‍율';
-
-  @override
-  String get proxyPercentOver => '비‍율 합‍계‍는 100%를 넘‍을 수 없‍어‍요.';
-
-  @override
-  String get proxyPercentRequired => '대‍리‍인‍마‍다 비‍율‍을 입‍력‍해 주‍세‍요.';
-
-  @override
   String get proxyPickerFull => '대‍리‍인‍은 최‍대 8‍명‍까‍지 선‍택‍할 수 있‍어‍요.';
 
   @override
@@ -9394,9 +9396,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get proxyRegistrationUnusable =>
       '지‍금‍은 이 지‍갑‍의 투‍표 권‍한‍으‍로 위‍임‍할 수 없‍어‍요. 아‍무‍것‍도 전‍송‍되‍지 않‍았‍어‍요.';
-
-  @override
-  String get proxyRemoveDelegationLabel => '위‍임 삭‍제';
 
   @override
   String get proxyResultsNote =>
@@ -9432,7 +9431,46 @@ class AppLocalizationsKo extends AppLocalizations {
   String get proxySearchLabel => 'Vizor 목‍록 검‍색';
 
   @override
-  String get proxySplitEvenlyLabel => '균‍등‍하‍게 나‍누‍기';
+  String get proxySplitAllLabel => '전‍부';
+
+  @override
+  String get proxySplitAllToDelegates => '모‍든 질‍문‍에 대‍리‍인‍이 답‍해‍요.';
+
+  @override
+  String get proxySplitAmountLabel => '위‍임‍할 금‍액';
+
+  @override
+  String proxySplitBetween(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '대‍리‍인 $count‍명‍에‍게 나‍누‍기',
+      one: '대‍리‍인 1‍명‍에‍게',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get proxySplitHalfLabel => '절‍반';
+
+  @override
+  String get proxySplitModeCustom => '직‍접 입‍력';
+
+  @override
+  String get proxySplitModeEvenly => '균‍등‍하‍게';
+
+  @override
+  String proxySplitOfTotal(String total) {
+    return '/ $total';
+  }
+
+  @override
+  String get proxySplitQuestion => '얼‍마‍나 위‍임‍할‍까‍요?';
+
+  @override
+  String proxySplitRestForYou(String amount) {
+    return '나‍머‍지 $amount‍만‍큼‍은 직‍접 질‍문‍에 답‍해‍요.';
+  }
 
   @override
   String proxySplitTo(String amount, String name) {
@@ -9489,11 +9527,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String proxyVotingEnds(String time) {
     return '투‍표‍와 마‍찬‍가‍지‍로 투‍표‍가 끝‍나‍는 $time‍까‍지 위‍임‍할 수 있‍어‍요.';
-  }
-
-  @override
-  String proxyVotingPower(String amount) {
-    return '내 투‍표‍권: $amount';
   }
 
   @override

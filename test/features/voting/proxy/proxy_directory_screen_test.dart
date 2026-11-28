@@ -207,7 +207,7 @@ void main() {
         draft.toRequest(kProxyTestRoundId).choices.single,
         ProxyDelegateChoice(
           delegateIndex: kofi.index,
-          percentBps: 0,
+          percentBps: kProxyFullBps,
           provider: kofi.provider,
           handle: 'kofi_m',
           dk: kofi.key.dk,

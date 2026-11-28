@@ -254,9 +254,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiDelegateOpKind dco_decode_api_delegate_op_kind(dynamic raw);
 
   @protected
-  ApiDelegatePicture dco_decode_api_delegate_picture(dynamic raw);
-
-  @protected
   ApiDelegateRound dco_decode_api_delegate_round(dynamic raw);
 
   @protected
@@ -2267,11 +2264,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegateOpKind sse_decode_api_delegate_op_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiDelegatePicture sse_decode_api_delegate_picture(
     SseDeserializer deserializer,
   );
 
@@ -4856,12 +4848,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_delegate_op_kind(
     ApiDelegateOpKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_delegate_picture(
-    ApiDelegatePicture self,
     SseSerializer serializer,
   );
 

@@ -75,7 +75,7 @@ void main() {
       );
       draft
         ..toggle(proxyEntry(scenario, 'alice_votes'))
-        ..setPercent(0, 5000);
+        ..setDelegated(5000);
       await settleProxy(tester);
 
       expect(find.text('Delegating 25 of 50 ZEC'), findsOne);

@@ -78,14 +78,12 @@ void main() {
   late List<String> chainPaths;
   late DateTime now;
 
-  final alicePicture = utf8.encode('alice webp');
-
   setUp(() async {
     root = await Directory.systemTemp.createTemp('proxy-registry-client-');
     store = ProxyRegistryStore(VotingFileCache(directory: () async => root));
     bridge = proxyRust.registry = FakeProxyRegistryRust()
       ..listings.addAll({
-        17: FakeListing(17, 'alice', name: 'Alice', picture: alicePicture),
+        17: FakeListing(17, 'alice', name: 'Alice'),
         18: FakeListing(18, 'bob'),
         19: FakeListing(19, 'carol'),
         21: FakeListing(
@@ -242,11 +240,13 @@ void main() {
         regtestKey: (keyId: 'vizor-regtest', publicKey: 'AAAA'),
       );
       for (var i = 0; i < 2; i++) {
-        await registry.listPicture(17);
+        await registry.listsKey(17, 'zvdk1fake17');
         now = now.add(const Duration(hours: 2));
       }
       expect(bridge.regtestKeys, ['vizor-regtest:AAAA']);
-      await client(regtestKey: (keyId: 'k', publicKey: 'p')).listPicture(17);
+      await client(
+        regtestKey: (keyId: 'k', publicKey: 'p'),
+      ).listsKey(17, 'zvdk1fake17');
       expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
   });
@@ -322,16 +322,12 @@ void main() {
   });
 
   group('delegate mode', () {
-    test('proves entries and reads raw store values on the proof hosts, '
-        'then Vizor\'s own', () async {
+    test('proves entries on the proof hosts, then Vizor\'s own', () async {
       final own = Uri.parse('https://vizor-rpc.example');
       proofHosts = FakeProofHosts(
         failing: {
           'rpc-a.example': const SocketException('down'),
           'rpc-b.example': const SocketException('down'),
-        },
-        storeValues: {
-          '0x0b17': Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 5]),
         },
       );
       final registry = client(builtInProofHost: own);
@@ -339,14 +335,14 @@ void main() {
       expect(proven.single.delegateIndex, 17);
       expect(proven.single.entry, [8, 17]);
       expect(proofBridge.verifiedHosts, [own.host]);
-      expect(await registry.storeValue('0b17'), [0, 0, 0, 0, 0, 0, 0, 5]);
       expect(proofHosts.requests.last.host, own.host);
     });
 
-    test('reads the list picture', () async {
+    test("says whether Vizor's list names an entry's key", () async {
       final registry = client();
-      expect((await registry.listPicture(17))?.webp, alicePicture);
-      expect(await registry.listPicture(19), isNull);
+      expect(await registry.listsKey(17, 'zvdk1fake17'), isTrue);
+      expect(await registry.listsKey(17, 'zvdk1fake18'), isFalse);
+      expect(await registry.listsKey(19, 'zvdk1fake19'), isFalse);
     });
   });
 

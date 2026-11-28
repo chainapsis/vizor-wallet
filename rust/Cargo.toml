@@ -121,8 +121,6 @@ ics23 = { version = "0.12", default-features = false }
 prost13 = { package = "prost", version = "0.13" }
 tendermint = "0.40.4"
 tendermint-light-client-verifier = "0.40.4"
-# Delegate pictures are decoded in pure Rust, never by a platform decoder.
-image-webp = "0.2.4"
 
 # Zcash core. Package names are the Zakura forks; lib names stay upstream so
 # `use orchard` / `use zcash_client_backend` keep working.
@@ -323,8 +321,8 @@ opt-level = 3
 # The direct voting-crypto-deps and test vote-commitment-tree pins follow
 # these revs too.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "5a7e35e4962d66d700620af2406e27f991e45b8c" }
-zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "5a7e35e4962d66d700620af2406e27f991e45b8c" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "5a7e35e4962d66d700620af2406e27f991e45b8c" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
+zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "f148c7d6f3cf561200d0ff8a20731907f15c644e" }
 voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }

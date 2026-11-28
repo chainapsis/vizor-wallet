@@ -125,15 +125,6 @@ fn cache_json() -> String {
     .json
 }
 
-/// A 20-byte WebP container; only its structure is valid.
-fn picture() -> Vec<u8> {
-    let mut picture = b"RIFF".to_vec();
-    picture.extend_from_slice(&12u32.to_le_bytes());
-    picture.extend_from_slice(b"WEBPVP8L");
-    picture.extend_from_slice(&[0; 4]);
-    picture
-}
-
 /// Vizor's row that describes `entry`.
 fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
     WalletListRow {
@@ -142,8 +133,6 @@ fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
         handle: entry.handle.clone(),
         dk: entry.dk.encode(),
         name: format!("Delegate {}", entry.index),
-        statement: Some(format!("Statement of {}.", entry.index)),
-        picture: Some(picture()),
     }
 }
 
@@ -173,8 +162,6 @@ fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8
                 "handle": row.handle,
                 "dk": row.dk,
                 "name": row.name,
-                "statement": row.statement,
-                "picture": row.picture.as_ref().map(|picture| BASE64.encode(picture)),
             })
         })
         .collect();
@@ -403,18 +390,27 @@ fn browse_shows_the_list_rows_in_list_order_with_their_content() {
     let alice = &browse.listed[0];
     assert_eq!(alice.provider, ProxyDelegateProvider::X);
     assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
-    assert_eq!(alice.picture.as_deref(), Some(picture().as_slice()));
     assert_eq!(alice.key.dk, dk(1).encode());
     assert_eq!(alice.key.fingerprint, dk(1).fingerprint().to_string());
 
-    assert_eq!(
-        proxy_wallet_list_picture(NETWORK.to_owned(), signed_list(1), 2),
-        Some(picture())
-    );
-    assert_eq!(
-        proxy_wallet_list_picture(NETWORK.to_owned(), signed_list(1), 21),
-        None
-    );
+    assert!(proxy_wallet_list_names_key(
+        NETWORK.to_owned(),
+        signed_list(1),
+        2,
+        dk(2).encode()
+    ));
+    assert!(!proxy_wallet_list_names_key(
+        NETWORK.to_owned(),
+        signed_list(1),
+        2,
+        dk(1).encode()
+    ));
+    assert!(!proxy_wallet_list_names_key(
+        NETWORK.to_owned(),
+        signed_list(1),
+        21,
+        dk(21).encode()
+    ));
 }
 
 #[test]

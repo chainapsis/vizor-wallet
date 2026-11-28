@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
@@ -358,14 +357,15 @@ class _IdenticonPainter extends CustomPainter {
       oldDelegate.color != color || oldDelegate.bytes != bytes;
 }
 
-/// A delegate's wallet list picture once Rust decodes it, and the identicon
-/// otherwise: while it loads, without a picture, or on any failure.
-/// Decorative, like the identicon.
-class ProxyDelegateAvatar extends ConsumerStatefulWidget {
+/// A delegate's bundled picture ([delegatePicturesProvider]) when
+/// [pictureKey] names one, and its identicon otherwise. Pass a
+/// [pictureKey] only for a delegate Vizor's current list names. Decorative,
+/// like the identicon.
+class ProxyDelegateAvatar extends ConsumerWidget {
   /// Creates the avatar.
   const ProxyDelegateAvatar({
     required this.fingerprint,
-    this.picture,
+    this.pictureKey,
     this.size = 40,
     super.key,
   });
@@ -373,92 +373,30 @@ class ProxyDelegateAvatar extends ConsumerStatefulWidget {
   /// Fingerprint the identicon is drawn from.
   final String fingerprint;
 
-  /// Vizor's list picture, if any.
-  final ProxyDelegatePicture? picture;
+  /// The delegate's `zvdk1…` key when Vizor's list names it, or null.
+  final String? pictureKey;
 
   /// Edge length.
   final double size;
 
   @override
-  ConsumerState<ProxyDelegateAvatar> createState() =>
-      _ProxyDelegateAvatarState();
-}
-
-/// Loads the avatar's picture and owns its image handle.
-class _ProxyDelegateAvatarState extends ConsumerState<ProxyDelegateAvatar> {
-  /// This avatar's own handle to the decoded picture.
-  ui.Image? _image;
-
-  /// Bumped whenever the picture changes, so a stale load is dropped.
-  var _generation = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _show(widget.picture);
-  }
-
-  @override
-  void didUpdateWidget(ProxyDelegateAvatar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final picture = widget.picture;
-    final old = oldWidget.picture;
-    if (picture?.key != old?.key || !identical(picture?.webp, old?.webp)) {
-      _release();
-      _show(picture);
-    }
-  }
-
-  @override
-  void dispose() {
-    _release();
-    super.dispose();
-  }
-
-  /// Shows [picture] at once when it is already decoded, and otherwise once
-  /// its load finishes.
-  void _show(ProxyDelegatePicture? picture) {
-    if (picture == null) return;
-    final generation = _generation;
-    final cache = ref.read(delegatePictureCacheProvider);
-    final cached = cache.cached(picture);
-    if (cached != null) {
-      _image = cached;
-      return;
-    }
-    unawaited(
-      cache.load(picture).then((image) {
-        if (!mounted || generation != _generation) {
-          image?.dispose();
-          return;
-        }
-        setState(() => _image = image);
-      }),
-    );
-  }
-
-  /// Drops this avatar's handle and any load in flight.
-  void _release() {
-    _generation++;
-    _image?.dispose();
-    _image = null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final image = _image;
-    if (image == null) {
-      return ProxyIdenticon(fingerprint: widget.fingerprint, size: widget.size);
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    final identicon = ProxyIdenticon(fingerprint: fingerprint, size: size);
+    final pictureKey = this.pictureKey;
+    final path = pictureKey == null
+        ? null
+        : ref.watch(delegatePicturesProvider).value?[pictureKey];
+    if (path == null) return identicon;
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.size / 4),
-        child: RawImage(
-          image: image,
-          width: widget.size,
-          height: widget.size,
+        borderRadius: BorderRadius.circular(size / 4),
+        child: Image.asset(
+          path,
+          width: size,
+          height: size,
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => identicon,
         ),
       ),
     );
@@ -638,7 +576,7 @@ class ProxyDelegateSummary extends StatelessWidget {
       children: [
         ProxyDelegateAvatar(
           fingerprint: entry.key.fingerprint,
-          picture: entry.listPicture,
+          pictureKey: entry.reviewed ? entry.key.dk : null,
           size: identiconSize,
         ),
         const SizedBox(width: AppSpacing.s),

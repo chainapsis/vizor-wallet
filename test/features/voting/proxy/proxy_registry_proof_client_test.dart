@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
@@ -222,56 +221,5 @@ void main() {
     );
     expect(hosts.timeouts.first, ProxyRegistryProofClient.requestTimeout);
     expect(hosts.timeouts[1], const Duration(seconds: 5));
-  });
-
-  group('raw store values', () {
-    const key = '0b0101';
-
-    test('reads the first host that answers, unproven', () async {
-      final hosts = FakeProofHosts(
-        failing: {a.host: const SocketException('down')},
-        storeValues: {
-          '0x$key': Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 37]),
-        },
-      );
-      final value = await client(
-        hosts,
-        FakeRegistryProofRust(),
-      ).storeValue(network: 'main', proofRpcUrls: [a, b], keyHex: key);
-      expect(value, [0, 0, 0, 0, 0, 0, 0, 37]);
-      expect(hosts.requests.last.host, b.host);
-      expect(hosts.requests.last.path, '/abci_query');
-      expect(hosts.requests.last.queryParameters, {
-        'path': '"/store/vote/key"',
-        'data': '0x$key',
-      });
-    });
-
-    test('an absent key is null and no answer is an error', () async {
-      final bridge = FakeRegistryProofRust();
-      expect(
-        await client(
-          FakeProofHosts(),
-          bridge,
-        ).storeValue(network: 'main', proofRpcUrls: [a], keyHex: key),
-        isNull,
-      );
-      await expectLater(
-        client(
-          FakeProofHosts(statuses: {a.host: 500, b.host: 404}),
-          bridge,
-        ).storeValue(network: 'main', proofRpcUrls: [a, b], keyHex: key),
-        throwsA(isA<StateError>()),
-      );
-      await expectLater(
-        client(FakeProofHosts(), bridge).storeValue(
-          network: 'main',
-          proofRpcUrls: [Uri.parse('http://proof-a.example')],
-          keyHex: key,
-        ),
-        throwsA(isA<StateError>()),
-        reason: 'plain HTTP is never used off regtest',
-      );
-    });
   });
 }

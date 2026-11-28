@@ -11641,9 +11641,9 @@
   "@profilePictureUpdateFailed": {
     "description": "Error in the profile picture picker when saving failed."
   },
-  "proxyAddDelegateLabel": "Add delegate",
-  "@proxyAddDelegateLabel": {
-    "description": "Label or button on the split screen, where the user divides voting power between delegates."
+  "proxyAddAnotherDelegateLabel": "Add another delegate",
+  "@proxyAddAnotherDelegateLabel": {
+    "description": "Quiet button under the split screen's delegates, back to choosing delegates."
   },
   "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X or GitHub handle, or paste their delegate key.",
   "@proxyAddDialogBody": {
@@ -11668,6 +11668,24 @@
   "proxyAlreadyVoted": "You've already voted in this round, so you can't delegate.",
   "@proxyAlreadyVoted": {
     "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyAmountLabel": "Amount for {name}",
+  "@proxyAmountLabel": {
+    "description": "Screen reader label of a delegate's amount field on the split screen. {name} is the delegate's name or handle.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Alice Moreau"
+      }
+    }
+  },
+  "proxyAmountOver": "The amounts can't add up to more than your voting power.",
+  "@proxyAmountOver": {
+    "description": "Shown on the split screen when the delegates' amounts add up to more than the user's voting power."
+  },
+  "proxyAmountRequired": "Enter an amount for each delegate.",
+  "@proxyAmountRequired": {
+    "description": "Shown on the split screen while a delegate's amount is empty or zero."
   },
   "proxyAnswerKeptShare": "Answer at least one question for the ZEC you keep, or delegate all of it, before submitting.",
   "@proxyAnswerKeptShare": {
@@ -11771,10 +11789,6 @@
   "@proxyCommitError": {
     "description": "Message on the vote review's delegation section."
   },
-  "proxyConfirmCheckboxHint": "Check the box above to delegate.",
-  "@proxyConfirmCheckboxHint": {
-    "description": "Input placeholder on the vote review's delegation section. The review's footer under the finality checkbox while it is unticked, pointing there from the disabled submit button."
-  },
   "proxyCountedLabel": "Counted",
   "@proxyCountedLabel": {
     "description": "Label or button on delegate mode status text and the delegator's status, progress and error text."
@@ -11805,7 +11819,7 @@
       }
     }
   },
-  "proxyDelegateVoteBody": "Let people you trust answer for you.",
+  "proxyDelegateVoteBody": "Choose a delegate to vote on your behalf.",
   "@proxyDelegateVoteBody": {
     "description": "Line under the round screen's 'Delegate your vote' card title."
   },
@@ -11938,6 +11952,10 @@
   "proxyDirectoryTitle": "Choose delegates",
   "@proxyDirectoryTitle": {
     "description": "Title on the choose-delegates directory screen and the mobile delegator screens."
+  },
+  "proxyDontDelegateLabel": "Don't delegate",
+  "@proxyDontDelegateLabel": {
+    "description": "Red text button at the bottom of the split screen. Drops the drafted delegation and returns to the round's questions; nothing was sent."
   },
   "proxyFinality": "You can delegate once per round. After you confirm, you can't change it.",
   "@proxyFinality": {
@@ -12161,18 +12179,6 @@
   "@proxyPaused": {
     "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
   },
-  "proxyPercentLabel": "Share",
-  "@proxyPercentLabel": {
-    "description": "Label or button on the split screen, where the user divides voting power between delegates."
-  },
-  "proxyPercentOver": "Shares can't add up to more than 100%.",
-  "@proxyPercentOver": {
-    "description": "Message on the delegator's status, progress and error text."
-  },
-  "proxyPercentRequired": "Enter a share for each delegate.",
-  "@proxyPercentRequired": {
-    "description": "Message on the delegator's status, progress and error text."
-  },
   "proxyPickerFull": "You can choose up to 8 delegates.",
   "@proxyPickerFull": {
     "description": "Message on the choose-delegates directory screen and the split screen, where the user divides voting power between delegates."
@@ -12204,10 +12210,6 @@
   "proxyRegistrationUnusable": "This wallet's voting authorization can't carry a delegation right now. Nothing was sent.",
   "@proxyRegistrationUnusable": {
     "description": "Message on the delegator's status, progress and error text. Preview or commit refused: a bundle's registration can't carry a proxy batch, so nothing was committed."
-  },
-  "proxyRemoveDelegationLabel": "Remove delegation",
-  "@proxyRemoveDelegationLabel": {
-    "description": "Button on the split screen that drops the drafted delegation and returns to the round's questions. Nothing was sent yet."
   },
   "proxyResultsNote": "These totals include the ZEC you delegated. The round shows how your delegates voted.",
   "@proxyResultsNote": {
@@ -12249,9 +12251,63 @@
   "@proxySearchLabel": {
     "description": "Label or button on the choose-delegates directory screen."
   },
-  "proxySplitEvenlyLabel": "Split evenly",
-  "@proxySplitEvenlyLabel": {
-    "description": "Label or button on the split screen, where the user divides voting power between delegates."
+  "proxySplitAllLabel": "All",
+  "@proxySplitAllLabel": {
+    "description": "Small button on the split screen that delegates all of the voting power."
+  },
+  "proxySplitAllToDelegates": "Your delegates answer every question.",
+  "@proxySplitAllToDelegates": {
+    "description": "Under the amount to delegate on the split screen when all of it is delegated."
+  },
+  "proxySplitAmountLabel": "Amount to delegate",
+  "@proxySplitAmountLabel": {
+    "description": "Screen reader label of the split screen's slider for the amount to delegate."
+  },
+  "proxySplitBetween": "{count, plural, =1{Goes to 1 delegate} other{Split between {count} delegates}}",
+  "@proxySplitBetween": {
+    "description": "Label above the split screen's list of chosen delegates.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "proxySplitHalfLabel": "Half",
+  "@proxySplitHalfLabel": {
+    "description": "Small button on the split screen that delegates half of the voting power."
+  },
+  "proxySplitModeCustom": "Custom",
+  "@proxySplitModeCustom": {
+    "description": "Choice on the split screen: the user sets each delegate's amount."
+  },
+  "proxySplitModeEvenly": "Evenly",
+  "@proxySplitModeEvenly": {
+    "description": "Choice on the split screen: the amount is split evenly between the delegates."
+  },
+  "proxySplitOfTotal": "of {total}",
+  "@proxySplitOfTotal": {
+    "description": "After the large amount to delegate on the split screen, as in 35 of 50 ZEC. {total} is the user's voting power.",
+    "placeholders": {
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxySplitQuestion": "How much do you want to delegate?",
+  "@proxySplitQuestion": {
+    "description": "Heading on the split screen, above the amount to delegate."
+  },
+  "proxySplitRestForYou": "You answer the questions for the other {amount}.",
+  "@proxySplitRestForYou": {
+    "description": "Under the amount to delegate on the split screen. {amount} is the ZEC the user keeps and answers for.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "15 ZEC"
+      }
+    }
   },
   "proxySplitTo": "{amount} to {name}",
   "@proxySplitTo": {
@@ -12332,16 +12388,6 @@
       "time": {
         "type": "String",
         "example": "12 Dec, 14:00"
-      }
-    }
-  },
-  "proxyVotingPower": "Your voting power: {amount}",
-  "@proxyVotingPower": {
-    "description": "Line on the split screen with the user's total voting power. {amount} is a ZEC amount.",
-    "placeholders": {
-      "amount": {
-        "type": "String",
-        "example": "12.5 ZEC"
       }
     }
   },

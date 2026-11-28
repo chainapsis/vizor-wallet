@@ -1039,12 +1039,6 @@ class ProxyDelegateListing {
   /// The name in the wallet list's row for this index, if it has one.
   final String? displayName;
 
-  /// The wallet list row's statement.
-  final String? statement;
-
-  /// The wallet list row's WebP picture; the identicon shows without one.
-  final Uint8List? picture;
-
   /// The entry was registered after the round was created. Display only.
   final bool newThisRound;
 
@@ -1062,8 +1056,6 @@ class ProxyDelegateListing {
     required this.key,
     required this.reviewed,
     this.displayName,
-    this.statement,
-    this.picture,
     required this.newThisRound,
     required this.status,
     this.lookalikeOf,
@@ -1077,8 +1069,6 @@ class ProxyDelegateListing {
       key.hashCode ^
       reviewed.hashCode ^
       displayName.hashCode ^
-      statement.hashCode ^
-      picture.hashCode ^
       newThisRound.hashCode ^
       status.hashCode ^
       lookalikeOf.hashCode;
@@ -1094,8 +1084,6 @@ class ProxyDelegateListing {
           key == other.key &&
           reviewed == other.reviewed &&
           displayName == other.displayName &&
-          statement == other.statement &&
-          picture == other.picture &&
           newThisRound == other.newThisRound &&
           status == other.status &&
           lookalikeOf == other.lookalikeOf;

@@ -29,10 +29,10 @@ class ProxyRegistryFetcher {
   /// Longest wait for one mirror.
   final Duration timeout;
 
-  /// Largest document accepted: the wallet list's 4 MiB cap (contracts-v1
+  /// Largest document accepted: the wallet list's 1 MiB cap (contracts-v1
   /// section 15.1). The transport stops reading past it, so an oversized
   /// answer is passed over without being held.
-  static const maxResponseBytes = 4 * 1024 * 1024;
+  static const maxResponseBytes = 1024 * 1024;
 
   /// Headers for documents that change while a round runs.
   static const noCache = {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'};

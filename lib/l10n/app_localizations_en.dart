@@ -9162,7 +9162,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profilePictureUpdateFailed => 'Couldn\'t update profile picture.';
 
   @override
-  String get proxyAddDelegateLabel => 'Add delegate';
+  String get proxyAddAnotherDelegateLabel => 'Add another delegate';
 
   @override
   String get proxyAddDialogBody =>
@@ -9184,6 +9184,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get proxyAlreadyVoted =>
       'You\'ve already voted in this round, so you can\'t delegate.';
+
+  @override
+  String proxyAmountLabel(String name) {
+    return 'Amount for $name';
+  }
+
+  @override
+  String get proxyAmountOver =>
+      'The amounts can\'t add up to more than your voting power.';
+
+  @override
+  String get proxyAmountRequired => 'Enter an amount for each delegate.';
 
   @override
   String get proxyAnswerKeptShare =>
@@ -9253,9 +9265,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t start the delegation. Nothing was sent. Try again.';
 
   @override
-  String get proxyConfirmCheckboxHint => 'Check the box above to delegate.';
-
-  @override
   String get proxyCountedLabel => 'Counted';
 
   @override
@@ -9280,7 +9289,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get proxyDelegateVoteBody => 'Let people you trust answer for you.';
+  String get proxyDelegateVoteBody =>
+      'Choose a delegate to vote on your behalf.';
 
   @override
   String get proxyDelegateVoteTitle => 'Delegate your vote';
@@ -9343,6 +9353,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyDirectoryTitle => 'Choose delegates';
+
+  @override
+  String get proxyDontDelegateLabel => 'Don\'t delegate';
 
   @override
   String get proxyFinality =>
@@ -9498,15 +9511,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Delegating is paused for this round. Delegations already made aren\'t affected, and you can still vote.';
 
   @override
-  String get proxyPercentLabel => 'Share';
-
-  @override
-  String get proxyPercentOver => 'Shares can\'t add up to more than 100%.';
-
-  @override
-  String get proxyPercentRequired => 'Enter a share for each delegate.';
-
-  @override
   String get proxyPickerFull => 'You can choose up to 8 delegates.';
 
   @override
@@ -9533,9 +9537,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get proxyRegistrationUnusable =>
       'This wallet\'s voting authorization can\'t carry a delegation right now. Nothing was sent.';
-
-  @override
-  String get proxyRemoveDelegationLabel => 'Remove delegation';
 
   @override
   String get proxyResultsNote =>
@@ -9571,7 +9572,47 @@ class AppLocalizationsEn extends AppLocalizations {
   String get proxySearchLabel => 'Search Vizor\'s list';
 
   @override
-  String get proxySplitEvenlyLabel => 'Split evenly';
+  String get proxySplitAllLabel => 'All';
+
+  @override
+  String get proxySplitAllToDelegates =>
+      'Your delegates answer every question.';
+
+  @override
+  String get proxySplitAmountLabel => 'Amount to delegate';
+
+  @override
+  String proxySplitBetween(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Split between $count delegates',
+      one: 'Goes to 1 delegate',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get proxySplitHalfLabel => 'Half';
+
+  @override
+  String get proxySplitModeCustom => 'Custom';
+
+  @override
+  String get proxySplitModeEvenly => 'Evenly';
+
+  @override
+  String proxySplitOfTotal(String total) {
+    return 'of $total';
+  }
+
+  @override
+  String get proxySplitQuestion => 'How much do you want to delegate?';
+
+  @override
+  String proxySplitRestForYou(String amount) {
+    return 'You answer the questions for the other $amount.';
+  }
 
   @override
   String proxySplitTo(String amount, String name) {
@@ -9629,11 +9670,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String proxyVotingEnds(String time) {
     return 'You can delegate until voting ends $time, just like voting.';
-  }
-
-  @override
-  String proxyVotingPower(String amount) {
-    return 'Your voting power: $amount';
   }
 
   @override

@@ -22,7 +22,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provide
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
-import 'delegate_picture_fakes.dart';
 import 'mock_proxy_delegation_repository.dart';
 import 'proxy_test_scenarios.dart';
 
@@ -103,19 +102,9 @@ Future<ProviderContainer> pumpProxyApp(
   return container;
 }
 
-/// Pictures that Rust would refuse, so screens draw identicons unless a test
-/// passes its own cache.
-DelegatePictureCache _refusingPictures() {
-  final cache = DelegatePictureCache(
-    FakeDelegatePictureDecoder()..failure = 'refused',
-  );
-  addTearDown(cache.clear);
-  return cache;
-}
-
 /// Pumps [location] in a router holding every delegator view and a poll
 /// route with the round screen's delegation line, without the desktop
-/// shell. [pictureCache] backs the delegate pictures. [backing] replaces
+/// shell. [pictures] maps delegate keys to bundled pictures. [backing] replaces
 /// the mock behind every screen.
 Future<ProxyTestHarness> pumpProxyRoute(
   WidgetTester tester,
@@ -125,7 +114,7 @@ Future<ProxyTestHarness> pumpProxyRoute(
   List<RouteBase> extraRoutes = const [],
   List<RouteBase>? routes,
   double textScale = 1,
-  DelegatePictureCache? pictureCache,
+  Map<String, String> pictures = const {},
   ProxyDelegationRepository? backing,
   VotingDraftState answers = const VotingDraftState(),
 }) async {
@@ -206,9 +195,7 @@ Future<ProxyTestHarness> pumpProxyRoute(
         (ref, key) => backing ?? repository,
       ),
       proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-      delegatePictureCacheProvider.overrideWithValue(
-        pictureCache ?? _refusingPictures(),
-      ),
+      delegatePicturesProvider.overrideWith((ref) async => pictures),
       votingSessionProvider(kProxyTestRoundId).overrideWith(
         () =>
             ProxyTestSession(proxyTestSession(scenario ?? repository.scenario)),

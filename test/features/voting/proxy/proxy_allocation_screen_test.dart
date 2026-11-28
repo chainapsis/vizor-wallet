@@ -16,8 +16,9 @@ import '../../../support/test_l10n.dart';
 import 'support/mock_proxy_delegation_repository.dart';
 import 'support/proxy_test_harness.dart';
 
-/// Opens the directory, chooses [shares] (handle to basis points), then
-/// pushes the editor and, with [review], the vote review with [answers].
+/// Opens the directory, chooses [shares] (handle to basis points, or null
+/// for everything split evenly), then pushes the editor and, with [review],
+/// the vote review with [answers].
 Future<ProxyTestHarness> _pumpDraft(
   WidgetTester tester,
   Map<String, int?> shares, {
@@ -37,9 +38,14 @@ Future<ProxyTestHarness> _pumpDraft(
   final notifier = harness.container.read(
     proxyAllocationDraftProvider(kProxyTestKey).notifier,
   );
-  for (final (i, MapEntry(key: handle, value: bps)) in shares.entries.indexed) {
+  for (final handle in shares.keys) {
     notifier.toggle(proxyEntry(round, handle));
-    notifier.setPercent(i, bps);
+  }
+  if (shares.values.any((bps) => bps != null)) {
+    notifier.setCustom(true);
+    for (final (i, bps) in shares.values.indexed) {
+      notifier.setPercent(i, bps);
+    }
   }
   harness.router.push(proxyAllocationRoute(kProxyTestRoundId));
   await settleProxy(tester);
@@ -50,11 +56,15 @@ Future<ProxyTestHarness> _pumpDraft(
   return harness;
 }
 
-/// The editable share field of delegate [index].
-Finder _percentField(int index) => find.descendant(
-  of: find.byKey(ValueKey('proxy_allocation_percent_$index')),
+/// The editable amount field of delegate [index].
+Finder _amountField(int index) => find.descendant(
+  of: find.byKey(ValueKey('proxy_allocation_amount_$index')),
   matching: find.byType(EditableText),
 );
+
+/// The text of the widget keyed [key].
+String? _text(WidgetTester tester, String key) =>
+    tester.widget<Text>(find.byKey(ValueKey(key))).data;
 
 /// The mock repository, except that every commit is refused as [kind], as
 /// zcash_voting refuses a bundle whose proxy batch could never be proved.
@@ -77,23 +87,29 @@ AppButton _button(WidgetTester tester, String key) =>
 
 void main() {
   group('PD-5 editor', () {
-    testWidgets('previews the exact split and the kept remainder', (
-      tester,
-    ) async {
+    testWidgets('delegates half, previews the kept remainder and goes back '
+        'to the questions', (tester) async {
       final scenario = proxyTestScenario();
       final alice = proxyEntry(scenario, 'alice_votes');
       final harness = await _pumpDraft(tester, {
         'alice_votes': null,
       }, scenario: scenario);
-      await tester.enterText(_percentField(alice.index), '50');
-      await settleProxy(tester);
+      expect(_text(tester, 'proxy_split_amount'), '50');
       expect(
-        find.byKey(ValueKey('proxy_allocation_amount_${alice.index}')),
-        findsOne,
+        _text(tester, 'proxy_split_rest'),
+        testL10n.proxySplitAllToDelegates,
       );
-      expect(find.text('25 ZEC'), findsOne);
-      expect(find.text('50% · 25 ZEC'), findsOne);
+
+      await tester.tap(find.byKey(const ValueKey('proxy_split_half')));
+      await settleProxy(tester);
+      expect(_text(tester, 'proxy_split_amount'), '25');
+      expect(
+        _text(tester, 'proxy_split_rest'),
+        'You answer the questions for the other 25 ZEC.',
+      );
+      expect(_text(tester, 'proxy_allocation_amount_${alice.index}'), '25 ZEC');
       expect(_button(tester, 'proxy_allocation_done').onPressed, isNotNull);
+
       await tester.tap(find.byKey(const ValueKey('proxy_allocation_done')));
       await settleProxy(tester);
       expect(
@@ -101,11 +117,101 @@ void main() {
         votingPollRoute(kProxyTestRoundId),
         reason: 'the split goes back to the round\'s questions',
       );
+      final draft = harness.container.read(
+        proxyAllocationDraftProvider(kProxyTestKey),
+      );
+      expect(draft.delegates.single.percentBps, 5000);
+    });
+
+    testWidgets('custom amounts start from the even split, set the total, '
+        'and explain an amount past the voting power', (tester) async {
+      final scenario = proxyTestScenario();
+      final alice = proxyEntry(scenario, 'alice_votes');
+      final dana = proxyEntry(scenario, 'dana_research');
+      final harness = await _pumpDraft(tester, {
+        'alice_votes': null,
+        'dana_research': null,
+      }, scenario: scenario);
+      await tester.tap(find.byKey(const ValueKey('proxy_split_mode_custom')));
+      await settleProxy(tester);
+      expect(find.byKey(const ValueKey('proxy_split_half')), findsNothing);
+      for (final entry in [alice, dana]) {
+        expect(
+          tester
+              .widget<EditableText>(_amountField(entry.index))
+              .controller
+              .text,
+          '25',
+        );
+      }
+
+      await tester.enterText(_amountField(alice.index), '10');
+      await settleProxy(tester);
+      expect(_text(tester, 'proxy_split_amount'), '35');
+      expect(
+        _text(tester, 'proxy_split_rest'),
+        'You answer the questions for the other 15 ZEC.',
+      );
+
+      await tester.enterText(_amountField(alice.index), '40');
+      await settleProxy(tester);
+      expect(find.text(testL10n.proxyAmountOver), findsOne);
+      expect(_button(tester, 'proxy_allocation_done').onPressed, isNull);
+
+      await tester.enterText(_amountField(alice.index), '10');
+      await tester.tap(find.byKey(const ValueKey('proxy_split_mode_evenly')));
+      await settleProxy(tester);
+      final draft = harness.container.read(
+        proxyAllocationDraftProvider(kProxyTestKey),
+      );
+      expect(draft.custom, isFalse);
+      expect(draft.delegatedBps, 7000, reason: 'switching keeps the total');
+    });
+
+    testWidgets('a removed delegate leaves the rest, and Don\'t delegate drops '
+        'the delegation', (tester) async {
+      final scenario = proxyTestScenario();
+      final alice = proxyEntry(scenario, 'alice_votes');
+      final dana = proxyEntry(scenario, 'dana_research');
+      final harness = await _pumpDraft(tester, {
+        'alice_votes': null,
+        'dana_research': null,
+      }, scenario: scenario);
+      await tester.tap(
+        find.byKey(ValueKey('proxy_allocation_remove_${alice.index}')),
+      );
+      await settleProxy(tester);
+      expect(
+        find.byKey(ValueKey('proxy_allocation_row_${alice.index}')),
+        findsNothing,
+      );
+      expect(_text(tester, 'proxy_allocation_amount_${dana.index}'), '50 ZEC');
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('proxy_allocation_remove_delegation')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('proxy_allocation_remove_delegation')),
+      );
+      await settleProxy(tester);
+      expect(harness.location, votingPollRoute(kProxyTestRoundId));
       expect(
         harness.container
             .read(proxyAllocationDraftProvider(kProxyTestKey))
             .delegates,
-        hasLength(1),
+        isEmpty,
+      );
+    });
+
+    testWidgets('reopening a custom split shows the amounts entered', (
+      tester,
+    ) async {
+      final scenario = proxyTestScenario();
+      final alice = proxyEntry(scenario, 'alice_votes');
+      await _pumpDraft(tester, {'alice_votes': 2500}, scenario: scenario);
+      expect(
+        tester.widget<EditableText>(_amountField(alice.index)).controller.text,
+        '12.5',
       );
     });
 
@@ -395,7 +501,7 @@ void main() {
     container.listen(votingSubmissionSessionProvider(kProxyTestKey), (_, _) {});
     container.read(proxyAllocationDraftProvider(kProxyTestKey).notifier)
       ..toggle(proxyEntry(scenario, 'alice_votes'))
-      ..setPercent(0, 5000);
+      ..setDelegated(5000);
     expect(container.read(proxyAllocationDraftProvider(other)).delegates, []);
     final preview = container.listen(
       proxyAllocationPreviewProvider(kProxyTestKey),
