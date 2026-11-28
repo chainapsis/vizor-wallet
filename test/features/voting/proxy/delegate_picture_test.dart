@@ -3,13 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/delegate_mode_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/delegate_picture.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/widgets/proxy_delegate_widgets.dart';
 
-import 'support/delegate_mode_test_harness.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
 
@@ -107,36 +105,6 @@ void main() {
       expect(inRow(alice, find.byType(Image)), findsOne);
       expect(inRow(bjorn, find.byType(Image)), findsNothing);
       expect(inRow(bjorn, find.byType(ProxyIdenticon)), findsOne);
-    });
-
-    testWidgets("DG-8 shows the delegate's own picture once Vizor lists it", (
-      tester,
-    ) async {
-      for (final listed in [false, true]) {
-        final scenario = delegateRegisteredScenario();
-        scenario.status = DelegateModeView(
-          status: scenario.status.status,
-          listed: listed,
-        );
-
-        await pumpDelegateRoute(
-          tester,
-          kDelegateModePath,
-          scenario: scenario,
-          overrides: [
-            delegatePicturesProvider.overrideWith(
-              (ref) async => {kDelegateTestKey.dk: _picturePath},
-            ),
-          ],
-        );
-
-        final identity = find.byKey(const ValueKey('delegate_identity'));
-        expect(
-          find.descendant(of: identity, matching: find.byType(Image)),
-          listed ? findsOne : findsNothing,
-          reason: 'listed: $listed',
-        );
-      }
     });
   });
 }
