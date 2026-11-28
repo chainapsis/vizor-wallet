@@ -40,11 +40,11 @@ const _delegateB = String.fromEnvironment('ZCASH_E2E_PROXY_DELEGATE_B');
 /// the screens by eye; unset saves none.
 const _screenshotDir = String.fromEnvironment('ZCASH_E2E_SCREENSHOT_DIR');
 
-/// Delegate A's share of the wallet's ballots, in percent.
-const _percentA = 25;
+/// Delegate A's share of the wallet's ballots, in basis points.
+const _shareA = 2500;
 
 /// Delegate B's share.
-const _percentB = 50;
+const _shareB = 5000;
 
 /// The option the wallet's own vote picks on every proposal.
 const _keptOption = 0;
@@ -263,7 +263,12 @@ void main() {
       );
       _log('handle search found delegate ${b.index} as @${b.handle}');
       await _shot(tester, '03-handle-search');
-      await _tap(tester, ValueKey('proxy_delegate_row_${b.index}'));
+      // B is on the list behind the dialog too, so its row shows twice.
+      await _tap(
+        tester,
+        ValueKey('proxy_delegate_row_${b.index}'),
+        within: const ValueKey('proxy_add_dialog'),
+      );
       await _tapButton(tester, const ValueKey('proxy_add_done'));
       final draft = container.read(proxyAllocationDraftProvider(draftKey));
       expect(draft.delegates.map((d) => d.entry.index), [a.index, b.index]);
@@ -271,18 +276,24 @@ void main() {
       expect(draft.delegates.map((d) => d.entry.key.dk), [a.key, b.key]);
       expect(draft.delegates.map((d) => d.entry.handle), [a.handle, b.handle]);
 
-      // PD-5: two delegates with percentages; the wallet keeps the rest.
+      // PD-5: a ZEC amount for each delegate; the wallet keeps the rest.
       await _tapButton(tester, const ValueKey('proxy_picker_continue'));
-      await enterAppText(
+      // Kept here: the provider is disposed once the voting screens close.
+      final round = await _waitForValue(
         tester,
-        ValueKey('proxy_allocation_percent_${a.index}'),
-        '$_percentA',
+        () => container.read(proxyRoundContextProvider(draftKey)),
+        description: 'the round context',
       );
-      await enterAppText(
-        tester,
-        ValueKey('proxy_allocation_percent_${b.index}'),
-        '$_percentB',
-      );
+      await _tap(tester, const ValueKey('proxy_split_mode_custom'));
+      for (final (delegate, bps) in [(a, _shareA), (b, _shareB)]) {
+        await enterAppText(
+          tester,
+          ValueKey('proxy_allocation_amount_${delegate.index}'),
+          formatProxyBallotsNumber(
+            proxyBallotsOfBps(round.eligibleBallots, bps),
+          ),
+        );
+      }
       final preview = await _waitForValue(
         tester,
         () => container.read(proxyAllocationPreviewProvider(draftKey)),
@@ -310,12 +321,6 @@ void main() {
         timeout: const Duration(minutes: 2),
       );
       await _shot(tester, '05-questions-split');
-      // Kept here: the provider is disposed once the voting screens close.
-      final round = await _waitForValue(
-        tester,
-        () => container.read(proxyRoundContextProvider(draftKey)),
-        description: 'the round context',
-      );
       final proposalIds = round.proposals
           .map((proposal) => proposal.id)
           .toList();
@@ -682,13 +687,17 @@ Future<void> _scrollToPoll(WidgetTester tester, Key key) async {
   );
 }
 
-/// Taps the widget keyed [key] once it renders.
+/// Taps the widget keyed [key], under the widget keyed [within] when given,
+/// once it renders.
 Future<void> _tap(
   WidgetTester tester,
   Key key, {
+  Key? within,
   Duration timeout = const Duration(seconds: 30),
 }) async {
-  final finder = find.byKey(key);
+  final finder = within == null
+      ? find.byKey(key)
+      : find.descendant(of: find.byKey(within), matching: find.byKey(key));
   await _waitFor(
     tester,
     () => tester.any(finder),
