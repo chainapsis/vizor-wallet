@@ -1,6 +1,6 @@
 // Proxy delegation through the real app on a full local stack: Ironwood
-// regtest, a PIR server, a PROXY=1 vote chain and the attester's dev
-// stack. Run it with scripts/e2e/flutter-macos-regtest-proxy-delegation.sh,
+// regtest, a PIR server and a PROXY=1 vote chain with two registered
+// delegates. Run it with scripts/e2e/flutter-macos-regtest-proxy-delegation.sh,
 // which brings the stack up, funds this wallet through the real migration
 // and passes every define read here.
 
@@ -53,12 +53,14 @@ const _keptOption = 0;
 final _l10n = lookupAppLocalizations(const ui.Locale('en'));
 
 /// A delegate the harness registered, listed in its signed wallet list and
-/// ballots for: `<index>:<o1,o2,…>:<handle>:<zvdk1 key>`.
+/// ballots for: `<index>:<o1,o2,…>:<handle>:<sv1 address>`.
 class _HarnessDelegate {
   factory _HarnessDelegate(String define) {
     final parts = define.split(':');
     if (parts.length != 4) {
-      fail('A harness delegate is <index>:<options>:<handle>:<key>: $define');
+      fail(
+        'A harness delegate is <index>:<options>:<handle>:<address>: $define',
+      );
     }
     return _HarnessDelegate._(
       int.parse(parts[0]),
@@ -68,7 +70,7 @@ class _HarnessDelegate {
     );
   }
 
-  _HarnessDelegate._(this.index, this.options, this.handle, this.key);
+  _HarnessDelegate._(this.index, this.options, this.handle, this.address);
 
   /// Registry index `d`.
   final int index;
@@ -79,12 +81,13 @@ class _HarnessDelegate {
   /// The handle its registry entry carries.
   final String handle;
 
-  /// Its one `zvdk1…` key.
-  final String key;
+  /// The entry's account address, `sv1…`.
+  final String address;
 
-  /// The key's fingerprint: the first 16 data characters, grouped by four.
+  /// The address's fingerprint: the first 16 data characters after `sv1`,
+  /// grouped by four.
   String get fingerprint {
-    final data = key.substring('zvdk1'.length, 'zvdk1'.length + 16);
+    final data = address.substring('sv1'.length, 'sv1'.length + 16);
     return [for (var i = 0; i < 16; i += 4) data.substring(i, i + 4)].join('-');
   }
 }
@@ -164,7 +167,7 @@ void main() {
 
       // The round's delegation line → PD-2: browse Vizor's signed list,
       // which the harness signs with the regtest list key and which lists
-      // both delegates with the key, provider and handle of their entries.
+      // both delegates with the address and handle of their entries.
       await _tapButton(
         tester,
         const ValueKey('proxy_let_delegate_vote'),
@@ -197,16 +200,23 @@ void main() {
         containsAll([a.index, b.index]),
         reason: "both delegates' entries match their rows in the signed list",
       );
+      for (final delegate in [a, b]) {
+        final entry = listed.singleWhere((e) => e.index == delegate.index);
+        expect(
+          (entry.address, entry.fingerprint),
+          (delegate.address, delegate.fingerprint),
+        );
+      }
       _log('browse lists ${listed.length} delegates');
       await _shot(tester, '01-browse');
 
       // PD-2: A from the list.
       await _tap(tester, ValueKey('proxy_delegate_row_${a.index}'));
 
-      // The add dialog: a pasted key the registry cache holds finds its
+      // The add dialog: a pasted address the registry cache holds finds its
       // entry, and a handle finds B by exact search over the cache.
       await _tapButton(tester, const ValueKey('proxy_directory_add_unlisted'));
-      await enterAppText(tester, const ValueKey('proxy_add_field'), a.key);
+      await enterAppText(tester, const ValueKey('proxy_add_field'), a.address);
       _submit(tester, const ValueKey('proxy_add_field'));
       await _waitFor(
         tester,
@@ -223,15 +233,15 @@ void main() {
             .value
             ?.lookup) {
           ProxyLookupDone(:final answer) when answer.listing == null =>
-            'pasting delegate ${a.index}\'s key answered ${answer.kind}',
+            'pasting delegate ${a.index}\'s address answered ${answer.kind}',
           ProxyLookupFailed(:final error) => 'the lookup failed: $error',
           _ => null,
         },
-        description: "delegate ${a.index} found by its pasted key",
+        description: "delegate ${a.index} found by its pasted address",
         timeout: const Duration(minutes: 2),
       );
-      _log('the pasted key found delegate ${a.index}');
-      await _shot(tester, '02-pasted-key');
+      _log('the pasted address found delegate ${a.index}');
+      await _shot(tester, '02-pasted-address');
 
       await enterAppText(tester, const ValueKey('proxy_add_field'), b.handle);
       _submit(tester, const ValueKey('proxy_add_field'));
@@ -272,8 +282,12 @@ void main() {
       await _tapButton(tester, const ValueKey('proxy_add_done'));
       final draft = container.read(proxyAllocationDraftProvider(draftKey));
       expect(draft.delegates.map((d) => d.entry.index), [a.index, b.index]);
-      // A choice carries what the user picked: the entry's key and handle.
-      expect(draft.delegates.map((d) => d.entry.key.dk), [a.key, b.key]);
+      // A choice carries what the user picked: the entry's address and
+      // handle.
+      expect(draft.delegates.map((d) => d.entry.address), [
+        a.address,
+        b.address,
+      ]);
       expect(draft.delegates.map((d) => d.entry.handle), [a.handle, b.handle]);
 
       // PD-5: a ZEC amount for each delegate; the wallet keeps the rest.
@@ -375,7 +389,8 @@ void main() {
         description: 'both delegates to pass the registry check',
         timeout: const Duration(minutes: 3),
       );
-      // Confirm shows each delegate's index and key from the proven entry.
+      // Confirm shows each delegate's index and fingerprint from the proven
+      // entry.
       for (final delegate in [a, b]) {
         expect(
           find.descendant(
@@ -437,7 +452,8 @@ void main() {
       _log('delegation sent and kept vote confirmed');
       await _shot(tester, '09-done');
 
-      // The delegates ballot through the chain's delegate API.
+      // The delegates ballot with MsgSubmitDelegateBallot from their own
+      // keys.
       await _gatewayPost('/delegate-ballots');
       _log('the delegates posted their ballots');
 

@@ -22,6 +22,11 @@ CONFIG_HOST = "config.vizor-vote.invalid"
 PIR_HOST = "pir.vizor-vote.invalid"
 VOTE_HOST = "vote.vizor-vote.invalid"
 SLOW_VOTE_HOST = "slow.vizor-vote.invalid"
+# The proxy delegation harness's proof hosts (contracts-v1 section 12.1),
+# both the vote chain's RPC.
+PROOF_HOSTS = {"proof-a.vizor-vote.invalid", "proof-b.vizor-vote.invalid"}
+CONFIG_OBJECTS = {"static-voting-config.json", "dynamic-voting-config.json", "wallet-list.json"}
+RPC_PATHS = {"commit", "validators", "abci_query"}
 HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -126,7 +131,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args: object) -> None:
         # ABCI URLs contain governance identifiers; retain only aggregate counts.
-        if urlsplit(self.path).path in {"/commit", "/validators", "/abci_query"}:
+        if urlsplit(self.path).path.rsplit("/", 1)[-1] in RPC_PATHS:
             return
         print(f"[voting-gateway] {self.address_string()} {fmt % args}", flush=True)
 
@@ -228,6 +233,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._vote(upstream_path, delayed=False)
         elif logical_host == SLOW_VOTE_HOST:
             self._vote(upstream_path, delayed=True)
+        elif logical_host in PROOF_HOSTS and self.rpc_target is not None:
+            self._proxy(self.rpc_target, upstream_path)
         else:
             self._json(404, {"error": f"unknown logical host: {logical_host}"})
 
@@ -266,7 +273,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if self.command != "GET" or len(segments) != 1:
             self._json(404, {"error": "unknown config object"})
             return
-        if segments[0] not in {"static-voting-config.json", "dynamic-voting-config.json"}:
+        if segments[0] not in CONFIG_OBJECTS:
             self._json(404, {"error": "unknown config object"})
             return
         with self.metrics_lock:
