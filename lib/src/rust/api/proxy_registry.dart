@@ -12,7 +12,7 @@ import 'proxy_delegation.dart';
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// The URL lists of one dynamic config document, or `None` when it has no
+/// The URL list of one dynamic config document, or `None` when it has no
 /// `extensions.proxy_delegation_v1` (zcash_voting `proxy_service_urls`).
 Future<ApiProxyServiceUrls?> proxyServiceUrls({
   required List<int> dynamicConfigBytes,
@@ -73,22 +73,6 @@ Future<ApiWalletListResolution> resolveProxyWalletList({
   stored: stored,
 );
 
-/// Whether Vizor's stored list has a row for entry `delegate_index` with
-/// key `dk` (`zvdk1…`), for the delegate's own dashboard: Vizor's bundled
-/// picture for a key shows only while the list names it. False when the
-/// list does not verify.
-Future<bool> proxyWalletListNamesKey({
-  required String network,
-  required List<int> walletList,
-  required int delegateIndex,
-  required String dk,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyWalletListNamesKey(
-  network: network,
-  walletList: walletList,
-  delegateIndex: delegateIndex,
-  dk: dk,
-);
-
 /// Browse: Vizor's list rows in list order (zcash_voting
 /// `RegistryView::browse`).
 Future<ProxyDelegateBrowse> proxyBrowse({required ApiProxyRegistryView view}) =>
@@ -104,7 +88,7 @@ Future<List<ProxyDelegateListing>> searchProxyDelegates({
   query: query,
 );
 
-/// Paste or scan of a marker post, `zvdk1…` key, index or fingerprint
+/// Paste or scan of a marker post, `sv1…` address, index or fingerprint
 /// (zcash_voting `RegistryView::lookup`).
 Future<ApiDelegateLookup> lookupProxyDelegate({
   required ApiProxyRegistryView view,
@@ -186,7 +170,7 @@ enum ApiDelegateLookupKind {
   /// The text names no delegate in the registry cache.
   notFound,
 
-  /// The text is not a marker post, a key, an index or a fingerprint.
+  /// The text is not a marker post, an address, an index or a fingerprint.
   unrecognized,
 }
 
@@ -273,31 +257,24 @@ class ApiProxyRegistryView {
           firstNewIndex == other.firstNewIndex;
 }
 
-/// The unsigned URL lists of `extensions.proxy_delegation_v1` (§12.1).
+/// The unsigned URL list of `extensions.proxy_delegation_v1` (§12.1).
 class ApiProxyServiceUrls {
-  /// The verifier API the delegate app registers through.
-  final List<String> verifierApiUrls;
-
   /// RPC hosts that serve the participation reader's proofs.
   final List<String> proofRpcUrls;
 
-  const ApiProxyServiceUrls({
-    required this.verifierApiUrls,
-    required this.proofRpcUrls,
-  });
+  const ApiProxyServiceUrls({required this.proofRpcUrls});
 
   static Future<ApiProxyServiceUrls> default_() =>
       RustLib.instance.api.crateApiProxyRegistryApiProxyServiceUrlsDefault();
 
   @override
-  int get hashCode => verifierApiUrls.hashCode ^ proofRpcUrls.hashCode;
+  int get hashCode => proofRpcUrls.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ApiProxyServiceUrls &&
           runtimeType == other.runtimeType &&
-          verifierApiUrls == other.verifierApiUrls &&
           proofRpcUrls == other.proofRpcUrls;
 }
 

@@ -88,6 +88,18 @@ Future<ApiProxyAllocationStatus?> proxyAllocationStatus({
   phase: phase,
 );
 
+/// Where the next page of `round_id`'s delegate ballot list starts, or
+/// `None` once `pages` holds the whole list. `pages` are the pages fetched
+/// so far, in order from `start_after = 0`, and zcash_voting checks each and
+/// how they chain.
+Future<int?> delegateBallotsNextStartAfter({
+  required String roundId,
+  required List<Uint8List> pages,
+}) => RustLib.instance.api.crateApiProxyDelegatorDelegateBallotsNextStartAfter(
+  roundId: roundId,
+  pages: pages,
+);
+
 /// The delegation job's view of the account's committed allocation in
 /// `round_id`, or `None` before it commits one (`proxy::progress`). Takes
 /// what [`proxy_allocation_status`] takes.
@@ -349,10 +361,7 @@ class ApiProxyDelegationView {
   /// The delegate's registry index.
   final int delegateIndex;
 
-  /// The provider of the delegate's account.
-  final ProxyDelegateProvider provider;
-
-  /// The delegate's handle, without `@`.
+  /// The delegate's X handle, without `@`.
   final String handle;
 
   /// The ballots delegated.
@@ -366,7 +375,6 @@ class ApiProxyDelegationView {
 
   const ApiProxyDelegationView({
     required this.delegateIndex,
-    required this.provider,
     required this.handle,
     required this.ballots,
     required this.stage,
@@ -376,7 +384,6 @@ class ApiProxyDelegationView {
   @override
   int get hashCode =>
       delegateIndex.hashCode ^
-      provider.hashCode ^
       handle.hashCode ^
       ballots.hashCode ^
       stage.hashCode ^
@@ -388,7 +395,6 @@ class ApiProxyDelegationView {
       other is ApiProxyDelegationView &&
           runtimeType == other.runtimeType &&
           delegateIndex == other.delegateIndex &&
-          provider == other.provider &&
           handle == other.handle &&
           ballots == other.ballots &&
           stage == other.stage &&

@@ -10,7 +10,6 @@ import 'api/ledger.dart';
 import 'api/network_privacy.dart';
 import 'api/one_time_ivk.dart';
 import 'api/pir_config.dart';
-import 'api/proxy_delegate.dart';
 import 'api/proxy_delegation.dart';
 import 'api/proxy_delegator.dart';
 import 'api/proxy_registry.dart';
@@ -47,10 +46,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotViewPtr;
 
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_DelegateRoundPtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRoundPtr;
-
-  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_ProxyDelegationViewPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationViewPtr;
 
@@ -68,12 +63,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  DelegateRound
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    dynamic raw,
-  );
-
-  @protected
   ProxyDelegationView
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
     dynamic raw,
@@ -86,20 +75,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  DelegateRound
-  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    dynamic raw,
-  );
-
-  @protected
   ProxyDelegationView
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
-    dynamic raw,
-  );
-
-  @protected
-  DelegateRound
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
     dynamic raw,
   );
 
@@ -118,12 +95,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   DelegateBallotView
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotView(
-    dynamic raw,
-  );
-
-  @protected
-  DelegateRound
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
     dynamic raw,
   );
 
@@ -206,16 +177,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiBundleLayout dco_decode_api_bundle_layout(dynamic raw);
 
   @protected
-  ApiChainDelegateBallot dco_decode_api_chain_delegate_ballot(dynamic raw);
-
-  @protected
   ApiConfirmedDelegate dco_decode_api_confirmed_delegate(dynamic raw);
 
   @protected
   ApiDelegateBallotKind dco_decode_api_delegate_ballot_kind(dynamic raw);
-
-  @protected
-  ApiDelegateBallotSearch dco_decode_api_delegate_ballot_search(dynamic raw);
 
   @protected
   ApiDelegateBallotView dco_decode_api_delegate_ballot_view(dynamic raw);
@@ -225,12 +190,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegateLookupKind dco_decode_api_delegate_lookup_kind(dynamic raw);
-
-  @protected
-  ApiDelegateModeError dco_decode_api_delegate_mode_error(dynamic raw);
-
-  @protected
-  ApiDelegateModeErrorKind dco_decode_api_delegate_mode_error_kind(dynamic raw);
 
   @protected
   ApiDelegationSignerInput dco_decode_api_delegation_signer_input(dynamic raw);
@@ -427,11 +386,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_api_applied_transparent_policy(dynamic raw);
 
   @protected
-  ApiChainDelegateBallot dco_decode_box_autoadd_api_chain_delegate_ballot(
-    dynamic raw,
-  );
-
-  @protected
   ApiDelegationSignerInput dco_decode_box_autoadd_api_delegation_signer_input(
     dynamic raw,
   );
@@ -514,9 +468,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CompletedVoteDisplayView dco_decode_box_autoadd_completed_vote_display_view(
     dynamic raw,
   );
-
-  @protected
-  DelegateBallotBlock dco_decode_box_autoadd_delegate_ballot_block(dynamic raw);
 
   @protected
   DelegationProgressKind dco_decode_box_autoadd_delegation_progress_kind(
@@ -740,16 +691,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConfigSwitchKind dco_decode_config_switch_kind(dynamic raw);
 
   @protected
-  DelegateBallotBlock dco_decode_delegate_ballot_block(dynamic raw);
-
-  @protected
   DelegateCheck dco_decode_delegate_check(dynamic raw);
 
   @protected
   DelegateEntryStatus dco_decode_delegate_entry_status(dynamic raw);
-
-  @protected
-  DelegateKeyInfo dco_decode_delegate_key_info(dynamic raw);
 
   @protected
   DelegationProgressKind dco_decode_delegation_progress_kind(dynamic raw);
@@ -1281,11 +1226,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_api_applied_transparent_policy(dynamic raw);
 
   @protected
-  ApiChainDelegateBallot? dco_decode_opt_box_autoadd_api_chain_delegate_ballot(
-    dynamic raw,
-  );
-
-  @protected
   ApiDelegationSignerInput?
   dco_decode_opt_box_autoadd_api_delegation_signer_input(dynamic raw);
 
@@ -1343,11 +1283,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CompletedVoteDisplayView?
   dco_decode_opt_box_autoadd_completed_vote_display_view(dynamic raw);
-
-  @protected
-  DelegateBallotBlock? dco_decode_opt_box_autoadd_delegate_ballot_block(
-    dynamic raw,
-  );
 
   @protected
   DelegationProgressKind? dco_decode_opt_box_autoadd_delegation_progress_kind(
@@ -1556,9 +1491,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyDelegateListing dco_decode_proxy_delegate_listing(dynamic raw);
-
-  @protected
-  ProxyDelegateProvider dco_decode_proxy_delegate_provider(dynamic raw);
 
   @protected
   ProxyDelegationError dco_decode_proxy_delegation_error(dynamic raw);
@@ -1878,12 +1810,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  DelegateRound
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ProxyDelegationView
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
     SseDeserializer deserializer,
@@ -1896,20 +1822,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  DelegateRound
-  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ProxyDelegationView
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  DelegateRound
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
     SseDeserializer deserializer,
   );
 
@@ -1928,12 +1842,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   DelegateBallotView
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotView(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  DelegateRound
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
     SseDeserializer deserializer,
   );
 
@@ -2038,22 +1946,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiBundleLayout sse_decode_api_bundle_layout(SseDeserializer deserializer);
 
   @protected
-  ApiChainDelegateBallot sse_decode_api_chain_delegate_ballot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ApiConfirmedDelegate sse_decode_api_confirmed_delegate(
     SseDeserializer deserializer,
   );
 
   @protected
   ApiDelegateBallotKind sse_decode_api_delegate_ballot_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiDelegateBallotSearch sse_decode_api_delegate_ballot_search(
     SseDeserializer deserializer,
   );
 
@@ -2069,16 +1967,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegateLookupKind sse_decode_api_delegate_lookup_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiDelegateModeError sse_decode_api_delegate_mode_error(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiDelegateModeErrorKind sse_decode_api_delegate_mode_error_kind(
     SseDeserializer deserializer,
   );
 
@@ -2367,11 +2255,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ApiChainDelegateBallot sse_decode_box_autoadd_api_chain_delegate_ballot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ApiDelegationSignerInput sse_decode_box_autoadd_api_delegation_signer_input(
     SseDeserializer deserializer,
   );
@@ -2466,11 +2349,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CompletedVoteDisplayView sse_decode_box_autoadd_completed_vote_display_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  DelegateBallotBlock sse_decode_box_autoadd_delegate_ballot_block(
     SseDeserializer deserializer,
   );
 
@@ -2744,20 +2622,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConfigSwitchKind sse_decode_config_switch_kind(SseDeserializer deserializer);
 
   @protected
-  DelegateBallotBlock sse_decode_delegate_ballot_block(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   DelegateCheck sse_decode_delegate_check(SseDeserializer deserializer);
 
   @protected
   DelegateEntryStatus sse_decode_delegate_entry_status(
     SseDeserializer deserializer,
   );
-
-  @protected
-  DelegateKeyInfo sse_decode_delegate_key_info(SseDeserializer deserializer);
 
   @protected
   DelegationProgressKind sse_decode_delegation_progress_kind(
@@ -3435,11 +3305,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ApiChainDelegateBallot? sse_decode_opt_box_autoadd_api_chain_delegate_ballot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ApiDelegationSignerInput?
   sse_decode_opt_box_autoadd_api_delegation_signer_input(
     SseDeserializer deserializer,
@@ -3513,11 +3378,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CompletedVoteDisplayView?
   sse_decode_opt_box_autoadd_completed_vote_display_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  DelegateBallotBlock? sse_decode_opt_box_autoadd_delegate_ballot_block(
     SseDeserializer deserializer,
   );
 
@@ -3782,11 +3642,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyDelegateListing sse_decode_proxy_delegate_listing(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ProxyDelegateProvider sse_decode_proxy_delegate_provider(
     SseDeserializer deserializer,
   );
 
@@ -4217,13 +4072,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    DelegateRound self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
     ProxyDelegationView self,
     SseSerializer serializer,
@@ -4238,22 +4086,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    DelegateRound self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProxyDelegationView(
     ProxyDelegationView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    DelegateRound self,
     SseSerializer serializer,
   );
 
@@ -4275,13 +4109,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotView(
     DelegateBallotView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    DelegateRound self,
     SseSerializer serializer,
   );
 
@@ -4408,12 +4235,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_api_chain_delegate_ballot(
-    ApiChainDelegateBallot self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_api_confirmed_delegate(
     ApiConfirmedDelegate self,
     SseSerializer serializer,
@@ -4422,12 +4243,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_delegate_ballot_kind(
     ApiDelegateBallotKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_delegate_ballot_search(
-    ApiDelegateBallotSearch self,
     SseSerializer serializer,
   );
 
@@ -4446,18 +4261,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_delegate_lookup_kind(
     ApiDelegateLookupKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_delegate_mode_error(
-    ApiDelegateModeError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_delegate_mode_error_kind(
-    ApiDelegateModeErrorKind self,
     SseSerializer serializer,
   );
 
@@ -4810,12 +4613,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_api_chain_delegate_ballot(
-    ApiChainDelegateBallot self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_api_delegation_signer_input(
     ApiDelegationSignerInput self,
     SseSerializer serializer,
@@ -4923,12 +4720,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_completed_vote_display_view(
     CompletedVoteDisplayView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_delegate_ballot_block(
-    DelegateBallotBlock self,
     SseSerializer serializer,
   );
 
@@ -5257,23 +5048,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_delegate_ballot_block(
-    DelegateBallotBlock self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_delegate_check(DelegateCheck self, SseSerializer serializer);
 
   @protected
   void sse_encode_delegate_entry_status(
     DelegateEntryStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_delegate_key_info(
-    DelegateKeyInfo self,
     SseSerializer serializer,
   );
 
@@ -6106,12 +5885,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_api_chain_delegate_ballot(
-    ApiChainDelegateBallot? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_api_delegation_signer_input(
     ApiDelegationSignerInput? self,
     SseSerializer serializer,
@@ -6189,12 +5962,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_completed_vote_display_view(
     CompletedVoteDisplayView? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_delegate_ballot_block(
-    DelegateBallotBlock? self,
     SseSerializer serializer,
   );
 
@@ -6498,12 +6265,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proxy_delegate_listing(
     ProxyDelegateListing self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proxy_delegate_provider(
-    ProxyDelegateProvider self,
     SseSerializer serializer,
   );
 
@@ -7067,40 +6828,6 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotView =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateBallotViewPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRoundPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound',
-      );
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound =
-      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRoundPtr
-          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
-
-  void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-    ffi.Pointer<ffi.Void> ptr,
-  ) {
-    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound(
-      ptr,
-    );
-  }
-
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRoundPtr =
-      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound',
-      );
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRound =
-      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDelegateRoundPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
