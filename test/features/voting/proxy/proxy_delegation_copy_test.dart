@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Every proxy and delegate-mode English message: the `proxy*` and
+/// Every proxy delegation English message: the `proxy*` and
 /// `delegate*` keys of the template ARB file.
 List<String> _proxyMessages() {
   final arb =
