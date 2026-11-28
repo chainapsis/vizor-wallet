@@ -17,6 +17,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_tooltip.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
@@ -390,16 +391,30 @@ void main() {
         timeout: const Duration(minutes: 3),
       );
       // Confirm shows each delegate's index and fingerprint from the proven
-      // entry.
-      for (final delegate in [a, b]) {
+      // entry, in the row's details bubble.
+      final confirmed = container
+          .read(proxyDelegateChecksProvider(draftKey))
+          .value!;
+      for (final (position, delegate) in [a, b].indexed) {
+        final proven = confirmed[position].listing!;
         expect(
+          (proven.index, proven.address, proven.fingerprint),
+          (delegate.index, delegate.address, delegate.fingerprint),
+        );
+        final details = tester.widget<AppTooltip>(
           find.descendant(
             of: find.byKey(ValueKey('proxy_review_row_${delegate.index}')),
-            matching: find.text(
-              formatProxyDelegateId(delegate.index, delegate.fingerprint),
+            matching: find.byKey(
+              ValueKey('proxy_delegate_details_${delegate.index}'),
             ),
           ),
-          findsOne,
+        );
+        expect(
+          details.richMessage!.toPlainText(),
+          allOf(
+            contains(_l10n.proxyDelegateNumber(delegate.index)),
+            contains(delegate.fingerprint),
+          ),
         );
       }
       _log('both delegates passed the registry check');
