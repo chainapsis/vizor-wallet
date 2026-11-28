@@ -4,20 +4,15 @@ import 'package:flutter/foundation.dart';
 typedef DelegateBallotPageFetch = Future<Uint8List> Function(int startAfter);
 
 /// Each round's whole delegate ballot list (contract §8 `DelegateBallots`),
-/// fetched page by page and kept for [maxAge]. The delegator client and
-/// delegate mode both page through this.
+/// fetched page by page and kept for [maxAge].
 class DelegateBallotPager {
-  /// Creates the pager. [nextStartAfter] checks the page fetched with
-  /// `startAfter` and says where the next one starts, null on the last;
+  /// Creates the pager. [nextStartAfter] checks the pages fetched so far,
+  /// in order, and says where the next one starts, null after the last;
   /// [tooManyPages] is thrown once a list passes [maxPages].
   DelegateBallotPager({
     required this.maxAge,
     required DateTime Function() clock,
-    required Future<int?> Function(
-      String roundId,
-      int startAfter,
-      Uint8List page,
-    )
+    required Future<int?> Function(String roundId, List<Uint8List> pages)
     nextStartAfter,
     required Exception Function() tooManyPages,
   }) : _clock = clock,
@@ -31,7 +26,7 @@ class DelegateBallotPager {
   final Duration maxAge;
 
   final DateTime Function() _clock;
-  final Future<int?> Function(String roundId, int startAfter, Uint8List page)
+  final Future<int?> Function(String roundId, List<Uint8List> pages)
   _nextStartAfter;
   final Exception Function() _tooManyPages;
   final _lists = <String, ({DateTime at, List<Uint8List> pages})>{};
@@ -52,9 +47,8 @@ class DelegateBallotPager {
     final pages = <Uint8List>[];
     for (int? startAfter = 0; startAfter != null;) {
       if (pages.length >= maxPages) throw _tooManyPages();
-      final page = await fetch(startAfter);
-      startAfter = await _nextStartAfter(roundId, startAfter, page);
-      pages.add(page);
+      pages.add(await fetch(startAfter));
+      startAfter = await _nextStartAfter(roundId, pages);
     }
     final unmodifiable = List<Uint8List>.unmodifiable(pages);
     _lists[roundId] = (at: now, pages: unmodifiable);

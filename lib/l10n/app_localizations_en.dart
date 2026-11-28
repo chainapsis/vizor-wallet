@@ -8656,7 +8656,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'For someone who isn\'t on Vizor\'s list. Enter their X or GitHub handle, or paste their delegate key.';
+      'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address.';
 
   @override
   String get proxyAddDialogTitle => 'Add a delegate';
@@ -8831,6 +8831,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'You can delegate once per round. After you confirm, you can\'t change it.';
 
   @override
+  String get proxyFingerprintLabel => 'Fingerprint';
+
+  @override
   String get proxyHandedOffLabel => 'Sent';
 
   @override
@@ -8858,9 +8861,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t save your answers for the ZEC you keep, so nothing was sent. Go back to the questions and submit again.';
 
   @override
-  String get proxyKeyFingerprintLabel => 'Key fingerprint';
-
-  @override
   String proxyListCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -8881,7 +8881,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyListUnavailable =>
-      'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or key.';
+      'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or address.';
 
   @override
   String get proxyLoadError => 'Couldn\'t load delegation details. Try again.';
@@ -8893,13 +8893,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyLookupNotFound =>
-      'No delegate is registered with that key, number or fingerprint.';
+      'No delegate is registered with that address, number or fingerprint.';
 
   @override
-  String get proxyManualFieldHint => 'X or GitHub handle, or zvdk1...';
+  String get proxyManualFieldHint => 'X handle, or sv1...';
 
   @override
-  String get proxyManualFieldLabel => 'Handle or delegate key';
+  String get proxyManualFieldLabel => 'Handle or delegate address';
 
   @override
   String proxyMismatch(String name) {
@@ -8992,12 +8992,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyProgressTitle => 'Delegating';
-
-  @override
-  String get proxyProviderGitHubLabel => 'GitHub';
-
-  @override
-  String get proxyProviderXLabel => 'X';
 
   @override
   String get proxyRefused =>

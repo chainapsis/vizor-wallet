@@ -240,13 +240,13 @@ void main() {
         regtestKey: (keyId: 'vizor-regtest', publicKey: 'AAAA'),
       );
       for (var i = 0; i < 2; i++) {
-        await registry.listsKey(17, 'zvdk1fake17');
+        await registry.browse(kRegistryTestRoundId);
         now = now.add(const Duration(hours: 2));
       }
       expect(bridge.regtestKeys, ['vizor-regtest:AAAA']);
       await client(
         regtestKey: (keyId: 'k', publicKey: 'p'),
-      ).listsKey(17, 'zvdk1fake17');
+      ).browse(kRegistryTestRoundId);
       expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
   });
@@ -265,16 +265,14 @@ void main() {
     const alice = ProxyDelegateChoice(
       delegateIndex: 17,
       percentBps: 5000,
-      provider: ProxyDelegateProvider.x,
       handle: 'alice',
-      dk: 'zvdk1fake17',
+      address: 'sv1fake17',
     );
     const carol = ProxyDelegateChoice(
       delegateIndex: 19,
       percentBps: 2500,
-      provider: ProxyDelegateProvider.x,
       handle: 'carol',
-      dk: 'zvdk1fake19',
+      address: 'sv1fake19',
     );
 
     test('proves every chosen entry in one evidence answer and returns the '
@@ -296,13 +294,24 @@ void main() {
       expect(
         [
           for (final choice in check.request.choices)
-            (choice.delegateIndex, choice.handle, choice.dk, choice.provider),
+            (choice.delegateIndex, choice.handle, choice.address),
         ],
-        [
-          (17, 'alice', 'zvdk1fake17', rust_wire.ProxyDelegateProvider.x),
-          (19, 'carol', 'zvdk1fake19', rust_wire.ProxyDelegateProvider.x),
-        ],
+        [(17, 'alice', 'sv1fake17'), (19, 'carol', 'sv1fake19')],
       );
+    });
+
+    test("proves entries on the proof hosts, then Vizor's own", () async {
+      final own = Uri.parse('https://vizor-rpc.example');
+      proofHosts = FakeProofHosts(
+        failing: {
+          'rpc-a.example': const SocketException('down'),
+          'rpc-b.example': const SocketException('down'),
+        },
+      );
+      await client(builtInProofHost: own).check(kRegistryTestRoundId, [alice]);
+      expect(proofBridge.verified.single.delegateIndices, [17]);
+      expect(proofBridge.verifiedHosts, [own.host]);
+      expect(proofHosts.requests.last.host, own.host);
     });
 
     test('no proof host that verifies means it cannot verify', () async {
@@ -318,31 +327,6 @@ void main() {
         ),
       );
       expect(bridge.checked, isEmpty);
-    });
-  });
-
-  group('delegate mode', () {
-    test('proves entries on the proof hosts, then Vizor\'s own', () async {
-      final own = Uri.parse('https://vizor-rpc.example');
-      proofHosts = FakeProofHosts(
-        failing: {
-          'rpc-a.example': const SocketException('down'),
-          'rpc-b.example': const SocketException('down'),
-        },
-      );
-      final registry = client(builtInProofHost: own);
-      final proven = await registry.proveEntries([17]);
-      expect(proven.single.delegateIndex, 17);
-      expect(proven.single.entry, [8, 17]);
-      expect(proofBridge.verifiedHosts, [own.host]);
-      expect(proofHosts.requests.last.host, own.host);
-    });
-
-    test("says whether Vizor's list names an entry's key", () async {
-      final registry = client();
-      expect(await registry.listsKey(17, 'zvdk1fake17'), isTrue);
-      expect(await registry.listsKey(17, 'zvdk1fake18'), isFalse);
-      expect(await registry.listsKey(19, 'zvdk1fake19'), isFalse);
     });
   });
 

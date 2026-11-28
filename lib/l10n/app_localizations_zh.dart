@@ -8003,8 +8003,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyAddAnotherDelegateLabel => '再添加一位代理人';
 
   @override
-  String get proxyAddDialogBody =>
-      '用于添加不在 Vizor 列表中的代理人。请输入其 X 或 GitHub 用户名，或粘贴其代理人密钥。';
+  String get proxyAddDialogBody => '用于添加不在 Vizor 列表中的代理人。请输入其 X 用户名，或粘贴其代理人地址。';
 
   @override
   String get proxyAddDialogTitle => '添加代理人';
@@ -8168,6 +8167,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyFinality => '每轮只能委托一次。确认后无法更改。';
 
   @override
+  String get proxyFingerprintLabel => '指纹';
+
+  @override
   String get proxyHandedOffLabel => '已发送';
 
   @override
@@ -8194,9 +8196,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Vizor 无法保存你为保留的 ZEC 所作的回答，因此未发送任何内容。请返回问题页面并重新提交。';
 
   @override
-  String get proxyKeyFingerprintLabel => '密钥指纹';
-
-  @override
   String proxyListCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -8216,7 +8215,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyListUnavailable => 'Vizor 的代理人列表目前不可用。你仍可通过用户名或密钥添加代理人。';
+  String get proxyListUnavailable => 'Vizor 的代理人列表目前不可用。你仍可通过用户名或地址添加代理人。';
 
   @override
   String get proxyLoadError => '无法加载委托详情。请重试。';
@@ -8227,13 +8226,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyLookupNotFound => '没有代理人使用该密钥、编号或指纹注册。';
+  String get proxyLookupNotFound => '没有代理人使用该地址、编号或指纹注册。';
 
   @override
-  String get proxyManualFieldHint => 'X 或 GitHub 用户名，或 zvdk1...';
+  String get proxyManualFieldHint => 'X 用户名，或 sv1...';
 
   @override
-  String get proxyManualFieldLabel => '用户名或代理人密钥';
+  String get proxyManualFieldLabel => '用户名或代理人地址';
 
   @override
   String proxyMismatch(String name) {
@@ -8318,12 +8317,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxyProgressTitle => '正在委托';
-
-  @override
-  String get proxyProviderGitHubLabel => 'GitHub';
-
-  @override
-  String get proxyProviderXLabel => 'X';
 
   @override
   String get proxyRefused => '投票链尚未接受此委托。Vizor 会持续尝试，直到投票结束。';

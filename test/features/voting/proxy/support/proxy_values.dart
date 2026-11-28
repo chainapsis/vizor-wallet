@@ -17,17 +17,15 @@ Matcher isProxyBallot(
     .having((ballot) => ballot.kind, 'kind', kind)
     .having((ballot) => ballot.options, 'options', options);
 
-/// A committed delegation's view; on X with no ballot yet unless said.
+/// A committed delegation's view, with no ballot yet unless said.
 ApiProxyDelegationView proxyView({
   required int delegateIndex,
-  ProxyDelegateProvider provider = ProxyDelegateProvider.x,
   required String handle,
   required BigInt ballots,
   required ProxyDelegationStage stage,
   ApiDelegateBallotView? ballot,
 }) => ApiProxyDelegationView(
   delegateIndex: delegateIndex,
-  provider: provider,
   handle: handle,
   ballots: ballots,
   stage: stage,
@@ -47,8 +45,8 @@ ApiProxyDelegationProgress proxyProgress({
   refusedByChain: refusedByChain,
 );
 
-/// An active listing on X that is not new this round, with the key
-/// `zvdk1<handle>`.
+/// An active listing that is not new this round, with the address
+/// `sv1<handle>`.
 ProxyDelegateListing proxyListingOf({
   required int index,
   required String handle,
@@ -56,9 +54,9 @@ ProxyDelegateListing proxyListingOf({
   String? displayName,
 }) => ProxyDelegateListing(
   index: index,
-  provider: ProxyDelegateProvider.x,
   handle: handle,
-  key: DelegateKeyInfo(dk: 'zvdk1$handle', fingerprint: 'qqqs-yqcy-q5rq-wzqf'),
+  address: 'sv1$handle',
+  fingerprint: 'qqqs-yqcy-q5rq-wzqf',
   reviewed: reviewed,
   displayName: displayName,
   newThisRound: false,

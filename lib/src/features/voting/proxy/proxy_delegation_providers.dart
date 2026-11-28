@@ -53,9 +53,9 @@ final proxyDelegationRepositoryProvider = Provider.autoDispose
     });
 
 /// The one HTTP client of every proxy delegation network role: proof RPC
-/// hosts, registry mirrors and verifiers. It rides the selected network
-/// route, so a role's failover changes the host but never the route, and it
-/// maps the regtest harness's logical hosts as the voting config fetch does.
+/// hosts and registry mirrors. It rides the selected network route, so a
+/// role's failover changes the host but never the route, and it maps the
+/// regtest harness's logical hosts as the voting config fetch does.
 /// Which hosts a role may use is [proxyRegistryHostAllowed].
 final proxyHttpClientProvider = Provider<VotingHttpClient>((ref) {
   final http = DartIoVotingHttpClient();
@@ -76,8 +76,7 @@ final proxyRegistryFetcherProvider = Provider<ProxyRegistryFetcher>(
   (ref) => ProxyRegistryFetcher(ref.watch(proxyHttpClientProvider)),
 );
 
-/// zcash_voting's registry client for the delegator screens and delegate
-/// mode.
+/// zcash_voting's registry client for the delegator screens.
 final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
   final network = ref.watch(proxyRegistryNetworkProvider);
   Future<VotingApiClient> voteServers() async {
@@ -320,7 +319,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
     state = AsyncData((state.value ?? current).withLookup(result));
   }
 
-  /// Finds [text] for the add-a-delegate dialog: a pasted key, number,
+  /// Finds [text] for the add-a-delegate dialog: a pasted address, number,
   /// fingerprint or marker post first, and otherwise an exact handle, with
   /// or without its `@`.
   Future<void> find(String text) async {

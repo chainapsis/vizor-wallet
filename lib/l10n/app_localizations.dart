@@ -14153,7 +14153,7 @@ abstract class AppLocalizations {
   /// Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list.
   ///
   /// In en, this message translates to:
-  /// **'For someone who isn\'t on Vizor\'s list. Enter their X or GitHub handle, or paste their delegate key.'**
+  /// **'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address.'**
   String get proxyAddDialogBody;
 
   /// Title of the dialog that adds a delegate who isn't on Vizor's list.
@@ -14240,7 +14240,7 @@ abstract class AppLocalizations {
   /// **'Vizor lists no delegates yet.'**
   String get proxyBrowseEmpty;
 
-  /// Message on delegate mode status text and the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section.
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section.
   ///
   /// In en, this message translates to:
   /// **'Can\'t verify delegates right now. Try again later.'**
@@ -14276,7 +14276,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t start the delegation. Nothing was sent. Try again.'**
   String get proxyCommitError;
 
-  /// Label or button on delegate mode status text and the delegator's status, progress and error text.
+  /// Label or button on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
   /// **'Counted'**
@@ -14396,6 +14396,12 @@ abstract class AppLocalizations {
   /// **'You can delegate once per round. After you confirm, you can\'t change it.'**
   String get proxyFinality;
 
+  /// Label in a delegate's info bubble, followed by the fingerprint of the delegate's address such as qqqs-yqcy-q5rq-wzqf.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint'**
+  String get proxyFingerprintLabel;
+
   /// Label or button on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
@@ -14438,12 +14444,6 @@ abstract class AppLocalizations {
   /// **'Vizor couldn\'t save your answers for the ZEC you keep, so nothing was sent. Go back to the questions and submit again.'**
   String get proxyKeptShareUnanswered;
 
-  /// Label in a delegate's info bubble, followed by the delegate key's fingerprint such as qqqs-yqcy-q5rq-wzqf.
-  ///
-  /// In en, this message translates to:
-  /// **'Key fingerprint'**
-  String get proxyKeyFingerprintLabel;
-
   /// How many delegates Vizor's list holds, beside the list label on the choose-delegates screen.
   ///
   /// In en, this message translates to:
@@ -14465,7 +14465,7 @@ abstract class AppLocalizations {
   /// Message on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
-  /// **'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or key.'**
+  /// **'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or address.'**
   String get proxyListUnavailable;
 
   /// Message on the delegator's status, progress and error text.
@@ -14483,22 +14483,22 @@ abstract class AppLocalizations {
   /// Message on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
-  /// **'No delegate is registered with that key, number or fingerprint.'**
+  /// **'No delegate is registered with that address, number or fingerprint.'**
   String get proxyLookupNotFound;
 
-  /// Placeholder in the add-a-delegate dialog's field. zvdk1 is the start of a delegate key and stays as is.
+  /// Placeholder in the add-a-delegate dialog's field. sv1 is the start of a delegate address and stays as is.
   ///
   /// In en, this message translates to:
-  /// **'X or GitHub handle, or zvdk1...'**
+  /// **'X handle, or sv1...'**
   String get proxyManualFieldHint;
 
-  /// Label of the field in the add-a-delegate dialog. It takes an X or GitHub handle or a pasted delegate key.
+  /// Label of the field in the add-a-delegate dialog. It takes an X handle or a pasted delegate address.
   ///
   /// In en, this message translates to:
-  /// **'Handle or delegate key'**
+  /// **'Handle or delegate address'**
   String get proxyManualFieldLabel;
 
-  /// Review check that found a different key, provider or handle on the voting chain. {name} is the delegate's name.
+  /// Review check that found a different address or handle on the voting chain. {name} is the delegate's name.
   ///
   /// In en, this message translates to:
   /// **'The details Vizor showed for {name} didn\'t match the voting chain, so you can\'t delegate to them.'**
@@ -14522,13 +14522,13 @@ abstract class AppLocalizations {
   /// **'{name} didn\'t submit a ballot before voting ended, so your delegated ZEC wasn\'t counted this round.'**
   String proxyNoBallot(String name);
 
-  /// Label or button on delegate mode status text and the delegator's status, progress and error text.
+  /// Label or button on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
   /// **'No ballot. Not counted this round.'**
   String get proxyNoBallotNotCountedLabel;
 
-  /// Label or button on delegate mode status text and the delegator's status, progress and error text.
+  /// Label or button on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
   /// **'No ballot yet'**
@@ -14635,18 +14635,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delegating'**
   String get proxyProgressTitle;
-
-  /// Label or button on shared delegator widgets (delegate rows and notices) and the delegate mode dashboard and the delegate registration screen.
-  ///
-  /// In en, this message translates to:
-  /// **'GitHub'**
-  String get proxyProviderGitHubLabel;
-
-  /// Label or button on shared delegator widgets (delegate rows and notices) and the delegate mode dashboard and the delegate registration screen.
-  ///
-  /// In en, this message translates to:
-  /// **'X'**
-  String get proxyProviderXLabel;
 
   /// Message on the vote status screen. The progress screen while the chain refuses a sent batch, which the job keeps sending until voting ends. Not in the plan's copy table.
   ///

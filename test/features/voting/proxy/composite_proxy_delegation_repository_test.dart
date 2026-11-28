@@ -77,9 +77,8 @@ void main() {
         ProxyDelegateChoice(
           delegateIndex: index,
           percentBps: 2500,
-          provider: ProxyDelegateProvider.x,
           handle: 'delegate$index',
-          dk: 'zvdk1key$index',
+          address: 'sv1delegate$index',
         ),
     ],
   );

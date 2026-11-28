@@ -335,7 +335,7 @@ void main() {
         _routed(tor, torSelected: true),
         Uri.parse('https://vote.example'),
       );
-      await api.getChainAnswer('/shielded-vote/v1/delegates/by-key/ab');
+      await api.getChainAnswer('/shielded-vote/v1/delegates');
       expect(
         [
           for (final request in tor.requests)
@@ -345,7 +345,7 @@ void main() {
               request.headers['x-svote-codespace'],
             ),
         ],
-        [('GET', '/shielded-vote/v1/delegates/by-key/ab', '1')],
+        [('GET', '/shielded-vote/v1/delegates', '1')],
       );
     });
 
@@ -355,8 +355,8 @@ void main() {
         _routed(_BrokenTor(), torSelected: false),
         Uri.parse('http://127.0.0.1:${server.port}'),
       );
-      await api.getChainAnswer('/shielded-vote/v1/delegates/by-key/ab');
-      expect(requests, [('GET', '/shielded-vote/v1/delegates/by-key/ab', '1')]);
+      await api.getChainAnswer('/shielded-vote/v1/delegates');
+      expect(requests, [('GET', '/shielded-vote/v1/delegates', '1')]);
     });
   });
 

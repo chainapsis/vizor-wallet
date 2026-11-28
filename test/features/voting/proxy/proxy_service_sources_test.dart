@@ -17,10 +17,7 @@ void main() {
     await sources.ingest(
       fakeConfigFetch([
         fakeDynamicConfig(proofRpcUrls: ['https://rpc-a.example']),
-        fakeDynamicConfig(
-          proofRpcUrls: ['https://rpc-b.example'],
-          verifierApiUrls: ['https://verifier.example'],
-        ),
+        fakeDynamicConfig(proofRpcUrls: ['https://rpc-b.example']),
         fakeDynamicConfig(proxy: false),
       ]),
       network: 'main',
@@ -28,7 +25,6 @@ void main() {
 
     final main = sources.of('main');
     expect(main?.proofRpcUrls, ['https://rpc-b.example']);
-    expect(main?.verifierApiUrls, ['https://verifier.example']);
     expect(sources.of('test'), isNull);
   });
 }

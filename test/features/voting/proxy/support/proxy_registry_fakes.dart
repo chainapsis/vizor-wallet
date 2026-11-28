@@ -11,12 +11,11 @@ import 'package:zcash_wallet/src/services/voting/voting_config_loader.dart';
 const kRegistryTestRoundId =
     '0101010101010101010101010101010101010101010101010101010101010101';
 
-/// A dynamic config document with the proxy extension's URL lists, or no
+/// A dynamic config document with the proxy extension's URL list, or no
 /// extension when [proxy] is false. v1's members ride along unread.
 Uint8List fakeDynamicConfig({
   bool proxy = true,
   List<String> proofRpcUrls = const ['https://rpc-a.example'],
-  List<String> verifierApiUrls = const [],
 }) => Uint8List.fromList(
   utf8.encode(
     jsonEncode({
@@ -25,7 +24,6 @@ Uint8List fakeDynamicConfig({
         'extensions': {
           'proxy_delegation_v1': {
             'rounds': {'ignored': true},
-            'verifier_api_urls': verifierApiUrls,
             'proof_rpc_urls': proofRpcUrls,
           },
         },
@@ -64,7 +62,7 @@ class FakeListing {
     this.status = rust_wire.DelegateEntryStatus.active,
   });
 
-  /// The registry index; even indices are on GitHub, odd ones on X.
+  /// The registry index.
   final int index;
 
   /// The entry's handle.
@@ -76,16 +74,11 @@ class FakeListing {
   /// Whether the entry is active, suspended or retired.
   final rust_wire.DelegateEntryStatus status;
 
-  /// The entry's key.
-  String get dk => 'zvdk1fake$index';
+  /// The entry's address.
+  String get address => 'sv1fake$index';
 
   /// Its fingerprint.
   String get fingerprint => 'fp$index-aaaa-bbbb-cccc';
-
-  /// The entry's provider.
-  rust_wire.ProxyDelegateProvider get provider => index.isEven
-      ? rust_wire.ProxyDelegateProvider.gitHub
-      : rust_wire.ProxyDelegateProvider.x;
 
   /// The listing as the bridge returns it, with the wallet list's content
   /// when [inList], and new this round from [firstNewIndex] on.
@@ -95,9 +88,9 @@ class FakeListing {
   }) {
     return rust_wire.ProxyDelegateListing(
       index: index,
-      provider: provider,
       handle: handle,
-      key: rust_wire.DelegateKeyInfo(dk: dk, fingerprint: fingerprint),
+      address: address,
+      fingerprint: fingerprint,
       reviewed: inList && status == rust_wire.DelegateEntryStatus.active,
       displayName: inList ? name : null,
       newThisRound: firstNewIndex != null && index >= firstNewIndex,
@@ -138,7 +131,6 @@ class FakeProxyRegistryRust {
             as Map?)?['proxy_delegation_v1'];
     if (extension == null) return null;
     return rust.ApiProxyServiceUrls(
-      verifierApiUrls: List<String>.from(extension['verifier_api_urls']),
       proofRpcUrls: List<String>.from(extension['proof_rpc_urls']),
     );
   }
@@ -204,15 +196,6 @@ class FakeProxyRegistryRust {
       version: BigInt.from(storedVersion),
     );
   }
-
-  Future<bool> walletListNamesKey({
-    required String network,
-    required List<int> walletList,
-    required int delegateIndex,
-    required String dk,
-  }) async =>
-      _rows(walletList).contains(delegateIndex) &&
-      listings[delegateIndex]?.dk == dk;
 
   Future<rust_wire.ProxyDelegateBrowse> browse(
     rust.ApiProxyRegistryView view,

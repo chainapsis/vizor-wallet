@@ -338,8 +338,8 @@ class _StackedAvatars extends StatelessWidget {
                     border: Border.all(color: ring, width: _ring),
                   ),
                   child: ProxyDelegateAvatar(
-                    fingerprint: entry.key.fingerprint,
-                    pictureKey: entry.reviewed ? entry.key.dk : null,
+                    fingerprint: entry.fingerprint,
+                    pictureAddress: entry.reviewed ? entry.address : null,
                     size: _size,
                   ),
                 ),

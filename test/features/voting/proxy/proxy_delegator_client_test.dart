@@ -34,9 +34,8 @@ void main() {
         ProxyDelegateChoice(
           delegateIndex: index,
           percentBps: 2500,
-          provider: ProxyDelegateProvider.gitHub,
           handle: 'delegate$index',
-          dk: 'zvdk1key$index',
+          address: 'sv1delegate$index',
         ),
     ],
   );
@@ -173,8 +172,8 @@ void main() {
     expect(committed.roster, [1], reason: "the round's proposals");
     final choice = committed.request.choices.first;
     expect(
-      (choice.delegateIndex, choice.provider, choice.handle, choice.dk),
-      (3, rust_wire.ProxyDelegateProvider.gitHub, 'delegate3', 'zvdk1key3'),
+      (choice.delegateIndex, choice.handle, choice.address),
+      (3, 'delegate3', 'sv1delegate3'),
     );
   });
 

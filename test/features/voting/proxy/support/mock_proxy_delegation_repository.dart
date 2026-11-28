@@ -148,11 +148,11 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
     ];
   }
 
-  /// Paste or scan of a mock `zvdk1…` key.
+  /// Paste or scan of a mock `sv1…` address.
   @override
   Future<ApiDelegateLookup> lookup(String roundId, String text) async =>
       switch (scenario.delegates
-          .where((entry) => entry.key.dk == text.trim())
+          .where((entry) => entry.address == text.trim())
           .firstOrNull) {
         final entry? => ApiDelegateLookup(
           kind: ApiDelegateLookupKind.found,
@@ -211,7 +211,6 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
         for (final (i, choice) in request.choices.indexed)
           ApiProxyDelegationView(
             delegateIndex: choice.delegateIndex,
-            provider: choice.provider,
             handle: choice.handle,
             ballots: preview.delegations[i].ballots,
             stage: ProxyDelegationStage.preparing,
@@ -309,28 +308,25 @@ ProxyAllocationPreview planMockProxyAllocation(
   );
 }
 
-/// A deterministic mock fingerprint and `zvdk1` key for [seed].
-DelegateKeyInfo mockProxyDelegateKey(String seed) {
+/// A deterministic mock `sv1` address for [seed] and its fingerprint, the
+/// address's first 16 data characters. The checksum is not real.
+({String address, String fingerprint}) mockProxyDelegateAddress(String seed) {
   const alphabet = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   final bytes = [
-    ...sha256.convert(utf8.encode('mock-dk:$seed')).bytes,
-    ...sha256.convert(utf8.encode('mock-dk-tail:$seed')).bytes,
+    ...sha256.convert(utf8.encode('mock-address:$seed')).bytes,
+    ...sha256.convert(utf8.encode('mock-address-tail:$seed')).bytes,
   ];
   final chars = [for (final byte in bytes) alphabet[byte % 32]].join();
   final fingerprint = [
     for (var i = 0; i < 16; i += 4) chars.substring(i, i + 4),
   ].join('-');
-  return DelegateKeyInfo(
-    dk: 'zvdk1${chars.substring(0, 58)}',
-    fingerprint: fingerprint,
-  );
+  return (address: 'sv1${chars.substring(0, 38)}', fingerprint: fingerprint);
 }
 
 typedef _DevelopmentDelegate = ({
   String handle,
   String? name,
   bool listed,
-  ProxyDelegateProvider provider,
   bool retired,
   String? lookalikeOf,
   bool newThisRound,
@@ -341,7 +337,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'alice_votes',
     name: 'Alice Moreau',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -350,7 +345,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'bjorn_dev',
     name: 'Bjorn Lindqvist',
     listed: true,
-    provider: ProxyDelegateProvider.gitHub,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -359,7 +353,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'chidi_node',
     name: 'Chidi Okafor',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: true,
@@ -368,7 +361,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'dana_research',
     name: 'Dana Reyes',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -377,7 +369,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'emeka',
     name: 'Emeka Nwosu',
     listed: true,
-    provider: ProxyDelegateProvider.gitHub,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -386,7 +377,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'freya_z',
     name: 'Freya Holm',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -395,7 +385,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'gustavo',
     name: 'Gustavo Prado',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -404,7 +393,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'hana_k',
     name: 'Hana Kobayashi',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -413,7 +401,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'ines_p',
     name: 'Ines Pereira',
     listed: true,
-    provider: ProxyDelegateProvider.gitHub,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -422,7 +409,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'jonas_vote',
     name: 'Jonas Weber',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -431,7 +417,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'a1ice_votes',
     name: null,
     listed: false,
-    provider: ProxyDelegateProvider.x,
     retired: false,
     lookalikeOf: 'alice_votes',
     newThisRound: true,
@@ -440,7 +425,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'kofi_m',
     name: null,
     listed: false,
-    provider: ProxyDelegateProvider.gitHub,
     retired: false,
     lookalikeOf: null,
     newThisRound: false,
@@ -449,7 +433,6 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     handle: 'lena_old',
     name: 'Lena Fischer',
     listed: true,
-    provider: ProxyDelegateProvider.x,
     retired: true,
     lookalikeOf: null,
     newThisRound: false,
@@ -458,11 +441,12 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
 
 /// Builds the test entry at [index] from [seed].
 ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
+  final address = mockProxyDelegateAddress(seed.handle);
   return ProxyDelegateListing(
     index: index,
-    key: mockProxyDelegateKey(seed.handle),
+    address: address.address,
+    fingerprint: address.fingerprint,
     reviewed: seed.listed && !seed.retired,
-    provider: seed.provider,
     handle: seed.handle,
     displayName: seed.listed ? seed.name : null,
     newThisRound: seed.newThisRound,

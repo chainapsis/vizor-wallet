@@ -4,7 +4,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegate.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart';
@@ -96,19 +95,6 @@ class ProxyRustFake implements RustLibApi {
     network: network,
     document: document,
     stored: stored,
-  );
-
-  @override
-  Future<bool> crateApiProxyRegistryProxyWalletListNamesKey({
-    required String network,
-    required List<int> walletList,
-    required int delegateIndex,
-    required String dk,
-  }) => _registry.walletListNamesKey(
-    network: network,
-    walletList: walletList,
-    delegateIndex: delegateIndex,
-    dk: dk,
   );
 
   @override
@@ -234,20 +220,10 @@ class ProxyRustFake implements RustLibApi {
 
   /// The ballot list's paging the delegator client reads.
   @override
-  Future<ApiDelegateBallotSearch> crateApiProxyDelegateDelegateBallotPage({
+  Future<int?> crateApiProxyDelegatorDelegateBallotsNextStartAfter({
     required String roundId,
-    required int startAfter,
-    required List<int> page,
-    int? delegateIndex,
-  }) async {
-    return ApiDelegateBallotSearch(
-      nextStartAfter: await _delegator.ballotsNextStartAfter(
-        roundId: roundId,
-        startAfter: startAfter,
-        page: Uint8List.fromList(page),
-      ),
-    );
-  }
+    required List<Uint8List> pages,
+  }) => _delegator.ballotsNextStartAfter(roundId: roundId, pages: pages);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

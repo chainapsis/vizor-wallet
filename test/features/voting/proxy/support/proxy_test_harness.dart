@@ -104,8 +104,8 @@ Future<ProviderContainer> pumpProxyApp(
 
 /// Pumps [location] in a router holding every delegator view and a poll
 /// route with the round screen's delegation line, without the desktop
-/// shell. [pictures] maps delegate keys to bundled pictures. [backing] replaces
-/// the mock behind every screen.
+/// shell. [pictures] maps delegate addresses to bundled pictures. [backing]
+/// replaces the mock behind every screen.
 Future<ProxyTestHarness> pumpProxyRoute(
   WidgetTester tester,
   String location, {

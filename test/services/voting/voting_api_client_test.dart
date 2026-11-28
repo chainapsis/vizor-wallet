@@ -535,7 +535,7 @@ void main() {
     );
   });
 
-  group('delegate mode chain answers', () {
+  group('chain answers', () {
     final primary = Uri.parse('https://vote-primary.example/api');
     final secondary = Uri.parse('https://vote-secondary.example');
 
@@ -555,8 +555,8 @@ void main() {
         'path and with its query', () async {
       final http = FakeVotingHttpClient(
         responses: {
-          '/api/shielded-vote/v1/delegates/by-key/ab': jsonResponse({
-            'error': 'delegate key ab was never registered',
+          '/api/shielded-vote/v1/delegates': jsonResponse({
+            'error': 'not found',
           }, statusCode: 404),
           '/api/shielded-vote/v1/delegate-ballots/$hexRoundId': {
             'ballots': <Object>[],
@@ -565,9 +565,9 @@ void main() {
       );
       final notFound = await client(
         http,
-      ).getChainAnswer('/shielded-vote/v1/delegates/by-key/ab');
+      ).getChainAnswer('/shielded-vote/v1/delegates');
       expect(notFound.statusCode, 404);
-      expect(utf8.decode(notFound.body), contains('never registered'));
+      expect(utf8.decode(notFound.body), contains('not found'));
       final page = await client(http).getChainAnswer(
         '/shielded-vote/v1/delegate-ballots/$hexRoundId'
         '?start_after=7&limit=1000',
@@ -618,17 +618,13 @@ void main() {
     test('every read asks for the codespace, on every server tried', () async {
       final http = FakeVotingHttpClient(
         responses: {
-          'https://vote-primary.example/api/shielded-vote/v1/delegates/by-key/ab':
+          'https://vote-primary.example/api/shielded-vote/v1/delegates':
               jsonResponse({'error': 'down'}, statusCode: 503),
-          'https://vote-secondary.example/shielded-vote/v1/delegates/by-key/ab':
-              jsonResponse({
-                'delegate': {'index': 17},
-              }),
+          'https://vote-secondary.example/shielded-vote/v1/delegates':
+              jsonResponse({'delegates': <Object>[]}),
         },
       );
-      await client(
-        http,
-      ).getChainAnswer('/shielded-vote/v1/delegates/by-key/ab');
+      await client(http).getChainAnswer('/shielded-vote/v1/delegates');
       expect(http.requests.map((request) => request.method), ['GET', 'GET']);
       for (final request in http.requests) {
         expect(request.headers, {'x-svote-codespace': '1'});
