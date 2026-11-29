@@ -111,13 +111,11 @@ void main() {
   Future<String?> stored(String name) =>
       cache.read('$kProxyRegistryCacheFolder/main/$name');
 
-  /// The client under test on [network].
+  /// The client under test on mainnet.
   ProxyRegistryClient client({
-    String network = 'main',
     List<String> walletListUrls = const [_listA, _listB],
-    ({String keyId, String publicKey})? regtestKey,
   }) => ProxyRegistryClient(
-    network: network,
+    network: 'main',
     cache: cache,
     http: mirrors,
     participation: evidence,
@@ -127,7 +125,6 @@ void main() {
     },
     beginWork: drain.beginBackgroundWork,
     walletListUrls: walletListUrls,
-    regtestWalletListKey: regtestKey,
     clock: () => now,
   );
 
@@ -212,22 +209,6 @@ void main() {
         client().browse(),
         throwsA(isA<ProxyDelegationError>()),
       );
-    });
-
-    test('a regtest client hands the harness key to Rust once', () async {
-      final registry = client(
-        network: 'regtest',
-        regtestKey: (keyId: 'vizor-regtest', publicKey: 'AAAA'),
-      );
-      for (var i = 0; i < 2; i++) {
-        await registry.browse();
-        now = now.add(const Duration(hours: 2));
-      }
-      expect(bridge.regtestKeys, ['vizor-regtest:AAAA']);
-      await client(
-        regtestKey: (keyId: 'k', publicKey: 'p'),
-      ).browse();
-      expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
   });
 

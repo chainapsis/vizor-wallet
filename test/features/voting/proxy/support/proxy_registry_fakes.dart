@@ -76,9 +76,6 @@ class FakeProxyRegistryRust {
   final checked =
       <({rust_wire.ProxyAllocationRequest request, String evidence})>[];
 
-  /// Every regtest list key configured.
-  final regtestKeys = <String>[];
-
   /// The chain each network's documents name.
   static const chains = {'main': 'zvote-1', 'test': 'svote-1'};
 
@@ -91,11 +88,6 @@ class FakeProxyRegistryRust {
     final indices = (_json(body)!['delegates'] as List).cast<int>();
     return jsonEncode({'chain': chains[network], 'entries': indices});
   }
-
-  Future<void> configureRegtestWalletListKey({
-    required String keyId,
-    required String publicKey,
-  }) async => regtestKeys.add('$keyId:$publicKey');
 
   /// Whether [document] is signed and newer than [stored].
   Future<bool> resolveWalletList({

@@ -43,7 +43,6 @@ class ProxyRegistryClient {
     required Future<VotingChainAnswer> Function(String path) chainGet,
     required VoidCallback? Function() beginWork,
     List<String>? walletListUrls,
-    ({String keyId, String publicKey})? regtestWalletListKey,
     DateTime Function()? clock,
     this.registryMaxAge = const Duration(minutes: 10),
     this.documentMaxAge = const Duration(hours: 1),
@@ -53,9 +52,6 @@ class ProxyRegistryClient {
        _chainGet = chainGet,
        _beginWork = beginWork,
        _walletListUrls = walletListUrls ?? proxyWalletListUrls(network),
-       _regtestWalletListKey = network == 'regtest'
-           ? (regtestWalletListKey ?? proxyRegtestWalletListKey())
-           : null,
        _clock = clock ?? DateTime.now;
 
   /// The wallet network: `main`, `test` or `regtest`.
@@ -75,7 +71,6 @@ class ProxyRegistryClient {
   final Future<VotingChainAnswer> Function(String path) _chainGet;
   final VoidCallback? Function() _beginWork;
   final List<String> _walletListUrls;
-  final ({String keyId, String publicKey})? _regtestWalletListKey;
   final DateTime Function() _clock;
 
   /// Largest wallet list accepted: its 1 MiB cap (contracts-v1 section
@@ -88,9 +83,6 @@ class ProxyRegistryClient {
   /// When each document was last refreshed this session.
   DateTime? _registryAt;
   DateTime? _walletListAt;
-
-  /// Whether the regtest list key reached Rust.
-  bool _regtestKeyConfigured = false;
 
   /// Browse: Vizor's list rows, in list order.
   ///
@@ -201,7 +193,6 @@ class ProxyRegistryClient {
   Future<Uint8List?> _walletList() async {
     final stored = await _readBytes(_path('wallet-list.json'));
     if (_fresh(_walletListAt, documentMaxAge)) return stored;
-    await _configureRegtestKey();
     var newest = stored;
     for (final url in _walletListUrls) {
       final uri = Uri.tryParse(url);
@@ -251,21 +242,6 @@ class ProxyRegistryClient {
       return base64Decode(text);
     } on FormatException {
       return null;
-    }
-  }
-
-  /// Hands the regtest harness's list key to Rust once.
-  Future<void> _configureRegtestKey() async {
-    final key = _regtestWalletListKey;
-    if (key == null || _regtestKeyConfigured) return;
-    try {
-      await rust.configureRegtestWalletListKey(
-        keyId: key.keyId,
-        publicKey: key.publicKey,
-      );
-      _regtestKeyConfigured = true;
-    } catch (error) {
-      _log('regtest wallet list key refused', error);
     }
   }
 

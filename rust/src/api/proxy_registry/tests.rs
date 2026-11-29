@@ -34,10 +34,10 @@ fn list_signer() -> SigningKey {
 /// Pins [`list_signer`] for regtest on the shared regtest anchor.
 fn pin_regtest() {
     participation::configure_test_regtest_trust();
-    configure_regtest_wallet_list_key(
-        LIST_KEY_ID.to_owned(),
-        BASE64.encode(list_signer().verification_key().to_bytes()),
-    )
+    configure_regtest_wallet_list_key(&format!(
+        "{LIST_KEY_ID}:{}",
+        BASE64.encode(list_signer().verification_key().to_bytes())
+    ))
     .unwrap();
 }
 
@@ -233,10 +233,10 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
     }
     assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
     assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");
-    assert!(configure_regtest_wallet_list_key(
-        LIST_KEY_ID.to_owned(),
-        BASE64.encode(SigningKey::from([8; 32]).verification_key().to_bytes()),
-    )
+    assert!(configure_regtest_wallet_list_key(&format!(
+        "{LIST_KEY_ID}:{}",
+        BASE64.encode(SigningKey::from([8; 32]).verification_key().to_bytes())
+    ))
     .is_err());
 }
 

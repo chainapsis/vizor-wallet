@@ -48,15 +48,6 @@ class ProxyRustFake implements RustLibApi {
   );
 
   @override
-  Future<void> crateApiProxyRegistryConfigureRegtestWalletListKey({
-    required String keyId,
-    required String publicKey,
-  }) => _registry.configureRegtestWalletListKey(
-    keyId: keyId,
-    publicKey: publicKey,
-  );
-
-  @override
   Future<bool> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,

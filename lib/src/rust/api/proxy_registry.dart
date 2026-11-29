@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
+// These functions are ignored because they are not marked as `pub`: `chain_id`, `configure_regtest_wallet_list_key`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
 
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
@@ -22,17 +22,6 @@ Future<String> buildProxyRegistryCache({
   network: network,
   status: status,
   body: body,
-);
-
-/// Pins the key a regtest harness signs Vizor's test list with: `key_id`
-/// and the Ed25519 public key in standard base64. It never changes the
-/// mainnet or testnet pins, and a second call must name the same key.
-Future<void> configureRegtestWalletListKey({
-  required String keyId,
-  required String publicKey,
-}) => RustLib.instance.api.crateApiProxyRegistryConfigureRegtestWalletListKey(
-  keyId: keyId,
-  publicKey: publicKey,
 );
 
 /// Whether Dart should store a fetched Vizor wallet list for `network` in

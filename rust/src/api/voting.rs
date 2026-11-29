@@ -21,13 +21,20 @@ use zcash_voting::VotingError;
 
 pub use zcash_voting::vote::{DraftVote, SignedVoteCommitments};
 
-/// Supplies the disposable local chain anchor for regtest integration tests.
+/// Supplies the disposable local chain anchor for regtest integration tests,
+/// and the key a proxy harness signs Vizor's test wallet list with when given
+/// (see `proxy_registry::configure_regtest_wallet_list_key`).
 /// This does not change mainnet/testnet trust or verification rules.
 pub fn configure_regtest_voting_participation(
     chain_id: String,
     validator_hash: String,
+    wallet_list_key: Option<String>,
 ) -> Result<(), String> {
-    crate::wallet::voting::participation::configure_regtest_trust(chain_id, validator_hash)
+    crate::wallet::voting::participation::configure_regtest_trust(chain_id, validator_hash)?;
+    match wallet_list_key {
+        Some(key) => crate::api::proxy_registry::configure_regtest_wallet_list_key(&key),
+        None => Ok(()),
+    }
 }
 
 /// UFVK-only preparation for read-only participation discovery (also Keystone).

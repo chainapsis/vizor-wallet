@@ -11,7 +11,8 @@
 //! Vizor's wallet list signers are pinned here per network (§12.3): the
 //! `valargroup` vote-manager key on mainnet and Valar's stage key on
 //! testnet. A regtest build takes the key its harness signs with from
-//! [`configure_regtest_wallet_list_key`].
+//! [`configure_regtest_wallet_list_key`], through
+//! `configure_regtest_voting_participation`.
 
 use std::sync::OnceLock;
 
@@ -59,11 +60,14 @@ pub fn build_proxy_registry_cache(
     serde_json::to_string(&cache).map_err(|error| invalid_input(error.to_string()))
 }
 
-/// Pins the key a regtest harness signs Vizor's test list with: `key_id`
-/// and the Ed25519 public key in standard base64. It never changes the
+/// Pins the key a regtest harness signs Vizor's test list with, given as
+/// `<key_id>:<Ed25519 public key in standard base64>`. It never changes the
 /// mainnet or testnet pins, and a second call must name the same key.
-pub fn configure_regtest_wallet_list_key(key_id: String, public_key: String) -> Result<(), String> {
-    let key = pinned_key(&key_id, &public_key)?;
+pub(crate) fn configure_regtest_wallet_list_key(key: &str) -> Result<(), String> {
+    let (key_id, public_key) = key
+        .split_once(':')
+        .ok_or("a regtest wallet list key is <key_id>:<base64>")?;
+    let key = pinned_key(key_id, public_key)?;
     // `set` loses to a concurrent first call; only a different key is an error.
     match REGTEST_LIST_KEY.set(key) {
         Err(key) if REGTEST_LIST_KEY.get() != Some(&key) => {
