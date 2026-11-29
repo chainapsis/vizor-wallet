@@ -7,6 +7,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,7 +138,7 @@ void main() {
 
       e2eLog('opening proxy round $_roundId');
       await tapAppWidget(tester, const ValueKey('sidebar_voting_button'));
-      await _scrollToPoll(tester, ValueKey('voting_poll_action_$_roundId'));
+      await _scrollTo(tester, 'voting_poll_action_', _roundId);
       await tapAppButton(
         tester,
         ValueKey('voting_poll_action_$_roundId'),
@@ -282,13 +283,20 @@ void main() {
         description: 'the round context',
       );
       await tapAppWidget(tester, const ValueKey('proxy_split_mode_custom'));
-      for (final (delegate, bps) in [(a, _shareA), (b, _shareB)]) {
+      // The split asked for, in whole ballots rounded down, which the
+      // planner and the tally must both keep to.
+      final eligible = round.eligibleBallots;
+      final requested = {
+        for (final (delegate, bps) in [(a, _shareA), (b, _shareB)])
+          delegate.index: eligible * BigInt.from(bps) ~/ BigInt.from(10000),
+      };
+      final kept = eligible - requested[a.index]! - requested[b.index]!;
+      expect(kept, greaterThan(BigInt.zero));
+      for (final delegate in [a, b]) {
         await enterAppText(
           tester,
           ValueKey('proxy_allocation_amount_${delegate.index}'),
-          formatProxyBallotsNumber(
-            proxyBallotsOfBps(round.eligibleBallots, bps),
-          ),
+          formatProxyBallotsNumber(requested[delegate.index]!),
         );
       }
       final preview = await _waitForValue(
@@ -304,8 +312,8 @@ void main() {
         'planned: ${planned[a.index]} to ${a.index}, ${planned[b.index]} to '
         '${b.index}, ${preview.keptBallots} kept, ${preview.dcCount} DCs',
       );
-      expect(planned.keys, unorderedEquals([a.index, b.index]));
-      expect(preview.keptBallots, greaterThan(BigInt.zero));
+      expect(planned, requested);
+      expect(preview.keptBallots, kept);
       await _shot(tester, '03-allocation');
 
       // Done returns to the round's questions, which now show the split.
@@ -470,7 +478,7 @@ void main() {
         tester,
         const ValueKey('voting_submission_done_button'),
       );
-      await _scrollToPoll(tester, ValueKey('voting_poll_action_$_roundId'));
+      await _scrollTo(tester, 'voting_poll_action_', _roundId);
       await tapAppButton(tester, ValueKey('voting_poll_action_$_roundId'));
       await pumpUntil(
         tester,
@@ -483,7 +491,8 @@ void main() {
         tester,
         container,
         draftKey,
-        (ballot) => ballot.kind == ApiDelegateBallotKind.submitted,
+        [a, b],
+        ApiDelegateBallotKind.submitted,
         description: 'both ballots listed',
         timeout: const Duration(minutes: 2),
       );
@@ -496,15 +505,35 @@ void main() {
         tester,
         container,
         draftKey,
-        (ballot) => ballot.kind == ApiDelegateBallotKind.counted,
+        [a, b],
+        ApiDelegateBallotKind.counted,
         description: 'both delegations to read Counted',
         timeout: untilClose + const Duration(minutes: 20),
       );
-      expect(
-        tester.any(find.textContaining('· ${_l10n.proxyCountedLabel}')),
-        isTrue,
-        reason: 'the round status says the delegated part counted',
-      );
+      // Under each question, each delegate's answer reads Counted.
+      final counted = '· ${_l10n.proxyCountedLabel}';
+      for (final (position, proposal) in round.proposals.indexed) {
+        await _scrollTo(tester, 'proxy_question_status_', proposal.id);
+        final lines = find.byKey(
+          ValueKey('proxy_question_status_${proposal.id}'),
+        );
+        final answers = tester
+            .widgetList<Text>(
+              find.descendant(of: lines, matching: find.byType(Text)),
+            )
+            .map((text) => text.data ?? '')
+            .where((text) => text.endsWith(counted));
+        expect(
+          answers,
+          unorderedEquals([
+            for (final delegate in [a, b])
+              for (final option in proposal.options)
+                if (option.index == delegate.options[position])
+                  '${option.label} $counted',
+          ]),
+          reason: 'question ${proposal.id} shows both delegates\' answers',
+        );
+      }
       e2eLog('both delegations show Counted');
       await _shot(tester, '10-status-counted');
 
@@ -519,9 +548,9 @@ void main() {
       }
 
       for (final (position, proposalId) in proposalIds.indexed) {
-        add(proposalId, _keptOption, preview.keptBallots);
-        add(proposalId, a.options[position], planned[a.index]!);
-        add(proposalId, b.options[position], planned[b.index]!);
+        add(proposalId, _keptOption, kept);
+        add(proposalId, a.options[position], requested[a.index]!);
+        add(proposalId, b.options[position], requested[b.index]!);
       }
       // Counted shows once the round closes, which includes tallying, so the
       // validators may still be committing the tally here.
@@ -545,13 +574,16 @@ void main() {
   );
 }
 
-/// Waits on the round status until every delegate's ballot satisfies
-/// [reads], reloading the status as the app does when it is reopened.
+/// Waits on the round status until it holds one delegation to each of
+/// [delegates], in order, whose ballot is of [kind] and picks the
+/// delegate's harness option on every question. Reloads the status as the
+/// app does when it is reopened.
 Future<void> _waitForBallots(
   WidgetTester tester,
   ProviderContainer container,
   VotingSessionKey draftKey,
-  bool Function(ApiDelegateBallotView ballot) reads, {
+  List<_HarnessDelegate> delegates,
+  ApiDelegateBallotKind kind, {
   required String description,
   required Duration timeout,
 }) async {
@@ -562,11 +594,20 @@ Future<void> _waitForBallots(
       if (++polls % 100 == 0) {
         container.invalidate(proxyAllocationStatusProvider(draftKey));
       }
-      final status = container
+      final views = container
           .read(proxyAllocationStatusProvider(draftKey))
-          .value;
-      return status != null &&
-          status.delegations.every((view) => reads(view.ballot));
+          .value
+          ?.delegations;
+      if (views == null || views.length != delegates.length) return false;
+      for (final (position, view) in views.indexed) {
+        final delegate = delegates[position];
+        if (view.delegateIndex != delegate.index ||
+            view.ballot.kind != kind ||
+            !listEquals(view.ballot.options, delegate.options)) {
+          return false;
+        }
+      }
+      return true;
     },
     failIf: () {
       final status = container
@@ -585,7 +626,9 @@ Future<void> _waitForBallots(
   );
 }
 
-/// The value of an async provider once it has one, failing on an error.
+/// The value of an async provider once its current computation settles,
+/// never one kept from an earlier computation while it reloads, failing on
+/// the current computation's error.
 Future<T> _waitForValue<T>(
   WidgetTester tester,
   AsyncValue<T?> Function() read, {
@@ -595,39 +638,43 @@ Future<T> _waitForValue<T>(
   await pumpUntil(
     tester,
     () {
-      final current = read().value;
+      final state = read();
+      if (state.isLoading || state.hasError) return false;
+      final current = state.value;
       if (current == null) return false;
       value = current;
       return true;
     },
-    failIf: () => read().hasError ? '${read().error}' : null,
+    failIf: () {
+      final state = read();
+      return !state.isLoading && state.hasError ? '${state.error}' : null;
+    },
     description: description,
     timeout: const Duration(minutes: 3),
   );
   return value;
 }
 
-/// Scrolls the lazily built poll list until the card action keyed [key]
-/// is built, since `round` leaves earlier rounds of the stack listed too.
-Future<void> _scrollToPoll(WidgetTester tester, Key key) async {
-  final anyPoll = find.byWidgetPredicate(
+/// Scrolls the lazily built list of widgets keyed `<prefix><id>` until the
+/// one for [id] is built and visible: the poll list, which `round` grows
+/// with earlier rounds of the stack, or a round's questions.
+Future<void> _scrollTo(WidgetTester tester, String prefix, Object id) async {
+  final anyItem = find.byWidgetPredicate(
     (widget) =>
         widget.key is ValueKey<String> &&
-        (widget.key! as ValueKey<String>).value.startsWith(
-          'voting_poll_action_',
-        ),
+        (widget.key! as ValueKey<String>).value.startsWith(prefix),
   );
   await pumpUntil(
     tester,
-    () => tester.any(anyPoll),
-    description: 'the poll list',
+    () => tester.any(anyItem),
+    description: 'the list of $prefix',
     timeout: const Duration(minutes: 2),
   );
   await tester.scrollUntilVisible(
-    find.byKey(key),
+    find.byKey(ValueKey('$prefix$id')),
     300,
     scrollable: find
-        .ancestor(of: anyPoll.first, matching: find.byType(Scrollable))
+        .ancestor(of: anyItem.first, matching: find.byType(Scrollable))
         .first,
     maxScrolls: 100,
   );
