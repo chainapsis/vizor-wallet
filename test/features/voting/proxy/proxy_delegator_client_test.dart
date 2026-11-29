@@ -184,14 +184,13 @@ void main() {
 
   test('availability reads the chain in zcash_voting\'s order and proves '
       'the gov nullifiers only once it asks for them', () async {
-    bridge.availabilityFor = (proof) => switch (proof) {
-      rust_wire.GovNullifierProof.unavailable =>
-        throw const rust_wire.ProxyDelegationError(
-          kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
-        ),
+    bridge.availabilityFor = (spent) => switch (spent) {
+      null => throw const rust_wire.ProxyDelegationError(
+        kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
+      ),
       _ => rust_wire.ProxyAvailability(
         kind: rust_wire.ProxyAvailabilityKind.available,
-        usedElsewhere: proof == rust_wire.GovNullifierProof.spent,
+        usedElsewhere: spent,
       ),
     };
     expect(
@@ -203,10 +202,7 @@ void main() {
       'round',
       'proxy-delegation-params',
     ]);
-    expect(bridge.availabilityCalls, [
-      rust_wire.GovNullifierProof.unavailable,
-      rust_wire.GovNullifierProof.unspent,
-    ]);
+    expect(bridge.availabilityCalls, [null, false]);
 
     participation.used = 1;
     expect((await client.availability()).usedElsewhere, isTrue);
@@ -260,18 +256,18 @@ void main() {
   });
 
   test('a round reads as active or closed from its status', () {
-    final phases = {
-      'SESSION_STATUS_ACTIVE': rust_wire.ProxyRoundPhase.active,
-      'SESSION_STATUS_PENDING': rust_wire.ProxyRoundPhase.active,
-      '1': rust_wire.ProxyRoundPhase.active,
-      'SESSION_STATUS_TALLYING': rust_wire.ProxyRoundPhase.closed,
-      'SESSION_STATUS_FINALIZED': rust_wire.ProxyRoundPhase.closed,
-      '2': rust_wire.ProxyRoundPhase.closed,
-      '3': rust_wire.ProxyRoundPhase.closed,
-      'something new': rust_wire.ProxyRoundPhase.active,
+    final closed = {
+      'SESSION_STATUS_ACTIVE': false,
+      'SESSION_STATUS_PENDING': false,
+      '1': false,
+      'SESSION_STATUS_TALLYING': true,
+      'SESSION_STATUS_FINALIZED': true,
+      '2': true,
+      '3': true,
+      'something new': false,
     };
-    for (final MapEntry(:key, :value) in phases.entries) {
-      expect(proxyRoundPhaseForStatus(key), value, reason: key);
+    for (final MapEntry(:key, :value) in closed.entries) {
+      expect(proxyRoundClosed(key), value, reason: key);
     }
   });
 }

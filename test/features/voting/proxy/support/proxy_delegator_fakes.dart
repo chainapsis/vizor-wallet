@@ -4,15 +4,16 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
 /// A fake of zcash_voting's delegator calls that the client tests reach:
 /// it records what each call was given and answers from fields tests set.
 class FakeProxyDelegatorRust {
-  /// Availability's answer for the proof it is given; throwing is allowed.
-  rust_wire.ProxyAvailability Function(rust_wire.GovNullifierProof proof)
-  availabilityFor = (_) => const rust_wire.ProxyAvailability(
+  /// Availability's answer for what the gov nullifiers proof says, null
+  /// when it proves nothing; throwing is allowed.
+  rust_wire.ProxyAvailability Function(bool? spent) availabilityFor = (_) =>
+      const rust_wire.ProxyAvailability(
     kind: rust_wire.ProxyAvailabilityKind.available,
     usedElsewhere: false,
   );
 
   /// The proof each availability call was given.
-  final availabilityCalls = <rust_wire.GovNullifierProof>[];
+  final availabilityCalls = <bool?>[];
 
   /// The committed request, with the verdicts, roster and hotkey it came
   /// with.
@@ -24,11 +25,9 @@ class FakeProxyDelegatorRust {
   })?
   committed;
 
-  Future<rust_wire.ProxyAvailability> availability(
-    rust_wire.GovNullifierProof govNullifiers,
-  ) async {
-    availabilityCalls.add(govNullifiers);
-    return availabilityFor(govNullifiers);
+  Future<rust_wire.ProxyAvailability> availability(bool? spent) async {
+    availabilityCalls.add(spent);
+    return availabilityFor(spent);
   }
 
   Future<void> commit({

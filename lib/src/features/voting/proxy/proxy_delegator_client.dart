@@ -96,7 +96,7 @@ class ProxyDelegatorClient {
       allowNotFound: true,
     );
     final access = await _session.proxyRoundAccess();
-    Future<ProxyAvailability> evaluate(GovNullifierProof proof) {
+    Future<ProxyAvailability> evaluate(bool? govNullifierSpent) {
       final timing = _timing(access.round);
       return rust.proxyDelegationAvailability(
         dbPath: access.apiContext.dbPath,
@@ -105,45 +105,41 @@ class ProxyDelegatorClient {
         protocolCapabilities: protocolCapabilities,
         voteRound: voteRound,
         proxyDelegationParams: proxyDelegationParams,
-        govNullifiers: proof,
+        govNullifierSpent: govNullifierSpent,
         nowSeconds: timing.now,
         ceremonyStartSeconds: timing.ceremonyStart,
         voteEndTimeSeconds: timing.voteEnd,
       );
     }
     try {
-      return await evaluate(GovNullifierProof.unavailable);
+      return await evaluate(null);
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
-    final proof = await _govNullifiers(access);
-    if (proof == GovNullifierProof.unavailable) {
+    final spent = await _govNullifierSpent(access);
+    if (spent == null) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
         detail:
             "the account's governance nullifiers could not be proven unspent",
       );
     }
-    return evaluate(proof);
+    return evaluate(spent);
   }
 
   /// The participation reader's check of the account's notes: any proven or
-  /// locally confirmed use is spent; a check that could not finish, or
-  /// failed, is unavailable.
-  Future<GovNullifierProof> _govNullifiers(
-    VotingProxyRoundAccess access,
-  ) async {
+  /// locally confirmed use is spent (true); a check that could not finish,
+  /// or failed, proves nothing (null).
+  Future<bool?> _govNullifierSpent(VotingProxyRoundAccess access) async {
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
           .check(access.apiContext, _now, () => _ref.mounted);
-      if (result.usedCount > 0) return GovNullifierProof.spent;
-      return result.complete
-          ? GovNullifierProof.unspent
-          : GovNullifierProof.unavailable;
+      if (result.usedCount > 0) return true;
+      return result.complete ? false : null;
     } catch (_) {
       // The reader's errors may name queried keys; never log them.
-      return GovNullifierProof.unavailable;
+      return null;
     }
   }
 
@@ -218,7 +214,7 @@ class ProxyDelegatorClient {
       accountUuid: key.accountUuid,
       roundId: key.roundId,
       ballots: await _ballotList(),
-      phase: proxyRoundPhaseForStatus(access.round.status),
+      roundClosed: proxyRoundClosed(access.round.status),
     );
   }
 
@@ -231,7 +227,7 @@ class ProxyDelegatorClient {
       accountUuid: key.accountUuid,
       roundId: key.roundId,
       ballots: await _ballotList(),
-      phase: proxyRoundPhaseForStatus(access.round.status),
+      roundClosed: proxyRoundClosed(access.round.status),
     );
   }
 
@@ -269,11 +265,11 @@ class ProxyDelegatorClient {
   );
 }
 
-/// zcash_voting's round phase for a vote server [status]: `PENDING` and
-/// `ACTIVE` are active, `TALLYING` and `FINALIZED` closed. Statuses arrive as
-/// enum names or numbers; anything else reads as active, so no delegation
-/// is reported "Not counted" before the round closes.
-ProxyRoundPhase proxyRoundPhaseForStatus(String status) {
+/// Whether a vote server [status] says the round closed: `TALLYING` and
+/// `FINALIZED` are closed, `PENDING` and `ACTIVE` not. Statuses arrive as
+/// enum names or numbers; anything else reads as open, so no delegation is
+/// reported "Not counted" before the round closes.
+bool proxyRoundClosed(String status) {
   final value = status.trim().toUpperCase();
   const closed = {
     '2',
@@ -283,7 +279,5 @@ ProxyRoundPhase proxyRoundPhaseForStatus(String status) {
     'TALLYING', // l10n-ignore: protocol status
     'FINALIZED', // l10n-ignore: protocol status
   };
-  return closed.contains(value)
-      ? ProxyRoundPhase.closed
-      : ProxyRoundPhase.active;
+  return closed.contains(value);
 }

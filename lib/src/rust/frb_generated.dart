@@ -1397,7 +1397,7 @@ abstract class RustLibApi extends BaseApi {
     required String accountUuid,
     required String roundId,
     required List<int> ballots,
-    required ProxyRoundPhase phase,
+    required bool roundClosed,
   });
 
   Future<ProxyDelegateBrowse> crateApiProxyRegistryProxyBrowse({
@@ -1413,7 +1413,7 @@ abstract class RustLibApi extends BaseApi {
     required List<int> protocolCapabilities,
     required List<int> voteRound,
     Uint8List? proxyDelegationParams,
-    required GovNullifierProof govNullifiers,
+    bool? govNullifierSpent,
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
@@ -1425,7 +1425,7 @@ abstract class RustLibApi extends BaseApi {
     required String accountUuid,
     required String roundId,
     required List<int> ballots,
-    required ProxyRoundPhase phase,
+    required bool roundClosed,
   });
 
   Future<List<String>> crateApiProxyRegistryProxyRegistryEntryKeys({
@@ -10567,7 +10567,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String accountUuid,
     required String roundId,
     required List<int> ballots,
-    required ProxyRoundPhase phase,
+    required bool roundClosed,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -10577,7 +10577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(accountUuid, serializer);
           sse_encode_String(roundId, serializer);
           sse_encode_list_prim_u_8_loose(ballots, serializer);
-          sse_encode_proxy_round_phase(phase, serializer);
+          sse_encode_bool(roundClosed, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10590,7 +10590,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyDelegatorProxyAllocationStatusConstMeta,
-        argValues: [dbPath, accountUuid, roundId, ballots, phase],
+        argValues: [dbPath, accountUuid, roundId, ballots, roundClosed],
         apiImpl: this,
       ),
     );
@@ -10599,7 +10599,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProxyDelegatorProxyAllocationStatusConstMeta =>
       const TaskConstMeta(
         debugName: "proxy_allocation_status",
-        argNames: ["dbPath", "accountUuid", "roundId", "ballots", "phase"],
+        argNames: [
+          "dbPath",
+          "accountUuid",
+          "roundId",
+          "ballots",
+          "roundClosed",
+        ],
       );
 
   @override
@@ -10647,7 +10653,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> protocolCapabilities,
     required List<int> voteRound,
     Uint8List? proxyDelegationParams,
-    required GovNullifierProof govNullifiers,
+    bool? govNullifierSpent,
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
@@ -10665,7 +10671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             proxyDelegationParams,
             serializer,
           );
-          sse_encode_gov_nullifier_proof(govNullifiers, serializer);
+          sse_encode_opt_box_autoadd_bool(govNullifierSpent, serializer);
           sse_encode_u_64(nowSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(ceremonyStartSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(voteEndTimeSeconds, serializer);
@@ -10688,7 +10694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           protocolCapabilities,
           voteRound,
           proxyDelegationParams,
-          govNullifiers,
+          govNullifierSpent,
           nowSeconds,
           ceremonyStartSeconds,
           voteEndTimeSeconds,
@@ -10709,7 +10715,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "protocolCapabilities",
           "voteRound",
           "proxyDelegationParams",
-          "govNullifiers",
+          "govNullifierSpent",
           "nowSeconds",
           "ceremonyStartSeconds",
           "voteEndTimeSeconds",
@@ -10723,7 +10729,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String accountUuid,
     required String roundId,
     required List<int> ballots,
-    required ProxyRoundPhase phase,
+    required bool roundClosed,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -10733,7 +10739,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(accountUuid, serializer);
           sse_encode_String(roundId, serializer);
           sse_encode_list_prim_u_8_loose(ballots, serializer);
-          sse_encode_proxy_round_phase(phase, serializer);
+          sse_encode_bool(roundClosed, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10747,7 +10753,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyDelegatorProxyDelegationProgressConstMeta,
-        argValues: [dbPath, accountUuid, roundId, ballots, phase],
+        argValues: [dbPath, accountUuid, roundId, ballots, roundClosed],
         apiImpl: this,
       ),
     );
@@ -10756,7 +10762,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProxyDelegatorProxyDelegationProgressConstMeta =>
       const TaskConstMeta(
         debugName: "proxy_delegation_progress",
-        argNames: ["dbPath", "accountUuid", "roundId", "ballots", "phase"],
+        argNames: [
+          "dbPath",
+          "accountUuid",
+          "roundId",
+          "ballots",
+          "roundClosed",
+        ],
       );
 
   @override
@@ -15683,12 +15695,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GovNullifierProof dco_decode_gov_nullifier_proof(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return GovNullifierProof.values[raw as int];
-  }
-
-  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -17775,12 +17781,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       delegateIndex: dco_decode_u_32(arr[0]),
       ballots: dco_decode_u_64(arr[1]),
     );
-  }
-
-  @protected
-  ProxyRoundPhase dco_decode_proxy_round_phase(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ProxyRoundPhase.values[raw as int];
   }
 
   @protected
@@ -20927,15 +20927,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  GovNullifierProof sse_decode_gov_nullifier_proof(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return GovNullifierProof.values[inner];
-  }
-
-  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
@@ -23933,13 +23924,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       delegateIndex: var_delegateIndex,
       ballots: var_ballots,
     );
-  }
-
-  @protected
-  ProxyRoundPhase sse_decode_proxy_round_phase(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return ProxyRoundPhase.values[inner];
   }
 
   @protected
@@ -27184,15 +27168,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_gov_nullifier_proof(
-    GovNullifierProof self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
@@ -29677,15 +29652,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.delegateIndex, serializer);
     sse_encode_u_64(self.ballots, serializer);
-  }
-
-  @protected
-  void sse_encode_proxy_round_phase(
-    ProxyRoundPhase self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

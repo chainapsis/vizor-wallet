@@ -110,11 +110,11 @@ class ProxyRustFake implements RustLibApi {
     required List<int> protocolCapabilities,
     required List<int> voteRound,
     List<int>? proxyDelegationParams,
-    required GovNullifierProof govNullifiers,
+    bool? govNullifierSpent,
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
-  }) => _delegator.availability(govNullifiers);
+  }) => _delegator.availability(govNullifierSpent);
 
   @override
   Future<void> crateApiProxyDelegatorCommitProxyAllocation({

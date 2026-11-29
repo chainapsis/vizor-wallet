@@ -19,7 +19,6 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         DelegateEntryStatus,
         DelegateLookup,
         DelegateLookupKind,
-        GovNullifierProof,
         ProxyAllocationPreview,
         ProxyAllocationRequest,
         ProxyAllocationStatus,
@@ -34,7 +33,6 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         ProxyDelegationStage,
         ProxyDelegationView,
         ProxyPreviewDelegation,
-        ProxyRoundPhase,
         WalletListUpdate;
 
 /// The vote chain's REST prefix under a vote server.

@@ -8,7 +8,7 @@ import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'voting.dart';
 
-// These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`
+// These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`, `phase`
 
 /// Whether a delegator may preview and commit a new allocation in
 /// `round_id` (`proxy::availability`, contracts-v1 §11.4).
@@ -17,9 +17,12 @@ import 'voting.dart';
 /// /shielded-vote/v1/protocol-capabilities`, `GET
 /// /shielded-vote/v1/round/{round_id}` and `GET
 /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
-/// chain answered 404. The timing is as [`host`] takes it. The wallet
-/// capabilities are zcash_voting's defaults, which offer proxy delegation
-/// only once its `PROXY_DELEGATION_ENABLED` is set.
+/// chain answered 404. `gov_nullifier_spent` is what the participation
+/// reader proved about the account's governance nullifiers: `Some(false)`
+/// when none is spent, `Some(true)` when one is, `None` when nothing could
+/// be proven. The timing is as [`host`] takes it. The wallet capabilities
+/// are zcash_voting's defaults, which offer proxy delegation only once its
+/// `PROXY_DELEGATION_ENABLED` is set.
 Future<ProxyAvailability> proxyDelegationAvailability({
   required String dbPath,
   required String accountUuid,
@@ -27,7 +30,7 @@ Future<ProxyAvailability> proxyDelegationAvailability({
   required List<int> protocolCapabilities,
   required List<int> voteRound,
   Uint8List? proxyDelegationParams,
-  required GovNullifierProof govNullifiers,
+  bool? govNullifierSpent,
   required BigInt nowSeconds,
   BigInt? ceremonyStartSeconds,
   BigInt? voteEndTimeSeconds,
@@ -38,7 +41,7 @@ Future<ProxyAvailability> proxyDelegationAvailability({
   protocolCapabilities: protocolCapabilities,
   voteRound: voteRound,
   proxyDelegationParams: proxyDelegationParams,
-  govNullifiers: govNullifiers,
+  govNullifierSpent: govNullifierSpent,
   nowSeconds: nowSeconds,
   ceremonyStartSeconds: ceremonyStartSeconds,
   voteEndTimeSeconds: voteEndTimeSeconds,
@@ -99,19 +102,20 @@ Future<void> commitProxyAllocation({
 /// The account's committed allocation in `round_id` as the delegator sees
 /// it, or `None` before it commits one (`proxy::status`). `ballots` is the
 /// body of the round's whole delegate ballot list
-/// (`proxy::delegate_ballots_path`).
+/// (`proxy::delegate_ballots_path`), and `round_closed` says the round is
+/// tallying or finalized.
 Future<ProxyAllocationStatus?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
   required List<int> ballots,
-  required ProxyRoundPhase phase,
+  required bool roundClosed,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
   ballots: ballots,
-  phase: phase,
+  roundClosed: roundClosed,
 );
 
 /// The delegation job's view of the account's committed allocation in
@@ -122,13 +126,13 @@ Future<ProxyDelegationProgress?> proxyDelegationProgress({
   required String accountUuid,
   required String roundId,
   required List<int> ballots,
-  required ProxyRoundPhase phase,
+  required bool roundClosed,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyDelegationProgress(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
   ballots: ballots,
-  phase: phase,
+  roundClosed: roundClosed,
 );
 
 /// The rounds of `account_uuids` whose committed proxy allocation still

@@ -157,19 +157,19 @@ impl Sidecar {
         )
     }
 
-    /// [`proxy_allocation_status`] from the ballot list `ballots` in
-    /// `phase`.
+    /// [`proxy_allocation_status`] from the ballot list `ballots`, in a
+    /// closed round when `round_closed`.
     fn status(
         &self,
         ballots: &[u8],
-        phase: ProxyRoundPhase,
+        round_closed: bool,
     ) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
         proxy_allocation_status(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
             ballots.to_vec(),
-            phase,
+            round_closed,
         )
     }
 
@@ -180,7 +180,7 @@ impl Sidecar {
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
             b"{}".to_vec(),
-            ProxyRoundPhase::Active,
+            false,
         )
     }
 }
@@ -238,7 +238,7 @@ fn ballot_list(ballots: &[(u32, &[u32])]) -> Vec<u8> {
 fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
     assert_eq!(
-        sidecar.status(b"{}", ProxyRoundPhase::Active).unwrap(),
+        sidecar.status(b"{}", false).unwrap(),
         None,
         "nothing is committed yet"
     );
@@ -254,10 +254,7 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
 
     sidecar.commit(&preview, allowed()).unwrap();
 
-    let status = sidecar
-        .status(b"{}", ProxyRoundPhase::Active)
-        .unwrap()
-        .unwrap();
+    let status = sidecar.status(b"{}", false).unwrap().unwrap();
     assert_eq!(status.kept_ballots, 37);
     let views: Vec<_> = status
         .delegations
@@ -334,10 +331,7 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
             .collect()
     };
 
-    let active = sidecar
-        .status(&list, ProxyRoundPhase::Active)
-        .unwrap()
-        .unwrap();
+    let active = sidecar.status(&list, false).unwrap().unwrap();
     assert_eq!(
         ballots(active),
         vec![
@@ -371,7 +365,7 @@ fn availability_is_unsupported_while_zcash_voting_is_dormant() {
         br#"{"proxy_delegation_version":1}"#.to_vec(),
         br#"{"round":{"proxy_delegation":{"enabled":true}}}"#.to_vec(),
         Some(br#"{"params":{}}"#.to_vec()),
-        GovNullifierProof::Unspent,
+        Some(false),
         now,
         start,
         end,

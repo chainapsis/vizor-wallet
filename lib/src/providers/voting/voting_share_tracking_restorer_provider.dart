@@ -8,7 +8,6 @@ import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../rust/api/proxy_delegator.dart' as rust_delegator;
 import '../../rust/api/voting.dart' as rust_api;
-import '../../rust/third_party/zcash_voting/wire.dart' show ProxyRoundPhase;
 import '../../services/voting/resolved_voting_config_extensions.dart';
 import '../account_provider.dart';
 import '../app_security_provider.dart';
@@ -70,7 +69,7 @@ final votingProxyRoundOpenProvider = Provider<Future<bool> Function(String)>(
     final voteEnd = round.voteEndTime;
     return voteEnd != null &&
         DateTime.now().isBefore(voteEnd) &&
-        proxyRoundPhaseForStatus(round.status) == ProxyRoundPhase.active;
+        !proxyRoundClosed(round.status);
   },
 );
 

@@ -30,9 +30,12 @@ use crate::wallet::voting::db;
 /// /shielded-vote/v1/protocol-capabilities`, `GET
 /// /shielded-vote/v1/round/{round_id}` and `GET
 /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
-/// chain answered 404. The timing is as [`host`] takes it. The wallet
-/// capabilities are zcash_voting's defaults, which offer proxy delegation
-/// only once its `PROXY_DELEGATION_ENABLED` is set.
+/// chain answered 404. `gov_nullifier_spent` is what the participation
+/// reader proved about the account's governance nullifiers: `Some(false)`
+/// when none is spent, `Some(true)` when one is, `None` when nothing could
+/// be proven. The timing is as [`host`] takes it. The wallet capabilities
+/// are zcash_voting's defaults, which offer proxy delegation only once its
+/// `PROXY_DELEGATION_ENABLED` is set.
 pub fn proxy_delegation_availability(
     db_path: String,
     account_uuid: String,
@@ -40,7 +43,7 @@ pub fn proxy_delegation_availability(
     protocol_capabilities: Vec<u8>,
     vote_round: Vec<u8>,
     proxy_delegation_params: Option<Vec<u8>>,
-    gov_nullifiers: GovNullifierProof,
+    gov_nullifier_spent: Option<bool>,
     now_seconds: u64,
     ceremony_start_seconds: Option<u64>,
     vote_end_time_seconds: Option<u64>,
@@ -52,7 +55,11 @@ pub fn proxy_delegation_availability(
         protocol_capabilities: &protocol_capabilities,
         vote_round: &vote_round,
         proxy_delegation_params: proxy_delegation_params.as_deref(),
-        gov_nullifiers,
+        gov_nullifiers: match gov_nullifier_spent {
+            Some(false) => GovNullifierProof::Unspent,
+            Some(true) => GovNullifierProof::Spent,
+            None => GovNullifierProof::Unavailable,
+        },
     };
     let host = host(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
     proxy::availability(&db, &round_id, &inputs, &host)
@@ -111,17 +118,18 @@ pub fn commit_proxy_allocation(
 /// The account's committed allocation in `round_id` as the delegator sees
 /// it, or `None` before it commits one (`proxy::status`). `ballots` is the
 /// body of the round's whole delegate ballot list
-/// (`proxy::delegate_ballots_path`).
+/// (`proxy::delegate_ballots_path`), and `round_closed` says the round is
+/// tallying or finalized.
 pub fn proxy_allocation_status(
     db_path: String,
     account_uuid: String,
     round_id: String,
     ballots: Vec<u8>,
-    phase: ProxyRoundPhase,
+    round_closed: bool,
 ) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
     let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
     let db = open(&db_path, &account_uuid)?;
-    proxy::status(&db, &round_id, &ballots, phase)
+    proxy::status(&db, &round_id, &ballots, phase(round_closed))
 }
 
 /// The delegation job's view of the account's committed allocation in
@@ -132,11 +140,11 @@ pub fn proxy_delegation_progress(
     account_uuid: String,
     round_id: String,
     ballots: Vec<u8>,
-    phase: ProxyRoundPhase,
+    round_closed: bool,
 ) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
     let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
     let db = open(&db_path, &account_uuid)?;
-    proxy::progress(&db, &round_id, &ballots, phase)
+    proxy::progress(&db, &round_id, &ballots, phase(round_closed))
 }
 
 /// The rounds of `account_uuids` whose committed proxy allocation still
@@ -193,6 +201,16 @@ fn owes_kept_casts(db: &VotingDb, round_id: &str) -> Result<bool, ProxyDelegatio
     }
     let plan = zcash_voting::session::resume_plan(db, round_id, &proposal_ids)?;
     Ok(!plan.nothing_left_to_vote && plan.open_proposals.is_empty() && !plan.all_decided)
+}
+
+/// zcash_voting's round phase: closed once the round is tallying or
+/// finalized.
+fn phase(round_closed: bool) -> ProxyRoundPhase {
+    if round_closed {
+        ProxyRoundPhase::Closed
+    } else {
+        ProxyRoundPhase::Active
+    }
 }
 
 /// The account's scoped voting sidecar.

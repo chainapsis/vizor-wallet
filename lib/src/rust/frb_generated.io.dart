@@ -619,9 +619,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GiftCardUsageEvidence dco_decode_gift_card_usage_evidence(dynamic raw);
 
   @protected
-  GovNullifierProof dco_decode_gov_nullifier_proof(dynamic raw);
-
-  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -1381,9 +1378,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyPreviewDelegation dco_decode_proxy_preview_delegation(dynamic raw);
-
-  @protected
-  ProxyRoundPhase dco_decode_proxy_round_phase(dynamic raw);
 
   @protected
   ReceiveDeposit dco_decode_receive_deposit(dynamic raw);
@@ -2426,11 +2420,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  GovNullifierProof sse_decode_gov_nullifier_proof(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -3408,9 +3397,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProxyPreviewDelegation sse_decode_proxy_preview_delegation(
     SseDeserializer deserializer,
   );
-
-  @protected
-  ProxyRoundPhase sse_decode_proxy_round_phase(SseDeserializer deserializer);
 
   @protected
   ReceiveDeposit sse_decode_receive_deposit(SseDeserializer deserializer);
@@ -4707,12 +4693,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_gov_nullifier_proof(
-    GovNullifierProof self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -5882,12 +5862,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proxy_preview_delegation(
     ProxyPreviewDelegation self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proxy_round_phase(
-    ProxyRoundPhase self,
     SseSerializer serializer,
   );
 
