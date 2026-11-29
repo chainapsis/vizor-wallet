@@ -19,7 +19,7 @@ import '../../widgets/voting_pane_scroll_area.dart';
 import '../delegate_picture.dart';
 import '../proxy_delegation_copy.dart';
 import '../proxy_delegation_presentation.dart';
-import '../proxy_delegation_repository.dart';
+import '../proxy_delegation_models.dart';
 
 /// Accepts any non-empty scan for a proxy field, after the same payload
 /// cleanup an address scan gets. The field's own lookup validates what was

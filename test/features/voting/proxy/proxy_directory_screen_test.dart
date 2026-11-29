@@ -9,7 +9,7 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.d
 import 'package:zcash_wallet/src/features/voting/proxy/widgets/proxy_delegate_widgets.dart';
 
 import '../../../support/test_l10n.dart';
-import 'support/mock_proxy_delegation_repository.dart';
+import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 
 final _directory = proxyDelegateDirectoryRoute(kProxyTestRoundId);

@@ -10,7 +10,7 @@ import '../../../../providers/voting/voting_submission_job_provider.dart';
 import '../../voting_flow_models.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
-import '../proxy_delegation_repository.dart';
+import '../proxy_delegation_models.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 
 /// Whether the round screen's drafted delegation may be submitted now, and
@@ -460,11 +460,11 @@ Future<String?> submitProxyBallot(
       .toRequest(roundId);
   // Held until the job starts, as the review may close meanwhile.
   final held = [
-    container.listen(proxyDelegationRepositoryProvider(key), (_, _) {}),
+    container.listen(proxyDelegatorClientProvider(key), (_, _) {}),
     container.listen(votingSubmissionSessionProvider(key), (_, _) {}),
   ];
   try {
-    final repository = container.read(proxyDelegationRepositoryProvider(key));
+    final delegator = container.read(proxyDelegatorClientProvider(key));
     final session = container.read(
       votingSubmissionSessionProvider(key).notifier,
     );
@@ -472,7 +472,7 @@ Future<String?> submitProxyBallot(
     try {
       final block = proxyAvailabilityBlockCopy(
         l10n,
-        await repository.availability(roundId),
+        await delegator.availability(),
       );
       if (block != null) return block;
       if (answers.isNotEmpty) {
@@ -482,7 +482,7 @@ Future<String?> submitProxyBallot(
         );
         answersRecorded = true;
       }
-      await repository.commit(request, confirmed: preview);
+      await delegator.commit(request, confirmed: preview);
     } catch (error) {
       if (answersRecorded) {
         try {

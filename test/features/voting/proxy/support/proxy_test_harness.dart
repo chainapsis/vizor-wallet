@@ -10,7 +10,6 @@ import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dar
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/delegate_picture.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_allocation_screen.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_delegate_directory_screen.dart';
@@ -22,7 +21,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provide
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
-import 'mock_proxy_delegation_repository.dart';
+import 'mock_proxy_delegation.dart';
 import 'proxy_test_scenarios.dart';
 
 export 'proxy_test_scenarios.dart';
@@ -30,10 +29,10 @@ export 'proxy_test_scenarios.dart';
 /// What a pumped proxy route hands back to a test.
 class ProxyTestHarness {
   /// Creates the harness.
-  ProxyTestHarness(this.repository, this.router, this.container, this.jobs);
+  ProxyTestHarness(this.mock, this.router, this.container, this.jobs);
 
   /// The mock behind every screen.
-  final MockProxyDelegationRepository repository;
+  final MockProxyDelegation mock;
 
   /// The router hosting the delegator views.
   final GoRouter router;
@@ -114,12 +113,10 @@ Future<ProxyTestHarness> pumpProxyRoute(
   List<RouteBase>? routes,
   double textScale = 1,
   Map<String, String> pictures = const {},
-  ProxyDelegationRepository? backing,
+  MockProxyDelegation? backing,
   VotingDraftState answers = const VotingDraftState(),
 }) async {
-  final repository = MockProxyDelegationRepository(
-    scenario ?? proxyTestScenario(),
-  );
+  final mock = MockProxyDelegation(scenario ?? proxyTestScenario());
 
   /// Hosts [child] in a [Scaffold] for Material ancestors.
   Widget page(Widget child) => Scaffold(body: child);
@@ -190,18 +187,14 @@ Future<ProxyTestHarness> pumpProxyRoute(
         (ref, roundId) =>
             VotingSessionKey(roundId: roundId, accountUuid: kProxyTestAccount),
       ),
-      proxyDelegationRepositoryProvider.overrideWith(
-        (ref, key) => backing ?? repository,
-      ),
+      ...mockProxyClients(backing ?? mock),
       proxyClockProvider.overrideWithValue(() => kProxyTestNow),
       delegatePicturesProvider.overrideWith((ref) async => pictures),
       votingSessionProvider(kProxyTestRoundId).overrideWith(
-        () =>
-            ProxyTestSession(proxyTestSession(scenario ?? repository.scenario)),
+        () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
       ),
       votingSubmissionSessionProvider(kProxyTestKey).overrideWith(
-        () =>
-            ProxyTestSession(proxyTestSession(scenario ?? repository.scenario)),
+        () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
       ),
       votingDraftPersistenceProvider.overrideWithValue(_MemoryDrafts(answers)),
       votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
@@ -210,7 +203,7 @@ Future<ProxyTestHarness> pumpProxyRoute(
   // Kept, so [ProxyTestHarness.session] still holds what a submit recorded.
   container.listen(votingSubmissionSessionProvider(kProxyTestKey), (_, _) {});
   return ProxyTestHarness(
-    repository,
+    mock,
     router,
     container,
     container.read(votingSubmissionJobsProvider.notifier)

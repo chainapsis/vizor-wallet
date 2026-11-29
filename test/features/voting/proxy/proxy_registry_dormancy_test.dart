@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_home_cache_provider.dart';
 import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
 
 void main() {
@@ -22,8 +23,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         proxyDelegationFeatureEnabledProvider.overrideWithValue(enabled),
-        proxyRegistryStoreProvider.overrideWithValue(
-          ProxyRegistryStore(VotingFileCache(directory: () async => root)),
+        votingFileCacheProvider.overrideWithValue(
+          VotingFileCache(directory: () async => root),
         ),
       ],
     );

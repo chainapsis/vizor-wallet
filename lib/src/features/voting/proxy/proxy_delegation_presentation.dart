@@ -14,7 +14,7 @@ import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_progress_presentation.dart';
 import 'proxy_delegation_copy.dart';
-import 'proxy_delegation_repository.dart';
+import 'proxy_delegation_models.dart';
 
 /// What the round screen's delegation line shows.
 enum ProxyEntryKind {
@@ -75,8 +75,8 @@ String? proxyAvailabilityBlockCopy(
   ApiProxyAvailabilityKind.voteEnded => l10n.proxyTooLate,
 };
 
-/// Copy for a failure from the repository; [fallback] covers unknown ones,
-/// [AppLocalizations.proxyLoadError] when null.
+/// Copy for a failure from the delegator calls; [fallback] covers unknown
+/// ones, [AppLocalizations.proxyLoadError] when null.
 String proxyErrorCopy(AppLocalizations l10n, Object error, {String? fallback}) {
   if (error is ProxyReviewChangedException) return l10n.proxyReviewChanged;
   if (error is! ProxyDelegationError) return fallback ?? l10n.proxyLoadError;

@@ -6,9 +6,12 @@
 /// that carries data crosses as a flat `Api*` struct with a `kind`.
 library;
 
+import 'package:flutter/foundation.dart';
+
 import '../../../rust/api/proxy_delegator.dart';
 import '../../../rust/api/proxy_registry.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart';
+import '../voting_flow_models.dart';
 
 export '../../../rust/api/proxy_delegator.dart'
     show
@@ -66,6 +69,40 @@ String describeProxyDelegationError(Object error) =>
     ? 'ProxyDelegationError(${error.kind.name}' // l10n-ignore: error description for logs
           '${error.detail == null ? '' : ': ${error.detail}'})'
     : '$error';
+
+/// The proof right before the commit gave a delegate another verdict than
+/// ok, so nothing was committed and the review shows the new check.
+class ProxyReviewChangedException implements Exception {
+  /// Creates the exception.
+  const ProxyReviewChangedException();
+
+  @override
+  String toString() => 'ProxyReviewChangedException';
+}
+
+/// Round facts the delegator screens need.
+@immutable
+class ProxyRoundContext {
+  /// Creates the context.
+  const ProxyRoundContext({
+    required this.title,
+    required this.proposals,
+    required this.voteEndTime,
+    required this.eligibleBallots,
+  });
+
+  /// Round title.
+  final String title;
+
+  /// Proposals in id order; a delegation covers all of them.
+  final List<VotingProposalView> proposals;
+
+  /// The round's `vote_end_time` as the vote server reports it.
+  final DateTime voteEndTime;
+
+  /// Voting power the wallet can still allocate, in ballots.
+  final BigInt eligibleBallots;
+}
 
 /// What the screens derive from a listing.
 extension ProxyDelegateListingChoice on ProxyDelegateListing {

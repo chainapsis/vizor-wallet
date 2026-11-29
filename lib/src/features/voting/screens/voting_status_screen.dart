@@ -42,7 +42,6 @@ import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../proxy/proxy_delegation_models.dart';
 import '../proxy/proxy_delegation_presentation.dart';
 import '../proxy/proxy_delegation_providers.dart';
-import '../proxy/proxy_delegation_repository.dart';
 import '../proxy/widgets/proxy_delegate_widgets.dart';
 import '../voting_routes.dart';
 import '../widgets/voting_pane_scroll_area.dart';

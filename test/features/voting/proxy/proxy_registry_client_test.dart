@@ -3,10 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
@@ -64,7 +62,7 @@ class _Mirrors implements VotingHttpClient {
 void main() {
   useProxyRustFake();
   late Directory root;
-  late ProxyRegistryStore store;
+  late VotingFileCache cache;
   late FakeProxyRegistryRust bridge;
   late VotingShareTrackingRegistry drain;
   late _Mirrors mirrors;
@@ -75,7 +73,7 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('proxy-registry-client-');
-    store = ProxyRegistryStore(VotingFileCache(directory: () async => root));
+    cache = VotingFileCache(directory: () async => root);
     bridge = proxyRust.registry = FakeProxyRegistryRust()
       ..listings.addAll({
         17: FakeListing(17, 'alice', name: 'Alice'),
@@ -105,14 +103,19 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
+  /// What the client stored as [name] on mainnet.
+  Future<String?> stored(String name) =>
+      cache.read('$kProxyRegistryCacheFolder/main/$name');
+
   /// The client under test on [network].
   ProxyRegistryClient client({
     String network = 'main',
+    List<String> walletListUrls = const [_listA, _listB],
     ({String keyId, String publicKey})? regtestKey,
   }) => ProxyRegistryClient(
     network: network,
-    store: store,
-    fetcher: ProxyRegistryFetcher(mirrors),
+    cache: cache,
+    http: mirrors,
     participation: proofs,
     chainGet: (path) async {
       chainPaths.add(path);
@@ -123,7 +126,7 @@ void main() {
     },
     firstNewIndex: (_) async => 18,
     beginWork: drain.beginBackgroundWork,
-    walletListUrls: const [_listA, _listB],
+    walletListUrls: walletListUrls,
     regtestWalletListKey: regtestKey,
     clock: () => now,
   );
@@ -143,8 +146,11 @@ void main() {
         _listA,
         _listB,
       ], reason: 'an unsigned list is passed over like a down mirror');
-      expect(await store.readWalletList('main'), mirrors.answers[_listB]);
-      expect(jsonDecode((await store.readRegistryCache('main'))!)['entries'], [
+      expect(
+        base64Decode((await stored('wallet-list.json'))!),
+        mirrors.answers[_listB],
+      );
+      expect(jsonDecode((await stored('registry-cache.json'))!)['entries'], [
         17,
         18,
         19,
@@ -204,7 +210,7 @@ void main() {
       final browse = await registry.browse(kRegistryTestRoundId);
       expect(browse.listed.map((entry) => entry.index), [17, 18]);
 
-      await store.clear();
+      await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
         client().browse(kRegistryTestRoundId),
         throwsA(isA<ProxyDelegationError>()),
@@ -226,6 +232,18 @@ void main() {
       ).browse(kRegistryTestRoundId);
       expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
+  });
+
+  test('a wallet list mirror must be HTTPS, without credentials', () async {
+    final public = Uri.parse(_listA);
+    await client(
+      walletListUrls: [
+        public.replace(scheme: 'http').toString(),
+        public.replace(userInfo: 'user:secret').toString(),
+        'not a url',
+      ],
+    ).browse(kRegistryTestRoundId);
+    expect(mirrors.requests, isEmpty);
   });
 
   group('paste or scan', () {
@@ -325,7 +343,7 @@ void main() {
     await draining;
     expect(mirrors.requests, isEmpty);
     expect(chainPaths, isEmpty);
-    expect(await store.readRegistryCache('main'), isNull);
+    expect(await stored('registry-cache.json'), isNull);
     drain.resume(accountUuid: 'account-1');
   });
 }

@@ -16,7 +16,7 @@ import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 
 import '../../../figma_compare/figma_compare_font_loader.dart';
 import '../../../support/test_l10n.dart';
-import 'support/mock_proxy_delegation_repository.dart';
+import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
 

@@ -32,7 +32,7 @@ import '../../../providers/voting/voting_submission_job_provider.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
 import '../../accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../proxy/proxy_delegation_providers.dart';
-import '../proxy/proxy_delegation_repository.dart';
+import '../proxy/proxy_delegation_models.dart';
 import '../proxy/screens/proxy_round_delegation.dart';
 import '../voting_error_messages.dart';
 import '../voting_flow_models.dart';

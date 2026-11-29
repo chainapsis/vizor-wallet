@@ -13,7 +13,7 @@ import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
 import '../../features/voting/proxy/proxy_delegation_presentation.dart';
-import '../../features/voting/proxy/proxy_delegation_repository.dart';
+import '../../features/voting/proxy/proxy_delegation_models.dart';
 import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../features/voting/voting_resume_plan.dart';
@@ -24,7 +24,6 @@ import '../../services/voting/voting_retry.dart';
 import '../../services/voting/voting_rust_exception.dart';
 import '../account_provider.dart';
 import '../rpc_endpoint_provider.dart';
-import 'proxy_delegator_host.dart';
 import 'voting_session_provider.dart';
 import 'voting_service_providers.dart';
 import 'voting_state.dart';
@@ -121,9 +120,7 @@ typedef ProxyJobProgressReader =
 /// bound to the job's pinned session.
 final proxyJobProgressReaderProvider = Provider<ProxyJobProgressReader>((ref) {
   final clients = <VotingSessionKey, ProxyDelegatorClient>{};
-  return (key) => (clients[key] ??= ProxyDelegatorClient(
-    host: SessionProxyDelegatorHost(ref, key: key),
-  )).progress(key.roundId);
+  return (key) => (clients[key] ??= ProxyDelegatorClient(ref, key)).progress();
 });
 
 /// Display metadata for requests included in the currently shown Keystone QR.

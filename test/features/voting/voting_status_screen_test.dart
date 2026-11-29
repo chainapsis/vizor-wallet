@@ -77,7 +77,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 
 import 'fake_voting_round_session.dart';
-import 'proxy/support/mock_proxy_delegation_repository.dart';
+import 'proxy/support/mock_proxy_delegation.dart';
 import 'round_plan_test_utils.dart';
 import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
@@ -2939,9 +2939,7 @@ void main() {
         overrides: [
           proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
           proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-          proxyDelegationRepositoryProvider.overrideWith(
-            (_, _) => MockProxyDelegationRepository(scenario),
-          ),
+          ...mockProxyClients(MockProxyDelegation(scenario)),
           votingSubmissionJobProvider(
             _draftKey,
           ).overrideWith(() => _FixedJob(_draftKey, job)),

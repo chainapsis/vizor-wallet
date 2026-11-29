@@ -219,7 +219,7 @@ void main() {
         findsOne,
       );
       final texts = renderedTexts(tester).join('\n');
-      for (final entry in harness.repository.scenario.delegates) {
+      for (final entry in harness.mock.scenario.delegates) {
         expect(texts, isNot(contains(entry.handle)));
         if (entry.displayName case final name?) {
           expect(texts, isNot(contains(name)));

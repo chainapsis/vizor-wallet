@@ -1,174 +1,74 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/voting/voting_config_provider.dart';
+import '../../../providers/voting/voting_participation_provider.dart';
+import '../../../providers/voting/voting_service_providers.dart';
+import '../../../providers/voting/voting_session_provider.dart';
+import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
-import '../../../services/voting/voting_api_client.dart';
+import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../voting_flow_models.dart';
-import 'delegate_ballot_pager.dart';
-import 'proxy_delegation_repository.dart';
+import 'proxy_delegation_models.dart';
+import 'proxy_delegation_providers.dart';
+import 'proxy_registry_client.dart';
 
-/// The vote chain reads the delegator calls take, as the bytes the chain
-/// answered: zcash_voting parses and checks every one.
-abstract interface class ProxyDelegatorChain {
-  /// The body of `GET /protocol-capabilities`.
-  Future<Uint8List> protocolCapabilities();
-
-  /// The body of `GET /round/{roundId}`.
-  Future<Uint8List> round(String roundId);
-
-  /// The body of `GET /proxy-delegation-params`, or null on a 404.
-  Future<Uint8List?> proxyDelegationParams();
-
-  /// The page of the round's delegate ballot list after [startAfter].
-  Future<Uint8List> delegateBallotsPage(String roundId, int startAfter);
-}
-
-/// [ProxyDelegatorChain] over the configured vote servers, with their
-/// failover and read retries.
-class VotingApiProxyDelegatorChain implements ProxyDelegatorChain {
-  /// Creates the chain reader.
-  const VotingApiProxyDelegatorChain(this.api);
-
-  /// The vote server client.
-  final VotingApiClient api;
-
-  @override
-  Future<Uint8List> protocolCapabilities() => api.getProtocolCapabilitiesBody();
-
-  @override
-  Future<Uint8List> round(String roundId) => api.getRoundBody(roundId);
-
-  @override
-  Future<Uint8List?> proxyDelegationParams() =>
-      api.getProxyDelegationParamsBody();
-
-  @override
-  Future<Uint8List> delegateBallotsPage(String roundId, int startAfter) =>
-      api.getDelegateBallotsPageBody(roundId, startAfter: startAfter);
-}
-
-/// The voting sidecar a delegator call reads: the wallet database beside it
-/// and the account it is scoped to.
-class ProxyDelegatorAccount {
-  /// Creates the reference.
-  const ProxyDelegatorAccount({
-    required this.dbPath,
-    required this.accountUuid,
-  });
-
-  /// The main wallet database path.
-  final String dbPath;
-
-  /// The account whose sidecar scope the call uses.
-  final String accountUuid;
-}
-
-/// The round and account facts the delegator calls read, from the voting
-/// session's authenticated round.
-@immutable
-class ProxyDelegatorRound {
-  /// Creates the facts.
-  const ProxyDelegatorRound({
-    required this.account,
-    required this.title,
-    required this.proposals,
-    required this.status,
-    this.ceremonyStart,
-    this.voteEnd,
-  });
-
-  /// The account's voting sidecar.
-  final ProxyDelegatorAccount account;
-
-  /// The round title.
-  final String title;
-
-  /// Proposals in id order.
-  final List<VotingProposalView> proposals;
-
-  /// The round status as the vote server reports it.
-  final String status;
-
-  /// The ceremony start as the vote server reports it, if known.
-  final DateTime? ceremonyStart;
-
-  /// The vote end as the vote server reports it, if known.
-  final DateTime? voteEnd;
-}
-
-/// The app state the delegator client reads: the voting session for round
-/// facts and voting power, the participation reader, bundle setup and the
-/// vote chain.
-abstract interface class ProxyDelegatorHost {
-  /// The round and the active account.
-  Future<ProxyDelegatorRound> round(String roundId);
-
-  /// Voting power the account can allocate in the round, in ballots.
-  Future<BigInt> eligibleBallots(String roundId);
-
-  /// The participation reader's verdict on the account's governance
-  /// nullifiers in the round.
-  Future<rust.ApiGovNullifierProof> govNullifiers(String roundId);
-
-  /// Persists the round's bundle plan when the account has none yet, so the
-  /// planner has bundles to pack.
-  Future<void> ensureBundles(String roundId);
-
-  /// The vote chain reader for the current voting config.
-  Future<ProxyDelegatorChain> chain();
-}
-
-/// zcash_voting's delegator calls (contracts-v1 §15.1) for the active
-/// account: availability, preview, commit, status and progress, with the
-/// chain reads and session facts each takes.
+/// zcash_voting's delegator calls (contracts-v1 §15.1) for one round and
+/// account: round facts, availability, preview, commit, status and
+/// progress. Each reads the round as [key]'s submission session
+/// authenticated it, and the vote chain through the configured vote
+/// servers.
 class ProxyDelegatorClient {
-  /// Creates the client.
-  ProxyDelegatorClient({
-    required ProxyDelegatorHost host,
-    DateTime Function()? clock,
-    this.ballotListMaxAge = const Duration(seconds: 15),
-  }) : _host = host,
-       _clock = clock ?? DateTime.now {
-    _ballots = DelegateBallotPager(
-      maxAge: ballotListMaxAge,
-      clock: _clock,
-      nextStartAfter: (roundId, pages) =>
-          rust.delegateBallotsNextStartAfter(roundId: roundId, pages: pages),
-      tooManyPages: () => const ProxyDelegationError(
-        kind: ProxyDelegationErrorKind.other,
-        detail:
-            'the delegate ballot list has too many pages', // l10n-ignore: error detail for logs
-      ),
-    );
-  }
+  /// Creates the client for [key].
+  ProxyDelegatorClient(this._ref, this.key);
 
-  final ProxyDelegatorHost _host;
-  final DateTime Function() _clock;
+  final Ref _ref;
+
+  /// The round and account the calls read.
+  final VotingSessionKey key;
 
   /// How long a fetched delegate ballot list serves status and progress
   /// reads before the next read fetches it again.
-  final Duration ballotListMaxAge;
+  static const ballotListMaxAge = Duration(seconds: 15);
 
-  late final DelegateBallotPager _ballots;
+  /// Most pages one round's ballot list may take: 1,000 ballots each.
+  static const maxBallotPages = 1000;
+
+  /// Keeps the session loaded from the first call for as long as the
+  /// client's provider lives.
+  ProviderSubscription<Object?>? _held;
+
+  /// The round's delegate ballot list, and when it was fetched.
+  ({DateTime at, List<Uint8List> pages})? _ballots;
+
+  /// The session notifier the calls read.
+  VotingSessionNotifier get _session {
+    final session = votingSubmissionSessionProvider(key);
+    _held ??= _ref.listen(session, (_, _) {});
+    return _ref.read(session.notifier);
+  }
+
+  DateTime _now() => _ref.read(proxyClockProvider)();
 
   /// The round's title, proposals, vote end and the account's voting power.
   ///
   /// Throws [ProxyDelegationError] when the vote server reports no vote
   /// end.
-  Future<ProxyRoundContext> roundContext(String roundId) async {
-    final round = await _host.round(roundId);
-    final voteEnd = round.voteEnd;
+  Future<ProxyRoundContext> roundContext() async {
+    final round = (await _session.proxyRoundAccess()).round;
+    final voteEnd = round.voteEndTime;
     if (voteEnd == null) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.other,
         detail: 'the round has no vote end',
       );
     }
+    final weight = await _session.refreshEligibleWeight();
     return ProxyRoundContext(
-      roundId: roundId,
       title: round.title,
-      proposals: round.proposals,
+      proposals: proposalsFromRound(round),
       voteEndTime: voteEnd,
-      eligibleBallots: await _host.eligibleBallots(roundId),
+      eligibleBallots: (weight ?? BigInt.zero) ~/ kProxyZatoshiPerBallot,
     );
   }
 
@@ -180,30 +80,35 @@ class ProxyDelegatorClient {
   /// the first evaluation says the proof is unavailable, which zcash_voting
   /// reads only after every earlier gate passed and no local cast settled
   /// it.
-  Future<ApiProxyAvailability> availability(String roundId) async {
-    final chain = await _host.chain();
+  ///
+  /// Throws [ProxyDelegationError] with
+  /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
+  /// cannot verify the chain against its bundled anchor.
+  Future<ApiProxyAvailability> availability() async {
+    final config = await _ref.read(votingConfigProvider.future);
+    final api = _ref.read(votingApiClientProvider(config.apiServers));
     final answers = rust.ApiProxyChainAnswers(
-      protocolCapabilities: await chain.protocolCapabilities(),
-      voteRound: await chain.round(roundId),
-      proxyDelegationParams: await chain.proxyDelegationParams(),
+      protocolCapabilities: await api.getProtocolCapabilitiesBody(),
+      voteRound: await api.getRoundBody(key.roundId),
+      proxyDelegationParams: await api.getProxyDelegationParamsBody(),
     );
-    final round = await _host.round(roundId);
+    final access = await _session.proxyRoundAccess();
     Future<rust.ApiProxyAvailability> evaluate(
       rust.ApiGovNullifierProof proof,
     ) => rust.proxyDelegationAvailability(
-      dbPath: round.account.dbPath,
-      accountUuid: round.account.accountUuid,
-      roundId: roundId,
+      dbPath: access.apiContext.dbPath,
+      accountUuid: key.accountUuid,
+      roundId: key.roundId,
       chain: answers,
       govNullifiers: proof,
-      timing: _timing(round),
+      timing: _timing(access.round),
     );
     try {
       return await evaluate(rust.ApiGovNullifierProof.unavailable);
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
-    final proof = await _host.govNullifiers(roundId);
+    final proof = await _govNullifiers(access);
     if (proof == rust.ApiGovNullifierProof.unavailable) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
@@ -214,96 +119,142 @@ class ProxyDelegatorClient {
     return evaluate(proof);
   }
 
+  /// The participation reader's check of the account's notes: any proven or
+  /// locally confirmed use is spent; a check that could not finish, or
+  /// failed, is unavailable.
+  Future<rust.ApiGovNullifierProof> _govNullifiers(
+    VotingProxyRoundAccess access,
+  ) async {
+    try {
+      final result = await _ref
+          .read(votingParticipationClientProvider)
+          .check(access.apiContext, _now, () => _ref.mounted);
+      if (result.usedCount > 0) return rust.ApiGovNullifierProof.spent;
+      return result.complete
+          ? rust.ApiGovNullifierProof.unspent
+          : rust.ApiGovNullifierProof.unavailable;
+    } catch (_) {
+      // The reader's errors may name queried keys; never log them.
+      return rust.ApiGovNullifierProof.unavailable;
+    }
+  }
+
   /// The planner's exact split of [request], after persisting the round's
   /// bundle plan when the account has none yet. Nothing is recorded.
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
-    await _host.ensureBundles(request.roundId);
-    final round = await _host.round(request.roundId);
+    await _session.ensureProxyBundleSetup();
+    final access = await _session.proxyRoundAccess();
     return rust.previewProxyAllocation(
-      dbPath: round.account.dbPath,
-      accountUuid: round.account.accountUuid,
+      dbPath: access.apiContext.dbPath,
+      accountUuid: key.accountUuid,
       request: request,
-      timing: _timing(round),
+      timing: _timing(access.round),
     );
   }
 
-  /// Records [request] as the round's one allocation. [confirmed] is the
-  /// preview the delegator confirmed, and [checks] are the pre-proving
-  /// verdicts made right before, one per choice in order. The round's
-  /// timing is the one ordinary votes use.
+  /// Proves [request]'s delegates again right before committing
+  /// (contracts-v1 §11.11), then records [request] as the round's one
+  /// allocation with that check's verdicts. [confirmed] is the preview the
+  /// delegator confirmed. The round's timing is the one ordinary votes use,
+  /// and its proposals are the roster: a plan that keeps ballots needs the
+  /// ballot intents for every one recorded first. The caller starts the job
+  /// that carries it (see `submitProxyBallot`).
   ///
-  /// The round's proposals are the roster: a plan that keeps ballots needs
-  /// the ballot intents for every one recorded first.
-  ///
-  /// Throws [ProxyDelegationError] with
-  /// [ProxyDelegationErrorKind.planChanged] when the plan no longer splits
-  /// as [confirmed] does, and with
+  /// Throws [ProxyReviewChangedException], having committed nothing, unless
+  /// every verdict is ok, so the review shows the new check;
+  /// [ProxyDelegationError] with [ProxyDelegationErrorKind.planChanged] when
+  /// the plan no longer splits as [confirmed] does, and with
   /// [ProxyDelegationErrorKind.keptShareUnanswered] when a kept share's
   /// answers are missing.
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
   }) async {
-    final round = await _host.round(request.roundId);
+    final checks = [
+      for (final delegate
+          in await _ref
+              .read(proxyRegistryClientProvider)
+              .check(request.roundId, request.choices))
+        delegate.check,
+    ];
+    if (checks.any((check) => check != DelegateCheck.ok)) {
+      throw const ProxyReviewChangedException();
+    }
+    final access = await _session.proxyRoundAccess();
     await rust.commitProxyAllocation(
-      dbPath: round.account.dbPath,
-      accountUuid: round.account.accountUuid,
+      dbPath: access.apiContext.dbPath,
+      accountUuid: key.accountUuid,
       request: request,
       confirmed: confirmed,
       checks: checks,
-      timing: _timing(round),
-      roster: [for (final proposal in round.proposals) proposal.id],
+      timing: _timing(access.round),
+      roster: [
+        for (final proposal in proposalsFromRound(access.round)) proposal.id,
+      ],
     );
-    _ballots.forget(request.roundId);
+    _ballots = null;
   }
 
   /// The committed allocation, or null before the account delegates.
-  Future<ApiProxyAllocationStatus?> status(String roundId) async {
-    final round = await _host.round(roundId);
-    final pages = await _ballotPages(roundId);
+  Future<ApiProxyAllocationStatus?> status() async {
+    final access = await _session.proxyRoundAccess();
     return rust.proxyAllocationStatus(
-      dbPath: round.account.dbPath,
-      accountUuid: round.account.accountUuid,
-      roundId: roundId,
-      ballotPages: pages,
-      phase: proxyRoundPhaseForStatus(round.status),
+      dbPath: access.apiContext.dbPath,
+      accountUuid: key.accountUuid,
+      roundId: key.roundId,
+      ballotPages: await _ballotPages(),
+      phase: proxyRoundPhaseForStatus(access.round.status),
     );
   }
 
   /// The delegation job's view of the committed allocation, or null before
   /// the account delegates.
-  Future<ApiProxyDelegationProgress?> progress(String roundId) async {
-    final round = await _host.round(roundId);
-    final pages = await _ballotPages(roundId);
+  Future<ApiProxyDelegationProgress?> progress() async {
+    final access = await _session.proxyRoundAccess();
     return rust.proxyDelegationProgress(
-      dbPath: round.account.dbPath,
-      accountUuid: round.account.accountUuid,
-      roundId: roundId,
-      ballotPages: pages,
-      phase: proxyRoundPhaseForStatus(round.status),
+      dbPath: access.apiContext.dbPath,
+      accountUuid: key.accountUuid,
+      roundId: key.roundId,
+      ballotPages: await _ballotPages(),
+      phase: proxyRoundPhaseForStatus(access.round.status),
     );
   }
 
-  /// The round's whole delegate ballot list, page by page, fetched again
-  /// once older than [ballotListMaxAge].
-  Future<List<Uint8List>> _ballotPages(String roundId) => _ballots.pages(
-    roundId,
-    open: () async {
-      final chain = await _host.chain();
-      return (startAfter) => chain.delegateBallotsPage(roundId, startAfter);
-    },
-  );
+  /// The round's whole delegate ballot list (contract §8
+  /// `DelegateBallots`), page by page, fetched again once older than
+  /// [ballotListMaxAge].
+  Future<List<Uint8List>> _ballotPages() async {
+    final now = _now();
+    final cached = _ballots;
+    if (cached != null && now.difference(cached.at) < ballotListMaxAge) {
+      return cached.pages;
+    }
+    final config = await _ref.read(votingConfigProvider.future);
+    final api = _ref.read(votingApiClientProvider(config.apiServers));
+    final pages = List<Uint8List>.unmodifiable(
+      await fetchProxyPages<Uint8List>(
+        maxPages: maxBallotPages,
+        fetch: (startAfter) =>
+            api.getDelegateBallotsPageBody(key.roundId, startAfter: startAfter),
+        nextStartAfter: (pages) => rust.delegateBallotsNextStartAfter(
+          roundId: key.roundId,
+          pages: pages,
+        ),
+      ),
+    );
+    _ballots = (at: now, pages: pages);
+    return pages;
+  }
 
   /// [round]'s timing at the client's clock.
-  rust.ApiProxyRoundTiming _timing(ProxyDelegatorRound round) =>
+  rust.ApiProxyRoundTiming _timing(VotingRoundDetails round) =>
       rust.ApiProxyRoundTiming(
-        nowSeconds: proxyUnixSeconds(_clock()),
+        nowSeconds: proxyUnixSeconds(_now()),
         ceremonyStartSeconds: switch (round.ceremonyStart) {
           final start? => proxyUnixSeconds(start),
           null => null,
         },
-        voteEndTimeSeconds: switch (round.voteEnd) {
+        voteEndTimeSeconds: switch (round.voteEndTime) {
           final end? => proxyUnixSeconds(end),
           null => null,
         },

@@ -1,15 +1,40 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../../../rust/api/proxy_delegation.dart' as rust_proofs;
 import '../../../rust/api/proxy_registry.dart' as rust;
 import '../../../services/voting/voting_api_client.dart';
+import '../../../services/voting/voting_config_loader.dart';
+import '../../../services/voting/voting_file_cache.dart';
+import '../../../services/voting/voting_http.dart';
 import '../../../services/voting/voting_participation_client.dart';
-import 'proxy_delegation_repository.dart';
-import 'proxy_registry_fetcher.dart';
-import 'proxy_registry_store.dart';
+import 'proxy_delegation_models.dart';
 import 'proxy_wallet_list_source.dart';
+
+/// Folder of the voting cache directory that holds the proxy registry state.
+const kProxyRegistryCacheFolder = 'proxy-registry';
+
+/// Fetches a paged list from `start_after = 0`: [fetch] answers one page,
+/// and [nextStartAfter] checks the pages so far, in order, and says where
+/// the next one starts, null after the last. Throws once a list passes
+/// [maxPages].
+Future<List<T>> fetchProxyPages<T>({
+  required int maxPages,
+  required Future<T> Function(int startAfter) fetch,
+  required Future<int?> Function(List<T> pages) nextStartAfter,
+}) async {
+  final pages = <T>[];
+  for (int? startAfter = 0; startAfter != null;) {
+    if (pages.length >= maxPages) {
+      throw StateError('the list has too many pages');
+    }
+    pages.add(await fetch(startAfter));
+    startAfter = await nextStartAfter(pages);
+  }
+  return pages;
+}
 
 /// The registry side of the delegator screens (contracts-v1 sections
 /// 11.10, 11.11 and 12): the registry cache, Vizor's signed wallet list,
@@ -17,10 +42,13 @@ import 'proxy_wallet_list_source.dart';
 ///
 /// zcash_voting makes every check behind the Rust bridge
 /// (`rust/src/api/proxy_registry.rs`); this class fetches the documents and
-/// proofs and keeps them in [ProxyRegistryStore]. The registry cache and the
-/// list are refreshed when older than their max ages, and a failed refresh
-/// keeps the stored copy. Calls run one at a time, so the stored state moves
-/// forward in order.
+/// proofs and keeps them per network in the voting cache directory beside
+/// the wallet DB (contracts-v1 sections 11.10 and 12.3), each checked again
+/// in Rust before use. Account deletion and wallet reset delete it all. The
+/// registry cache and the list are refreshed when older than their max
+/// ages, and a failed refresh keeps the stored copy. Calls run one at a
+/// time, under the voting destructive-operation lease, so the stored state
+/// moves forward in order and no write lands after deletion.
 class ProxyRegistryClient {
   /// Creates the client for [network].
   ///
@@ -32,8 +60,8 @@ class ProxyRegistryClient {
   /// chain RPC host its participation check reads.
   ProxyRegistryClient({
     required this.network,
-    required ProxyRegistryStore store,
-    required ProxyRegistryFetcher fetcher,
+    required VotingFileCache cache,
+    required VotingHttpClient http,
     required VotingParticipationClient participation,
     required Future<VotingChainAnswer> Function(String path) chainGet,
     required Future<int?> Function(String roundId) firstNewIndex,
@@ -43,8 +71,8 @@ class ProxyRegistryClient {
     DateTime Function()? clock,
     this.registryMaxAge = const Duration(minutes: 10),
     this.documentMaxAge = const Duration(hours: 1),
-  }) : _store = store,
-       _fetcher = fetcher,
+  }) : _cache = cache,
+       _http = http,
        _participation = participation,
        _chainGet = chainGet,
        _firstNewIndex = firstNewIndex,
@@ -66,8 +94,8 @@ class ProxyRegistryClient {
   /// again.
   final Duration documentMaxAge;
 
-  final ProxyRegistryStore _store;
-  final ProxyRegistryFetcher _fetcher;
+  final VotingFileCache _cache;
+  final VotingHttpClient _http;
   final VotingParticipationClient _participation;
   final Future<VotingChainAnswer> Function(String path) _chainGet;
   final Future<int?> Function(String roundId) _firstNewIndex;
@@ -78,6 +106,10 @@ class ProxyRegistryClient {
 
   /// Most registry pages one download takes: 1,000 entries each.
   static const maxRegistryPages = 200;
+
+  /// Largest wallet list accepted: its 1 MiB cap (contracts-v1 section
+  /// 15.1). The transport stops reading past it.
+  static const maxWalletListBytes = 1024 * 1024;
 
   /// The tail of the call queue.
   Future<void> _queue = Future.value();
@@ -172,11 +204,11 @@ class ProxyRegistryClient {
   /// The registry cache, downloaded again when older than [registryMaxAge].
   /// A failed download keeps the stored cache; without one it throws.
   Future<String> _registryCache() async {
-    final stored = await _store.readRegistryCache(network);
+    final stored = await _cache.read(_path('registry-cache.json'));
     if (stored != null && _fresh(_registryAt, registryMaxAge)) return stored;
     try {
       final downloaded = await _downloadRegistry();
-      await _store.writeRegistryCache(network, downloaded);
+      await _cache.write(_path('registry-cache.json'), downloaded);
       _registryAt = _clock();
       return downloaded;
     } catch (error) {
@@ -191,75 +223,102 @@ class ProxyRegistryClient {
 
   /// Every registry page from the vote servers, in order, as one cache.
   Future<String> _downloadRegistry() async {
-    final pages = <rust.ApiRegistryPage>[];
-    int? startAfter = 0;
-    while (startAfter != null) {
-      if (pages.length >= maxRegistryPages) {
-        throw StateError('the registry has too many pages');
-      }
-      final answer = await _chainGet(
-        rust.proxyRegistryPagePath(startAfter: startAfter),
-      );
-      final next = await rust.proxyRegistryNextStartAfter(
-        startAfter: startAfter,
-        status: answer.statusCode,
-        body: answer.body,
-      );
-      pages.add(
-        rust.ApiRegistryPage(startAfter: startAfter, body: answer.body),
-      );
-      startAfter = next;
-    }
+    final pages =
+        await fetchProxyPages<({int startAfter, VotingChainAnswer answer})>(
+          maxPages: maxRegistryPages,
+          fetch: (startAfter) async => (
+            startAfter: startAfter,
+            answer: await _chainGet(
+              rust.proxyRegistryPagePath(startAfter: startAfter),
+            ),
+          ),
+          nextStartAfter: (pages) => rust.proxyRegistryNextStartAfter(
+            startAfter: pages.last.startAfter,
+            status: pages.last.answer.statusCode,
+            body: pages.last.answer.body,
+          ),
+        );
     final cache = await rust.buildProxyRegistryCache(
       network: network,
-      pages: pages,
+      pages: [
+        for (final page in pages)
+          rust.ApiRegistryPage(
+            startAfter: page.startAfter,
+            body: page.answer.body,
+          ),
+      ],
     );
     return cache.json;
   }
 
   /// Vizor's newest verified wallet list, fetched again when older than
-  /// [documentMaxAge]. A list that does not verify, or the same or a lower
-  /// version, leaves the stored one and the next mirror is tried; without
-  /// one, browse is empty.
+  /// [documentMaxAge] from the mirrors in order (contracts-v1 section
+  /// 12.3). A list that does not verify, or the same or a lower version,
+  /// leaves the stored one and the next mirror is tried; without one,
+  /// browse is empty.
   Future<Uint8List?> _walletList() async {
-    final stored = await _store.readWalletList(network);
+    final stored = await _readBytes(_path('wallet-list.json'));
     if (_fresh(_walletListAt, documentMaxAge)) return stored;
     await _configureRegtestKey();
     var newest = stored;
-    final adopted = await _fetcher.first(
-      network: network,
-      urls: _walletListUrls,
-      role: 'wallet list', // l10n-ignore: log label
-      headers: ProxyRegistryFetcher.noCache,
-      accept: (body) async {
+    for (final url in _walletListUrls) {
+      final uri = Uri.tryParse(url);
+      if (uri == null || !_mirrorAllowed(uri)) continue;
+      try {
+        final body = await fetchVotingConfigBytes(
+          _http,
+          uri,
+          timeout: const Duration(seconds: 10),
+          maxBodyBytes: maxWalletListBytes,
+        );
         final resolution = await rust.resolveProxyWalletList(
           network: network,
           document: body,
           stored: stored,
         );
-        switch (resolution.update) {
-          case rust.ApiWalletListUpdate.adopted:
-            return body;
-          case rust.ApiWalletListUpdate.unchanged:
-          case rust.ApiWalletListUpdate.older:
-            return null;
-          case rust.ApiWalletListUpdate.conflictingPayload:
-          case rust.ApiWalletListUpdate.rejected:
-            debugPrint(
-              '[zcash] Proxy registry: wallet list kept '
-              '(${resolution.update.name}'
-              '${resolution.detail == null ? '' : ': ${resolution.detail}'})',
-            );
-            throw StateError('wallet list ${resolution.update.name}');
+        if (resolution.update == rust.ApiWalletListUpdate.adopted) {
+          await _cache.write(_path('wallet-list.json'), base64Encode(body));
+          newest = body;
+          break;
         }
-      },
-    );
-    if (adopted != null) {
-      await _store.writeWalletList(network, adopted);
-      newest = adopted;
+        if (resolution.update == rust.ApiWalletListUpdate.conflictingPayload ||
+            resolution.update == rust.ApiWalletListUpdate.rejected) {
+          debugPrint(
+            '[zcash] Proxy registry: wallet list kept '
+            '(${resolution.update.name}'
+            '${resolution.detail == null ? '' : ': ${resolution.detail}'})',
+          );
+        }
+      } catch (error) {
+        _log('wallet list mirror ${uri.host} passed over', error);
+      }
     }
     _walletListAt = _clock();
     return newest;
+  }
+
+  /// Whether [mirror] may serve the wallet list: HTTPS, or HTTP to a
+  /// loopback host on regtest for the local harness.
+  bool _mirrorAllowed(Uri mirror) {
+    if (mirror.host.isEmpty || mirror.userInfo.isNotEmpty) return false;
+    if (mirror.scheme == 'https') return true;
+    return network == 'regtest' &&
+        mirror.scheme == 'http' &&
+        const {'127.0.0.1', 'localhost', '::1'}.contains(mirror.host);
+  }
+
+  /// [name]'s path in this network's registry folder.
+  String _path(String name) => '$kProxyRegistryCacheFolder/$network/$name';
+
+  /// Bytes stored as base64 at [path], or null when absent or unreadable.
+  Future<Uint8List?> _readBytes(String path) async {
+    final text = await _cache.read(path);
+    if (text == null) return null;
+    try {
+      return base64Decode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Hands the regtest harness's list key to Rust once.

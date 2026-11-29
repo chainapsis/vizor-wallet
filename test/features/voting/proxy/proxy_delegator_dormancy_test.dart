@@ -23,8 +23,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         proxyDelegationFeatureEnabledProvider.overrideWithValue(false),
-        proxyDelegationRepositoryProvider.overrideWith(
-          (_, _) => _untouchable('the repository'),
+        proxyDelegatorClientProvider.overrideWith(
+          (_, _) => _untouchable('the delegator client'),
         ),
         proxyRegistryClientProvider.overrideWith(
           (_) => _untouchable('the registry client'),

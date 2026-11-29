@@ -58,11 +58,11 @@ void main() {
       final scenario = proxyTestScenario()..availabilityCannotVerify = true;
       final harness = await pumpProxyRoute(tester, _poll, scenario: scenario);
       expect(find.byKey(const ValueKey('proxy_line_cannotVerify')), findsOne);
-      final calls = harness.repository.availabilityCalls;
+      final calls = harness.mock.availabilityCalls;
       scenario.availabilityCannotVerify = false;
       await tester.tap(find.text(testL10n.commonTryAgain));
       await settleProxy(tester);
-      expect(harness.repository.availabilityCalls, greaterThan(calls));
+      expect(harness.mock.availabilityCalls, greaterThan(calls));
       expect(find.byKey(const ValueKey('proxy_let_delegate_vote')), findsOne);
     });
 
