@@ -196,7 +196,9 @@ Future<ProxyTestHarness> pumpProxyRoute(
       votingSubmissionSessionProvider(kProxyTestKey).overrideWith(
         () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
       ),
-      votingDraftPersistenceProvider.overrideWithValue(_MemoryDrafts(answers)),
+      votingDraftPersistenceProvider.overrideWithValue(
+        MemoryVotingDrafts(answers),
+      ),
       votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
     ],
   );
@@ -293,8 +295,9 @@ class ProxyTestSession extends VotingSubmissionSessionNotifier {
 }
 
 /// Ballot drafts kept in memory, starting from [initial].
-class _MemoryDrafts implements VotingDraftPersistence {
-  _MemoryDrafts(this.initial);
+class MemoryVotingDrafts implements VotingDraftPersistence {
+  /// Creates the store holding [initial].
+  MemoryVotingDrafts(this.initial);
 
   /// The stored draft.
   VotingDraftState initial;
@@ -327,6 +330,18 @@ class RecordingSubmissionJobs extends VotingSubmissionJobsNotifier {
       accountUuid: accountUuid ?? kProxyTestAccount,
     );
   }
+}
+
+/// A vote job that stays as [fixed].
+class FixedSubmissionJob extends VotingSubmissionJobNotifier {
+  /// Creates the job for [key].
+  FixedSubmissionJob(super.key, this.fixed);
+
+  /// The state it keeps.
+  final VotingSubmissionJobState fixed;
+
+  @override
+  VotingSubmissionJobState build() => fixed;
 }
 
 /// Lets providers resolve and page transitions finish without waiting for

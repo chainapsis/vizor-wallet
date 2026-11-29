@@ -48,6 +48,8 @@ import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provide
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_tree_sync_provider.dart';
 import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
+import '../../features/voting/proxy/support/proxy_test_harness.dart'
+    show RecordingSubmissionJobs;
 import '../../features/voting/fake_rust_api_shapes.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart' as rust_session;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart'
@@ -9849,30 +9851,28 @@ void main() {
           votingProxyRoundOpenProvider.overrideWithValue(
             (roundId) async => roundId == kRoundId,
           ),
-          votingSubmissionJobsProvider.overrideWith(_RecordingVotingJobs.new),
+          votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
         ],
       );
       addTearDown(container.dispose);
       return (container: container, listed: listed);
     }
 
-    List<VotingSessionKey> started(ProviderContainer container) =>
-        (container.read(votingSubmissionJobsProvider.notifier)
-                as _RecordingVotingJobs)
-            .started;
+    RecordingSubmissionJobs jobs(ProviderContainer container) =>
+        container.read(votingSubmissionJobsProvider.notifier)
+            as RecordingSubmissionJobs;
 
     test('starts the vote job of each open round whose delegation owes '
         'work, and reads nothing with the flag off', () async {
       final on = restoring();
       await on.container.read(votingShareTrackingRestorerProvider).restore();
-      expect(started(on.container), [
-        const VotingSessionKey(roundId: kRoundId, accountUuid: 'account-1'),
-      ]);
+      expect(jobs(on.container).started, [kRoundId]);
+      expect(jobs(on.container).accounts, ['account-1']);
 
       final off = restoring(enabled: false);
       await off.container.read(votingShareTrackingRestorerProvider).restore();
       expect(off.listed, isEmpty);
-      expect(started(off.container), isEmpty);
+      expect(jobs(off.container).started, isEmpty);
     });
 
     test('a failed discovery is tried again', () async {
@@ -9893,7 +9893,7 @@ void main() {
           .restore();
       await pumpEventQueue();
       expect(restore.listed, hasLength(2));
-      expect(started(restore.container), hasLength(1));
+      expect(jobs(restore.container).started, hasLength(1));
     });
   });
 
@@ -14728,18 +14728,6 @@ class _VotingWalletSyncDrainRaceReadinessChecker
       snapshotHeight: snapshotHeight,
       chainTipHeight: snapshotHeight,
     );
-  }
-}
-
-/// Submission jobs that record the rounds a restore started.
-class _RecordingVotingJobs extends VotingSubmissionJobsNotifier {
-  final started = <VotingSessionKey>[];
-
-  @override
-  Future<VotingSessionKey?> start(String roundId, {String? accountUuid}) async {
-    final key = VotingSessionKey(roundId: roundId, accountUuid: accountUuid!);
-    started.add(key);
-    return key;
   }
 }
 

@@ -67,7 +67,7 @@ void main() {
   useProxyRustFake();
   late Directory root;
   late VotingFileCache cache;
-  late FakeProxyRegistryRust bridge;
+  late ProxyRustFake bridge;
   late VotingShareTrackingRegistry drain;
   late _Mirrors mirrors;
   late FakeRegistryEvidence evidence;
@@ -78,7 +78,7 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('proxy-registry-client-');
     cache = VotingFileCache(directory: () async => root);
-    bridge = proxyRust.registry = FakeProxyRegistryRust()
+    bridge = proxyRust
       ..listings.addAll({
         17: FakeListing(17, 'alice', name: 'Alice'),
         18: FakeListing(18, 'bob'),

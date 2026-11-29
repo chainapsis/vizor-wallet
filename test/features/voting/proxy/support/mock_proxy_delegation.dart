@@ -225,72 +225,26 @@ List<Override> mockProxyClients(MockProxyDelegation mock) => [
   proxyRegistryClientProvider.overrideWithValue(mock),
 ];
 
-/// Stand-in for zcash_voting's planner (plan section 4.4, Rounding):
-/// Hamilton largest remainder over the delegates and the kept share; then
-/// at least one ballot per delegate, funded by the kept share or the largest
-/// delegate. Packing is
-/// not modelled: one bundle, one delegation commitment per delegate.
+/// Stand-in for zcash_voting's planner: each delegate's share of the
+/// ballots rounded down and the rest kept, refusing fewer ballots than
+/// delegates. Packing is not modelled: one bundle, one delegation
+/// commitment per delegate.
 ProxyAllocationPreview planMockProxyAllocation(
   ProxyAllocationRequest request, {
   required BigInt eligibleBallots,
 }) {
   final choices = request.choices;
-  if (choices.isEmpty || choices.length > kProxyMaxDelegates) {
-    throw ProxyDelegationError(
-      kind: ProxyDelegationErrorKind.other,
-      detail: 'needs 1 to $kProxyMaxDelegates delegates, got ${choices.length}',
-    );
-  }
-  final assigned = choices.fold(0, (sum, choice) => sum + choice.percentBps);
-  if (choices.any((choice) => choice.percentBps <= 0) ||
-      assigned > kProxyFullBps) {
-    throw const ProxyDelegationError(
-      kind: ProxyDelegationErrorKind.other,
-      detail: 'invalid split',
-    );
-  }
   if (eligibleBallots < BigInt.from(choices.length)) {
     throw const ProxyDelegationError(
       kind: ProxyDelegationErrorKind.notEnoughVotingPower,
     );
   }
-  final weights = [
-    for (final choice in choices) choice.percentBps,
-    kProxyFullBps - assigned,
-  ];
-  final full = BigInt.from(kProxyFullBps);
   final ballots = [
-    for (final weight in weights) eligibleBallots * BigInt.from(weight) ~/ full,
+    for (final choice in choices)
+      eligibleBallots *
+          BigInt.from(choice.percentBps) ~/
+          BigInt.from(kProxyFullBps),
   ];
-  final remainders = [
-    for (final weight in weights)
-      (eligibleBallots * BigInt.from(weight)).remainder(full),
-  ];
-  var leftover = eligibleBallots - ballots.fold(BigInt.zero, (a, b) => a + b);
-  final order = List.generate(weights.length, (i) => i)
-    ..sort((a, b) {
-      final byRemainder = remainders[b].compareTo(remainders[a]);
-      return byRemainder != 0 ? byRemainder : a.compareTo(b);
-    });
-  for (final i in order) {
-    if (leftover <= BigInt.zero) break;
-    ballots[i] += BigInt.one;
-    leftover -= BigInt.one;
-  }
-  final keepIndex = weights.length - 1;
-  for (var i = 0; i < choices.length; i++) {
-    if (ballots[i] > BigInt.zero) continue;
-    if (ballots[keepIndex] > BigInt.zero) {
-      ballots[keepIndex] -= BigInt.one;
-    } else {
-      var donor = 0;
-      for (var j = 1; j < choices.length; j++) {
-        if (ballots[j] > ballots[donor]) donor = j;
-      }
-      ballots[donor] -= BigInt.one;
-    }
-    ballots[i] = BigInt.one;
-  }
   return ProxyAllocationPreview(
     delegations: [
       for (final (i, choice) in choices.indexed)
@@ -299,7 +253,7 @@ ProxyAllocationPreview planMockProxyAllocation(
           ballots: ballots[i],
         ),
     ],
-    keptBallots: ballots[keepIndex],
+    keptBallots: eligibleBallots - ballots.fold(BigInt.zero, (a, b) => a + b),
     dcCount: choices.length,
     bundleCount: 1,
     singleShare: false,
@@ -329,78 +283,18 @@ typedef _DevelopmentDelegate = ({
 });
 
 const List<_DevelopmentDelegate> _developmentDelegates = [
-  (
-    handle: 'alice_votes',
-    name: 'Alice Moreau',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'bjorn_dev',
-    name: 'Bjorn Lindqvist',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'chidi_node',
-    name: 'Chidi Okafor',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'dana_research',
-    name: 'Dana Reyes',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'emeka',
-    name: 'Emeka Nwosu',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'freya_z',
-    name: 'Freya Holm',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'gustavo',
-    name: 'Gustavo Prado',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'hana_k',
-    name: 'Hana Kobayashi',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'ines_p',
-    name: 'Ines Pereira',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'jonas_vote',
-    name: 'Jonas Weber',
-    listed: true,
-    retired: false,
-  ),
-  (
-    handle: 'kofi_m',
-    name: null,
-    listed: false,
-    retired: false,
-  ),
-  (
-    handle: 'lena_old',
-    name: 'Lena Fischer',
-    listed: true,
-    retired: true,
-  ),
+  (handle: 'alice_votes', name: 'Alice Moreau', listed: true, retired: false),
+  (handle: 'bjorn_dev', name: 'Bjorn Lindqvist', listed: true, retired: false),
+  (handle: 'chidi_node', name: 'Chidi Okafor', listed: true, retired: false),
+  (handle: 'dana_research', name: 'Dana Reyes', listed: true, retired: false),
+  (handle: 'emeka', name: 'Emeka Nwosu', listed: true, retired: false),
+  (handle: 'freya_z', name: 'Freya Holm', listed: true, retired: false),
+  (handle: 'gustavo', name: 'Gustavo Prado', listed: true, retired: false),
+  (handle: 'hana_k', name: 'Hana Kobayashi', listed: true, retired: false),
+  (handle: 'ines_p', name: 'Ines Pereira', listed: true, retired: false),
+  (handle: 'jonas_vote', name: 'Jonas Weber', listed: true, retired: false),
+  (handle: 'kofi_m', name: null, listed: false, retired: false),
+  (handle: 'lena_old', name: 'Lena Fischer', listed: true, retired: true),
 ];
 
 /// Builds the test entry at [index] from [seed].

@@ -20,7 +20,6 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 
-import 'support/proxy_delegator_fakes.dart';
 import 'support/proxy_rust_fake.dart';
 
 const _key = VotingSessionKey(
@@ -159,13 +158,13 @@ class _Config extends VotingConfigNotifier {
 
 void main() {
   useProxyRustFake();
-  late FakeProxyDelegatorRust bridge;
+  late ProxyRustFake bridge;
   late _Chain chain;
   late _Participation participation;
   late _Registry registry;
   late ProxyDelegatorClient client;
   setUp(() {
-    bridge = proxyRust.delegator = FakeProxyDelegatorRust();
+    bridge = proxyRust;
     chain = _Chain();
     participation = _Participation();
     registry = _Registry();

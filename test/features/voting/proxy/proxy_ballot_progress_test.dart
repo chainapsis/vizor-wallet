@@ -83,16 +83,6 @@ List<String> _shownRows(WidgetTester tester) => [
         : 'todo'}',
 ];
 
-/// A job that stays as built.
-class _StaticJob extends VotingSubmissionJobNotifier {
-  _StaticJob(this._state) : super(_key);
-
-  final VotingSubmissionJobState _state;
-
-  @override
-  VotingSubmissionJobState build() => _state;
-}
-
 void main() {
   group('the rows of a ballot that carries a delegation', () {
     test('a delegation alone runs proving, delegating and finalizing, with '
@@ -281,7 +271,7 @@ void main() {
             ),
             votingSubmissionJobProvider(
               _key,
-            ).overrideWith(() => _StaticJob(job)),
+            ).overrideWith(() => FixedSubmissionJob(_key, job)),
           ],
           votingSubmissionJobSessionProvider(
             _key,
