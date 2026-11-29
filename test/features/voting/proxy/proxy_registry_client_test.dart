@@ -248,27 +248,31 @@ void main() {
       address: 'sv1fake19',
     );
 
-    test('proves every chosen entry in one evidence answer and returns the '
-        'proven delegates', () async {
-      final confirmed = await client().check(_roundId, [
-        alice,
-        carol,
-      ]);
+    test('proves every chosen entry once in one evidence answer and returns '
+        'the proven delegates', () async {
+      final confirmed = await client().check(_roundId, [alice, carol, alice]);
 
-      expect(evidence.read.single, ['key17', 'key19']);
+      expect(evidence.read.single, ['1a0100000011', '1a0100000013']);
       expect(
         [for (final delegate in confirmed) delegate.check],
-        [DelegateCheck.ok, DelegateCheck.ok],
+        [DelegateCheck.ok, DelegateCheck.ok, DelegateCheck.ok],
       );
       expect(confirmed.first.listing?.reviewed, isTrue);
       final check = bridge.checked.single;
-      expect(jsonDecode(check.evidence)['queries'], ['key17', 'key19']);
+      expect(jsonDecode(check.evidence)['queries'], [
+        '1a0100000011',
+        '1a0100000013',
+      ]);
       expect(
         [
           for (final choice in check.request.choices)
             (choice.delegateIndex, choice.handle, choice.address),
         ],
-        [(17, 'alice', 'sv1fake17'), (19, 'carol', 'sv1fake19')],
+        [
+          (17, 'alice', 'sv1fake17'),
+          (19, 'carol', 'sv1fake19'),
+          (17, 'alice', 'sv1fake17'),
+        ],
       );
     });
 
@@ -291,10 +295,7 @@ void main() {
   test('nothing is fetched or written while deletion holds the voting '
       'data', () async {
     final draining = drain.quiesceAndDrain(accountUuid: 'account-1');
-    await expectLater(
-      client().browse(),
-      throwsA(isA<ProxyDelegationError>()),
-    );
+    await expectLater(client().browse(), throwsA(isA<ProxyDelegationError>()));
     await draining;
     expect(mirrors.requests, isEmpty);
     expect(chainPaths, isEmpty);

@@ -135,7 +135,7 @@ class ProxyRegistryClient {
     try {
       evidence = await _participation.registryEvidence(
         network,
-        await rust.proxyRegistryEntryKeys(request: request),
+        _entryKeys(choices),
         clock: _clock,
       );
     } catch (_) {
@@ -151,6 +151,15 @@ class ProxyRegistryClient {
       nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,
     );
   });
+
+  /// The `vote` store keys, lowercase hex, that prove the chosen entries,
+  /// each distinct entry once in request order (contracts-v1 section 11.6):
+  /// `0x1A 0x01` and the index as a big-endian u32. Rust derives them again
+  /// to verify the evidence.
+  static List<String> _entryKeys(List<ProxyDelegateChoice> choices) => [
+    for (final index in {for (final choice in choices) choice.delegateIndex})
+      '1a01${index.toRadixString(16).padLeft(8, '0')}',
+  ];
 
   /// The registry cache, downloaded again when older than [registryMaxAge].
   /// A failed download keeps the stored cache; without one it throws.

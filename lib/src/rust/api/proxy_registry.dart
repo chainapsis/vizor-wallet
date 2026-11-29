@@ -84,23 +84,14 @@ Future<DelegateLookup> lookupProxyDelegate({
   text: text,
 );
 
-/// The `vote` store keys, lowercase hex, that prove the entries
-/// `request` chooses, each distinct entry once in request order
-/// (zcash_voting `confirm_proof_requests`). Dart fetches their evidence for
-/// [`check_proxy_delegates`].
-Future<List<String>> proxyRegistryEntryKeys({
-  required ProxyAllocationRequest request,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyRegistryEntryKeys(
-  request: request,
-);
-
 /// The pre-proving check of `request` at confirm (zcash_voting
 /// `check_delegates`, contracts-v1 §11.11): `evidence` is verified under
 /// `network`'s bundled trust anchor at `now_seconds`, then each choice gets
 /// its verdict and listing, in request order. The evidence is a signed
-/// header, its validators and one proven `abci_query` answer per key of
-/// [`proxy_registry_entry_keys`], in order. `wallet_list` is the stored
-/// list, which only labels the listings.
+/// header, its validators and one proven `abci_query` answer per `vote`
+/// store key of each distinct chosen entry, in request order (zcash_voting
+/// `confirm_proof_requests`), which Rust derives again to verify them.
+/// `wallet_list` is the stored list, which only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 Future<List<ConfirmedDelegate>> checkProxyDelegates({

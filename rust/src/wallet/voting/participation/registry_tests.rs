@@ -277,19 +277,16 @@ fn entry_kind(d: u32) -> KeyKind {
 #[test]
 fn registry_keys_match_the_shared_vectors_and_refuse_bad_index_lists() {
     // `kv_keys` in zcash_vote_delegate's `proxy_delegation_v1.json`.
-    let keys = registry_entry_keys(&[1, 17, 1 << 30]).unwrap();
+    let keys = registry_keys(&[1, 17, 1 << 30]).unwrap();
     assert_eq!(
-        keys.iter().map(hex::encode).collect::<Vec<_>>(),
+        keys.iter()
+            .map(|key| hex::encode(&key.bytes))
+            .collect::<Vec<_>>(),
         ["1a0100000001", "1a0100000011", "1a0140000000"]
     );
-    assert_eq!(
-        registry_entry_keys(&[1, 2, 3, 4, 5, 6, 7, 8])
-            .unwrap()
-            .len(),
-        8
-    );
+    assert_eq!(registry_keys(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap().len(), 8);
     for indices in [&[][..], &[0], &[2, 2], &[1, 2, 3, 4, 5, 6, 7, 8, 9]] {
-        assert!(registry_entry_keys(indices).is_err(), "{indices:?}");
+        assert!(registry_keys(indices).is_err(), "{indices:?}");
     }
 }
 

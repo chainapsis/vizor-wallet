@@ -150,13 +150,6 @@ class FakeProxyRegistryRust {
     );
   }
 
-  /// One state key per choice, named by its index.
-  Future<List<String>> entryKeys(
-    rust_wire.ProxyAllocationRequest request,
-  ) async => [
-    for (final choice in request.choices) 'key${choice.delegateIndex}',
-  ];
-
   /// An ok verdict per choice, with the listing at its index.
   Future<List<rust_wire.ConfirmedDelegate>> checkDelegates({
     required String network,
