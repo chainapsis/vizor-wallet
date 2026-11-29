@@ -436,7 +436,7 @@ start_gateway() {
 # vote-manager approvals and publishes its config, then records it in the
 # stack environment.
 create_round() {
-  local shim="$STATE_DIR/shims"
+  local shim="$STATE_DIR/shims" env
   mkdir -p "$shim"
   cat >"$shim/grpcurl" <<EOF
 #!/usr/bin/env bash
@@ -444,8 +444,10 @@ exec "$(command -v grpcurl)" -plaintext -import-path "$ROOT_DIR/protos" -proto s
 EOF
   chmod +x "$shim/grpcurl"
   log "creating a proxy round over snapshot $SNAPSHOT_HEIGHT (window ${VOTE_WINDOW_SECS}s)"
+  # Without it the round creator would fall back to ~/.svoted and port 26657.
+  env="$(localnet env)" || die "could not read the localnet's environment"
   (
-    eval "$(localnet env)"
+    eval "$env"
     PATH="$shim:$PATH" \
       ZASHI_LIGHTWALLETD="127.0.0.1:$IRONWOOD_LIGHTWALLETD_PORT" \
       ZASHI_PIR_URL="http://127.0.0.1:$PIR_PORT" \
@@ -493,7 +495,8 @@ publish_round() {
 
 # --- Commands ---------------------------------------------------------------
 
-# cmd_up brings the whole stack up and leaves it running.
+# cmd_up brings the whole stack up and leaves it running. Once its checks
+# pass, this invocation owns the stack and arms the exit trap $1, if given.
 cmd_up() {
   require_cmd cargo
   require_cmd curl
@@ -509,6 +512,8 @@ cmd_up() {
   [[ ! -f "$STACK_ENV" ]] || die "a stack is recorded in $STACK_ENV; run '$0 down' first"
   mkdir -p "$LOG_DIR"
   check_ports_free
+  # shellcheck disable=SC2064 # the handler's name expands now
+  [[ -z "${1:-}" ]] || trap "$1" EXIT
   local started=$SECONDS height
   build_pir
   build_voting_config
@@ -631,15 +636,13 @@ fi
 case "${1:-}" in
   "" | --keep)
     # Without --keep, everything comes down however the run ends.
-    [[ "${1:-}" == --keep ]] || trap cmd_down EXIT
-    cmd_up
+    if [[ "${1:-}" == --keep ]]; then cmd_up; else cmd_up cmd_down; fi
     # A fresh process reads the stack environment cmd_up wrote.
     "$ROOT_DIR/scripts/e2e/flutter-macos-regtest-proxy-delegation.sh" test
     ;;
   up)
     # A failed bring-up stops what it started.
-    trap down_on_failure EXIT
-    cmd_up
+    cmd_up down_on_failure
     ;;
   round)
     [[ -f "$STACK_ENV" ]] || die "no stack is up; run '$0 up' first"
