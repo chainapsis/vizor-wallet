@@ -11,9 +11,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # (`proxy::PROXY_DELEGATION_ENABLED`), so a debug build run with
 # `--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true` can delegate on a
 # gate-open dev chain. Never in a default, profile or release build:
-# `src/lib.rs` refuses to compile it without debug assertions, cargokit adds
-# it only to a debug build started with VIZOR_UNSTABLE_PROXY_DELEGATION=1,
-# and `unstable_proxy_delegation_guard` tests both.
+# `src/lib.rs` refuses to compile it without debug assertions, and cargokit
+# adds it only to a debug build started with VIZOR_UNSTABLE_PROXY_DELEGATION=1.
 unstable-proxy-delegation = ["zcash_voting/unstable-proxy-delegation"]
 
 [dependencies]

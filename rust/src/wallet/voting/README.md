@@ -42,9 +42,7 @@ build, so availability reports every round unsupported. The dev-only cargo
 feature `unstable-proxy-delegation` forwards zcash_voting's unstable switch for
 flag-on debug builds and for `cargo test --lib --features
 unstable-proxy-delegation`, which runs the availability gates through real
-code; `src/lib.rs` refuses it outside debug builds and
-`unstable_proxy_delegation_guard` keeps it out of default features and release
-tooling.
+code; `src/lib.rs` refuses it outside debug builds.
 
 ## Account Invariants And Secret Boundaries
 

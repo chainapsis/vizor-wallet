@@ -197,9 +197,7 @@ cd rust && cargo test --lib --features unstable-proxy-delegation
 ```
 
 Never enable it for a shipped build: a profile or release build refuses to
-compile it, cargokit adds it only to debug builds, and
-`unstable_proxy_delegation_guard` fails when `rust/Cargo.toml`, a script or a
-workflow turns it on.
+compile it, and cargokit adds it only to debug builds.
 
 ## Deep-link Host (VIZOR_DEEPLINK_BASE_URL)
 
