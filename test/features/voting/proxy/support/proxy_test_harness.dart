@@ -315,28 +315,12 @@ class RecordingSubmissionJobs extends VotingSubmissionJobsNotifier {
   /// Vote jobs started, by round.
   final started = <String>[];
 
-  /// Proxy jobs started, by round.
-  final proxyStarted = <String>[];
-
-  /// The account of every job started, vote or proxy, in order.
+  /// The account of every job started, in order.
   final accounts = <String?>[];
 
   @override
   Future<VotingSessionKey?> start(String roundId, {String? accountUuid}) async {
     started.add(roundId);
-    accounts.add(accountUuid);
-    return VotingSessionKey(
-      roundId: roundId,
-      accountUuid: accountUuid ?? kProxyTestAccount,
-    );
-  }
-
-  @override
-  Future<VotingSessionKey?> startProxy(
-    String roundId, {
-    String? accountUuid,
-  }) async {
-    proxyStarted.add(roundId);
     accounts.add(accountUuid);
     return VotingSessionKey(
       roundId: roundId,

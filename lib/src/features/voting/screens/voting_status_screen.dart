@@ -256,7 +256,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         voteEnd == null) {
       return null;
     }
-    final castsVotes = job?.kind != VotingSubmissionJobKind.proxy;
+    final castsVotes = allocation.keptBallots > BigInt.zero;
     return proxyBallotProgress(
       delegation: mergedProxyProgress(
         status: allocation,
@@ -896,18 +896,10 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         !_canNavigateToConfirmation(key)) {
       return;
     }
-    final job = ref.read(votingSubmissionJobProvider(key));
-    // A proxy job whose round still has ZEC to vote goes back to the
-    // questions; one that took everything is confirmed like a vote.
-    final plan = ref.read(votingSubmissionJobSessionProvider(key)).value;
-    final route =
-        job.kind == VotingSubmissionJobKind.proxy &&
-            !roundPlanNothingLeftToVote(plan?.roundPlan)
-        ? votingPollRoute(key.roundId)
-        : votingSubmissionConfirmedRoute(
-            key.roundId,
-            accountUuid: key.accountUuid,
-          );
+    final route = votingSubmissionConfirmedRoute(
+      key.roundId,
+      accountUuid: key.accountUuid,
+    );
     if (widget.requireCurrentRouteForConfirmation) {
       context.pushReplacement(route);
     } else {

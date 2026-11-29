@@ -2853,7 +2853,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       return;
     }
     // A handed-off DC share is derived again from the round hotkey to be
-    // resent, as the proxy job derives it to deliver it. Without one,
+    // resent, as the job's proxy drive derives it to deliver it. Without one,
     // tracking still confirms DC shares but never resends them, so a hotkey
     // that cannot be read, a corrupt one say, must not stop the round's
     // tracking. A session change still ends this start, as an account switch
@@ -3299,9 +3299,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   }
 
   /// Re-reads, after `vote_end`, whether each handed-off DC's share 0 that
-  /// the plan still lists as unconfirmed is confirmed: the proxy job's final
-  /// check, as [refreshImmediateShareConfirmation] is the vote job's, since
-  /// share tracking stops at `vote_end`. The plan does not say which DCs were
+  /// the plan still lists as unconfirmed is confirmed: the job's final check
+  /// for its delegation, as [refreshImmediateShareConfirmation] is for its
+  /// vote, since share tracking stops at `vote_end`. The plan does not say which DCs were
   /// planned at once, so every listed share 0 is checked. It never resubmits
   /// a share or selects a new helper.
   Future<void> refreshDcShareZeroConfirmations() async {

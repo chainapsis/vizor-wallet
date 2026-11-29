@@ -437,8 +437,8 @@ class _FinalityCheckbox extends StatelessWidget {
 /// skipped): they are recorded first, because zcash_voting refuses a
 /// commit that keeps ballots without them, and the vote job then sends the
 /// delegation and the casts right after it. One that delegates everything
-/// has no [answers] and starts the proxy job; answers the delegates
-/// override are dropped.
+/// has no [answers], and its vote job only sends the delegation; answers
+/// the delegates override are dropped.
 ///
 /// Availability is checked again right before the commit, so a pause fails
 /// here with nothing recorded, and a refused commit clears the answers it
@@ -505,19 +505,18 @@ Future<String?> submitProxyBallot(
     container.read(proxyAllocationDraftProvider(key).notifier).clear();
     container.invalidate(proxyAllocationStatusProvider(key));
     container.invalidate(proxyAvailabilityProvider(key));
-    final jobs = container.read(votingSubmissionJobsProvider.notifier);
-    if (answers.isNotEmpty) {
-      await jobs.start(roundId, accountUuid: key.accountUuid);
-      return null;
+    if (answers.isEmpty) {
+      try {
+        await container.read(votingDraftProvider(key).notifier).clearAll();
+      } catch (error) {
+        debugPrint(
+          '[zcash] Voting: delegated ballot draft cleanup failed: $error',
+        );
+      }
     }
-    try {
-      await container.read(votingDraftProvider(key).notifier).clearAll();
-    } catch (error) {
-      debugPrint(
-        '[zcash] Voting: delegated ballot draft cleanup failed: $error',
-      );
-    }
-    await jobs.startProxy(roundId, accountUuid: key.accountUuid);
+    await container
+        .read(votingSubmissionJobsProvider.notifier)
+        .start(roundId, accountUuid: key.accountUuid);
     return null;
   } finally {
     for (final subscription in held) {

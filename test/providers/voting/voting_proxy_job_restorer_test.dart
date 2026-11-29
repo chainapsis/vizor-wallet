@@ -35,10 +35,11 @@ const _pending = rust_delegator.ApiPendingProxyRound(
   roundId: _roundId,
 );
 
-/// A plan owing one DC share on bundle 0, its registration confirmed.
+/// A plan owing one DC share on bundle 0, which the delegates took whole,
+/// its registration confirmed.
 final _plan = apiRoundPlan(
   roundId: _roundId,
-  pendingRecovery: false,
+  pendingRecovery: true,
   nextSteps: const [
     rust_wire.NextStepView(
       kind: rust_wire.NextStepKind.submitShares,
@@ -50,7 +51,7 @@ final _plan = apiRoundPlan(
     ),
   ],
   openProposals: Uint32List(0),
-  allDecided: true,
+  allDecided: false,
   hasUnconfirmedShares: false,
   recoveredVoteWork: const [],
   delegationStatuses: const [
@@ -60,6 +61,8 @@ final _plan = apiRoundPlan(
       terminal: false,
     ),
   ],
+  fullyDelegatedBundles: const [0],
+  nothingLeftToVote: true,
 );
 
 /// Delegate 3's delegation, included and still owing its shares.
@@ -90,6 +93,7 @@ class _Session extends VotingSubmissionSessionNotifier {
     roundId: _roundId,
     accountUuid: _key.accountUuid,
     roundPlan: plan,
+    eligibleWeightZatoshi: BigInt.from(100000000),
     round: VotingRoundDetails(
       roundId: _roundId,
       title: 'Proxy round',
@@ -111,6 +115,12 @@ class _Session extends VotingSubmissionSessionNotifier {
     drives.add((mnemonic: mnemonic, hardwareSigner: hardwareSigner));
     return const VotingProxyDriveOutcome();
   }
+
+  @override
+  Future<void> ensureWalletReadyForVoting() async {}
+
+  @override
+  Future<bool> refreshImmediateShareConfirmation() async => false;
 }
 
 /// A ballot job already running for the round.
@@ -245,10 +255,11 @@ void main() {
     final container = _container(restore);
 
     await container.read(votingProxyJobRestorerProvider).restore();
-    await _settle();
+    for (var i = 0; i < 300 && restore.drives.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
 
     final job = container.read(votingSubmissionJobProvider(_key));
-    expect(job.kind, VotingSubmissionJobKind.proxy);
     expect(job.status, VotingSubmissionJobStatus.running);
     expect(job.proxyProgress, _included);
     expect(restore.drives, isNotEmpty);
@@ -306,7 +317,6 @@ void main() {
     await container.read(votingProxyJobRestorerProvider).restore();
     await _settle();
     final job = container.read(votingSubmissionJobProvider(_key));
-    expect(job.kind, VotingSubmissionJobKind.ballot);
     expect(job.status, VotingSubmissionJobStatus.running);
     expect(restore.drives, isEmpty);
   });
@@ -323,8 +333,8 @@ void main() {
     await _settle();
     expect(restore.listed, 1);
     expect(
-      container.read(votingSubmissionJobProvider(_key)).kind,
-      VotingSubmissionJobKind.proxy,
+      container.read(votingSubmissionJobProvider(_key)).status,
+      VotingSubmissionJobStatus.running,
     );
   });
 
@@ -350,8 +360,8 @@ void main() {
     await _settle();
     expect(restore.listed, 2);
     expect(
-      container.read(votingSubmissionJobProvider(_key)).kind,
-      VotingSubmissionJobKind.proxy,
+      container.read(votingSubmissionJobProvider(_key)).status,
+      VotingSubmissionJobStatus.running,
     );
   });
 
@@ -366,8 +376,8 @@ void main() {
     registry.resume(accountUuid: 'account-1');
     await _settle();
     expect(
-      restore.drives,
-      isNotEmpty,
+      container.read(votingSubmissionJobProvider(_key)).status,
+      VotingSubmissionJobStatus.running,
       reason: 'the refused restore runs once deletion lets go',
     );
   });
@@ -383,8 +393,8 @@ void main() {
     await _settle();
     expect(restore.listed, 2);
     expect(
-      container.read(votingSubmissionJobProvider(_key)).kind,
-      VotingSubmissionJobKind.proxy,
+      container.read(votingSubmissionJobProvider(_key)).status,
+      VotingSubmissionJobStatus.running,
     );
   });
 
@@ -395,45 +405,5 @@ void main() {
     await _settle();
     expect(restore.listed, 0);
     expect(restore.drives, isEmpty);
-  });
-
-  test('a round whose plan still owes the casts of answers recorded with '
-      'the delegation gets the vote job', () async {
-    final restore = _Restore()
-      ..plan = apiRoundPlan(
-        roundId: _roundId,
-        pendingRecovery: false,
-        nextSteps: const [
-          rust_wire.NextStepView(
-            kind: rust_wire.NextStepKind.advanceProxyBatch,
-            bundleIndex: 0,
-            proposalId: 0,
-            choice: 0,
-            shareIndex: 0,
-          ),
-        ],
-        openProposals: Uint32List(0),
-        allDecided: false,
-        hasUnconfirmedShares: false,
-        recoveredVoteWork: const [],
-        delegationStatuses: const [
-          rust_wire.DelegationStatusView(
-            bundleIndex: 0,
-            phase: rust_wire.WorkflowPhaseView.confirmed,
-            terminal: false,
-          ),
-        ],
-      );
-    final container = _container(restore);
-
-    await container.read(votingProxyJobRestorerProvider).restore();
-    await _settle();
-
-    expect(restore.openChecks, 1);
-    expect(
-      container.read(votingSubmissionJobProvider(_key)).kind,
-      VotingSubmissionJobKind.ballot,
-    );
-    expect(container.read(votingSubmissionJobsProvider).jobKeys, [_key]);
   });
 }

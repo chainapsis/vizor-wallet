@@ -690,7 +690,8 @@ class ProxyBallotProgress {
 /// [castsVotes] is false when the delegates took everything, or the
 /// wallet answered nothing, so no casting row shows. [ballotStep] is the
 /// vote job's ratcheted step, with [ballotComplete] once its casts are
-/// done; both are absent for a proxy job. [jobComplete] ends every row.
+/// done; both are absent without a casting row. [jobComplete] ends every
+/// row.
 ProxyBallotProgress proxyBallotProgress({
   required ApiProxyDelegationProgress delegation,
   required bool castsVotes,

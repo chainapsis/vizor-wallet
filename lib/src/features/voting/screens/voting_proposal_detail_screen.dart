@@ -333,10 +333,18 @@ class _VotingProposalDetailViewState
         // Submitted answers waiting for their delegation to land are a vote
         // in progress.
         if (delegationStatus != null &&
+            delegationStatus.keptBallots > BigInt.zero &&
             accountUuid != null &&
-            _castsAfterDelegation(
-              VotingSessionKey(roundId: roundId, accountUuid: accountUuid),
-            )) {
+            ref
+                .watch(
+                  votingSubmissionJobProvider(
+                    VotingSessionKey(
+                      roundId: roundId,
+                      accountUuid: accountUuid,
+                    ),
+                  ),
+                )
+                .isInFlight) {
           return _unfinishedVoteNotice(
             round: round,
             forumUri: forumUri,
@@ -480,12 +488,6 @@ class _VotingProposalDetailViewState
         child: Text(context.l10n.votingContinueVoting),
       ),
     );
-  }
-
-  /// Whether [key]'s vote job is sending a delegation before its casts.
-  bool _castsAfterDelegation(VotingSessionKey key) {
-    final job = ref.watch(votingSubmissionJobProvider(key));
-    return job.isInFlight && job.kind == VotingSubmissionJobKind.ballot;
   }
 
   /// The status's delegation summary for a committed [status], or null.

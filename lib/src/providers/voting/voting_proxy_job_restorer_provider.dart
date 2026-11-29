@@ -6,15 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/proxy_delegation_feature_config.dart';
 import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
-import '../../features/voting/voting_resume_plan.dart';
 import '../../rust/api/proxy_delegator.dart' as rust_delegator;
-import '../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
 import '../../services/voting/resolved_voting_config_extensions.dart';
 import '../account_provider.dart';
 import '../app_security_provider.dart';
 import 'voting_config_provider.dart';
 import 'voting_service_providers.dart';
-import 'voting_session_provider.dart';
 import 'voting_share_tracking_registry_provider.dart';
 import 'voting_state.dart';
 import 'voting_submission_job_provider.dart';
@@ -82,20 +79,17 @@ final votingProxyJobRestoreRetryDelayProvider = Provider(
 /// Resumes proxy delegation jobs after the app starts or comes back
 /// (approved review item 10.7).
 ///
-/// A proxy job runs in memory, so after a restart it would resume only
-/// when its progress screen opened or the user voted, yet a DC's shares must reach the
-/// helpers before the round closes. On start, on resume and on unlock this
-/// asks which rounds' committed allocations still owe work, counting kept
-/// answers not yet cast after a finished handoff
-/// (`listPendingProxyRounds`), and, for each round still open, starts the account's proxy job through
-/// [VotingSubmissionJobsNotifier.startProxy], which keeps the vote job's
-/// precedence: a job already running, of either kind, keeps the round. A
-/// round whose plan still owes the casts of answers recorded with the
-/// delegation ([roundPlanOwesBallotCasts]) gets the vote job instead, which
-/// sends the batches first and casts once they land. The job's round driver
-/// binds the round hotkey from secure storage, so nothing is restored while
-/// the wallet is locked. With no unfinished allocation it makes no network
-/// request.
+/// A vote job runs in memory, so after a restart it would resume only when
+/// its progress screen opened or the user voted, yet a DC's shares must
+/// reach the helpers before the round closes. On start, on resume and on
+/// unlock this asks which rounds' committed allocations still owe work,
+/// counting kept answers not yet cast after a finished handoff
+/// (`listPendingProxyRounds`), and, for each round still open, starts the
+/// account's vote job, which sends the batches first and casts any
+/// recorded answers once they land. A job already visible keeps the round.
+/// The job's round driver binds the round hotkey from secure storage, so
+/// nothing is restored while the wallet is locked. With no unfinished
+/// allocation it makes no network request.
 class VotingProxyJobRestorer {
   /// Creates the restorer.
   VotingProxyJobRestorer(this._ref);
@@ -162,36 +156,9 @@ class VotingProxyJobRestorer {
             continue;
           }
           if (_ref.read(appSecurityProvider).requiresUnlock) break;
-          final jobs = _ref.read(votingSubmissionJobsProvider.notifier);
-          // Held until the job retains the session, so it loads once.
-          final session = _ref.listen(
-            votingSubmissionSessionProvider(round),
-            (_, _) {},
-          );
-          try {
-            rust_wire.RoundPlanView? plan;
-            try {
-              plan = (await _ref.read(
-                votingSubmissionSessionProvider(round).future,
-              )).roundPlan;
-            } catch (error) {
-              // The proxy job reports a session that cannot load.
-              debugPrint(
-                '[zcash] Voting: restored round plan unavailable '
-                'round=${round.roundId} error=${error.runtimeType}',
-              );
-            }
-            if (roundPlanOwesBallotCasts(plan)) {
-              await jobs.start(round.roundId, accountUuid: round.accountUuid);
-            } else {
-              await jobs.startProxy(
-                round.roundId,
-                accountUuid: round.accountUuid,
-              );
-            }
-          } finally {
-            session.close();
-          }
+          await _ref
+              .read(votingSubmissionJobsProvider.notifier)
+              .start(round.roundId, accountUuid: round.accountUuid);
         } catch (error) {
           failed = true;
           debugPrint(

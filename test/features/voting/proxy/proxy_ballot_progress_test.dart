@@ -347,7 +347,6 @@ void main() {
         job: const VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          kind: VotingSubmissionJobKind.ballot,
         ),
       );
       expect(find.text('platform progress'), findsNothing);
@@ -367,7 +366,6 @@ void main() {
         job: VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          kind: VotingSubmissionJobKind.proxy,
           proxyProgress: proxyProgress(
             delegations: scenario.status!.delegations,
             refusedByChain: true,

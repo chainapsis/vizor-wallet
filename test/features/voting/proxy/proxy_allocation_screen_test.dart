@@ -302,7 +302,6 @@ void main() {
       expect(harness.jobs.started, [
         kProxyTestRoundId,
       ], reason: 'the vote job sends the delegation first, then the casts');
-      expect(harness.jobs.proxyStarted, isEmpty);
       expect(
         harness.container
             .read(proxyAllocationDraftProvider(kProxyTestKey))
@@ -363,8 +362,7 @@ void main() {
         find.byKey(const ValueKey('voting_confirm_submit_button')),
       );
       await settleProxy(tester);
-      expect(harness.jobs.proxyStarted, [kProxyTestRoundId]);
-      expect(harness.jobs.started, isEmpty);
+      expect(harness.jobs.started, [kProxyTestRoundId]);
       final key = VotingSessionKey(
         roundId: kProxyTestRoundId,
         accountUuid: kProxyTestAccount,
@@ -392,7 +390,6 @@ void main() {
       expect(harness.mock.commits, isEmpty);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.jobs.proxyStarted, isEmpty);
     });
 
     testWidgets('a commit zcash_voting refuses says why, stays and leaves no '
@@ -418,7 +415,7 @@ void main() {
       expect(find.byKey(const ValueKey('proxy_confirm_error')), findsOne);
       expect(find.text(testL10n.proxyAlreadyStartedVoting), findsOne);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
-      expect(harness.jobs.proxyStarted, isEmpty);
+      expect(harness.jobs.started, isEmpty);
       expect(harness.session.cleared, [
         [1, 2, 3],
       ], reason: 'the refused commit leaves no answers behind');
@@ -462,7 +459,6 @@ void main() {
       expect(_button(tester, 'voting_confirm_submit_button').onPressed, isNull);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.jobs.proxyStarted, isEmpty);
     });
 
     testWidgets('a refused delegate blocks the commit', (tester) async {
