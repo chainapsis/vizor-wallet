@@ -32,8 +32,7 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         ProxyDelegationProgress,
         ProxyDelegationStage,
         ProxyDelegationView,
-        ProxyPreviewDelegation,
-        WalletListUpdate;
+        ProxyPreviewDelegation;
 
 /// The vote chain's REST prefix under a vote server.
 const kProxyChainPath = '/shielded-vote/v1';

@@ -1539,7 +1539,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt expectedSnapshotHeight,
   });
 
-  Future<WalletListResolution> crateApiProxyRegistryResolveProxyWalletList({
+  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -11530,7 +11530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<WalletListResolution> crateApiProxyRegistryResolveProxyWalletList({
+  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -11550,7 +11550,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_wallet_list_resolution,
+          decodeSuccessData: sse_decode_bool,
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryResolveProxyWalletListConstMeta,
@@ -18965,26 +18965,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  WalletListResolution dco_decode_wallet_list_resolution(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
-    return WalletListResolution(
-      update: dco_decode_wallet_list_update(arr[0]),
-      documentVersion: dco_decode_opt_box_autoadd_u_64(arr[1]),
-      rejection: dco_decode_opt_String(arr[2]),
-      newestVersion: dco_decode_opt_box_autoadd_u_64(arr[3]),
-    );
-  }
-
-  @protected
-  WalletListUpdate dco_decode_wallet_list_update(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return WalletListUpdate.values[raw as int];
-  }
-
-  @protected
   WorkflowPhaseView dco_decode_workflow_phase_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return WorkflowPhaseView.values[raw as int];
@@ -25414,30 +25394,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  WalletListResolution sse_decode_wallet_list_resolution(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_update = sse_decode_wallet_list_update(deserializer);
-    var var_documentVersion = sse_decode_opt_box_autoadd_u_64(deserializer);
-    var var_rejection = sse_decode_opt_String(deserializer);
-    var var_newestVersion = sse_decode_opt_box_autoadd_u_64(deserializer);
-    return WalletListResolution(
-      update: var_update,
-      documentVersion: var_documentVersion,
-      rejection: var_rejection,
-      newestVersion: var_newestVersion,
-    );
-  }
-
-  @protected
-  WalletListUpdate sse_decode_wallet_list_update(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return WalletListUpdate.values[inner];
-  }
-
-  @protected
   WorkflowPhaseView sse_decode_workflow_phase_view(
     SseDeserializer deserializer,
   ) {
@@ -30757,27 +30713,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.unifiedAddress, serializer);
     sse_encode_String(self.accountUuid, serializer);
-  }
-
-  @protected
-  void sse_encode_wallet_list_resolution(
-    WalletListResolution self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_wallet_list_update(self.update, serializer);
-    sse_encode_opt_box_autoadd_u_64(self.documentVersion, serializer);
-    sse_encode_opt_String(self.rejection, serializer);
-    sse_encode_opt_box_autoadd_u_64(self.newestVersion, serializer);
-  }
-
-  @protected
-  void sse_encode_wallet_list_update(
-    WalletListUpdate self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

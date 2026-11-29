@@ -22,7 +22,7 @@ use zcash_voting::proxy::registry::{
 };
 use zcash_voting::wire::{
     ConfirmedDelegate, DelegateLookup, ProxyAllocationRequest, ProxyDelegateBrowse,
-    ProxyDelegateListing, ProxyDelegationError, ProxyDelegationErrorKind, WalletListResolution,
+    ProxyDelegateListing, ProxyDelegationError, ProxyDelegationErrorKind, WalletListUpdate,
 };
 
 use crate::wallet::voting::participation;
@@ -73,18 +73,33 @@ pub fn configure_regtest_wallet_list_key(key_id: String, public_key: String) -> 
     }
 }
 
-/// Verifies a fetched Vizor wallet list for `network` against the pinned
-/// signer and keeps the newest of it and `stored`, the bytes Dart stored for
-/// the last adopted list (zcash_voting `resolve_wallet_list`). A stored list
-/// that no longer verifies counts as none.
+/// Whether Dart should store a fetched Vizor wallet list for `network` in
+/// place of `stored`, the bytes it stored for the last adopted list: the
+/// document verifies against the pinned signer and is newer (zcash_voting
+/// `resolve_wallet_list`). A stored list that no longer verifies counts as
+/// none. A document that conflicts with the stored list or fails
+/// verification is logged.
 pub fn resolve_proxy_wallet_list(
     network: String,
     document: Vec<u8>,
     stored: Option<Vec<u8>>,
-) -> Result<WalletListResolution, ProxyDelegationError> {
+) -> Result<bool, ProxyDelegationError> {
     let pin = wallet_list_pin(&network)?;
     let stored = stored.and_then(|bytes| pin.verify(&bytes).ok());
-    registry::resolve_wallet_list(&pin, &document, stored.as_ref()).map_err(registry_error)
+    let resolution =
+        registry::resolve_wallet_list(&pin, &document, stored.as_ref()).map_err(registry_error)?;
+    match resolution.update {
+        WalletListUpdate::ConflictingPayload | WalletListUpdate::Rejected => log::warn!(
+            "wallet list kept ({:?}{})",
+            resolution.update,
+            resolution
+                .rejection
+                .map(|name| format!(": {name}"))
+                .unwrap_or_default()
+        ),
+        _ => {}
+    }
+    Ok(resolution.update == WalletListUpdate::Adopted)
 }
 
 /// Browse: Vizor's list rows in list order (zcash_voting

@@ -12392,13 +12392,6 @@ const _: fn() = || {
         let _: Vec<u8> = VotingRoundParams.nc_root;
         let _: Vec<u8> = VotingRoundParams.nullifier_imt_root;
     }
-    {
-        let WalletListResolution = None::<zcash_voting::wire::WalletListResolution>.unwrap();
-        let _: zcash_voting::wire::WalletListUpdate = WalletListResolution.update;
-        let _: Option<u64> = WalletListResolution.document_version;
-        let _: Option<String> = WalletListResolution.rejection;
-        let _: Option<u64> = WalletListResolution.newest_version;
-    }
 };
 
 // Section: related_funcs
@@ -18508,37 +18501,6 @@ impl SseDecode for crate::api::wallet::WalletImportResult {
         return crate::api::wallet::WalletImportResult {
             unified_address: var_unifiedAddress,
             account_uuid: var_accountUuid,
-        };
-    }
-}
-
-impl SseDecode for zcash_voting::wire::WalletListResolution {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_update = <zcash_voting::wire::WalletListUpdate>::sse_decode(deserializer);
-        let mut var_documentVersion = <Option<u64>>::sse_decode(deserializer);
-        let mut var_rejection = <Option<String>>::sse_decode(deserializer);
-        let mut var_newestVersion = <Option<u64>>::sse_decode(deserializer);
-        return zcash_voting::wire::WalletListResolution {
-            update: var_update,
-            document_version: var_documentVersion,
-            rejection: var_rejection,
-            newest_version: var_newestVersion,
-        };
-    }
-}
-
-impl SseDecode for zcash_voting::wire::WalletListUpdate {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => zcash_voting::wire::WalletListUpdate::Adopted,
-            1 => zcash_voting::wire::WalletListUpdate::Unchanged,
-            2 => zcash_voting::wire::WalletListUpdate::Older,
-            3 => zcash_voting::wire::WalletListUpdate::ConflictingPayload,
-            4 => zcash_voting::wire::WalletListUpdate::Rejected,
-            _ => unreachable!("Invalid variant for WalletListUpdate: {}", inner),
         };
     }
 }
@@ -24858,53 +24820,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::wallet::WalletImportResult>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::WalletListResolution> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.0.update.into_into_dart().into_dart(),
-            self.0.document_version.into_into_dart().into_dart(),
-            self.0.rejection.into_into_dart().into_dart(),
-            self.0.newest_version.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<zcash_voting::wire::WalletListResolution>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::WalletListResolution>>
-    for zcash_voting::wire::WalletListResolution
-{
-    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::WalletListResolution> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::WalletListUpdate> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self.0 {
-            zcash_voting::wire::WalletListUpdate::Adopted => 0.into_dart(),
-            zcash_voting::wire::WalletListUpdate::Unchanged => 1.into_dart(),
-            zcash_voting::wire::WalletListUpdate::Older => 2.into_dart(),
-            zcash_voting::wire::WalletListUpdate::ConflictingPayload => 3.into_dart(),
-            zcash_voting::wire::WalletListUpdate::Rejected => 4.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<zcash_voting::wire::WalletListUpdate>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::WalletListUpdate>>
-    for zcash_voting::wire::WalletListUpdate
-{
-    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::WalletListUpdate> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::WorkflowPhaseView> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -29614,35 +29529,6 @@ impl SseEncode for crate::api::wallet::WalletImportResult {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.unified_address, serializer);
         <String>::sse_encode(self.account_uuid, serializer);
-    }
-}
-
-impl SseEncode for zcash_voting::wire::WalletListResolution {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <zcash_voting::wire::WalletListUpdate>::sse_encode(self.update, serializer);
-        <Option<u64>>::sse_encode(self.document_version, serializer);
-        <Option<String>>::sse_encode(self.rejection, serializer);
-        <Option<u64>>::sse_encode(self.newest_version, serializer);
-    }
-}
-
-impl SseEncode for zcash_voting::wire::WalletListUpdate {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                zcash_voting::wire::WalletListUpdate::Adopted => 0,
-                zcash_voting::wire::WalletListUpdate::Unchanged => 1,
-                zcash_voting::wire::WalletListUpdate::Older => 2,
-                zcash_voting::wire::WalletListUpdate::ConflictingPayload => 3,
-                zcash_voting::wire::WalletListUpdate::Rejected => 4,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 

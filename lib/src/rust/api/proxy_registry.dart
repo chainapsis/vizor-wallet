@@ -35,11 +35,13 @@ Future<void> configureRegtestWalletListKey({
   publicKey: publicKey,
 );
 
-/// Verifies a fetched Vizor wallet list for `network` against the pinned
-/// signer and keeps the newest of it and `stored`, the bytes Dart stored for
-/// the last adopted list (zcash_voting `resolve_wallet_list`). A stored list
-/// that no longer verifies counts as none.
-Future<WalletListResolution> resolveProxyWalletList({
+/// Whether Dart should store a fetched Vizor wallet list for `network` in
+/// place of `stored`, the bytes it stored for the last adopted list: the
+/// document verifies against the pinned signer and is newer (zcash_voting
+/// `resolve_wallet_list`). A stored list that no longer verifies counts as
+/// none. A document that conflicts with the stored list or fails
+/// verification is logged.
+Future<bool> resolveProxyWalletList({
   required String network,
   required List<int> document,
   Uint8List? stored,

@@ -57,7 +57,7 @@ class ProxyRustFake implements RustLibApi {
   );
 
   @override
-  Future<WalletListResolution> crateApiProxyRegistryResolveProxyWalletList({
+  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,

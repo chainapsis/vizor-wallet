@@ -97,31 +97,16 @@ class FakeProxyRegistryRust {
     required String publicKey,
   }) async => regtestKeys.add('$keyId:$publicKey');
 
-  Future<rust_wire.WalletListResolution> resolveWalletList({
+  /// Whether [document] is signed and newer than [stored].
+  Future<bool> resolveWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
   }) async {
     final storedVersion = _listVersion(stored);
     final json = _json(document);
-    if (json == null || json['signed'] != true) {
-      return rust_wire.WalletListResolution(
-        update: rust_wire.WalletListUpdate.rejected,
-        rejection: 'NoPinnedSignature',
-        newestVersion: _big(storedVersion),
-      );
-    }
-    final version = json['version'] as int;
-    final adopted = storedVersion == null || version > storedVersion;
-    return rust_wire.WalletListResolution(
-      update: adopted
-          ? rust_wire.WalletListUpdate.adopted
-          : version == storedVersion
-          ? rust_wire.WalletListUpdate.unchanged
-          : rust_wire.WalletListUpdate.older,
-      documentVersion: BigInt.from(version),
-      newestVersion: BigInt.from(adopted ? version : storedVersion),
-    );
+    if (json == null || json['signed'] != true) return false;
+    return storedVersion == null || (json['version'] as int) > storedVersion;
   }
 
   Future<rust_wire.ProxyDelegateBrowse> browse(

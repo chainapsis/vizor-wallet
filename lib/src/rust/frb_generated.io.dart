@@ -1664,12 +1664,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WalletImportResult dco_decode_wallet_import_result(dynamic raw);
 
   @protected
-  WalletListResolution dco_decode_wallet_list_resolution(dynamic raw);
-
-  @protected
-  WalletListUpdate dco_decode_wallet_list_update(dynamic raw);
-
-  @protected
   WorkflowPhaseView dco_decode_workflow_phase_view(dynamic raw);
 
   @protected
@@ -3769,14 +3763,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WalletImportResult sse_decode_wallet_import_result(
     SseDeserializer deserializer,
   );
-
-  @protected
-  WalletListResolution sse_decode_wallet_list_resolution(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  WalletListUpdate sse_decode_wallet_list_update(SseDeserializer deserializer);
 
   @protected
   WorkflowPhaseView sse_decode_workflow_phase_view(
@@ -6327,18 +6313,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_wallet_import_result(
     WalletImportResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_wallet_list_resolution(
-    WalletListResolution self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_wallet_list_update(
-    WalletListUpdate self,
     SseSerializer serializer,
   );
 

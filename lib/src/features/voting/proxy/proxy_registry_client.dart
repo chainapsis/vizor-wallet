@@ -213,23 +213,14 @@ class ProxyRegistryClient {
           timeout: const Duration(seconds: 10),
           maxBodyBytes: maxWalletListBytes,
         );
-        final resolution = await rust.resolveProxyWalletList(
+        if (await rust.resolveProxyWalletList(
           network: network,
           document: body,
           stored: stored,
-        );
-        if (resolution.update == WalletListUpdate.adopted) {
+        )) {
           await _cache.write(_path('wallet-list.json'), base64Encode(body));
           newest = body;
           break;
-        }
-        if (resolution.update == WalletListUpdate.conflictingPayload ||
-            resolution.update == WalletListUpdate.rejected) {
-          debugPrint(
-            '[zcash] Proxy registry: wallet list kept '
-            '(${resolution.update.name}'
-            '${resolution.rejection == null ? '' : ': ${resolution.rejection}'})',
-          );
         }
       } catch (error) {
         _log('wallet list mirror ${uri.host} passed over', error);

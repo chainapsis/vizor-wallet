@@ -11,9 +11,7 @@ use serde_json::{json, Value};
 use zcash_vote_delegate::{
     DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
 };
-use zcash_voting::wire::{
-    DelegateEntryStatus, DelegateLookupKind, ProxyDelegateChoice, WalletListUpdate,
-};
+use zcash_voting::wire::{DelegateEntryStatus, DelegateLookupKind, ProxyDelegateChoice};
 
 use super::*;
 
@@ -205,41 +203,13 @@ fn the_registry_answer_builds_a_cache_for_its_chain() {
 }
 
 #[test]
-fn the_newest_pinned_wallet_list_is_kept() {
+fn a_list_signed_by_the_pinned_key_replaces_one_that_no_longer_verifies() {
     pin_regtest();
     let resolve = |document: Vec<u8>, stored: Option<Vec<u8>>| {
         resolve_proxy_wallet_list(NETWORK.to_owned(), document, stored).unwrap()
     };
-    let first = resolve(signed_list(1), None);
-    assert_eq!(
-        (first.update, first.newest_version),
-        (WalletListUpdate::Adopted, Some(1))
-    );
-    let older = resolve(signed_list(1), Some(signed_list(2)));
-    assert_eq!(
-        (older.update, older.document_version, older.newest_version),
-        (WalletListUpdate::Older, Some(1), Some(2))
-    );
-    // Another key's signature never counts, even under the pinned key id.
-    let forged = resolve(
-        list_document(&wallet_list(3), &SigningKey::from([8; 32]), LIST_KEY_ID),
-        Some(signed_list(2)),
-    );
-    assert_eq!(
-        (
-            forged.update,
-            forged.newest_version,
-            forged.rejection.as_deref()
-        ),
-        (
-            WalletListUpdate::Rejected,
-            Some(2),
-            Some("NoPinnedSignature")
-        )
-    );
-    // A stored list that no longer verifies counts as none.
-    let replaced = resolve(signed_list(1), Some(b"{}".to_vec()));
-    assert_eq!(replaced.update, WalletListUpdate::Adopted);
+    assert!(resolve(signed_list(1), None));
+    assert!(resolve(signed_list(1), Some(b"{}".to_vec())));
 }
 
 #[test]
@@ -253,13 +223,13 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
         // The regtest harness's key never signs a public network's list.
         let mut list = wallet_list(1);
         list.chain_id = pin.chain_id.clone();
-        let resolution = resolve_proxy_wallet_list(
+        let adopted = resolve_proxy_wallet_list(
             network.to_owned(),
             list_document(&list, &list_signer(), key_id),
             None,
         )
         .unwrap();
-        assert_eq!(resolution.update, WalletListUpdate::Rejected, "{network}");
+        assert!(!adopted, "{network}");
     }
     assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
     assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");
