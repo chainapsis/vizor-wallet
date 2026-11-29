@@ -83,6 +83,7 @@ import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
 import '../../services/voting/fake_voting_http.dart';
 import 'fake_round_recovery_state.dart';
+import 'proxy/support/proxy_test_harness.dart' show FixedSubmissionJob;
 import 'proxy/support/proxy_test_scenarios.dart';
 
 void main() {
@@ -2870,7 +2871,7 @@ void main() {
           ...mockProxyClients(MockProxyDelegation(scenario)),
           votingSubmissionJobProvider(
             _draftKey,
-          ).overrideWith(() => _FixedJob(_draftKey, job)),
+          ).overrideWith(() => FixedSubmissionJob(_draftKey, job)),
         ],
       );
       addTearDown(container.dispose);
@@ -6210,16 +6211,6 @@ class _MutableVotingRecoveryApi extends _FakeVotingRecoveryApi {
       proposalIds: proposalIds,
     );
   }
-}
-
-/// A vote job that stays as [fixed].
-class _FixedJob extends VotingSubmissionJobNotifier {
-  _FixedJob(super.key, this.fixed);
-
-  final VotingSubmissionJobState fixed;
-
-  @override
-  VotingSubmissionJobState build() => fixed;
 }
 
 class _StaticVotingSessionNotifier extends VotingSessionNotifier {

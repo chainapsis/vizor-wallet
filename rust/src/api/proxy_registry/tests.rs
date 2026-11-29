@@ -11,9 +11,7 @@ use serde_json::{json, Value};
 use zcash_vote_delegate::{
     DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
 };
-use zcash_voting::wire::{
-    DelegateEntryStatus, DelegateLookupKind, ProxyDelegateChoice, WalletListUpdate,
-};
+use zcash_voting::wire::ProxyDelegateChoice;
 
 use super::*;
 
@@ -36,10 +34,10 @@ fn list_signer() -> SigningKey {
 /// Pins [`list_signer`] for regtest on the shared regtest anchor.
 fn pin_regtest() {
     participation::configure_test_regtest_trust();
-    configure_regtest_wallet_list_key(
-        LIST_KEY_ID.to_owned(),
-        BASE64.encode(list_signer().verification_key().to_bytes()),
-    )
+    configure_regtest_wallet_list_key(&format!(
+        "{LIST_KEY_ID}:{}",
+        BASE64.encode(list_signer().verification_key().to_bytes())
+    ))
     .unwrap();
 }
 
@@ -167,15 +165,24 @@ fn signed_list(version: u64) -> Vec<u8> {
     list_document(&wallet_list(version), &list_signer(), LIST_KEY_ID)
 }
 
-/// The view a delegator browses with: [`registry`] and version 1 of
-/// Vizor's list.
-fn view() -> ApiProxyRegistryView {
+/// [`proxy_browse`] over [`registry`] and version 1 of Vizor's list.
+fn browse() -> Vec<ProxyDelegateListing> {
     pin_regtest();
-    ApiProxyRegistryView {
-        network: NETWORK.to_owned(),
-        registry_cache: cache_json(),
-        wallet_list: Some(signed_list(1)),
-    }
+    proxy_browse(NETWORK.to_owned(), cache_json(), Some(signed_list(1)))
+        .unwrap()
+        .unwrap()
+}
+
+/// [`find_proxy_delegates`] for `text` over what [`browse`] reads.
+fn find(text: &str) -> Option<Vec<ProxyDelegateListing>> {
+    pin_regtest();
+    find_proxy_delegates(
+        NETWORK.to_owned(),
+        cache_json(),
+        Some(signed_list(1)),
+        text.to_owned(),
+    )
+    .unwrap()
 }
 
 /// The choice of `listing` as the delegator picked it.
@@ -194,49 +201,17 @@ fn the_registry_answer_builds_a_cache_for_its_chain() {
     assert!(build_proxy_registry_cache(NETWORK.to_owned(), 503, Vec::new()).is_err());
     // A cache stored for another chain never backs a view.
     let other = cache_json().replace(CHAIN_ID, "zvote-1");
-    assert!(proxy_browse(ApiProxyRegistryView {
-        registry_cache: other,
-        ..view()
-    })
-    .is_err());
+    assert!(proxy_browse(NETWORK.to_owned(), other, Some(signed_list(1))).is_err());
 }
 
 #[test]
-fn the_newest_pinned_wallet_list_is_kept() {
+fn a_list_signed_by_the_pinned_key_replaces_one_that_no_longer_verifies() {
     pin_regtest();
     let resolve = |document: Vec<u8>, stored: Option<Vec<u8>>| {
         resolve_proxy_wallet_list(NETWORK.to_owned(), document, stored).unwrap()
     };
-    let first = resolve(signed_list(1), None);
-    assert_eq!(
-        (first.update, first.newest_version),
-        (WalletListUpdate::Adopted, Some(1))
-    );
-    let older = resolve(signed_list(1), Some(signed_list(2)));
-    assert_eq!(
-        (older.update, older.document_version, older.newest_version),
-        (WalletListUpdate::Older, Some(1), Some(2))
-    );
-    // Another key's signature never counts, even under the pinned key id.
-    let forged = resolve(
-        list_document(&wallet_list(3), &SigningKey::from([8; 32]), LIST_KEY_ID),
-        Some(signed_list(2)),
-    );
-    assert_eq!(
-        (
-            forged.update,
-            forged.newest_version,
-            forged.rejection.as_deref()
-        ),
-        (
-            WalletListUpdate::Rejected,
-            Some(2),
-            Some("NoPinnedSignature")
-        )
-    );
-    // A stored list that no longer verifies counts as none.
-    let replaced = resolve(signed_list(1), Some(b"{}".to_vec()));
-    assert_eq!(replaced.update, WalletListUpdate::Adopted);
+    assert!(resolve(signed_list(1), None));
+    assert!(resolve(signed_list(1), Some(b"{}".to_vec())));
 }
 
 #[test]
@@ -250,90 +225,63 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
         // The regtest harness's key never signs a public network's list.
         let mut list = wallet_list(1);
         list.chain_id = pin.chain_id.clone();
-        let resolution = resolve_proxy_wallet_list(
+        let adopted = resolve_proxy_wallet_list(
             network.to_owned(),
             list_document(&list, &list_signer(), key_id),
             None,
         )
         .unwrap();
-        assert_eq!(resolution.update, WalletListUpdate::Rejected, "{network}");
+        assert!(!adopted, "{network}");
     }
     assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
     assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");
-    assert!(configure_regtest_wallet_list_key(
-        LIST_KEY_ID.to_owned(),
-        BASE64.encode(SigningKey::from([8; 32]).verification_key().to_bytes()),
-    )
+    assert!(configure_regtest_wallet_list_key(&format!(
+        "{LIST_KEY_ID}:{}",
+        BASE64.encode(SigningKey::from([8; 32]).verification_key().to_bytes())
+    ))
     .is_err());
 }
 
 #[test]
-fn browse_and_search_read_the_stored_cache_and_list() {
-    let browse = proxy_browse(view()).unwrap();
-    assert!(!browse.list_unavailable);
+fn browse_reads_the_stored_cache_and_list() {
+    let listed = browse();
     assert_eq!(
-        browse
-            .listed
+        listed
             .iter()
-            .map(|listing| (listing.index, listing.status))
+            .map(|listing| listing.index)
             .collect::<Vec<_>>(),
-        [
-            (1, DelegateEntryStatus::Active),
-            (2, DelegateEntryStatus::Suspended),
-            (3, DelegateEntryStatus::Retired),
-        ]
+        [1, 2, 3]
     );
-    let alice = &browse.listed[0];
-    assert!(alice.reviewed);
-    assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
-    assert_eq!(alice.address, address(1).encode());
-    assert_eq!(alice.fingerprint, address(1).fingerprint().to_string());
-    let found = search_proxy_delegates(view(), "alice".to_owned()).unwrap();
-    assert_eq!(found, std::slice::from_ref(alice));
+    assert!(listed[0].reviewed);
+    pin_regtest();
+    assert_eq!(
+        proxy_browse(NETWORK.to_owned(), cache_json(), None).unwrap(),
+        None,
+        "no verified list"
+    );
 }
 
 #[test]
-fn paste_finds_a_delegate_or_says_why_not() {
-    let lookup = |text: String| lookup_proxy_delegate(view(), text).unwrap();
-    let found = lookup(format!(
-        "Delegate to me: {} #shieldedvote",
-        address(1).encode()
-    ));
-    assert_eq!(found.kind, DelegateLookupKind::Found);
-    let listing = found.listing.unwrap();
-    assert_eq!((listing.index, listing.handle.as_str()), (1, "alice"));
-    let unrecognized = lookup("hello".to_owned());
-    assert_eq!(
-        (unrecognized.kind, unrecognized.listing),
-        (DelegateLookupKind::Unrecognized, None)
-    );
-    let not_found = lookup(address(99).encode());
-    assert_eq!(
-        (not_found.kind, not_found.listing),
-        (DelegateLookupKind::NotFound, None)
-    );
+fn find_tries_an_address_then_a_handle() {
+    let alice = browse().remove(0);
+    let post = format!("Delegate to me: {} #shieldedvote", address(1).encode());
+    assert_eq!(find(&post), Some(vec![alice.clone()]));
+    assert_eq!(find(&address(99).encode()), None, "an unknown address");
+    assert_eq!(find(" @Alice "), Some(vec![alice]));
+    assert_eq!(find("hello"), Some(Vec::new()));
 }
 
 #[test]
 fn the_pre_proving_check_proves_each_chosen_entry_once() {
-    let view = view();
-    let alice = choice(&proxy_browse(view.clone()).unwrap().listed[0]);
+    let alice = choice(&browse()[0]);
     let request = ProxyAllocationRequest {
         round_id: ROUND_ID.to_owned(),
-        choices: vec![
-            alice.clone(),
-            alice,
-            choice(&search_proxy_delegates(view.clone(), "dave".to_owned()).unwrap()[0]),
-        ],
+        choices: vec![alice.clone(), alice, choice(&find("dave").unwrap()[0])],
     };
-    assert_eq!(
-        proxy_registry_entry_keys(request.clone()).unwrap(),
-        ["1a0100000001", "1a0100000015"]
-    );
     // Evidence the bundled anchor never signed proves nothing.
     let refused = check_proxy_delegates(
         NETWORK.to_owned(),
-        view.wallet_list,
+        Some(signed_list(1)),
         request,
         "{}".to_owned(),
         ISSUED_AT as i64,

@@ -1,7 +1,8 @@
 /// Where Vizor's signed delegate list lives and, on regtest, which key signs
 /// it (contracts-v1 section 12.3). The URLs come from the build, never
 /// from the unsigned config extension. Mainnet and testnet pins are compiled
-/// into Rust (`rust/src/api/proxy_registry.rs`).
+/// into Rust (`rust/src/api/proxy_registry.rs`); the regtest harness hands
+/// its key to Rust through `configureRegtestVotingParticipation`.
 library;
 
 const kVizorProxyWalletListUrlEnvKey = 'VIZOR_PROXY_WALLET_LIST_URL';
@@ -46,17 +47,4 @@ List<String> proxyWalletListUrls(
     'https://voting.valargroup.dev/$path',
     'https://raw.githubusercontent.com/valargroup/token-holder-voting-config/main/$path',
   ];
-}
-
-/// The regtest list key from [setting] (`<key_id>:<base64>`), or null when
-/// unset or malformed.
-({String keyId, String publicKey})? proxyRegtestWalletListKey([
-  String setting = kVizorProxyWalletListKey,
-]) {
-  final separator = setting.indexOf(':');
-  if (separator <= 0 || separator == setting.length - 1) return null;
-  return (
-    keyId: setting.substring(0, separator),
-    publicKey: setting.substring(separator + 1),
-  );
 }

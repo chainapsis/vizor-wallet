@@ -43,7 +43,6 @@ class ProxyRegistryClient {
     required Future<VotingChainAnswer> Function(String path) chainGet,
     required VoidCallback? Function() beginWork,
     List<String>? walletListUrls,
-    ({String keyId, String publicKey})? regtestWalletListKey,
     DateTime Function()? clock,
     this.registryMaxAge = const Duration(minutes: 10),
     this.documentMaxAge = const Duration(hours: 1),
@@ -53,9 +52,6 @@ class ProxyRegistryClient {
        _chainGet = chainGet,
        _beginWork = beginWork,
        _walletListUrls = walletListUrls ?? proxyWalletListUrls(network),
-       _regtestWalletListKey = network == 'regtest'
-           ? (regtestWalletListKey ?? proxyRegtestWalletListKey())
-           : null,
        _clock = clock ?? DateTime.now;
 
   /// The wallet network: `main`, `test` or `regtest`.
@@ -75,7 +71,6 @@ class ProxyRegistryClient {
   final Future<VotingChainAnswer> Function(String path) _chainGet;
   final VoidCallback? Function() _beginWork;
   final List<String> _walletListUrls;
-  final ({String keyId, String publicKey})? _regtestWalletListKey;
   final DateTime Function() _clock;
 
   /// Largest wallet list accepted: its 1 MiB cap (contracts-v1 section
@@ -89,25 +84,30 @@ class ProxyRegistryClient {
   DateTime? _registryAt;
   DateTime? _walletListAt;
 
-  /// Whether the regtest list key reached Rust.
-  bool _regtestKeyConfigured = false;
-
-  /// Browse: Vizor's list rows, in list order.
+  /// Browse: Vizor's list rows, in list order, or null while no verified
+  /// list is available.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.other] while no registry cache was ever
   /// downloaded.
-  Future<ProxyDelegateBrowse> browse() =>
-      _exclusive(() async => rust.proxyBrowse(view: await _view()));
-
-  /// Exact handle search over the registry cache's live entries.
-  Future<List<ProxyDelegateListing>> search(String query) => _exclusive(
-    () async => rust.searchProxyDelegates(view: await _view(), query: query),
+  Future<List<ProxyDelegateListing>?> browse() => _exclusive(
+    () async => rust.proxyBrowse(
+      network: network,
+      registryCache: await _registryCache(),
+      walletList: await _walletList(),
+    ),
   );
 
-  /// Paste or scan: the delegate of the first `sv1…` address in [text].
-  Future<DelegateLookup> lookup(String text) => _exclusive(
-    () async => rust.lookupProxyDelegate(view: await _view(), text: text),
+  /// The add dialog's find: the delegate of the first `sv1…` address in
+  /// [text], or null when the registry has none with it; otherwise the live
+  /// entries whose handle is exactly [text], with or without its `@`.
+  Future<List<ProxyDelegateListing>?> find(String text) => _exclusive(
+    () async => rust.findProxyDelegates(
+      network: network,
+      registryCache: await _registryCache(),
+      walletList: await _walletList(),
+      text: text,
+    ),
   );
 
   /// The pre-proving check at confirm: each chosen entry proven in one
@@ -128,7 +128,7 @@ class ProxyRegistryClient {
     try {
       evidence = await _participation.registryEvidence(
         network,
-        await rust.proxyRegistryEntryKeys(request: request),
+        _entryKeys(choices),
         clock: _clock,
       );
     } catch (_) {
@@ -145,13 +145,14 @@ class ProxyRegistryClient {
     );
   });
 
-  /// The view a delegator finds delegates with, refreshing the registry
-  /// cache and the wallet list when stale.
-  Future<rust.ApiProxyRegistryView> _view() async => rust.ApiProxyRegistryView(
-    network: network,
-    registryCache: await _registryCache(),
-    walletList: await _walletList(),
-  );
+  /// The `vote` store keys, lowercase hex, that prove the chosen entries,
+  /// each distinct entry once in request order (contracts-v1 section 11.6):
+  /// `0x1A 0x01` and the index as a big-endian u32. Rust derives them again
+  /// to verify the evidence.
+  static List<String> _entryKeys(List<ProxyDelegateChoice> choices) => [
+    for (final index in {for (final choice in choices) choice.delegateIndex})
+      '1a01${index.toRadixString(16).padLeft(8, '0')}',
+  ];
 
   /// The registry cache, downloaded again when older than [registryMaxAge].
   /// A failed download keeps the stored cache; without one it throws.
@@ -194,7 +195,6 @@ class ProxyRegistryClient {
   Future<Uint8List?> _walletList() async {
     final stored = await _readBytes(_path('wallet-list.json'));
     if (_fresh(_walletListAt, documentMaxAge)) return stored;
-    await _configureRegtestKey();
     var newest = stored;
     for (final url in _walletListUrls) {
       final uri = Uri.tryParse(url);
@@ -206,23 +206,14 @@ class ProxyRegistryClient {
           timeout: const Duration(seconds: 10),
           maxBodyBytes: maxWalletListBytes,
         );
-        final resolution = await rust.resolveProxyWalletList(
+        if (await rust.resolveProxyWalletList(
           network: network,
           document: body,
           stored: stored,
-        );
-        if (resolution.update == WalletListUpdate.adopted) {
+        )) {
           await _cache.write(_path('wallet-list.json'), base64Encode(body));
           newest = body;
           break;
-        }
-        if (resolution.update == WalletListUpdate.conflictingPayload ||
-            resolution.update == WalletListUpdate.rejected) {
-          debugPrint(
-            '[zcash] Proxy registry: wallet list kept '
-            '(${resolution.update.name}'
-            '${resolution.rejection == null ? '' : ': ${resolution.rejection}'})',
-          );
         }
       } catch (error) {
         _log('wallet list mirror ${uri.host} passed over', error);
@@ -256,21 +247,6 @@ class ProxyRegistryClient {
     }
   }
 
-  /// Hands the regtest harness's list key to Rust once.
-  Future<void> _configureRegtestKey() async {
-    final key = _regtestWalletListKey;
-    if (key == null || _regtestKeyConfigured) return;
-    try {
-      await rust.configureRegtestWalletListKey(
-        keyId: key.keyId,
-        publicKey: key.publicKey,
-      );
-      _regtestKeyConfigured = true;
-    } catch (error) {
-      _log('regtest wallet list key refused', error);
-    }
-  }
-
   /// Whether a refresh at [at] still serves for [maxAge].
   bool _fresh(DateTime? at, Duration maxAge) =>
       at != null && _clock().difference(at) < maxAge;
@@ -297,8 +273,10 @@ class ProxyRegistryClient {
     return result;
   }
 
-  /// Logs a passed-over registry step.
+  /// Logs a passed-over registry step: a bridge error's zcash_voting
+  /// description, which names no account data, or only the error's type.
   static void _log(String what, Object error) => debugPrint(
-    '[zcash] Proxy registry: $what: ${describeProxyRegistryError(error)}',
+    '[zcash] Proxy registry: $what: '
+    '${error is ProxyDelegationError ? describeProxyDelegationError(error) : error.runtimeType}',
   );
 }

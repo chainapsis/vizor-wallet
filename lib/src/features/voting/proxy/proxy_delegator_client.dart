@@ -14,8 +14,7 @@ import 'proxy_delegation_models.dart';
 import 'proxy_delegation_providers.dart';
 
 /// zcash_voting's delegator calls (contracts-v1 §15.1) for one round and
-/// account: round facts, availability, preview, commit, status and
-/// progress. Each reads the round as [key]'s submission session
+/// account: round facts, availability, preview, commit and status. Each reads the round as [key]'s submission session
 /// authenticated it, and the vote chain through the configured vote
 /// servers.
 class ProxyDelegatorClient {
@@ -27,8 +26,8 @@ class ProxyDelegatorClient {
   /// The round and account the calls read.
   final VotingSessionKey key;
 
-  /// How long a fetched delegate ballot list serves status and progress
-  /// reads before the next read fetches it again.
+  /// How long a fetched delegate ballot list serves status reads before the
+  /// next read fetches it again.
   static const ballotListMaxAge = Duration(seconds: 15);
 
   /// Keeps the session loaded from the first call for as long as the
@@ -50,7 +49,7 @@ class ProxyDelegatorClient {
   /// [key]'s round id as the vote chain's paths name it.
   String get _roundPath => normalizeVotingRoundId(key.roundId);
 
-  /// The round's title, proposals, vote end and the account's voting power.
+  /// The round's vote end and the account's voting power.
   ///
   /// Throws [ProxyDelegationError] when the vote server reports no vote
   /// end.
@@ -65,8 +64,6 @@ class ProxyDelegatorClient {
     }
     final weight = await _session.refreshEligibleWeight();
     return ProxyRoundContext(
-      title: round.title,
-      proposals: proposalsFromRound(round),
       voteEndTime: voteEnd,
       eligibleBallots: (weight ?? BigInt.zero) ~/ kProxyZatoshiPerBallot,
     );
@@ -87,61 +84,62 @@ class ProxyDelegatorClient {
   Future<ProxyAvailability> availability() async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
-    final answers = rust.ApiProxyChainAnswers(
-      protocolCapabilities: (await api.getChainBody(
-        '$kProxyChainPath/protocol-capabilities',
-      ))!,
-      voteRound: (await api.getChainBody(
-        '$kProxyChainPath/round/$_roundPath',
-      ))!,
-      proxyDelegationParams: await api.getChainBody(
-        '$kProxyChainPath/proxy-delegation-params',
-        allowNotFound: true,
-      ),
+    final protocolCapabilities = (await api.getChainBody(
+      '$kProxyChainPath/protocol-capabilities',
+    ))!;
+    final voteRound = (await api.getChainBody(
+      '$kProxyChainPath/round/$_roundPath',
+    ))!;
+    final proxyDelegationParams = await api.getChainBody(
+      '$kProxyChainPath/proxy-delegation-params',
+      allowNotFound: true,
     );
     final access = await _session.proxyRoundAccess();
-    Future<ProxyAvailability> evaluate(GovNullifierProof proof) =>
-        rust.proxyDelegationAvailability(
-          dbPath: access.apiContext.dbPath,
-          accountUuid: key.accountUuid,
-          roundId: key.roundId,
-          chain: answers,
-          govNullifiers: proof,
-          timing: _timing(access.round),
-        );
+    Future<ProxyAvailability> evaluate(bool? govNullifierSpent) {
+      final timing = _timing(access.round);
+      return rust.proxyDelegationAvailability(
+        dbPath: access.apiContext.dbPath,
+        accountUuid: key.accountUuid,
+        roundId: key.roundId,
+        protocolCapabilities: protocolCapabilities,
+        voteRound: voteRound,
+        proxyDelegationParams: proxyDelegationParams,
+        govNullifierSpent: govNullifierSpent,
+        nowSeconds: timing.now,
+        ceremonyStartSeconds: timing.ceremonyStart,
+        voteEndTimeSeconds: timing.voteEnd,
+      );
+    }
+
     try {
-      return await evaluate(GovNullifierProof.unavailable);
+      return await evaluate(null);
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
-    final proof = await _govNullifiers(access);
-    if (proof == GovNullifierProof.unavailable) {
+    final spent = await _govNullifierSpent(access);
+    if (spent == null) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
         detail:
             "the account's governance nullifiers could not be proven unspent",
       );
     }
-    return evaluate(proof);
+    return evaluate(spent);
   }
 
   /// The participation reader's check of the account's notes: any proven or
-  /// locally confirmed use is spent; a check that could not finish, or
-  /// failed, is unavailable.
-  Future<GovNullifierProof> _govNullifiers(
-    VotingProxyRoundAccess access,
-  ) async {
+  /// locally confirmed use is spent (true); a check that could not finish,
+  /// or failed, proves nothing (null).
+  Future<bool?> _govNullifierSpent(VotingProxyRoundAccess access) async {
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
           .check(access.apiContext, _now, () => _ref.mounted);
-      if (result.usedCount > 0) return GovNullifierProof.spent;
-      return result.complete
-          ? GovNullifierProof.unspent
-          : GovNullifierProof.unavailable;
+      if (result.usedCount > 0) return true;
+      return result.complete ? false : null;
     } catch (_) {
       // The reader's errors may name queried keys; never log them.
-      return GovNullifierProof.unavailable;
+      return null;
     }
   }
 
@@ -150,11 +148,14 @@ class ProxyDelegatorClient {
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
+    final timing = _timing(access.round);
     return rust.previewProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       request: request,
-      timing: _timing(access.round),
+      nowSeconds: timing.now,
+      ceremonyStartSeconds: timing.ceremonyStart,
+      voteEndTimeSeconds: timing.voteEnd,
     );
   }
 
@@ -187,13 +188,16 @@ class ProxyDelegatorClient {
       throw const ProxyReviewChangedException();
     }
     final access = await _session.proxyRoundAccess();
+    final timing = _timing(access.round);
     await rust.commitProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       request: request,
       confirmed: confirmed,
       checks: checks,
-      timing: _timing(access.round),
+      nowSeconds: timing.now,
+      ceremonyStartSeconds: timing.ceremonyStart,
+      voteEndTimeSeconds: timing.voteEnd,
       roster: [
         for (final proposal in proposalsFromRound(access.round)) proposal.id,
       ],
@@ -202,28 +206,16 @@ class ProxyDelegatorClient {
     _ballots = null;
   }
 
-  /// The committed allocation, or null before the account delegates.
-  Future<ProxyAllocationStatus?> status() async {
+  /// The committed allocation as the screens and the vote job read it, or
+  /// null before the account delegates.
+  Future<ApiProxyAllocation?> status() async {
     final access = await _session.proxyRoundAccess();
     return rust.proxyAllocationStatus(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       roundId: key.roundId,
       ballots: await _ballotList(),
-      phase: proxyRoundPhaseForStatus(access.round.status),
-    );
-  }
-
-  /// The delegation job's view of the committed allocation, or null before
-  /// the account delegates.
-  Future<ProxyDelegationProgress?> progress() async {
-    final access = await _session.proxyRoundAccess();
-    return rust.proxyDelegationProgress(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      roundId: key.roundId,
-      ballots: await _ballotList(),
-      phase: proxyRoundPhaseForStatus(access.round.status),
+      roundClosed: proxyRoundClosed(access.round.status),
     );
   }
 
@@ -245,26 +237,27 @@ class ProxyDelegatorClient {
     return body;
   }
 
-  /// [round]'s timing at the client's clock.
-  rust.ApiProxyRoundTiming _timing(VotingRoundDetails round) =>
-      rust.ApiProxyRoundTiming(
-        nowSeconds: proxyUnixSeconds(_now()),
-        ceremonyStartSeconds: switch (round.ceremonyStart) {
-          final start? => proxyUnixSeconds(start),
-          null => null,
-        },
-        voteEndTimeSeconds: switch (round.voteEndTime) {
-          final end? => proxyUnixSeconds(end),
-          null => null,
-        },
-      );
+  /// [round]'s timing at the client's clock, in unix seconds.
+  ({BigInt now, BigInt? ceremonyStart, BigInt? voteEnd}) _timing(
+    VotingRoundDetails round,
+  ) => (
+    now: proxyUnixSeconds(_now()),
+    ceremonyStart: switch (round.ceremonyStart) {
+      final start? => proxyUnixSeconds(start),
+      null => null,
+    },
+    voteEnd: switch (round.voteEndTime) {
+      final end? => proxyUnixSeconds(end),
+      null => null,
+    },
+  );
 }
 
-/// zcash_voting's round phase for a vote server [status]: `PENDING` and
-/// `ACTIVE` are active, `TALLYING` and `FINALIZED` closed. Statuses arrive as
-/// enum names or numbers; anything else reads as active, so no delegation
-/// is reported "Not counted" before the round closes.
-ProxyRoundPhase proxyRoundPhaseForStatus(String status) {
+/// Whether a vote server [status] says the round closed: `TALLYING` and
+/// `FINALIZED` are closed, `PENDING` and `ACTIVE` not. Statuses arrive as
+/// enum names or numbers; anything else reads as open, so no delegation is
+/// reported "Not counted" before the round closes.
+bool proxyRoundClosed(String status) {
   final value = status.trim().toUpperCase();
   const closed = {
     '2',
@@ -274,7 +267,5 @@ ProxyRoundPhase proxyRoundPhaseForStatus(String status) {
     'TALLYING', // l10n-ignore: protocol status
     'FINALIZED', // l10n-ignore: protocol status
   };
-  return closed.contains(value)
-      ? ProxyRoundPhase.closed
-      : ProxyRoundPhase.active;
+  return closed.contains(value);
 }

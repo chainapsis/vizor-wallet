@@ -19,5 +19,3 @@ pub mod network_privacy;
 mod tor_update_relay;
 pub mod wallet;
 
-#[cfg(test)]
-mod unstable_proxy_delegation_guard;

@@ -67,7 +67,7 @@ void main() {
   useProxyRustFake();
   late Directory root;
   late VotingFileCache cache;
-  late FakeProxyRegistryRust bridge;
+  late ProxyRustFake bridge;
   late VotingShareTrackingRegistry drain;
   late _Mirrors mirrors;
   late FakeRegistryEvidence evidence;
@@ -78,7 +78,7 @@ void main() {
   setUp(() async {
     root = await Directory.systemTemp.createTemp('proxy-registry-client-');
     cache = VotingFileCache(directory: () async => root);
-    bridge = proxyRust.registry = FakeProxyRegistryRust()
+    bridge = proxyRust
       ..listings.addAll({
         17: FakeListing(17, 'alice', name: 'Alice'),
         18: FakeListing(18, 'bob'),
@@ -111,13 +111,11 @@ void main() {
   Future<String?> stored(String name) =>
       cache.read('$kProxyRegistryCacheFolder/main/$name');
 
-  /// The client under test on [network].
+  /// The client under test on mainnet.
   ProxyRegistryClient client({
-    String network = 'main',
     List<String> walletListUrls = const [_listA, _listB],
-    ({String keyId, String publicKey})? regtestKey,
   }) => ProxyRegistryClient(
-    network: network,
+    network: 'main',
     cache: cache,
     http: mirrors,
     participation: evidence,
@@ -127,7 +125,6 @@ void main() {
     },
     beginWork: drain.beginBackgroundWork,
     walletListUrls: walletListUrls,
-    regtestWalletListKey: regtestKey,
     clock: () => now,
   );
 
@@ -137,8 +134,7 @@ void main() {
       final browse = await client().browse();
 
       expect(chainPaths, ['$kProxyChainPath/delegates?limit=$kProxyListLimit']);
-      expect(browse.listed.map((entry) => entry.index), [17, 18]);
-      expect(browse.listUnavailable, isFalse);
+      expect(browse!.map((entry) => entry.index), [17, 18]);
       expect(mirrors.requests, [
         _listA,
         _listB,
@@ -168,14 +164,14 @@ void main() {
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(3, rows: [18]);
       final newer = await registry.browse();
-      expect(newer.listed.map((entry) => entry.index), [18]);
+      expect(newer!.map((entry) => entry.index), [18]);
       expect(chainPaths, isNotEmpty, reason: 'the cache was stale too');
 
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
       mirrors.answers[_listB] = fakeWalletList(2, rows: [17]);
       final kept = await registry.browse();
-      expect(kept.listed.map((entry) => entry.index), [18]);
+      expect(kept!.map((entry) => entry.index), [18]);
     });
 
     test('an unchanged or older first mirror passes over to a newer '
@@ -194,7 +190,7 @@ void main() {
         mirrors.requests.clear();
         final browse = await registry.browse();
         expect(mirrors.requests, [_listA, _listB], reason: stale);
-        expect(browse.listed.map((entry) => entry.index), [18], reason: stale);
+        expect(browse!.map((entry) => entry.index), [18], reason: stale);
       }
     });
 
@@ -205,29 +201,13 @@ void main() {
       now = now.add(const Duration(hours: 2));
       registryAnswer = VotingChainAnswer(503, Uint8List(0));
       final browse = await registry.browse();
-      expect(browse.listed.map((entry) => entry.index), [17, 18]);
+      expect(browse!.map((entry) => entry.index), [17, 18]);
 
       await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
         client().browse(),
         throwsA(isA<ProxyDelegationError>()),
       );
-    });
-
-    test('a regtest client hands the harness key to Rust once', () async {
-      final registry = client(
-        network: 'regtest',
-        regtestKey: (keyId: 'vizor-regtest', publicKey: 'AAAA'),
-      );
-      for (var i = 0; i < 2; i++) {
-        await registry.browse();
-        now = now.add(const Duration(hours: 2));
-      }
-      expect(bridge.regtestKeys, ['vizor-regtest:AAAA']);
-      await client(
-        regtestKey: (keyId: 'k', publicKey: 'p'),
-      ).browse();
-      expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
   });
 
@@ -246,9 +226,10 @@ void main() {
   group('paste or scan', () {
     test('finds the address in a pasted post in the cache without a '
         'proof', () async {
-      final found = await client().lookup('Delegate to me: sv1fake19 thanks');
-      expect(found.kind, DelegateLookupKind.found);
-      expect((found.listing!.index, found.listing!.handle), (19, 'carol'));
+      final found = await client().find('Delegate to me: sv1fake19 thanks');
+      expect(found!.map((entry) => (entry.index, entry.handle)), [
+        (19, 'carol'),
+      ]);
       expect(evidence.read, isEmpty);
     });
   });
@@ -267,27 +248,31 @@ void main() {
       address: 'sv1fake19',
     );
 
-    test('proves every chosen entry in one evidence answer and returns the '
-        'proven delegates', () async {
-      final confirmed = await client().check(_roundId, [
-        alice,
-        carol,
-      ]);
+    test('proves every chosen entry once in one evidence answer and returns '
+        'the proven delegates', () async {
+      final confirmed = await client().check(_roundId, [alice, carol, alice]);
 
-      expect(evidence.read.single, ['key17', 'key19']);
+      expect(evidence.read.single, ['1a0100000011', '1a0100000013']);
       expect(
         [for (final delegate in confirmed) delegate.check],
-        [DelegateCheck.ok, DelegateCheck.ok],
+        [DelegateCheck.ok, DelegateCheck.ok, DelegateCheck.ok],
       );
       expect(confirmed.first.listing?.reviewed, isTrue);
       final check = bridge.checked.single;
-      expect(jsonDecode(check.evidence)['queries'], ['key17', 'key19']);
+      expect(jsonDecode(check.evidence)['queries'], [
+        '1a0100000011',
+        '1a0100000013',
+      ]);
       expect(
         [
           for (final choice in check.request.choices)
             (choice.delegateIndex, choice.handle, choice.address),
         ],
-        [(17, 'alice', 'sv1fake17'), (19, 'carol', 'sv1fake19')],
+        [
+          (17, 'alice', 'sv1fake17'),
+          (19, 'carol', 'sv1fake19'),
+          (17, 'alice', 'sv1fake17'),
+        ],
       );
     });
 
@@ -310,10 +295,7 @@ void main() {
   test('nothing is fetched or written while deletion holds the voting '
       'data', () async {
     final draining = drain.quiesceAndDrain(accountUuid: 'account-1');
-    await expectLater(
-      client().browse(),
-      throwsA(isA<ProxyDelegationError>()),
-    );
+    await expectLater(client().browse(), throwsA(isA<ProxyDelegationError>()));
     await draining;
     expect(mirrors.requests, isEmpty);
     expect(chainPaths, isEmpty);

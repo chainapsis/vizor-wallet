@@ -1162,10 +1162,6 @@
   "@addressScanZcashPrompt": {
     "description": "Caption under the viewfinder of the mobile QR scanner."
   },
-  "appBackDelegate": "Delegate",
-  "@appBackDelegate": {
-    "description": "Back-link name of a delegate's profile screen."
-  },
   "appBackDelegates": "Delegates",
   "@appBackDelegates": {
     "description": "Back-link name of the choose-delegates directory screen."
@@ -11437,17 +11433,9 @@
   "@proxyNoBallotNotCountedLabel": {
     "description": "Label or button on the delegator's status, progress and error text."
   },
-  "proxyNoBallotYetLabel": "No ballot yet",
-  "@proxyNoBallotYetLabel": {
-    "description": "Label or button on the delegator's status, progress and error text."
-  },
   "proxyNoDelegates": "Choose at least one delegate.",
   "@proxyNoDelegates": {
     "description": "Message on the delegator's status, progress and error text."
-  },
-  "proxyNoDelegation": "This round has no delegation to submit.",
-  "@proxyNoDelegation": {
-    "description": "Vote status message from the voting job. A Submit retried on a round with no delegation to send."
   },
   "proxyNoListMatches": "No one on Vizor's list matches \"{query}\".",
   "@proxyNoListMatches": {
@@ -11502,16 +11490,6 @@
   "proxyNothingLeftToVote": "You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.",
   "@proxyNothingLeftToVote": {
     "description": "Message on the vote review screen."
-  },
-  "proxyOptionFallback": "Option {number}",
-  "@proxyOptionFallback": {
-    "description": "A delegate's chosen answer when the round lists no label for it. {number} counts options from 1.",
-    "placeholders": {
-      "number": {
-        "type": "int",
-        "example": "2"
-      }
-    }
   },
   "proxyPaused": "Delegating is paused for this round. Delegations already made aren't affected, and you can still vote.",
   "@proxyPaused": {
@@ -11598,10 +11576,6 @@
   "proxySplitHalfLabel": "Half",
   "@proxySplitHalfLabel": {
     "description": "Small button on the split screen that delegates half of the voting power."
-  },
-  "proxySplitModeCustom": "Custom",
-  "@proxySplitModeCustom": {
-    "description": "Choice on the split screen: the user sets each delegate's amount."
   },
   "proxySplitModeEvenly": "Evenly",
   "@proxySplitModeEvenly": {

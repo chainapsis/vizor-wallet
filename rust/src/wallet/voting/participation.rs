@@ -412,15 +412,6 @@ fn registry_keys(indices: &[u32]) -> Result<Vec<ProvenKey>, String> {
     Ok(indices.iter().copied().map(ProvenKey::registry).collect())
 }
 
-/// The `vote` store keys that prove delegate entries `indices`, in order,
-/// under [`registry_keys`]'s rule.
-pub fn registry_entry_keys(indices: &[u32]) -> Result<Vec<Vec<u8>>, String> {
-    Ok(registry_keys(indices)?
-        .into_iter()
-        .map(|key| key.bytes)
-        .collect())
-}
-
 /// Verifies `evidence` for the registry entries of delegates `indices`, in
 /// order: each entry's proven bytes, or `None` where the chain proves it
 /// absent. zcash_voting decodes the entries, the reader only proves them.

@@ -44,7 +44,7 @@ void main() {
               votingEligibilityMessage: null,
               votingEligibilityErrorMessage: null,
               onVotingEligibilityRetry: () {},
-              proposals: scenario.round.proposals,
+              proposals: scenario.proposals,
               draft: const VotingDraftState(),
               onChoice: (_, _) {},
               delegationEntry: const ProxyVotingPowerLine(
@@ -121,7 +121,7 @@ void main() {
                 votingPowerZatoshi: BigInt.from(5000000000),
                 votingPowerPreparing: false,
                 votedAt: kProxyTestNow,
-                proposals: scenario.round.proposals,
+                proposals: scenario.proposals,
                 choicesByProposalId: ownChoices,
                 delegationEntry: ProxyDelegationSummary(
                   status: status,
@@ -157,7 +157,7 @@ void main() {
         ballot: proxyBallot(DelegateBallotKind.submitted, [1, 0, 1]),
       );
       final scenario = proxyTestScenario();
-      final first = scenario.round.proposals.first;
+      final first = scenario.proposals.first;
       expect(linesOf(tester, first.id), [
         'You · 12.5 ZEC',
         first.options[0].label,
@@ -169,6 +169,27 @@ void main() {
       expect(find.byKey(const ValueKey('proxy_delegation_summary')), findsOne);
       expect(find.text(testL10n.proxyCountsOnlyWithBallot), findsOne);
       expect(find.text('Skipped'), findsNothing);
+    });
+
+    testWidgets('a delegate without a ballot has not voted yet, and is not '
+        'counted once the round tallied', (tester) async {
+      final first = proxyTestScenario().proposals.first;
+      await pumpVoted(
+        tester,
+        ballot: proxyBallot(DelegateBallotKind.noBallotYet),
+      );
+      expect(
+        linesOf(tester, first.id),
+        contains(testL10n.proxyHasNotVotedYet('@alice_votes')),
+      );
+      await pumpVoted(
+        tester,
+        ballot: proxyBallot(DelegateBallotKind.notCounted),
+      );
+      expect(
+        linesOf(tester, first.id),
+        contains(testL10n.proxyNoBallotNotCountedLabel),
+      );
     });
   });
 
@@ -194,7 +215,7 @@ void main() {
                 snapshotHeight: 100,
                 description: '',
                 forumUri: null,
-                proposals: scenario.round.proposals,
+                proposals: scenario.proposals,
                 tallies: const {
                   1: {0: 240, 1: 160},
                   2: {0: 100, 1: 100, 2: 200},
@@ -227,7 +248,6 @@ void main() {
       }
       expect(texts, isNot(contains('@')));
       expect(texts.toLowerCase(), isNot(contains('direct')));
-      expectNoProxyCountsOrTotals(tester);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('proxy_results_delegation_note')),

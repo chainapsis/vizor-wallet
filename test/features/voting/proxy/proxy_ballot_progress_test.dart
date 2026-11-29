@@ -12,7 +12,6 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_provider
 import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
-import 'package:zcash_wallet/src/features/voting/widgets/voting_step_row.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
@@ -28,7 +27,7 @@ const _key = VotingSessionKey(
 );
 
 /// Delegations to Alice and Dana, each at [stage].
-ProxyDelegationProgress _progress(
+ApiProxyAllocation _progress(
   ProxyDelegationStage stage, {
   bool refusedByChain = false,
 }) => proxyProgress(
@@ -47,7 +46,7 @@ ProxyDelegationProgress _progress(
 
 /// [proxyBallotProgress] at the test's clock.
 ProxyBallotProgress _rows(
-  ProxyDelegationProgress delegation, {
+  ApiProxyAllocation delegation, {
   bool castsVotes = false,
   int? ballotStep,
   bool ballotComplete = false,
@@ -84,16 +83,6 @@ List<String> _shownRows(WidgetTester tester) => [
         : 'todo'}',
 ];
 
-/// A job that stays as built.
-class _StaticJob extends VotingSubmissionJobNotifier {
-  _StaticJob(this._state) : super(_key);
-
-  final VotingSubmissionJobState _state;
-
-  @override
-  VotingSubmissionJobState build() => _state;
-}
-
 void main() {
   group('the rows of a ballot that carries a delegation', () {
     test('a delegation alone runs proving, delegating and finalizing, with '
@@ -119,7 +108,11 @@ void main() {
         'done',
         'active',
       ]);
-      expect(_rows(_progress(ProxyDelegationStage.handedOff)).complete, isTrue);
+      expect(_marks(_rows(_progress(ProxyDelegationStage.handedOff))), [
+        'done',
+        'done',
+        'done',
+      ]);
     });
 
     test('with the wallet\'s own answers the delegation goes first, then '
@@ -190,12 +183,8 @@ void main() {
 
     test('the live progress and the stored status merge to the further '
         'stage', () {
-      final status = ProxyAllocationStatus(
-        delegations: _progress(ProxyDelegationStage.included).delegations,
-        keptBallots: BigInt.from(100),
-      );
       final merged = mergedProxyProgress(
-        status: status,
+        status: _progress(ProxyDelegationStage.included),
         progress: _progress(
           ProxyDelegationStage.submitting,
           refusedByChain: true,
@@ -282,7 +271,7 @@ void main() {
             ),
             votingSubmissionJobProvider(
               _key,
-            ).overrideWith(() => _StaticJob(job)),
+            ).overrideWith(() => FixedSubmissionJob(_key, job)),
           ],
           votingSubmissionJobSessionProvider(
             _key,

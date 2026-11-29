@@ -22,47 +22,40 @@ import '../widgets/proxy_delegate_widgets.dart';
 /// How long typing pauses before the field is looked up.
 const _findDelay = Duration(milliseconds: 250);
 
-/// Opens the add-a-delegate dialog for [key]'s draft, a sheet on mobile,
-/// and clears its lookup once it closes.
+/// Opens the add-a-delegate dialog for [key]'s draft, a sheet on mobile.
 Future<void> showProxyAddDelegateDialog(
   BuildContext context,
   VotingSessionKey key,
 ) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  try {
-    if (kAppFormFactor == AppFormFactor.mobile) {
-      await showAppMobileSheet<void>(
-        context: context,
-        builder: (context) => MobileModalScaffold(
-          title: context.l10n.proxyAddDialogTitle,
-          onClose: () => Navigator.of(context).pop(),
-          child: ProxyAddDelegateForm(sessionKey: key),
-        ),
-      );
-      return;
-    }
-    final theme = context.appTheme;
-    await showDialog<void>(
+  if (kAppFormFactor == AppFormFactor.mobile) {
+    await showAppMobileSheet<void>(
       context: context,
-      barrierColor: theme.colors.background.neutralScrim,
-      builder: (context) => UncontrolledProviderScope(
-        container: container,
-        child: AppTheme(
-          data: theme,
-          child: Dialog(
-            backgroundColor: const Color(0x00000000),
-            elevation: 0,
-            insetPadding: const EdgeInsets.all(AppSpacing.md),
-            child: _DesktopPanel(sessionKey: key),
-          ),
-        ),
+      builder: (context) => MobileModalScaffold(
+        title: context.l10n.proxyAddDialogTitle,
+        onClose: () => Navigator.of(context).pop(),
+        child: ProxyAddDelegateForm(sessionKey: key),
       ),
     );
-  } finally {
-    if (container.exists(proxyDirectoryProvider(key))) {
-      container.read(proxyDirectoryProvider(key).notifier).clearFind();
-    }
+    return;
   }
+  final container = ProviderScope.containerOf(context, listen: false);
+  final theme = context.appTheme;
+  await showDialog<void>(
+    context: context,
+    barrierColor: theme.colors.background.neutralScrim,
+    builder: (context) => UncontrolledProviderScope(
+      container: container,
+      child: AppTheme(
+        data: theme,
+        child: Dialog(
+          backgroundColor: const Color(0x00000000),
+          elevation: 0,
+          insetPadding: const EdgeInsets.all(AppSpacing.md),
+          child: _DesktopPanel(sessionKey: key),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The desktop dialog's surface around [ProxyAddDelegateForm].
@@ -144,8 +137,9 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
   final _field = TextEditingController();
   Timer? _pending;
 
-  ProxyDirectoryNotifier get _directory =>
-      ref.read(proxyDirectoryProvider(widget.sessionKey).notifier);
+  /// The text last looked up and what it found: the delegates, null for an
+  /// address no delegate has, loading or the error.
+  ({String text, AsyncValue<List<ProxyDelegateListing>?> answer})? _found;
 
   @override
   void dispose() {
@@ -158,18 +152,24 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
   void _changed(String text) {
     setState(() {});
     _pending?.cancel();
-    _pending = Timer(_findDelay, () => _find(text));
+    _pending = Timer(_findDelay, () => unawaited(_find(text)));
   }
 
-  /// Looks [text] up now.
-  void _find(String text) {
+  /// Looks [text] up now. Text that names neither an address nor a handle
+  /// is not looked up.
+  Future<void> _find(String text) async {
     _pending?.cancel();
     final trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      _directory.clearFind();
-    } else {
-      unawaited(_directory.find(trimmed));
+    if (proxyHandleQuery(trimmed).isEmpty) {
+      setState(() => _found = null);
+      return;
     }
+    setState(() => _found = (text: trimmed, answer: const AsyncLoading()));
+    final answer = await AsyncValue.guard(
+      () => ref.read(proxyRegistryClientProvider).find(trimmed),
+    );
+    if (!mounted || _found?.text != trimmed) return;
+    setState(() => _found = (text: trimmed, answer: answer));
   }
 
   /// Opens the QR scanner and looks up what it reads.
@@ -187,19 +187,25 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
     );
     if (scanned == null || !mounted) return;
     _field.text = scanned;
-    setState(() {});
-    _find(scanned);
+    unawaited(_find(scanned));
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final key = widget.sessionKey;
-    final state = ref.watch(proxyDirectoryProvider(key)).value;
     final draft = ref.watch(proxyAllocationDraftProvider(key));
     final draftNotifier = ref.read(proxyAllocationDraftProvider(key).notifier);
-    final found = _found(l10n, state, _field.text.trim());
-    final entries = found.entries;
+    final text = _field.text.trim();
+    final found = _found;
+    final answer = found != null && found.text == text ? found.answer : null;
+    final entries = answer?.value ?? const <ProxyDelegateListing>[];
+    final message = switch (answer) {
+      AsyncError(:final error) => proxyErrorCopy(l10n, error),
+      AsyncData(value: null) => l10n.proxyLookupNotFound,
+      AsyncData(value: []) => l10n.proxyNoSearchResults(proxyHandleQuery(text)),
+      _ => null,
+    };
     const gap = SizedBox(height: AppSpacing.xs);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -218,7 +224,7 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
           enableSuggestions: false,
           textInputAction: TextInputAction.search,
           onChanged: _changed,
-          onSubmitted: _find,
+          onSubmitted: (text) => unawaited(_find(text)),
           trailing: AppIconHoverButton(
             key: const ValueKey('proxy_add_scan'),
             icon: AppIcons.qr,
@@ -228,11 +234,11 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
           ),
           trailingSlotWidth: 40,
         ),
-        if (found.loading) ...[
+        if (answer is AsyncLoading) ...[
           const SizedBox(height: AppSpacing.s),
           const VotingPaneLoading(),
         ],
-        if (found.message case final message?) ...[
+        if (message != null) ...[
           const SizedBox(height: AppSpacing.s),
           ProxyBodyText(message, key: const ValueKey('proxy_add_message')),
         ],
@@ -279,53 +285,4 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
       ],
     );
   }
-}
-
-/// What the field found for [text]: delegates, a message, or a lookup still
-/// running. Answers for older text are ignored.
-({List<ProxyDelegateListing> entries, String? message, bool loading}) _found(
-  AppLocalizations l10n,
-  ProxyDirectoryState? state,
-  String text,
-) {
-  const nothing = (
-    entries: <ProxyDelegateListing>[],
-    message: null,
-    loading: false,
-  );
-  if (state == null || text.isEmpty) return nothing;
-  const loading = (
-    entries: <ProxyDelegateListing>[],
-    message: null,
-    loading: true,
-  );
-  ({List<ProxyDelegateListing> entries, String? message, bool loading}) say(
-    String message,
-  ) => (entries: const [], message: message, loading: false);
-  final handle = proxyHandleQuery(text);
-  return switch (state.lookup) {
-    ProxyLookupRunning(text: final t) when t == text => loading,
-    ProxyLookupFailed(text: final t, :final error) when t == text => say(
-      proxyErrorCopy(l10n, error),
-    ),
-    ProxyLookupDone(text: final t, :final answer) when t == text =>
-      switch (answer) {
-        DelegateLookup(:final listing?) => (
-          entries: [listing],
-          message: null,
-          loading: false,
-        ),
-        DelegateLookup(kind: DelegateLookupKind.unrecognized) =>
-          switch (state.search) {
-            ProxySearchResults(:final query, :final entries)
-                when query == handle =>
-              entries.isEmpty
-                  ? say(l10n.proxyNoSearchResults(handle))
-                  : (entries: entries, message: null, loading: false),
-            _ => loading,
-          },
-        _ => say(l10n.proxyLookupNotFound),
-      },
-    _ => nothing,
-  };
 }

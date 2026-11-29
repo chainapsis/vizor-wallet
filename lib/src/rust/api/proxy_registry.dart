@@ -7,9 +7,8 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
+// These functions are ignored because they are not marked as `pub`: `chain_id`, `configure_regtest_wallet_list_key`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET
@@ -25,22 +24,13 @@ Future<String> buildProxyRegistryCache({
   body: body,
 );
 
-/// Pins the key a regtest harness signs Vizor's test list with: `key_id`
-/// and the Ed25519 public key in standard base64. It never changes the
-/// mainnet or testnet pins, and a second call must name the same key.
-Future<void> configureRegtestWalletListKey({
-  required String keyId,
-  required String publicKey,
-}) => RustLib.instance.api.crateApiProxyRegistryConfigureRegtestWalletListKey(
-  keyId: keyId,
-  publicKey: publicKey,
-);
-
-/// Verifies a fetched Vizor wallet list for `network` against the pinned
-/// signer and keeps the newest of it and `stored`, the bytes Dart stored for
-/// the last adopted list (zcash_voting `resolve_wallet_list`). A stored list
-/// that no longer verifies counts as none.
-Future<WalletListResolution> resolveProxyWalletList({
+/// Whether Dart should store a fetched Vizor wallet list for `network` in
+/// place of `stored`, the bytes it stored for the last adopted list: the
+/// document verifies against the pinned signer and is newer (zcash_voting
+/// `resolve_wallet_list`). A stored list that no longer verifies counts as
+/// none. A document that conflicts with the stored list or fails
+/// verification is logged.
+Future<bool> resolveProxyWalletList({
   required String network,
   required List<int> document,
   Uint8List? stored,
@@ -51,48 +41,47 @@ Future<WalletListResolution> resolveProxyWalletList({
 );
 
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`).
-Future<ProxyDelegateBrowse> proxyBrowse({required ApiProxyRegistryView view}) =>
-    RustLib.instance.api.crateApiProxyRegistryProxyBrowse(view: view);
-
-/// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`).
-Future<List<ProxyDelegateListing>> searchProxyDelegates({
-  required ApiProxyRegistryView view,
-  required String query,
-}) => RustLib.instance.api.crateApiProxyRegistrySearchProxyDelegates(
-  view: view,
-  query: query,
+/// `RegistryView::browse`), or `None` while no verified wallet list is
+/// available. `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
+/// the newest wallet list that verified: without one, nothing shows as
+/// reviewed.
+Future<List<ProxyDelegateListing>?> proxyBrowse({
+  required String network,
+  required String registryCache,
+  Uint8List? walletList,
+}) => RustLib.instance.api.crateApiProxyRegistryProxyBrowse(
+  network: network,
+  registryCache: registryCache,
+  walletList: walletList,
 );
 
-/// Paste or scan: the delegate of the first canonical `sv1…` address in
-/// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`).
-Future<DelegateLookup> lookupProxyDelegate({
-  required ApiProxyRegistryView view,
+/// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
+/// of the first canonical `sv1…` address in `text`, the address alone or a
+/// whole copied post, gives its delegate, or `None` when no cached entry
+/// has it (zcash_voting `RegistryView::lookup`). Text without such an
+/// address is an exact handle search over the live entries, with or
+/// without its `@` (`RegistryView::search`).
+Future<List<ProxyDelegateListing>?> findProxyDelegates({
+  required String network,
+  required String registryCache,
+  Uint8List? walletList,
   required String text,
-}) => RustLib.instance.api.crateApiProxyRegistryLookupProxyDelegate(
-  view: view,
+}) => RustLib.instance.api.crateApiProxyRegistryFindProxyDelegates(
+  network: network,
+  registryCache: registryCache,
+  walletList: walletList,
   text: text,
-);
-
-/// The `vote` store keys, lowercase hex, that prove the entries
-/// `request` chooses, each distinct entry once in request order
-/// (zcash_voting `confirm_proof_requests`). Dart fetches their evidence for
-/// [`check_proxy_delegates`].
-Future<List<String>> proxyRegistryEntryKeys({
-  required ProxyAllocationRequest request,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyRegistryEntryKeys(
-  request: request,
 );
 
 /// The pre-proving check of `request` at confirm (zcash_voting
 /// `check_delegates`, contracts-v1 §11.11): `evidence` is verified under
 /// `network`'s bundled trust anchor at `now_seconds`, then each choice gets
 /// its verdict and listing, in request order. The evidence is a signed
-/// header, its validators and one proven `abci_query` answer per key of
-/// [`proxy_registry_entry_keys`], in order. `wallet_list` is the stored
-/// list, which only labels the listings.
+/// header, its validators and one proven `abci_query` answer per `vote`
+/// store key of each distinct chosen entry, in request order (zcash_voting
+/// `confirm_proof_requests`), which Rust derives again to verify them.
+/// `wallet_list` is the stored list, which only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 Future<List<ConfirmedDelegate>> checkProxyDelegates({
@@ -108,54 +97,3 @@ Future<List<ConfirmedDelegate>> checkProxyDelegates({
   evidence: evidence,
   nowSeconds: nowSeconds,
 );
-
-/// A registry call refused its input: Dart passed a malformed value, or a
-/// document failed its checks.
-class ApiProxyRegistryError implements FrbException {
-  /// zcash_voting's description; it names no account data.
-  final String message;
-
-  const ApiProxyRegistryError({required this.message});
-
-  @override
-  int get hashCode => message.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRegistryError &&
-          runtimeType == other.runtimeType &&
-          message == other.message;
-}
-
-/// What a delegator has for finding delegates in one round.
-class ApiProxyRegistryView {
-  /// The wallet network: `main`, `test` or `regtest`.
-  final String network;
-
-  /// The stored registry cache, as [`build_proxy_registry_cache`] wrote it.
-  final String registryCache;
-
-  /// The newest wallet list that verified, or `None`; without it browse is
-  /// empty and nothing shows as reviewed.
-  final Uint8List? walletList;
-
-  const ApiProxyRegistryView({
-    required this.network,
-    required this.registryCache,
-    this.walletList,
-  });
-
-  @override
-  int get hashCode =>
-      network.hashCode ^ registryCache.hashCode ^ walletList.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRegistryView &&
-          runtimeType == other.runtimeType &&
-          network == other.network &&
-          registryCache == other.registryCache &&
-          walletList == other.walletList;
-}

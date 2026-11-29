@@ -880,9 +880,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addressScanZcashPrompt => 'Scan a Zcash QR code to continue';
 
   @override
-  String get appBackDelegate => 'Delegate';
-
-  @override
   String get appBackDelegates => 'Delegates';
 
   @override
@@ -8911,13 +8908,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No ballot. Not counted this round.';
 
   @override
-  String get proxyNoBallotYetLabel => 'No ballot yet';
-
-  @override
   String get proxyNoDelegates => 'Choose at least one delegate.';
-
-  @override
-  String get proxyNoDelegation => 'This round has no delegation to submit.';
 
   @override
   String proxyNoListMatches(String query) {
@@ -8955,11 +8946,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get proxyNothingLeftToVote =>
       'You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.';
-
-  @override
-  String proxyOptionFallback(int number) {
-    return 'Option $number';
-  }
 
   @override
   String get proxyPaused =>
@@ -9036,9 +9022,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxySplitHalfLabel => 'Half';
-
-  @override
-  String get proxySplitModeCustom => 'Custom';
 
   @override
   String get proxySplitModeEvenly => 'Evenly';

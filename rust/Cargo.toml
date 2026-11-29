@@ -11,9 +11,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # (`proxy::PROXY_DELEGATION_ENABLED`), so a debug build run with
 # `--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true` can delegate on a
 # gate-open dev chain. Never in a default, profile or release build:
-# `src/lib.rs` refuses to compile it without debug assertions, cargokit adds
-# it only to a debug build started with VIZOR_UNSTABLE_PROXY_DELEGATION=1,
-# and `unstable_proxy_delegation_guard` tests both.
+# `src/lib.rs` refuses to compile it without debug assertions, and cargokit
+# adds it only to a debug build started with VIZOR_UNSTABLE_PROXY_DELEGATION=1.
 unstable-proxy-delegation = ["zcash_voting/unstable-proxy-delegation"]
 
 [dependencies]
@@ -173,13 +172,6 @@ features = ["orchard", "transparent-inputs", "unstable", "serde"]
 [dependencies.zcash_voting]
 version = "=5.4.0"
 
-# Proxy delegation formats shared with the chain (contracts-v1 section 14).
-# Not on crates.io yet, so only the `[patch.crates-io]` entry below supplies
-# it, from the same zcash_voting rev, and Vizor and zcash_voting build one
-# copy of the crate.
-[dependencies.zcash_vote_delegate]
-version = "=0.1.0"
-
 [dependencies.orchard]
 package = "zakura-orchard"
 version = "=5.4.0"
@@ -278,6 +270,13 @@ features = ["receiver-crypto"]
 [dev-dependencies.ipir-sp]
 version = "=0.1.0-rc.8"
 
+# Proxy delegation formats shared with the chain (contracts-v1 section 14),
+# which the bridge tests build documents with. Not on crates.io yet, so only
+# the `[patch.crates-io]` entry below supplies it, from the same zcash_voting
+# rev, and Vizor and zcash_voting build one copy of the crate.
+[dev-dependencies.zcash_vote_delegate]
+version = "=0.1.0"
+
 [dev-dependencies.vote-commitment-tree]
 version = "=0.9.0"
 default-features = false
@@ -320,8 +319,8 @@ opt-level = 3
 # The direct voting-crypto-deps and test vote-commitment-tree pins follow
 # these revs too.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "e9fa7f3141d0c6c0c383f1d32a5e8c4011eafdcd" }
-zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "e9fa7f3141d0c6c0c383f1d32a5e8c4011eafdcd" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "e9fa7f3141d0c6c0c383f1d32a5e8c4011eafdcd" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "5d9d6ea6d4990c0c6ea9913ff7f87dcc2d25793d" }
+zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "5d9d6ea6d4990c0c6ea9913ff7f87dcc2d25793d" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "5d9d6ea6d4990c0c6ea9913ff7f87dcc2d25793d" }
 voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }

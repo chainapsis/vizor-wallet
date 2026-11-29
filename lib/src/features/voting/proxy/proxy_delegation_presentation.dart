@@ -9,11 +9,9 @@ import 'package:flutter/foundation.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart' show AppLocalizations;
-import '../voting_message.dart';
 import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_progress_presentation.dart';
-import 'proxy_delegation_copy.dart';
 import 'proxy_delegation_models.dart';
 
 /// What the round screen's delegation line shows.
@@ -40,7 +38,7 @@ enum ProxyEntryKind {
 /// A committed allocation always shows, whatever availability says, because
 /// gates only control new allocations (LIV-12).
 ProxyEntryKind proxyEntryKindFor({
-  required ProxyAllocationStatus? status,
+  required ApiProxyAllocation? status,
   required ProxyAvailability availability,
 }) {
   if (status != null) return ProxyEntryKind.locked;
@@ -133,6 +131,17 @@ String proxyTimeLeftCopy(
   return l10n.proxyTimeLeftMinutes(math.max(1, left.inMinutes));
 }
 
+/// How a delegate is named in a sentence: `@handle`.
+String proxyDelegateName(String handle) => '@$handle';
+
+/// Why a suspended or retired delegate [name] can't be chosen.
+String proxyBlockedCopy(
+  AppLocalizations l10n,
+  String name, {
+  required bool retired,
+}) =>
+    retired ? l10n.proxyBlockedRetired(name) : l10n.proxyBlockedSuspended(name);
+
 /// The vote end time as the timing notice prints it.
 String formatProxyVoteEnd(AppLocalizations l10n, DateTime voteEnd) =>
     formatDayMonthTime(voteEnd, l10n.localeName);
@@ -166,10 +175,6 @@ final class ProxyProgressComplete extends ProxyProgressOutcome {
 final class ProxyProgressExpired extends ProxyProgressOutcome {
   /// Creates the outcome.
   const ProxyProgressExpired();
-
-  /// The vote path's expired-share message.
-  VotingMessage get message =>
-      const VotingNotice(VotingNoticeKind.immediateShareExpired);
 }
 
 /// The chain refused a sent batch; the job keeps sending it until it lands
@@ -188,7 +193,7 @@ final class ProxyProgressNotCounted extends ProxyProgressOutcome {
 /// Maps a progress snapshot to its outcome, in precedence order: complete,
 /// not counted, expired at `vote_end`, refused by the chain, running.
 ProxyProgressOutcome proxyProgressOutcome(
-  ProxyDelegationProgress progress, {
+  ApiProxyAllocation progress, {
   required DateTime now,
   required DateTime voteEnd,
 }) {
@@ -251,15 +256,11 @@ String proxyListingName(ProxyDelegateListing listing) =>
     proxyDelegateName(listing.handle);
 
 /// The label of option [index], or a numbered fallback.
-String _optionLabel(
-  AppLocalizations l10n,
-  VotingProposalView proposal,
-  int index,
-) {
+String _optionLabel(VotingProposalView proposal, int index) {
   for (final option in proposal.options) {
     if (option.index == index) return option.label;
   }
-  return l10n.proxyOptionFallback(index + 1);
+  return 'Option ${index + 1}'; // l10n-ignore: fallback for missing server data
 }
 
 /// Formats ballots as ZEC, for example `12.5 ZEC`.
@@ -491,7 +492,7 @@ class ProxyBallotDelegation {
 /// the round screen's [draft] and its planner [preview]. Null when neither
 /// names a delegate.
 ProxyBallotDelegation? proxyBallotDelegationFor({
-  required ProxyAllocationStatus? status,
+  required ApiProxyAllocation? status,
   required ProxyAllocationDraft draft,
   required ProxyAllocationPreview? preview,
 }) {
@@ -600,23 +601,24 @@ String? proxyDelegationSplitText(
   );
 }
 
-/// Where a delegation stands for the progress screen: zcash_voting's live
-/// [progress], each delegation advanced to the furthest stage [status] has
-/// seen, since the two are read at different times.
-ProxyDelegationProgress mergedProxyProgress({
-  required ProxyAllocationStatus status,
-  ProxyDelegationProgress? progress,
+/// Where a delegation stands for the progress screen: the round's [status],
+/// each delegation advanced to the furthest stage the job's live [progress]
+/// has seen, since the two are read at different times. The flags are the
+/// job's.
+ApiProxyAllocation mergedProxyProgress({
+  required ApiProxyAllocation status,
+  ApiProxyAllocation? progress,
 }) {
   final byIndex = {
     for (final view in progress?.delegations ?? const <ProxyDelegationView>[])
       view.delegateIndex: view,
   };
-  return ProxyDelegationProgress(
+  return ApiProxyAllocation(
     delegations: [
       for (final view in status.delegations)
         _furtherView(view, byIndex[view.delegateIndex]),
     ],
-    broadcastStarted: progress?.broadcastStarted ?? false,
+    keptBallots: status.keptBallots,
     plannedImmediate: progress?.plannedImmediate ?? false,
     immediateRevealConfirmed: progress?.immediateRevealConfirmed ?? false,
     refusedByChain: progress?.refusedByChain ?? false,
@@ -677,9 +679,6 @@ class ProxyBallotProgress {
 
   /// The delegates the delegation goes to, from [proxyDelegateName].
   final List<String> names;
-
-  /// Whether every row is done.
-  bool get complete => current >= steps.length;
 }
 
 /// The rows and position of a submission carrying [delegation].
@@ -690,7 +689,7 @@ class ProxyBallotProgress {
 /// done; both are absent without a casting row. [jobComplete] ends every
 /// row.
 ProxyBallotProgress proxyBallotProgress({
-  required ProxyDelegationProgress delegation,
+  required ApiProxyAllocation delegation,
   required bool castsVotes,
   required int? ballotStep,
   required bool ballotComplete,
@@ -784,14 +783,14 @@ List<ProxyQuestionLine> proxyQuestionLines(
   AppLocalizations l10n, {
   required VotingProposalView proposal,
   required int? ownChoice,
-  required ProxyAllocationStatus status,
+  required ApiProxyAllocation status,
 }) {
   return [
     if (ownChoice != null && status.keptBallots > BigInt.zero)
       (
         who: l10n.proxyYouLabel,
         amount: formatProxyBallots(status.keptBallots),
-        answer: _optionLabel(l10n, proposal, ownChoice),
+        answer: _optionLabel(proposal, ownChoice),
       ),
     for (final view in status.delegations)
       (
@@ -811,28 +810,28 @@ String _delegateAnswer(
   if (view.stage == ProxyDelegationStage.notCounted) {
     return l10n.proxyNotCountedLabel;
   }
-  final options = view.ballot.options;
   return switch (view.ballot.kind) {
     DelegateBallotKind.noBallotYet => l10n.proxyHasNotVotedYet(
       proxyViewName(view),
     ),
     DelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
-    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, options),
+    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, view),
     DelegateBallotKind.counted =>
-      '${_ballotOption(l10n, proposal, options)} · ${l10n.proxyCountedLabel}',
+      '${_ballotOption(l10n, proposal, view)} · ${l10n.proxyCountedLabel}',
   };
 }
 
-/// The label [options] pick on [proposal], or "no ballot yet" when the
-/// ballot does not cover it.
+/// The label [view]'s ballot picks on [proposal], or "hasn't voted yet"
+/// when the ballot does not cover it.
 String _ballotOption(
   AppLocalizations l10n,
   VotingProposalView proposal,
-  List<int> options,
+  ProxyDelegationView view,
 ) {
+  final options = view.ballot.options;
   final position = proposal.id - 1;
   if (position < 0 || position >= options.length) {
-    return l10n.proxyNoBallotYetLabel;
+    return l10n.proxyHasNotVotedYet(proxyViewName(view));
   }
-  return _optionLabel(l10n, proposal, options[position]);
+  return _optionLabel(proposal, options[position]);
 }

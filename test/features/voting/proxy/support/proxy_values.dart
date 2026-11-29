@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 
 /// A delegate's ballot view of [kind] with [options], one per proposal.
@@ -8,14 +7,6 @@ DelegateBallotView proxyBallot(
   DelegateBallotKind kind, [
   List<int> options = const [],
 ]) => DelegateBallotView(kind: kind, options: Uint32List.fromList(options));
-
-/// Matches a ballot view of [kind] with [options].
-Matcher isProxyBallot(
-  DelegateBallotKind kind, [
-  List<int> options = const [],
-]) => isA<DelegateBallotView>()
-    .having((ballot) => ballot.kind, 'kind', kind)
-    .having((ballot) => ballot.options, 'options', options);
 
 /// A committed delegation's view, with no ballot yet unless said.
 ProxyDelegationView proxyView({
@@ -32,15 +23,16 @@ ProxyDelegationView proxyView({
   ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
 );
 
-/// The delegation job's snapshot, with every flag off unless set.
-ProxyDelegationProgress proxyProgress({
+/// The delegation job's snapshot, keeping nothing and with every flag off
+/// unless set.
+ApiProxyAllocation proxyProgress({
   required List<ProxyDelegationView> delegations,
   bool plannedImmediate = false,
   bool immediateRevealConfirmed = false,
   bool refusedByChain = false,
-}) => ProxyDelegationProgress(
+}) => ApiProxyAllocation(
   delegations: delegations,
-  broadcastStarted: true,
+  keptBallots: BigInt.zero,
   plannedImmediate: plannedImmediate,
   immediateRevealConfirmed: immediateRevealConfirmed,
   refusedByChain: refusedByChain,

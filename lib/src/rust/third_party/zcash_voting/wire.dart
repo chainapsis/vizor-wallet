@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `PendingShareRoundView`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyDelegationProgress`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`, `WalletListUpdate`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 /// How a confirmation was established.
@@ -274,40 +274,6 @@ enum DelegateEntryStatus {
   retired,
 }
 
-/// The answer to a paste or scan.
-class DelegateLookup {
-  /// Which answer it is.
-  final DelegateLookupKind kind;
-
-  /// `Found`: the delegate. `None` for the other kinds.
-  final ProxyDelegateListing? listing;
-
-  const DelegateLookup({required this.kind, this.listing});
-
-  @override
-  int get hashCode => kind.hashCode ^ listing.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is DelegateLookup &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          listing == other.listing;
-}
-
-/// Which answer a paste or scan got (contract §11.10).
-enum DelegateLookupKind {
-  /// The text names a delegate in the registry cache.
-  found,
-
-  /// The text names no delegate in the registry cache.
-  notFound,
-
-  /// The text holds no canonical `sv1` address.
-  unrecognized,
-}
-
 /// Delegation proving and signing stages.
 enum DelegationProgressKind {
   selectingNotes,
@@ -463,19 +429,6 @@ class DelegationSubmissionWire {
           govNullifiers == other.govNullifiers &&
           proof == other.proof &&
           voteRoundId == other.voteRoundId;
-}
-
-/// What the host's participation reader proved about the account's
-/// governance nullifiers in the round (plan §4.4 Gov nullifiers, LIV-8).
-enum GovNullifierProof {
-  /// Non-membership of every one is proven.
-  unspent,
-
-  /// At least one is proven spent.
-  spent,
-
-  /// No proof could be fetched or verified.
-  unavailable,
 }
 
 class KeystoneSignatureRecord {
@@ -701,31 +654,6 @@ class ProxyAllocationRequest {
           choices == other.choices;
 }
 
-/// The round's committed allocation.
-class ProxyAllocationStatus {
-  /// One view per chosen delegate, in request order.
-  final List<ProxyDelegationView> delegations;
-
-  /// The ballots the wallet votes itself.
-  final BigInt keptBallots;
-
-  const ProxyAllocationStatus({
-    required this.delegations,
-    required this.keptBallots,
-  });
-
-  @override
-  int get hashCode => delegations.hashCode ^ keptBallots.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyAllocationStatus &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          keptBallots == other.keptBallots;
-}
-
 /// Whether the wallet may preview and commit a new allocation in a round.
 class ProxyAvailability {
   /// The result.
@@ -793,45 +721,6 @@ class ProxyBatchStatusView {
           runtimeType == other.runtimeType &&
           bundleIndex == other.bundleIndex &&
           stage == other.stage;
-}
-
-/// What browse shows: the wallet's verified list (contract §11.10).
-class ProxyDelegateBrowse {
-  /// The list's rows the registry cache holds, in list order.
-  final List<ProxyDelegateListing> listed;
-
-  /// The shown list's version.
-  final BigInt? listVersion;
-
-  /// When the shown list was signed, in unix seconds.
-  final BigInt? listIssuedAt;
-
-  /// No verified list is available, so browse is empty.
-  final bool listUnavailable;
-
-  const ProxyDelegateBrowse({
-    required this.listed,
-    this.listVersion,
-    this.listIssuedAt,
-    required this.listUnavailable,
-  });
-
-  @override
-  int get hashCode =>
-      listed.hashCode ^
-      listVersion.hashCode ^
-      listIssuedAt.hashCode ^
-      listUnavailable.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyDelegateBrowse &&
-          runtimeType == other.runtimeType &&
-          listed == other.listed &&
-          listVersion == other.listVersion &&
-          listIssuedAt == other.listIssuedAt &&
-          listUnavailable == other.listUnavailable;
 }
 
 /// One delegate the delegator chose and its share of the round's weight.
@@ -988,53 +877,6 @@ enum ProxyDelegationErrorKind {
   other,
 }
 
-/// The delegation job's view of a committed allocation.
-class ProxyDelegationProgress {
-  /// One view per chosen delegate, in request order.
-  final List<ProxyDelegationView> delegations;
-
-  /// A batch may have reached the network, so the job can't be cancelled.
-  final bool broadcastStarted;
-
-  /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-  /// job completes only on its confirmed reveal.
-  final bool plannedImmediate;
-
-  /// `planned_immediate`, and every such share 0's reveal is confirmed.
-  final bool immediateRevealConfirmed;
-
-  /// The chain refused a sent batch's last attempt. The job keeps sending
-  /// it until it lands or voting ends.
-  final bool refusedByChain;
-
-  const ProxyDelegationProgress({
-    required this.delegations,
-    required this.broadcastStarted,
-    required this.plannedImmediate,
-    required this.immediateRevealConfirmed,
-    required this.refusedByChain,
-  });
-
-  @override
-  int get hashCode =>
-      delegations.hashCode ^
-      broadcastStarted.hashCode ^
-      plannedImmediate.hashCode ^
-      immediateRevealConfirmed.hashCode ^
-      refusedByChain.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyDelegationProgress &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          broadcastStarted == other.broadcastStarted &&
-          plannedImmediate == other.plannedImmediate &&
-          immediateRevealConfirmed == other.immediateRevealConfirmed &&
-          refusedByChain == other.refusedByChain;
-}
-
 /// Where one delegation stands. The DC share rules behind these stages are
 /// in `docs/helper_submission_invariants.md`, "Delegation commitment shares".
 enum ProxyDelegationStage {
@@ -1123,15 +965,6 @@ class ProxyPreviewDelegation {
           runtimeType == other.runtimeType &&
           delegateIndex == other.delegateIndex &&
           ballots == other.ballots;
-}
-
-/// Where the round stands on chain, from the status the host last read.
-enum ProxyRoundPhase {
-  /// `PENDING` or `ACTIVE`: ballots and shares may still land.
-  active,
-
-  /// `TALLYING` or `FINALIZED`. Each pool was counted or dropped.
-  closed,
 }
 
 /// One share that reached a new helper during recovery.
@@ -2438,67 +2271,6 @@ class VotingRoundParams {
           eaPk == other.eaPk &&
           ncRoot == other.ncRoot &&
           nullifierImtRoot == other.nullifierImtRoot;
-}
-
-/// The wallet list to show after reading one document.
-class WalletListResolution {
-  /// What the document did.
-  final WalletListUpdate update;
-
-  /// The document's version, unless it was rejected.
-  final BigInt? documentVersion;
-
-  /// `Rejected`: the bare name of the first problem, as contract §12.3
-  /// names it.
-  final String? rejection;
-
-  /// The version of the list to show: the document's when adopted, else
-  /// the stored one's. `None` without either.
-  final BigInt? newestVersion;
-
-  const WalletListResolution({
-    required this.update,
-    this.documentVersion,
-    this.rejection,
-    this.newestVersion,
-  });
-
-  @override
-  int get hashCode =>
-      update.hashCode ^
-      documentVersion.hashCode ^
-      rejection.hashCode ^
-      newestVersion.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is WalletListResolution &&
-          runtimeType == other.runtimeType &&
-          update == other.update &&
-          documentVersion == other.documentVersion &&
-          rejection == other.rejection &&
-          newestVersion == other.newestVersion;
-}
-
-/// What one fetched wallet list document did to the stored list (contract
-/// §12.3).
-enum WalletListUpdate {
-  /// No list was stored or the version is higher. The host stores its bytes.
-  adopted,
-
-  /// The document repeats the stored list.
-  unchanged,
-
-  /// A lower version, as a stale mirror serves. The stored list is kept.
-  older,
-
-  /// The stored version with another payload, which an honest wallet team
-  /// never signs. The stored list is kept and the host reports it.
-  conflictingPayload,
-
-  /// The document failed verification. The stored list is kept.
-  rejected,
 }
 
 /// Cross-stage workflow phase of a delegation, vote, or share record.

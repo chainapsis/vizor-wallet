@@ -4,8 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/l10n/l10n.dart';
-import '../../../../core/layout/app_desktop_shell.dart';
-import '../../../../core/layout/app_main_sidebar.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
@@ -22,26 +20,6 @@ import '../proxy_delegation_providers.dart';
 import '../proxy_delegation_models.dart';
 import '../proxy_delegation_routes.dart';
 import '../widgets/proxy_delegate_widgets.dart';
-
-/// PD-5 editor on desktop.
-class ProxyAllocationScreen extends StatelessWidget {
-  /// Creates the screen for [roundId].
-  const ProxyAllocationScreen({required this.roundId, super.key});
-
-  /// Round being delegated.
-  final String roundId;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppDesktopShell(
-      sidebar: const AppMainSidebar(),
-      pane: AppDesktopPane(
-        padding: EdgeInsets.zero,
-        child: ProxyAllocationView(roundId: roundId, showDesktopToolbar: true),
-      ),
-    );
-  }
-}
 
 /// PD-5 editor: how much to delegate, split evenly between the chosen
 /// delegates or set per delegate, previewed by the planner. Done returns to
@@ -131,7 +109,6 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
     if (key == null) return const VotingPaneLoading();
     final draft = ref.watch(proxyAllocationDraftProvider(key));
     _dropStaleControllers(draft);
-    final notifier = ref.read(proxyAllocationDraftProvider(key).notifier);
     final round = ref.watch(proxyRoundContextProvider(key));
     final preview = ref.watch(proxyAllocationPreviewProvider(key));
     final now = ref.watch(proxyClockProvider)();
@@ -165,98 +142,21 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
           actionLabel: context.l10n.commonTryAgain,
           onAction: () => ref.invalidate(proxyRoundContextProvider(key)),
         ),
-        data: (round) => ProxyAllocationContent(
-          round: round,
-          draft: draft,
-          preview: preview,
-          now: now,
-          controllerFor: (delegate) =>
-              _controllerFor(delegate, round.eligibleBallots),
-          onDelegated: notifier.setDelegated,
-          onCustom: (custom) => _setCustom(key, round.eligibleBallots, custom),
-          onAmountChanged: (position, text) {
-            final ballots = parseProxyZecBallots(text);
-            notifier.setPercent(
-              position,
-              ballots == null
-                  ? null
-                  : proxyBpsOfBallots(round.eligibleBallots, ballots),
-            );
-          },
-          onRemove: (position) =>
-              notifier.toggle(draft.delegates[position].entry),
-          onAddDelegate: draft.isFull
-              ? null
-              : () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(proxyDelegateDirectoryRoute(roundId));
-                  }
-                },
-          onDontDelegate: () {
-            notifier.clear();
-            context.go(votingPollRoute(roundId));
-          },
-        ),
+        data: (round) => _content(context, key, round, draft, preview, now),
       ),
     );
   }
-}
 
-/// Session-free PD-5 editor body shared by the live view and tests.
-class ProxyAllocationContent extends StatelessWidget {
-  /// Creates the body.
-  const ProxyAllocationContent({
-    required this.round,
-    required this.draft,
-    required this.preview,
-    required this.now,
-    required this.controllerFor,
-    required this.onDelegated,
-    required this.onCustom,
-    required this.onAmountChanged,
-    required this.onRemove,
-    required this.onAddDelegate,
-    required this.onDontDelegate,
-    super.key,
-  });
-
-  /// Round facts.
-  final ProxyRoundContext round;
-
-  /// Current selection and split.
-  final ProxyAllocationDraft draft;
-
-  /// Planner preview, null while the draft has an issue.
-  final AsyncValue<ProxyAllocationPreview?> preview;
-
-  /// Current time.
-  final DateTime now;
-
-  /// Amount field controller for a delegate.
-  final TextEditingController Function(ProxyDraftDelegate) controllerFor;
-
-  /// The amount to delegate changed, in basis points.
-  final ValueChanged<int> onDelegated;
-
-  /// The user switched between an even split and amounts per delegate.
-  final ValueChanged<bool> onCustom;
-
-  /// A delegate's amount, as typed, changed.
-  final void Function(int position, String text) onAmountChanged;
-
-  /// A delegate was removed.
-  final void Function(int position) onRemove;
-
-  /// Returns to delegate choice; null once [kProxyMaxDelegates] are chosen.
-  final VoidCallback? onAddDelegate;
-
-  /// Drops the drafted delegation.
-  final VoidCallback onDontDelegate;
-
-  @override
-  Widget build(BuildContext context) {
+  /// The editor's body once [round] has loaded.
+  Widget _content(
+    BuildContext context,
+    VotingSessionKey key,
+    ProxyRoundContext round,
+    ProxyAllocationDraft draft,
+    AsyncValue<ProxyAllocationPreview?> preview,
+    DateTime now,
+  ) {
+    final notifier = ref.read(proxyAllocationDraftProvider(key).notifier);
     final colors = context.colors;
     final l10n = context.l10n;
     final eligible = round.eligibleBallots;
@@ -302,13 +202,14 @@ class ProxyAllocationContent extends StatelessWidget {
                     _Preset(
                       key: const ValueKey('proxy_split_half'),
                       label: l10n.proxySplitHalfLabel,
-                      onPressed: () => onDelegated(kProxyFullBps ~/ 2),
+                      onPressed: () =>
+                          notifier.setDelegated(kProxyFullBps ~/ 2),
                     ),
                     const SizedBox(width: AppSpacing.xxs),
                     _Preset(
                       key: const ValueKey('proxy_split_all'),
                       label: l10n.proxySplitAllLabel,
-                      onPressed: () => onDelegated(kProxyFullBps),
+                      onPressed: () => notifier.setDelegated(kProxyFullBps),
                     ),
                   ],
                 ],
@@ -318,7 +219,7 @@ class ProxyAllocationContent extends StatelessWidget {
                   eligible: eligible,
                   delegates: draft.delegates.length,
                   bps: draft.delegatedBps,
-                  onChanged: onDelegated,
+                  onChanged: notifier.setDelegated,
                 ),
               const SizedBox(height: AppSpacing.xxs),
               Text(
@@ -345,7 +246,7 @@ class ProxyAllocationContent extends StatelessWidget {
               height: 32,
               width: 200,
               selected: draft.custom,
-              onChanged: onCustom,
+              onChanged: (custom) => _setCustom(key, eligible, custom),
               segments: [
                 AppSegment(
                   key: const ValueKey('proxy_split_mode_evenly'),
@@ -355,7 +256,7 @@ class ProxyAllocationContent extends StatelessWidget {
                 AppSegment(
                   key: const ValueKey('proxy_split_mode_custom'),
                   value: true,
-                  label: l10n.proxySplitModeCustom,
+                  label: l10n.swapSlippageCustom,
                 ),
               ],
             ),
@@ -368,12 +269,20 @@ class ProxyAllocationContent extends StatelessWidget {
               _AllocationRow(
                 delegate: delegate,
                 custom: draft.custom,
-                controller: controllerFor(delegate),
+                controller: _controllerFor(delegate, eligible),
                 amount:
                     _plannedBallots(planned, delegate.entry.index) ??
                     proxyBallotsOfBps(eligible, delegate.percentBps ?? 0),
-                onChanged: (text) => onAmountChanged(position, text),
-                onRemove: () => onRemove(position),
+                onChanged: (text) {
+                  final ballots = parseProxyZecBallots(text);
+                  notifier.setPercent(
+                    position,
+                    ballots == null
+                        ? null
+                        : proxyBpsOfBallots(eligible, ballots),
+                  );
+                },
+                onRemove: () => notifier.toggle(delegate.entry),
               ),
           ],
         ),
@@ -381,7 +290,15 @@ class ProxyAllocationContent extends StatelessWidget {
         Center(
           child: AppButton(
             key: const ValueKey('proxy_allocation_add_delegate'),
-            onPressed: onAddDelegate,
+            onPressed: draft.isFull
+                ? null
+                : () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go(proxyDelegateDirectoryRoute(key.roundId));
+                    }
+                  },
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.small,
             growWithContent: true,
@@ -417,7 +334,10 @@ class ProxyAllocationContent extends StatelessWidget {
         Center(
           child: AppButton(
             key: const ValueKey('proxy_allocation_remove_delegation'),
-            onPressed: onDontDelegate,
+            onPressed: () {
+              notifier.clear();
+              context.go(votingPollRoute(key.roundId));
+            },
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.small,
             child: Text(

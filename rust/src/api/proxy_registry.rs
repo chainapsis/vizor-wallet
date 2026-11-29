@@ -11,7 +11,8 @@
 //! Vizor's wallet list signers are pinned here per network (§12.3): the
 //! `valargroup` vote-manager key on mainnet and Valar's stage key on
 //! testnet. A regtest build takes the key its harness signs with from
-//! [`configure_regtest_wallet_list_key`].
+//! [`configure_regtest_wallet_list_key`], through
+//! `configure_regtest_voting_participation`.
 
 use std::sync::OnceLock;
 
@@ -21,8 +22,8 @@ use zcash_voting::proxy::registry::{
     RegistryView, VerifiedWalletList, WalletListPin,
 };
 use zcash_voting::wire::{
-    ConfirmedDelegate, DelegateLookup, ProxyAllocationRequest, ProxyDelegateBrowse,
-    ProxyDelegateListing, ProxyDelegationError, ProxyDelegationErrorKind, WalletListResolution,
+    ConfirmedDelegate, DelegateLookupKind, ProxyAllocationRequest, ProxyDelegateListing,
+    ProxyDelegationError, ProxyDelegationErrorKind, WalletListUpdate,
 };
 
 use crate::wallet::voting::participation;
@@ -45,14 +46,6 @@ const STAGE_LIST_KEY: (&str, &str) = (
 /// mainnet or testnet.
 static REGTEST_LIST_KEY: OnceLock<PinnedListKey> = OnceLock::new();
 
-/// A registry call refused its input: Dart passed a malformed value, or a
-/// document failed its checks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyRegistryError {
-    /// zcash_voting's description; it names no account data.
-    pub message: String,
-}
-
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET
 /// /shielded-vote/v1/delegates?limit=2000` (zcash_voting
@@ -61,17 +54,20 @@ pub fn build_proxy_registry_cache(
     network: String,
     status: u16,
     body: Vec<u8>,
-) -> Result<String, ApiProxyRegistryError> {
+) -> Result<String, ProxyDelegationError> {
     let cache = RegistryCache::from_response(chain_id(&network)?, status, &body)
         .map_err(|error| invalid_input(format!("registry: {error}")))?;
     serde_json::to_string(&cache).map_err(|error| invalid_input(error.to_string()))
 }
 
-/// Pins the key a regtest harness signs Vizor's test list with: `key_id`
-/// and the Ed25519 public key in standard base64. It never changes the
+/// Pins the key a regtest harness signs Vizor's test list with, given as
+/// `<key_id>:<Ed25519 public key in standard base64>`. It never changes the
 /// mainnet or testnet pins, and a second call must name the same key.
-pub fn configure_regtest_wallet_list_key(key_id: String, public_key: String) -> Result<(), String> {
-    let key = pinned_key(&key_id, &public_key)?;
+pub(crate) fn configure_regtest_wallet_list_key(key: &str) -> Result<(), String> {
+    let (key_id, public_key) = key
+        .split_once(':')
+        .ok_or("a regtest wallet list key is <key_id>:<base64>")?;
+    let key = pinned_key(key_id, public_key)?;
     // `set` loses to a concurrent first call; only a different key is an error.
     match REGTEST_LIST_KEY.set(key) {
         Err(key) if REGTEST_LIST_KEY.get() != Some(&key) => {
@@ -81,81 +77,81 @@ pub fn configure_regtest_wallet_list_key(key_id: String, public_key: String) -> 
     }
 }
 
-/// Verifies a fetched Vizor wallet list for `network` against the pinned
-/// signer and keeps the newest of it and `stored`, the bytes Dart stored for
-/// the last adopted list (zcash_voting `resolve_wallet_list`). A stored list
-/// that no longer verifies counts as none.
+/// Whether Dart should store a fetched Vizor wallet list for `network` in
+/// place of `stored`, the bytes it stored for the last adopted list: the
+/// document verifies against the pinned signer and is newer (zcash_voting
+/// `resolve_wallet_list`). A stored list that no longer verifies counts as
+/// none. A document that conflicts with the stored list or fails
+/// verification is logged.
 pub fn resolve_proxy_wallet_list(
     network: String,
     document: Vec<u8>,
     stored: Option<Vec<u8>>,
-) -> Result<WalletListResolution, ApiProxyRegistryError> {
+) -> Result<bool, ProxyDelegationError> {
     let pin = wallet_list_pin(&network)?;
     let stored = stored.and_then(|bytes| pin.verify(&bytes).ok());
-    registry::resolve_wallet_list(&pin, &document, stored.as_ref()).map_err(registry_error)
-}
-
-/// What a delegator has for finding delegates in one round.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyRegistryView {
-    /// The wallet network: `main`, `test` or `regtest`.
-    pub network: String,
-    /// The stored registry cache, as [`build_proxy_registry_cache`] wrote it.
-    pub registry_cache: String,
-    /// The newest wallet list that verified, or `None`; without it browse is
-    /// empty and nothing shows as reviewed.
-    pub wallet_list: Option<Vec<u8>>,
+    let resolution =
+        registry::resolve_wallet_list(&pin, &document, stored.as_ref()).map_err(registry_error)?;
+    match resolution.update {
+        WalletListUpdate::ConflictingPayload | WalletListUpdate::Rejected => log::warn!(
+            "wallet list kept ({:?}{})",
+            resolution.update,
+            resolution
+                .rejection
+                .map(|name| format!(": {name}"))
+                .unwrap_or_default()
+        ),
+        _ => {}
+    }
+    Ok(resolution.update == WalletListUpdate::Adopted)
 }
 
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`).
+/// `RegistryView::browse`), or `None` while no verified wallet list is
+/// available. `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
+/// the newest wallet list that verified: without one, nothing shows as
+/// reviewed.
 pub fn proxy_browse(
-    view: ApiProxyRegistryView,
-) -> Result<ProxyDelegateBrowse, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
-    Ok(parts.view().browse())
+    network: String,
+    registry_cache: String,
+    wallet_list: Option<Vec<u8>>,
+) -> Result<Option<Vec<ProxyDelegateListing>>, ProxyDelegationError> {
+    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
+    let browse = parts.view().browse();
+    Ok((!browse.list_unavailable).then_some(browse.listed))
 }
 
-/// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`).
-pub fn search_proxy_delegates(
-    view: ApiProxyRegistryView,
-    query: String,
-) -> Result<Vec<ProxyDelegateListing>, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
-    Ok(parts.view().search(&query))
-}
-
-/// Paste or scan: the delegate of the first canonical `sv1…` address in
-/// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`).
-pub fn lookup_proxy_delegate(
-    view: ApiProxyRegistryView,
+/// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
+/// of the first canonical `sv1…` address in `text`, the address alone or a
+/// whole copied post, gives its delegate, or `None` when no cached entry
+/// has it (zcash_voting `RegistryView::lookup`). Text without such an
+/// address is an exact handle search over the live entries, with or
+/// without its `@` (`RegistryView::search`).
+pub fn find_proxy_delegates(
+    network: String,
+    registry_cache: String,
+    wallet_list: Option<Vec<u8>>,
     text: String,
-) -> Result<DelegateLookup, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
-    Ok(parts.view().lookup(&text))
-}
-
-/// The `vote` store keys, lowercase hex, that prove the entries
-/// `request` chooses, each distinct entry once in request order
-/// (zcash_voting `confirm_proof_requests`). Dart fetches their evidence for
-/// [`check_proxy_delegates`].
-pub fn proxy_registry_entry_keys(
-    request: ProxyAllocationRequest,
-) -> Result<Vec<String>, ApiProxyRegistryError> {
-    let keys =
-        participation::registry_entry_keys(&proof_indices(&request)).map_err(invalid_input)?;
-    Ok(keys.iter().map(hex::encode).collect())
+) -> Result<Option<Vec<ProxyDelegateListing>>, ProxyDelegationError> {
+    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
+    let view = parts.view();
+    let lookup = view.lookup(&text);
+    Ok(match lookup.kind {
+        DelegateLookupKind::Found => lookup.listing.map(|listing| vec![listing]),
+        DelegateLookupKind::NotFound => None,
+        DelegateLookupKind::Unrecognized => Some(view.search(&text)),
+    })
 }
 
 /// The pre-proving check of `request` at confirm (zcash_voting
 /// `check_delegates`, contracts-v1 §11.11): `evidence` is verified under
 /// `network`'s bundled trust anchor at `now_seconds`, then each choice gets
 /// its verdict and listing, in request order. The evidence is a signed
-/// header, its validators and one proven `abci_query` answer per key of
-/// [`proxy_registry_entry_keys`], in order. `wallet_list` is the stored
-/// list, which only labels the listings.
+/// header, its validators and one proven `abci_query` answer per `vote`
+/// store key of each distinct chosen entry, in request order (zcash_voting
+/// `confirm_proof_requests`), which Rust derives again to verify them.
+/// `wallet_list` is the stored list, which only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 pub fn check_proxy_delegates(
@@ -199,7 +195,7 @@ fn proof_indices(request: &ProxyAllocationRequest) -> Vec<u32> {
 }
 
 /// Vizor's list pin for `network`'s vote chain.
-fn wallet_list_pin(network: &str) -> Result<WalletListPin, ApiProxyRegistryError> {
+fn wallet_list_pin(network: &str) -> Result<WalletListPin, ProxyDelegationError> {
     let key = match network {
         "main" => pinned_key(MAIN_LIST_KEY.0, MAIN_LIST_KEY.1).map_err(invalid_input)?,
         "test" => pinned_key(STAGE_LIST_KEY.0, STAGE_LIST_KEY.1).map_err(invalid_input)?,
@@ -248,12 +244,16 @@ struct ViewParts {
 }
 
 impl ViewParts {
-    /// Reads `view`'s cache, which must parse for its chain, and its wallet
-    /// list, which counts as absent when it no longer verifies.
-    fn new(view: &ApiProxyRegistryView) -> Result<Self, ApiProxyRegistryError> {
+    /// Reads the stored `cache`, which must parse for `network`'s chain,
+    /// and `wallet_list`, which counts as absent when it no longer verifies.
+    fn new(
+        network: &str,
+        cache: &str,
+        wallet_list: Option<&[u8]>,
+    ) -> Result<Self, ProxyDelegationError> {
         Ok(Self {
-            cache: parse_cache(&view.network, &view.registry_cache)?,
-            wallet_list: verified_list(&view.network, view.wallet_list.as_deref()),
+            cache: parse_cache(network, cache)?,
+            wallet_list: verified_list(network, wallet_list),
         })
     }
 
@@ -267,7 +267,7 @@ impl ViewParts {
 }
 
 /// The stored registry cache, which must describe `network`'s vote chain.
-fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ApiProxyRegistryError> {
+fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ProxyDelegationError> {
     let cache: RegistryCache = serde_json::from_str(json)
         .map_err(|error| invalid_input(format!("stored registry cache: {error}")))?;
     let chain_id = chain_id(network)?;
@@ -281,19 +281,22 @@ fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ApiProxyRegis
 }
 
 /// The vote chain id the participation reader trusts for `network`.
-fn chain_id(network: &str) -> Result<String, ApiProxyRegistryError> {
+fn chain_id(network: &str) -> Result<String, ProxyDelegationError> {
     participation::vote_chain_id(network).map_err(invalid_input)
 }
 
 /// The bridge form of a registry error.
-fn registry_error(error: RegistryError) -> ApiProxyRegistryError {
+fn registry_error(error: RegistryError) -> ProxyDelegationError {
     invalid_input(error.to_string())
 }
 
-/// A registry error described by `message`.
-fn invalid_input(message: impl Into<String>) -> ApiProxyRegistryError {
-    ApiProxyRegistryError {
-        message: message.into(),
+/// A registry call refused its input, as zcash_voting's description,
+/// which names no account data: Dart passed a malformed value, or a
+/// document failed its checks.
+fn invalid_input(message: impl Into<String>) -> ProxyDelegationError {
+    ProxyDelegationError {
+        kind: ProxyDelegationErrorKind::Other,
+        detail: Some(message.into()),
     }
 }
 

@@ -8,7 +8,6 @@ import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../rust/api/proxy_delegator.dart' as rust_delegator;
 import '../../rust/api/voting.dart' as rust_api;
-import '../../rust/third_party/zcash_voting/wire.dart' show ProxyRoundPhase;
 import '../../services/voting/resolved_voting_config_extensions.dart';
 import '../account_provider.dart';
 import '../app_security_provider.dart';
@@ -41,19 +40,12 @@ final votingPendingShareRestoreRetryDelayProvider = Provider((ref) {
   return const Duration(seconds: 15);
 });
 
-/// Lists the rounds whose committed proxy allocation still owes work, or
-/// whose kept share's recorded answers are not all cast, for the accounts
-/// given; tests replace it.
-typedef VotingPendingProxyRoundLoader =
-    Future<List<rust_delegator.ApiPendingProxyRound>> Function({
-      required String dbPath,
-      required List<String> accountUuids,
-    });
-
-/// zcash_voting's list of rounds with unfinished proxy work.
+/// zcash_voting's list of rounds whose committed proxy allocation still
+/// owes work, or whose kept share's recorded answers are not all cast, for
+/// the accounts given; tests replace it.
 @visibleForTesting
 final votingPendingProxyRoundLoaderProvider =
-    Provider<VotingPendingProxyRoundLoader>(
+    Provider<VotingPendingShareRoundLoader>(
       (ref) =>
           ({required dbPath, required accountUuids}) =>
               rust_delegator.listPendingProxyRounds(
@@ -77,7 +69,7 @@ final votingProxyRoundOpenProvider = Provider<Future<bool> Function(String)>(
     final voteEnd = round.voteEndTime;
     return voteEnd != null &&
         DateTime.now().isBefore(voteEnd) &&
-        proxyRoundPhaseForStatus(round.status) == ProxyRoundPhase.active;
+        !proxyRoundClosed(round.status);
   },
 );
 

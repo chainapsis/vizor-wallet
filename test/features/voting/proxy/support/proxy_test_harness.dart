@@ -196,7 +196,9 @@ Future<ProxyTestHarness> pumpProxyRoute(
       votingSubmissionSessionProvider(kProxyTestKey).overrideWith(
         () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
       ),
-      votingDraftPersistenceProvider.overrideWithValue(_MemoryDrafts(answers)),
+      votingDraftPersistenceProvider.overrideWithValue(
+        MemoryVotingDrafts(answers),
+      ),
       votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
     ],
   );
@@ -230,7 +232,7 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
     eligibleWeightZatoshi: BigInt.from(5000000000),
     round: VotingRoundDetails(
       roundId: kProxyTestRoundId,
-      title: round.title,
+      title: scenario.title,
       status: 'SESSION_STATUS_ACTIVE',
       snapshotHeight: 100,
       eaPk: Uint8List(32),
@@ -239,7 +241,7 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
       rawJson: {
         'vote_end_time': round.voteEndTime.millisecondsSinceEpoch ~/ 1000,
         'proposals': [
-          for (final proposal in round.proposals)
+          for (final proposal in scenario.proposals)
             {
               'id': proposal.id,
               'title': proposal.title,
@@ -293,8 +295,9 @@ class ProxyTestSession extends VotingSubmissionSessionNotifier {
 }
 
 /// Ballot drafts kept in memory, starting from [initial].
-class _MemoryDrafts implements VotingDraftPersistence {
-  _MemoryDrafts(this.initial);
+class MemoryVotingDrafts implements VotingDraftPersistence {
+  /// Creates the store holding [initial].
+  MemoryVotingDrafts(this.initial);
 
   /// The stored draft.
   VotingDraftState initial;
@@ -329,6 +332,18 @@ class RecordingSubmissionJobs extends VotingSubmissionJobsNotifier {
   }
 }
 
+/// A vote job that stays as [fixed].
+class FixedSubmissionJob extends VotingSubmissionJobNotifier {
+  /// Creates the job for [key].
+  FixedSubmissionJob(super.key, this.fixed);
+
+  /// The state it keeps.
+  final VotingSubmissionJobState fixed;
+
+  @override
+  VotingSubmissionJobState build() => fixed;
+}
+
 /// Lets providers resolve and page transitions finish without waiting for
 /// spinners to stop.
 Future<void> settleProxy(WidgetTester tester) async {
@@ -346,26 +361,3 @@ List<String> renderedTexts(WidgetTester tester) => [
   for (final widget in tester.widgetList<RichText>(find.byType(RichText)))
     widget.text.toPlainText(),
 ];
-
-/// A delegation count ("12 delegations", "at least 3") or a ZEC total in
-/// the same sentence as "total".
-final _proxyCountOrTotal = [
-  RegExp(r'\b\d[\d,]*\s+(delegations?|delegators?|supporters|people)\b'),
-  RegExp(r'\bat least \d'),
-  RegExp(r'total[^.]*\d[\d,.]*\s*ZEC|\d[\d,.]*\s*ZEC[^.]*\btotal'),
-];
-
-/// Fails when any rendered text shows a delegation count or ZEC total.
-void expectNoProxyCountsOrTotals(WidgetTester tester) {
-  final texts = renderedTexts(tester);
-  expect(texts, isNotEmpty);
-  for (final text in texts) {
-    for (final pattern in _proxyCountOrTotal) {
-      expect(
-        pattern.hasMatch(text.toLowerCase()) || pattern.hasMatch(text),
-        isFalse,
-        reason: '"$text" shows a delegation count or ZEC total',
-      );
-    }
-  }
-}

@@ -14,8 +14,7 @@ import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dar
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer_provider.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
-    as rust_delegator;
+import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
@@ -27,6 +26,8 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/share_policy.dart
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 
+import '../../features/voting/proxy/support/proxy_test_harness.dart'
+    show MemoryVotingDrafts;
 import '../../features/voting/round_plan_test_utils.dart';
 import '../../features/voting/proxy/support/proxy_values.dart';
 
@@ -185,7 +186,7 @@ ProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
 );
 
 /// A progress snapshot with delegate 3 at [stage].
-ProxyDelegationProgress _progress(
+ApiProxyAllocation _progress(
   ProxyDelegationStage stage, {
   bool plannedImmediate = false,
   bool immediateRevealConfirmed = false,
@@ -201,7 +202,7 @@ ProxyDelegationProgress _progress(
 class _Script {
   _Script({
     required this.plan,
-    List<ProxyDelegationProgress?> progress = const [],
+    List<ApiProxyAllocation?> progress = const [],
     this.hardware = false,
   }) : progress = [...progress];
 
@@ -209,7 +210,7 @@ class _Script {
   rust_wire.RoundPlanView plan;
 
   /// Progress answers, in order; the last repeats.
-  final List<ProxyDelegationProgress?> progress;
+  final List<ApiProxyAllocation?> progress;
 
   /// Whether the account signs with a Keystone.
   final bool hardware;
@@ -252,13 +253,13 @@ class _Script {
   int finalChecks = 0;
 
   /// The progress every read answers once the final check ran, when set.
-  ProxyDelegationProgress? progressAfterFinalCheck;
+  ApiProxyAllocation? progressAfterFinalCheck;
 
   /// The clock the job reads.
   DateTime now = _voteEnd.subtract(const Duration(days: 1));
 
   /// The next progress answer.
-  ProxyDelegationProgress? nextProgress() {
+  ApiProxyAllocation? nextProgress() {
     if (failedProgressReads > 0) {
       failedProgressReads--;
       throw const SocketException('vote server down');
@@ -333,24 +334,6 @@ class _ProxySession extends _FakeSession {
   }
 }
 
-/// A ballot draft store holding [choices].
-class _Drafts implements VotingDraftPersistence {
-  _Drafts([this.choices = const {}]);
-
-  /// The stored choices, by proposal.
-  final Map<int, int> choices;
-
-  @override
-  Future<VotingDraftState> load(VotingSessionKey key) async =>
-      VotingDraftState(choices: choices);
-
-  @override
-  Future<void> save(VotingSessionKey key, VotingDraftState draft) async {}
-
-  @override
-  Future<void> deleteForAccount(String accountUuid) async {}
-}
-
 /// An unlocked wallet.
 class _Unlocked extends AppSecurityNotifier {
   @override
@@ -358,24 +341,25 @@ class _Unlocked extends AppSecurityNotifier {
       const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
 }
 
-/// Where the held-cast SDK's one proxy batch stands.
+/// Where the fake SDK's one proxy batch stands.
 enum _Batch { planned, proved, dispatched, landed }
 
 /// The SDK as a delegation meets it: bundle 0 carries one proxy batch whose
-/// first attempt signs the registration, and, with [keptShare], the kept
-/// share's casts for proposal 1, held until the batch lands.
-/// Every round run is whole-round, like the SDK's: it proves the batch,
-/// sends it only with a signer, tracks it, then casts once intents are
-/// durable.
-class _HeldCastSdk {
-  _HeldCastSdk({this.pendingPasses = 1, this.keptShare = true});
+/// first attempt signs the registration, and the kept share's cast for
+/// proposal 1 sits on [keptBundle]. On bundle 0 the cast waits for the
+/// batch to land; bundle 1 has no batch, and its first cast signs its own
+/// delegation. With no kept bundle the delegates took everything. Every
+/// round run is whole-round, like the SDK's: it proves the batch, sends it
+/// only with a signer, tracks it, then casts once intents are durable. A
+/// hardware run signs only with the signatures stored for each bundle.
+class _Sdk {
+  _Sdk({this.keptBundle = 0, this.pendingPasses = 0});
+
+  /// The kept share's bundle, or null when the delegates took everything.
+  final int? keptBundle;
 
   /// Passes over a dispatched batch that report it still pending.
   int pendingPasses;
-
-  /// Whether the wallet kept a share to answer; without one the delegates
-  /// took the whole bundle.
-  final bool keptShare;
 
   _Batch batch = _Batch.planned;
 
@@ -388,224 +372,23 @@ class _HeldCastSdk {
   /// Whether the designated immediate share is confirmed.
   bool confirmed = false;
 
-  /// What happened, in order.
-  final log = <String>[];
-
-  /// One round run, with or without the account's signer, and why it
-  /// stopped short.
-  rust_wire.RoundQuiescenceKind? run({required bool signer}) {
-    if (batch == _Batch.planned) {
-      batch = _Batch.proved;
-      log.add('prove');
-    }
-    if (batch == _Batch.proved) {
-      if (!signer) {
-        return rust_wire.RoundQuiescenceKind.needsDelegationSignatures;
-      }
-      batch = _Batch.dispatched;
-      log.add('broadcast');
-    }
-    if (batch == _Batch.dispatched) {
-      if (pendingPasses > 0) {
-        pendingPasses--;
-        return null;
-      }
-      batch = _Batch.landed;
-      log.add('land');
-    }
-    if (keptShare && intents && !cast) {
-      cast = true;
-      log.add('cast');
-    }
-    return null;
-  }
-
-  /// Confirms the immediate share, which the SDK refuses as invalid input
-  /// while no such share exists.
-  bool confirmImmediateShare() {
-    if (!cast) {
-      log.add('confirm unknown share');
-      throw StateError(
-        'Invalid input: helper share not found: round=$_roundId, bundle=0, '
-        'proposal=1, share=0',
-      );
-    }
-    confirmed = true;
-    log.add('confirm');
-    return true;
-  }
-
-  /// The plan the SDK reports now.
-  rust_wire.RoundPlanView plan() {
-    final resolved = batch == _Batch.landed;
-    final steps = [
-      if (batch == _Batch.planned)
-        const rust_wire.NextStepView(
-          kind: rust_wire.NextStepKind.proxyDelegate,
-          bundleIndex: 0,
-          proposalId: 0,
-          choice: 0,
-          shareIndex: 0,
-        ),
-      if (batch == _Batch.proved || batch == _Batch.dispatched) _advanceBatch,
-      if (keptShare && resolved && intents && !cast)
-        const rust_wire.NextStepView(
-          kind: rust_wire.NextStepKind.castVote,
-          bundleIndex: 0,
-          proposalId: 1,
-          choice: 0,
-          shareIndex: 0,
-        ),
-      if (cast && !confirmed)
-        const rust_wire.NextStepView(
-          kind: rust_wire.NextStepKind.confirmShare,
-          bundleIndex: 0,
-          proposalId: 1,
-          choice: 0,
-          shareIndex: 0,
-        ),
-    ];
-    return apiRoundPlan(
-      roundId: _roundId,
-      pendingRecovery: steps.isNotEmpty,
-      nextSteps: steps,
-      openProposals: intents || !keptShare
-          ? Uint32List(0)
-          : Uint32List.fromList(const [1]),
-      allDecided: cast,
-      needsDraftSetup: false,
-      hasUnconfirmedShares: cast && !confirmed,
-      completedVoteArtifact: cast,
-      // The SDK derives the designation from the choices before any cast.
-      immediateShareKey: keptShare
-          ? const rust_share_policy.ImmediateShareKey(
-              bundleIndex: 0,
-              proposalId: 1,
-              shareIndex: 0,
-            )
-          : null,
-      immediateShareConfirmed: confirmed,
-      delegationStatuses: [
-        rust_wire.DelegationStatusView(
-          bundleIndex: 0,
-          phase: resolved
-              ? rust_wire.WorkflowPhaseView.confirmed
-              : rust_wire.WorkflowPhaseView.prepared,
-          terminal: false,
-        ),
-      ],
-      proxySigningBundles: batch == _Batch.proved ? const {0} : const {},
-      fullyDelegatedBundles: keptShare ? const [] : const [0],
-      nothingLeftToVote: !keptShare,
-    );
-  }
-
-  /// The delegation's progress as zcash_voting reports it.
-  ProxyDelegationProgress progress() => _progress(switch (batch) {
-    _Batch.planned || _Batch.proved => ProxyDelegationStage.preparing,
-    _Batch.dispatched => ProxyDelegationStage.submitting,
-    _Batch.landed => ProxyDelegationStage.handedOff,
-  });
-}
-
-/// A software account's submission session over [_HeldCastSdk].
-class _HeldCastSession extends _FakeSession {
-  _HeldCastSession(super.key, this.sdk);
-
-  final _HeldCastSdk sdk;
-
-  /// The signer each proxy drive was given.
-  final drives = <({String? mnemonic, HardwareSignerKind? hardwareSigner})>[];
-
-  @override
-  rust_wire.RoundPlanView currentPlan() => sdk.plan();
-
-  @override
-  HardwareSignerKind? get signer => null;
-
-  @override
-  Future<VotingProxyDriveOutcome> driveProxyDelegation({
-    String? mnemonic,
-    HardwareSignerKind? hardwareSigner,
-    void Function()? onStepFinished,
-  }) async {
-    drives.add((mnemonic: mnemonic, hardwareSigner: hardwareSigner));
-    final stopped = sdk.run(signer: mnemonic != null);
-    publish();
-    return VotingProxyDriveOutcome(
-      quiescence: stopped,
-      chainPending: sdk.batch == _Batch.dispatched,
-    );
-  }
-
-  @override
-  Future<void> delegatePendingBundles({String? mnemonic}) async {
-    sdk.run(signer: mnemonic != null);
-    publish();
-  }
-
-  @override
-  Future<void> recordBallotIntents({
-    required List<VotingDraftVote> draftVotes,
-    List<int>? allProposalIds,
-  }) async {
-    sdk.intents = true;
-    publish();
-  }
-
-  /// Records the intents and runs the round without a signer, as the real
-  /// casts do.
-  @override
-  Future<void> castVotes({
-    required List<VotingDraftVote> draftVotes,
-    List<int>? allProposalIds,
-  }) async {
-    sdk.intents = true;
-    sdk.run(signer: false);
-    publish();
-  }
-
-  @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
-    final confirmed = sdk.confirmImmediateShare();
-    publish();
-    return confirmed;
-  }
-}
-
-/// The SDK for a two-bundle wallet whose delegation took bundle 0 whole and
-/// kept bundle 1 for its own answer. Bundle 0's proxy batch signs the
-/// registration; bundle 1's first cast, planned once the ballot's intents
-/// are durable, signs bundle 1's delegation. A run with the device's signer
-/// uses only the signatures stored for each bundle.
-class _KeptBundleSdk {
-  _Batch batch = _Batch.planned;
-
-  /// Whether the ballot's intents are durable.
-  bool intents = false;
-
-  /// Whether bundle 1's vote is cast.
-  bool cast = false;
-
-  /// Whether the designated immediate share is confirmed.
-  bool confirmed = false;
-
   /// Bundles whose device signature is stored.
   final signed = <int>{};
 
   /// What happened, in order.
   final log = <String>[];
 
+  /// Whether the kept cast signs its bundle's delegation.
+  bool get _castSigns => keptBundle == 1;
+
   /// Bundles the plan lists as needing a signature now.
   Set<int> get planSigning => {
     if (batch == _Batch.proved) 0,
-    if (intents && !cast) 1,
+    if (_castSigns && intents && !cast) 1,
   };
 
-  /// One whole-round run; [hardware] signs only with stored signatures.
-  /// Returns why it stopped short.
+  /// One round run, with or without the account's signer, and why it
+  /// stopped short.
   rust_wire.RoundQuiescenceKind? run({
     required bool signer,
     bool hardware = false,
@@ -623,11 +406,15 @@ class _KeptBundleSdk {
       log.add('broadcast');
     }
     if (batch == _Batch.dispatched) {
+      if (pendingPasses > 0) {
+        pendingPasses--;
+        return null;
+      }
       batch = _Batch.landed;
       log.add('land');
     }
-    if (intents && !cast) {
-      if (!signs(1)) {
+    if (keptBundle != null && intents && !cast) {
+      if (_castSigns && !signs(1)) {
         return rust_wire.RoundQuiescenceKind.needsDelegationSignatures;
       }
       cast = true;
@@ -636,26 +423,41 @@ class _KeptBundleSdk {
     return null;
   }
 
+  /// Confirms the immediate share, which the SDK refuses as invalid input
+  /// while no such share exists.
+  bool confirmImmediateShare() {
+    if (!cast) {
+      log.add('confirm unknown share');
+      throw StateError(
+        'Invalid input: helper share not found: round=$_roundId, '
+        'bundle=$keptBundle, proposal=1, share=0',
+      );
+    }
+    confirmed = true;
+    log.add('confirm');
+    return true;
+  }
+
   /// The plan the SDK reports now.
   rust_wire.RoundPlanView plan() {
+    final landed = batch == _Batch.landed;
+    final kept = keptBundle;
+    rust_wire.NextStepView step(rust_wire.NextStepKind kind, int bundle) =>
+        rust_wire.NextStepView(
+          kind: kind,
+          bundleIndex: bundle,
+          proposalId: kind == rust_wire.NextStepKind.proxyDelegate ? 0 : 1,
+          choice: 0,
+          shareIndex: 0,
+        );
     final steps = [
       if (batch == _Batch.planned)
-        const rust_wire.NextStepView(
-          kind: rust_wire.NextStepKind.proxyDelegate,
-          bundleIndex: 0,
-          proposalId: 0,
-          choice: 0,
-          shareIndex: 0,
-        ),
+        step(rust_wire.NextStepKind.proxyDelegate, 0),
       if (batch == _Batch.proved || batch == _Batch.dispatched) _advanceBatch,
-      if (intents && !cast)
-        const rust_wire.NextStepView(
-          kind: rust_wire.NextStepKind.castVote,
-          bundleIndex: 1,
-          proposalId: 1,
-          choice: 0,
-          shareIndex: 0,
-        ),
+      if (kept != null && (landed || _castSigns) && intents && !cast)
+        step(rust_wire.NextStepKind.castVote, kept),
+      if (kept != null && cast && !confirmed)
+        step(rust_wire.NextStepKind.confirmShare, kept),
     ];
     rust_wire.DelegationStatusView status(int bundle, bool done) =>
         rust_wire.DelegationStatusView(
@@ -669,50 +471,62 @@ class _KeptBundleSdk {
       roundId: _roundId,
       pendingRecovery: steps.isNotEmpty,
       nextSteps: steps,
-      openProposals: intents || cast
+      openProposals: intents || kept == null
           ? Uint32List(0)
           : Uint32List.fromList(const [1]),
-      allDecided: intents || cast,
+      allDecided: _castSigns ? intents : cast,
+      needsDraftSetup: false,
       hasUnconfirmedShares: cast && !confirmed,
       completedVoteArtifact: cast,
-      immediateShareKey: const rust_share_policy.ImmediateShareKey(
-        bundleIndex: 1,
-        proposalId: 1,
-        shareIndex: 0,
-      ),
+      // The SDK derives the designation from the choices before any cast.
+      immediateShareKey: kept == null
+          ? null
+          : rust_share_policy.ImmediateShareKey(
+              bundleIndex: kept,
+              proposalId: 1,
+              shareIndex: 0,
+            ),
       immediateShareConfirmed: confirmed,
-      delegationStatuses: [status(0, batch == _Batch.landed), status(1, cast)],
+      delegationStatuses: [status(0, landed), if (_castSigns) status(1, cast)],
       proxySigningBundles: batch == _Batch.proved ? const {0} : const {},
-      castSigningBundles: intents && !cast ? const {1} : const {},
-      fullyDelegatedBundles: const [0],
+      castSigningBundles: _castSigns && intents && !cast ? const {1} : const {},
+      fullyDelegatedBundles: kept == 0 ? const [] : const [0],
+      nothingLeftToVote: kept == null,
     );
   }
 
   /// The delegation's progress as zcash_voting reports it.
-  ProxyDelegationProgress progress() => _progress(switch (batch) {
-    _Batch.landed => ProxyDelegationStage.handedOff,
+  ApiProxyAllocation progress() => _progress(switch (batch) {
+    _Batch.planned || _Batch.proved => ProxyDelegationStage.preparing,
     _Batch.dispatched => ProxyDelegationStage.submitting,
-    _ => ProxyDelegationStage.preparing,
+    _Batch.landed => ProxyDelegationStage.handedOff,
   });
 }
 
-/// A hardware account's session over [_KeptBundleSdk]: a Keystone signs
-/// every requested bundle in one scan, a Ledger approves one bundle at a
-/// time.
-class _KeptBundleSession extends _FakeSession {
-  _KeptBundleSession(super.key, this.sdk, {required this.ledger});
+/// A submission session over [_Sdk]: a software account's with no
+/// [hardware] signer, or a hardware one's, where a Keystone signs every
+/// requested bundle in one scan and a Ledger approves one bundle at a time.
+class _SdkSession extends _FakeSession {
+  _SdkSession(super.key, this.sdk, {this.hardware});
 
-  final _KeptBundleSdk sdk;
+  final _Sdk sdk;
 
-  /// Whether the account signs with a Ledger rather than a Keystone.
-  final bool ledger;
+  /// The account's hardware signer, or null for a software account.
+  final HardwareSignerKind? hardware;
+
+  /// The signer each proxy drive was given.
+  final drives = <({String? mnemonic, HardwareSignerKind? hardwareSigner})>[];
+
+  bool _awaiting = false;
 
   @override
   rust_wire.RoundPlanView currentPlan() => sdk.plan();
 
   @override
-  HardwareSignerKind? get signer =>
-      ledger ? HardwareSignerKind.ledger : HardwareSignerKind.keystone;
+  HardwareSignerKind? get signer => hardware;
+
+  @override
+  bool get castsAwaitSignatures => _awaiting;
 
   /// Publishes the SDK's current plan with Ledger requests for [bundles].
   void _publishLedgerRequests(List<int> bundles) {
@@ -740,9 +554,21 @@ class _KeptBundleSession extends _FakeSession {
     HardwareSignerKind? hardwareSigner,
     void Function()? onStepFinished,
   }) async {
-    final stopped = sdk.run(signer: hardwareSigner != null, hardware: true);
+    drives.add((mnemonic: mnemonic, hardwareSigner: hardwareSigner));
+    final stopped = hardware == null
+        ? sdk.run(signer: mnemonic != null)
+        : sdk.run(signer: hardwareSigner != null, hardware: true);
     publish();
-    return VotingProxyDriveOutcome(quiescence: stopped);
+    return VotingProxyDriveOutcome(
+      quiescence: stopped,
+      chainPending: sdk.batch == _Batch.dispatched,
+    );
+  }
+
+  @override
+  Future<void> delegatePendingBundles({String? mnemonic}) async {
+    sdk.run(signer: mnemonic != null);
+    publish();
   }
 
   @override
@@ -794,11 +620,8 @@ class _KeptBundleSession extends _FakeSession {
     publish();
   }
 
-  bool _awaiting = false;
-
-  @override
-  bool get castsAwaitSignatures => _awaiting;
-
+  /// Records the intents and runs the round without a signer, as the real
+  /// casts do.
   @override
   Future<void> castVotes({
     required List<VotingDraftVote> draftVotes,
@@ -813,11 +636,9 @@ class _KeptBundleSession extends _FakeSession {
   Future<bool> refreshImmediateShareConfirmation({
     bool dcShareZeros = false,
   }) async {
-    if (!sdk.cast) return false;
-    sdk.confirmed = true;
-    sdk.log.add('confirm');
+    final confirmed = sdk.confirmImmediateShare();
     publish();
-    return true;
+    return confirmed;
   }
 }
 
@@ -937,11 +758,14 @@ const _fastCycles = ProxyJobCycleDelays(
 );
 
 /// A container whose job for [_key] submits [draft] through [session],
-/// reading delegation progress from [progress].
+/// reading delegation progress from [progress], pacing cycles by [delays]
+/// and judging `vote_end` by [clock].
 ProviderContainer _sessionContainer(
   VotingSubmissionSessionNotifier session, {
   Map<int, int> draft = const {1: 0},
   ProxyJobProgressReader? progress,
+  ProxyJobCycleDelays delays = _fastCycles,
+  DateTime Function()? clock,
   List<Override> extra = const [],
 }) {
   final container = ProviderContainer(
@@ -954,11 +778,13 @@ ProviderContainer _sessionContainer(
       proxyJobProgressReaderProvider.overrideWithValue(
         progress ?? (_) async => null,
       ),
-      proxyJobCycleDelaysProvider.overrideWithValue(_fastCycles),
+      proxyJobCycleDelaysProvider.overrideWithValue(delays),
       votingSubmissionJobClockProvider.overrideWithValue(
-        () => _voteEnd.subtract(const Duration(days: 1)),
+        clock ?? () => _voteEnd.subtract(const Duration(days: 1)),
       ),
-      votingDraftPersistenceProvider.overrideWithValue(_Drafts(draft)),
+      votingDraftPersistenceProvider.overrideWithValue(
+        MemoryVotingDrafts(VotingDraftState(choices: draft)),
+      ),
       ...extra,
     ],
   );
@@ -971,26 +797,13 @@ ProviderContainer _sessionContainer(
 ProviderContainer _container(
   _Script script, {
   ProxyJobCycleDelays delays = _fastCycles,
-}) {
-  final container = ProviderContainer(
-    overrides: [
-      votingActiveAccountUuidProvider.overrideWithValue(
-        () async => _key.accountUuid,
-      ),
-      votingSubmissionSessionProvider(
-        _key,
-      ).overrideWith(() => _ProxySession(_key, script)),
-      proxyJobProgressReaderProvider.overrideWithValue(
-        (_) async => script.nextProgress(),
-      ),
-      proxyJobCycleDelaysProvider.overrideWithValue(delays),
-      votingSubmissionJobClockProvider.overrideWithValue(script.readClock),
-      votingDraftPersistenceProvider.overrideWithValue(_Drafts(script.draft)),
-    ],
-  );
-  addTearDown(container.dispose);
-  return container;
-}
+}) => _sessionContainer(
+  _ProxySession(_key, script),
+  draft: script.draft,
+  progress: (_) async => script.nextProgress(),
+  delays: delays,
+  clock: script.readClock,
+);
 
 /// Starts the vote job for [_key].
 Future<void> _start(ProviderContainer container) => container
@@ -1003,13 +816,13 @@ Future<VotingSubmissionJobState> _waitFor(
   bool Function(VotingSubmissionJobState state) done, {
   int attempts = 1000,
 }) async {
-  for (var i = 0; i < attempts; i++) {
-    final state = container.read(votingSubmissionJobProvider(_key));
-    if (done(state)) return state;
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-  }
-  final last = container.read(votingSubmissionJobProvider(_key));
-  fail('Timed out: status ${last.status}, error ${last.errorMessage}');
+  late VotingSubmissionJobState state;
+  await _eventually(
+    () => done(state = container.read(votingSubmissionJobProvider(_key))),
+    attempts: attempts,
+    reason: 'the job',
+  );
+  return state;
 }
 
 /// Waits until [done] holds, polling [attempts] times.
@@ -1361,7 +1174,9 @@ void main() {
           reads++;
           return null;
         }),
-        votingDraftPersistenceProvider.overrideWithValue(_Drafts()),
+        votingDraftPersistenceProvider.overrideWithValue(
+          MemoryVotingDrafts(const VotingDraftState()),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -1384,7 +1199,7 @@ void main() {
     /// Submits [draft] through [session] and waits for the job to settle,
     /// failing on any error it showed on the way.
     Future<VotingSubmissionJobState> submit(
-      _HeldCastSession session, {
+      _SdkSession session, {
       Map<int, int> draft = const {1: 0},
     }) async {
       final errors = <VotingMessage?>[];
@@ -1417,8 +1232,8 @@ void main() {
 
     test('sends the batch with the signer, waits for it to land, then casts '
         'and confirms the kept share', () async {
-      final sdk = _HeldCastSdk(pendingPasses: 2);
-      final session = _HeldCastSession(_key, sdk);
+      final sdk = _Sdk(pendingPasses: 2);
+      final session = _SdkSession(_key, sdk);
 
       final done = await submit(session);
 
@@ -1433,8 +1248,8 @@ void main() {
 
     test('that took everything sends the batch with the signer before the '
         'vote job completes', () async {
-      final sdk = _HeldCastSdk(keptShare: false);
-      final session = _HeldCastSession(_key, sdk);
+      final sdk = _Sdk(keptBundle: null, pendingPasses: 1);
+      final session = _SdkSession(_key, sdk);
 
       final done = await submit(session, draft: const {});
 
@@ -1489,7 +1304,7 @@ void main() {
   group('a hardware Submit whose kept bundle signs at its first cast', () {
     /// Submits the kept answer through [session] and waits for the job to
     /// settle.
-    Future<VotingSubmissionJobState> submit(_KeptBundleSession session) async {
+    Future<VotingSubmissionJobState> submit(_SdkSession session) async {
       final container = _sessionContainer(
         session,
         progress: (_) async => session.sdk.progress(),
@@ -1514,8 +1329,12 @@ void main() {
     }
 
     test('signs it in the Keystone scan for the batch', () async {
-      final sdk = _KeptBundleSdk();
-      final session = _KeptBundleSession(_key, sdk, ledger: false);
+      final sdk = _Sdk(keptBundle: 1);
+      final session = _SdkSession(
+        _key,
+        sdk,
+        hardware: HardwareSignerKind.keystone,
+      );
 
       final done = await submit(session);
 
@@ -1531,8 +1350,12 @@ void main() {
     });
 
     test('approves it on the Ledger before the batch is sent', () async {
-      final sdk = _KeptBundleSdk();
-      final session = _KeptBundleSession(_key, sdk, ledger: true);
+      final sdk = _Sdk(keptBundle: 1);
+      final session = _SdkSession(
+        _key,
+        sdk,
+        hardware: HardwareSignerKind.ledger,
+      );
 
       final done = await submit(session);
 
@@ -1554,10 +1377,10 @@ void main() {
         'the round being opened', () async {
       // The batch went out before the restart. The submit recorded the
       // kept share's answers in the voting database, and the draft is gone.
-      final sdk = _HeldCastSdk()
+      final sdk = _Sdk(pendingPasses: 1)
         ..batch = _Batch.dispatched
         ..intents = true;
-      final session = _HeldCastSession(_key, sdk);
+      final session = _SdkSession(_key, sdk);
       final container = _sessionContainer(
         session,
         draft: const {},
@@ -1571,7 +1394,7 @@ void main() {
           ),
           votingPendingProxyRoundLoaderProvider.overrideWithValue(
             ({required dbPath, required accountUuids}) async => const [
-              rust_delegator.ApiPendingProxyRound(
+              rust_api.ApiPendingShareRound(
                 accountUuid: 'account-1',
                 roundId: _roundId,
               ),

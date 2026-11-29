@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_round_delegation.dart';
 
 import '../../../support/test_l10n.dart';
 import 'support/proxy_test_harness.dart';
@@ -51,7 +50,10 @@ void main() {
         ),
       );
       expect(find.text('poll $kProxyTestRoundId'), findsOne);
-      expect(find.byType(ProxyVotingPowerLineContent), findsNothing);
+      expect(
+        find.byKey(const ValueKey('proxy_voting_power_line')),
+        findsNothing,
+      );
     });
 
     testWidgets('a failed anchor says so and retries', (tester) async {
