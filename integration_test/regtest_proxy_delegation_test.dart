@@ -357,10 +357,16 @@ void main() {
           final checks = container
               .read(proxyDelegateChecksProvider(draftKey))
               .value;
-          // One check per chosen delegate, in the draft's order.
+          // One check per chosen delegate, in the draft's order, and the
+          // review's rows drawn, which wait for the round's facts too.
           return checks != null &&
               checks.length == 2 &&
-              checks.every((checked) => checked.check == DelegateCheck.ok);
+              checks.every((checked) => checked.check == DelegateCheck.ok) &&
+              [a, b].every(
+                (delegate) => tester.any(
+                  find.byKey(ValueKey('proxy_review_row_${delegate.index}')),
+                ),
+              );
         },
         failIf: () {
           if (tester.any(
