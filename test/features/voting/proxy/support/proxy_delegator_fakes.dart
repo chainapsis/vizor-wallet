@@ -1,4 +1,3 @@
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart' as rust;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 
@@ -12,9 +11,8 @@ class FakeProxyDelegatorRust {
     usedElsewhere: false,
   );
 
-  /// What each availability call was given.
-  final availabilityCalls =
-      <({rust.ApiProxyChainAnswers chain, rust_wire.GovNullifierProof proof})>[];
+  /// The proof each availability call was given.
+  final availabilityCalls = <rust_wire.GovNullifierProof>[];
 
   /// The committed request, with the verdicts, roster and hotkey it came
   /// with.
@@ -26,11 +24,10 @@ class FakeProxyDelegatorRust {
   })?
   committed;
 
-  Future<rust_wire.ProxyAvailability> availability({
-    required rust.ApiProxyChainAnswers chain,
-    required rust_wire.GovNullifierProof govNullifiers,
-  }) async {
-    availabilityCalls.add((chain: chain, proof: govNullifiers));
+  Future<rust_wire.ProxyAvailability> availability(
+    rust_wire.GovNullifierProof govNullifiers,
+  ) async {
+    availabilityCalls.add(govNullifiers);
     return availabilityFor(govNullifiers);
   }
 

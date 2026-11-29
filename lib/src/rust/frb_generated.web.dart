@@ -163,9 +163,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiMempoolTxEvent dco_decode_api_mempool_tx_event(dynamic raw);
 
   @protected
-  ApiPendingProxyRound dco_decode_api_pending_proxy_round(dynamic raw);
-
-  @protected
   ApiPendingShareRound dco_decode_api_pending_share_round(dynamic raw);
 
   @protected
@@ -179,18 +176,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiProposalRosterEntry dco_decode_api_proposal_roster_entry(dynamic raw);
-
-  @protected
-  ApiProxyChainAnswers dco_decode_api_proxy_chain_answers(dynamic raw);
-
-  @protected
-  ApiProxyRegistryError dco_decode_api_proxy_registry_error(dynamic raw);
-
-  @protected
-  ApiProxyRegistryView dco_decode_api_proxy_registry_view(dynamic raw);
-
-  @protected
-  ApiProxyRoundTiming dco_decode_api_proxy_round_timing(dynamic raw);
 
   @protected
   ApiRoundDrivePolicy dco_decode_api_round_drive_policy(dynamic raw);
@@ -288,21 +273,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegationSignerInput dco_decode_box_autoadd_api_delegation_signer_input(
-    dynamic raw,
-  );
-
-  @protected
-  ApiProxyChainAnswers dco_decode_box_autoadd_api_proxy_chain_answers(
-    dynamic raw,
-  );
-
-  @protected
-  ApiProxyRegistryView dco_decode_box_autoadd_api_proxy_registry_view(
-    dynamic raw,
-  );
-
-  @protected
-  ApiProxyRoundTiming dco_decode_box_autoadd_api_proxy_round_timing(
     dynamic raw,
   );
 
@@ -777,11 +747,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ApiKeystoneSignatureInput> dco_decode_list_api_keystone_signature_input(
-    dynamic raw,
-  );
-
-  @protected
-  List<ApiPendingProxyRound> dco_decode_list_api_pending_proxy_round(
     dynamic raw,
   );
 
@@ -1873,11 +1838,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ApiPendingProxyRound sse_decode_api_pending_proxy_round(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ApiPendingShareRound sse_decode_api_pending_share_round(
     SseDeserializer deserializer,
   );
@@ -1899,26 +1859,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiProposalRosterEntry sse_decode_api_proposal_roster_entry(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyChainAnswers sse_decode_api_proxy_chain_answers(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyRegistryError sse_decode_api_proxy_registry_error(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyRegistryView sse_decode_api_proxy_registry_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyRoundTiming sse_decode_api_proxy_round_timing(
     SseDeserializer deserializer,
   );
 
@@ -2056,21 +1996,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiDelegationSignerInput sse_decode_box_autoadd_api_delegation_signer_input(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyChainAnswers sse_decode_box_autoadd_api_proxy_chain_answers(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyRegistryView sse_decode_box_autoadd_api_proxy_registry_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyRoundTiming sse_decode_box_autoadd_api_proxy_round_timing(
     SseDeserializer deserializer,
   );
 
@@ -2675,11 +2600,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ApiKeystoneSignatureInput> sse_decode_list_api_keystone_signature_input(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ApiPendingProxyRound> sse_decode_list_api_pending_proxy_round(
     SseDeserializer deserializer,
   );
 
@@ -4078,12 +3998,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_api_pending_proxy_round(
-    ApiPendingProxyRound self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_api_pending_share_round(
     ApiPendingShareRound self,
     SseSerializer serializer,
@@ -4110,30 +4024,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_proposal_roster_entry(
     ApiProposalRosterEntry self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_proxy_chain_answers(
-    ApiProxyChainAnswers self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_proxy_registry_error(
-    ApiProxyRegistryError self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_proxy_registry_view(
-    ApiProxyRegistryView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_api_proxy_round_timing(
-    ApiProxyRoundTiming self,
     SseSerializer serializer,
   );
 
@@ -4302,24 +4192,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_delegation_signer_input(
     ApiDelegationSignerInput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_chain_answers(
-    ApiProxyChainAnswers self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_registry_view(
-    ApiProxyRegistryView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_round_timing(
-    ApiProxyRoundTiming self,
     SseSerializer serializer,
   );
 
@@ -5052,12 +4924,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_api_keystone_signature_input(
     List<ApiKeystoneSignatureInput> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_api_pending_proxy_round(
-    List<ApiPendingProxyRound> self,
     SseSerializer serializer,
   );
 

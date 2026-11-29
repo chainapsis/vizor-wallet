@@ -8,7 +8,6 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import '../../../rust/api/proxy_registry.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart';
 
 export '../../../rust/third_party/zcash_voting/wire.dart'
@@ -62,12 +61,6 @@ BigInt proxyBallotsToZatoshi(BigInt ballots) =>
 /// [time] in whole unix seconds, as the bridge takes times.
 BigInt proxyUnixSeconds(DateTime time) =>
     BigInt.from(time.millisecondsSinceEpoch ~/ 1000);
-
-/// [error] for a log line: a registry error's description from
-/// zcash_voting, which names no account data, or the error's type
-/// otherwise.
-String describeProxyRegistryError(Object error) =>
-    error is ApiProxyRegistryError ? error.message : '${error.runtimeType}';
 
 /// [error] for a log line, with a delegator error's kind and detail, which
 /// the generated class does not print.

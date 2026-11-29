@@ -277,7 +277,9 @@ abstract class RustLibApi extends BaseApi {
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
     required List<DelegateCheck> checks,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
     required List<int> roster,
     required List<int> hotkeySecret,
   });
@@ -1156,7 +1158,7 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
   });
 
-  Future<List<ApiPendingProxyRound>>
+  Future<List<ApiPendingShareRound>>
   crateApiProxyDelegatorListPendingProxyRounds({
     required String dbPath,
     required List<String> accountUuids,
@@ -1174,7 +1176,9 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<DelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
     required String text,
   });
 
@@ -1315,7 +1319,9 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
     required String accountUuid,
     required ProxyAllocationRequest request,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
   });
 
   Future<BigInt> crateApiWalletPreviewSoftwareAccountTransparentBalance({
@@ -1395,16 +1401,22 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<ProxyDelegateBrowse> crateApiProxyRegistryProxyBrowse({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
   });
 
   Future<ProxyAvailability> crateApiProxyDelegatorProxyDelegationAvailability({
     required String dbPath,
     required String accountUuid,
     required String roundId,
-    required ApiProxyChainAnswers chain,
+    required List<int> protocolCapabilities,
+    required List<int> voteRound,
+    Uint8List? proxyDelegationParams,
     required GovNullifierProof govNullifiers,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
   });
 
   Future<ProxyDelegationProgress?>
@@ -1652,7 +1664,9 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<List<ProxyDelegateListing>> crateApiProxyRegistrySearchProxyDelegates({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
     required String query,
   });
 
@@ -2810,7 +2824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryBuildProxyRegistryCacheConstMeta,
         argValues: [network, status, body],
@@ -3166,7 +3180,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
     required List<DelegateCheck> checks,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
     required List<int> roster,
     required List<int> hotkeySecret,
   }) {
@@ -3182,7 +3198,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_list_delegate_check(checks, serializer);
-          sse_encode_box_autoadd_api_proxy_round_timing(timing, serializer);
+          sse_encode_u_64(nowSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(ceremonyStartSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(voteEndTimeSeconds, serializer);
           sse_encode_list_prim_u_32_loose(roster, serializer);
           sse_encode_list_prim_u_8_loose(hotkeySecret, serializer);
           pdeCallFfi(
@@ -3203,7 +3221,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           request,
           confirmed,
           checks,
-          timing,
+          nowSeconds,
+          ceremonyStartSeconds,
+          voteEndTimeSeconds,
           roster,
           hotkeySecret,
         ],
@@ -3221,7 +3241,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "request",
           "confirmed",
           "checks",
-          "timing",
+          "nowSeconds",
+          "ceremonyStartSeconds",
+          "voteEndTimeSeconds",
           "roster",
           "hotkeySecret",
         ],
@@ -9078,7 +9100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<List<ApiPendingProxyRound>>
+  Future<List<ApiPendingShareRound>>
   crateApiProxyDelegatorListPendingProxyRounds({
     required String dbPath,
     required List<String> accountUuids,
@@ -9097,7 +9119,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_api_pending_proxy_round,
+          decodeSuccessData: sse_decode_list_api_pending_share_round,
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyDelegatorListPendingProxyRoundsConstMeta,
@@ -9187,14 +9209,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<DelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
     required String text,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_api_proxy_registry_view(view, serializer);
+          sse_encode_String(network, serializer);
+          sse_encode_String(registryCache, serializer);
+          sse_encode_opt_list_prim_u_8_strict(walletList, serializer);
           sse_encode_String(text, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -9205,10 +9231,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_delegate_lookup,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryLookupProxyDelegateConstMeta,
-        argValues: [view, text],
+        argValues: [network, registryCache, walletList, text],
         apiImpl: this,
       ),
     );
@@ -9217,7 +9243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProxyRegistryLookupProxyDelegateConstMeta =>
       const TaskConstMeta(
         debugName: "lookup_proxy_delegate",
-        argNames: ["view", "text"],
+        argNames: ["network", "registryCache", "walletList", "text"],
       );
 
   @override
@@ -10056,7 +10082,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dbPath,
     required String accountUuid,
     required ProxyAllocationRequest request,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -10065,7 +10093,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_String(accountUuid, serializer);
           sse_encode_box_autoadd_proxy_allocation_request(request, serializer);
-          sse_encode_box_autoadd_api_proxy_round_timing(timing, serializer);
+          sse_encode_u_64(nowSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(ceremonyStartSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(voteEndTimeSeconds, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10078,7 +10108,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyDelegatorPreviewProxyAllocationConstMeta,
-        argValues: [dbPath, accountUuid, request, timing],
+        argValues: [
+          dbPath,
+          accountUuid,
+          request,
+          nowSeconds,
+          ceremonyStartSeconds,
+          voteEndTimeSeconds,
+        ],
         apiImpl: this,
       ),
     );
@@ -10087,7 +10124,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProxyDelegatorPreviewProxyAllocationConstMeta =>
       const TaskConstMeta(
         debugName: "preview_proxy_allocation",
-        argNames: ["dbPath", "accountUuid", "request", "timing"],
+        argNames: [
+          "dbPath",
+          "accountUuid",
+          "request",
+          "nowSeconds",
+          "ceremonyStartSeconds",
+          "voteEndTimeSeconds",
+        ],
       );
 
   @override
@@ -10560,13 +10604,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<ProxyDelegateBrowse> crateApiProxyRegistryProxyBrowse({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_api_proxy_registry_view(view, serializer);
+          sse_encode_String(network, serializer);
+          sse_encode_String(registryCache, serializer);
+          sse_encode_opt_list_prim_u_8_strict(walletList, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10576,26 +10624,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_proxy_delegate_browse,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryProxyBrowseConstMeta,
-        argValues: [view],
+        argValues: [network, registryCache, walletList],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiProxyRegistryProxyBrowseConstMeta =>
-      const TaskConstMeta(debugName: "proxy_browse", argNames: ["view"]);
+      const TaskConstMeta(
+        debugName: "proxy_browse",
+        argNames: ["network", "registryCache", "walletList"],
+      );
 
   @override
   Future<ProxyAvailability> crateApiProxyDelegatorProxyDelegationAvailability({
     required String dbPath,
     required String accountUuid,
     required String roundId,
-    required ApiProxyChainAnswers chain,
+    required List<int> protocolCapabilities,
+    required List<int> voteRound,
+    Uint8List? proxyDelegationParams,
     required GovNullifierProof govNullifiers,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -10604,9 +10659,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_String(accountUuid, serializer);
           sse_encode_String(roundId, serializer);
-          sse_encode_box_autoadd_api_proxy_chain_answers(chain, serializer);
+          sse_encode_list_prim_u_8_loose(protocolCapabilities, serializer);
+          sse_encode_list_prim_u_8_loose(voteRound, serializer);
+          sse_encode_opt_list_prim_u_8_strict(
+            proxyDelegationParams,
+            serializer,
+          );
           sse_encode_gov_nullifier_proof(govNullifiers, serializer);
-          sse_encode_box_autoadd_api_proxy_round_timing(timing, serializer);
+          sse_encode_u_64(nowSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(ceremonyStartSeconds, serializer);
+          sse_encode_opt_box_autoadd_u_64(voteEndTimeSeconds, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10619,7 +10681,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyDelegatorProxyDelegationAvailabilityConstMeta,
-        argValues: [dbPath, accountUuid, roundId, chain, govNullifiers, timing],
+        argValues: [
+          dbPath,
+          accountUuid,
+          roundId,
+          protocolCapabilities,
+          voteRound,
+          proxyDelegationParams,
+          govNullifiers,
+          nowSeconds,
+          ceremonyStartSeconds,
+          voteEndTimeSeconds,
+        ],
         apiImpl: this,
       ),
     );
@@ -10633,9 +10706,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "dbPath",
           "accountUuid",
           "roundId",
-          "chain",
+          "protocolCapabilities",
+          "voteRound",
+          "proxyDelegationParams",
           "govNullifiers",
-          "timing",
+          "nowSeconds",
+          "ceremonyStartSeconds",
+          "voteEndTimeSeconds",
         ],
       );
 
@@ -10700,7 +10777,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryProxyRegistryEntryKeysConstMeta,
         argValues: [request],
@@ -11462,7 +11539,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_wallet_list_resolution,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryResolveProxyWalletListConstMeta,
         argValues: [network, document, stored],
@@ -12223,14 +12300,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<List<ProxyDelegateListing>> crateApiProxyRegistrySearchProxyDelegates({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
     required String query,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_api_proxy_registry_view(view, serializer);
+          sse_encode_String(network, serializer);
+          sse_encode_String(registryCache, serializer);
+          sse_encode_opt_list_prim_u_8_strict(walletList, serializer);
           sse_encode_String(query, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -12241,10 +12322,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_proxy_delegate_listing,
-          decodeErrorData: sse_decode_api_proxy_registry_error,
+          decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistrySearchProxyDelegatesConstMeta,
-        argValues: [view, query],
+        argValues: [network, registryCache, walletList, query],
         apiImpl: this,
       ),
     );
@@ -12253,7 +12334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProxyRegistrySearchProxyDelegatesConstMeta =>
       const TaskConstMeta(
         debugName: "search_proxy_delegates",
-        argNames: ["view", "query"],
+        argNames: ["network", "registryCache", "walletList", "query"],
       );
 
   @override
@@ -14360,18 +14441,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ApiPendingProxyRound dco_decode_api_pending_proxy_round(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return ApiPendingProxyRound(
-      accountUuid: dco_decode_String(arr[0]),
-      roundId: dco_decode_String(arr[1]),
-    );
-  }
-
-  @protected
   ApiPendingShareRound dco_decode_api_pending_share_round(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -14434,54 +14503,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ApiProposalRosterEntry(
       proposalId: dco_decode_u_32(arr[0]),
       numOptions: dco_decode_u_32(arr[1]),
-    );
-  }
-
-  @protected
-  ApiProxyChainAnswers dco_decode_api_proxy_chain_answers(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return ApiProxyChainAnswers(
-      protocolCapabilities: dco_decode_list_prim_u_8_strict(arr[0]),
-      voteRound: dco_decode_list_prim_u_8_strict(arr[1]),
-      proxyDelegationParams: dco_decode_opt_list_prim_u_8_strict(arr[2]),
-    );
-  }
-
-  @protected
-  ApiProxyRegistryError dco_decode_api_proxy_registry_error(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 1)
-      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
-    return ApiProxyRegistryError(message: dco_decode_String(arr[0]));
-  }
-
-  @protected
-  ApiProxyRegistryView dco_decode_api_proxy_registry_view(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return ApiProxyRegistryView(
-      network: dco_decode_String(arr[0]),
-      registryCache: dco_decode_String(arr[1]),
-      walletList: dco_decode_opt_list_prim_u_8_strict(arr[2]),
-    );
-  }
-
-  @protected
-  ApiProxyRoundTiming dco_decode_api_proxy_round_timing(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return ApiProxyRoundTiming(
-      nowSeconds: dco_decode_u_64(arr[0]),
-      ceremonyStartSeconds: dco_decode_opt_box_autoadd_u_64(arr[1]),
-      voteEndTimeSeconds: dco_decode_opt_box_autoadd_u_64(arr[2]),
     );
   }
 
@@ -14872,30 +14893,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_api_delegation_signer_input(raw);
-  }
-
-  @protected
-  ApiProxyChainAnswers dco_decode_box_autoadd_api_proxy_chain_answers(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_api_proxy_chain_answers(raw);
-  }
-
-  @protected
-  ApiProxyRegistryView dco_decode_box_autoadd_api_proxy_registry_view(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_api_proxy_registry_view(raw);
-  }
-
-  @protected
-  ApiProxyRoundTiming dco_decode_box_autoadd_api_proxy_round_timing(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_api_proxy_round_timing(raw);
   }
 
   @protected
@@ -16161,16 +16158,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
         .map(dco_decode_api_keystone_signature_input)
-        .toList();
-  }
-
-  @protected
-  List<ApiPendingProxyRound> dco_decode_list_api_pending_proxy_round(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_api_pending_proxy_round)
         .toList();
   }
 
@@ -19442,19 +19429,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ApiPendingProxyRound sse_decode_api_pending_proxy_round(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_accountUuid = sse_decode_String(deserializer);
-    var var_roundId = sse_decode_String(deserializer);
-    return ApiPendingProxyRound(
-      accountUuid: var_accountUuid,
-      roundId: var_roundId,
-    );
-  }
-
-  @protected
   ApiPendingShareRound sse_decode_api_pending_share_round(
     SseDeserializer deserializer,
   ) {
@@ -19523,66 +19497,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ApiProposalRosterEntry(
       proposalId: var_proposalId,
       numOptions: var_numOptions,
-    );
-  }
-
-  @protected
-  ApiProxyChainAnswers sse_decode_api_proxy_chain_answers(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_protocolCapabilities = sse_decode_list_prim_u_8_strict(
-      deserializer,
-    );
-    var var_voteRound = sse_decode_list_prim_u_8_strict(deserializer);
-    var var_proxyDelegationParams = sse_decode_opt_list_prim_u_8_strict(
-      deserializer,
-    );
-    return ApiProxyChainAnswers(
-      protocolCapabilities: var_protocolCapabilities,
-      voteRound: var_voteRound,
-      proxyDelegationParams: var_proxyDelegationParams,
-    );
-  }
-
-  @protected
-  ApiProxyRegistryError sse_decode_api_proxy_registry_error(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_message = sse_decode_String(deserializer);
-    return ApiProxyRegistryError(message: var_message);
-  }
-
-  @protected
-  ApiProxyRegistryView sse_decode_api_proxy_registry_view(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_network = sse_decode_String(deserializer);
-    var var_registryCache = sse_decode_String(deserializer);
-    var var_walletList = sse_decode_opt_list_prim_u_8_strict(deserializer);
-    return ApiProxyRegistryView(
-      network: var_network,
-      registryCache: var_registryCache,
-      walletList: var_walletList,
-    );
-  }
-
-  @protected
-  ApiProxyRoundTiming sse_decode_api_proxy_round_timing(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_nowSeconds = sse_decode_u_64(deserializer);
-    var var_ceremonyStartSeconds = sse_decode_opt_box_autoadd_u_64(
-      deserializer,
-    );
-    var var_voteEndTimeSeconds = sse_decode_opt_box_autoadd_u_64(deserializer);
-    return ApiProxyRoundTiming(
-      nowSeconds: var_nowSeconds,
-      ceremonyStartSeconds: var_ceremonyStartSeconds,
-      voteEndTimeSeconds: var_voteEndTimeSeconds,
     );
   }
 
@@ -20095,30 +20009,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_api_delegation_signer_input(deserializer));
-  }
-
-  @protected
-  ApiProxyChainAnswers sse_decode_box_autoadd_api_proxy_chain_answers(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_api_proxy_chain_answers(deserializer));
-  }
-
-  @protected
-  ApiProxyRegistryView sse_decode_box_autoadd_api_proxy_registry_view(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_api_proxy_registry_view(deserializer));
-  }
-
-  @protected
-  ApiProxyRoundTiming sse_decode_box_autoadd_api_proxy_round_timing(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_api_proxy_round_timing(deserializer));
   }
 
   @protected
@@ -21611,20 +21501,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ApiKeystoneSignatureInput>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_api_keystone_signature_input(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<ApiPendingProxyRound> sse_decode_list_api_pending_proxy_round(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <ApiPendingProxyRound>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_api_pending_proxy_round(deserializer));
     }
     return ans_;
   }
@@ -26025,16 +25901,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_api_pending_proxy_round(
-    ApiPendingProxyRound self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.accountUuid, serializer);
-    sse_encode_String(self.roundId, serializer);
-  }
-
-  @protected
   void sse_encode_api_pending_share_round(
     ApiPendingShareRound self,
     SseSerializer serializer,
@@ -26089,48 +25955,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.proposalId, serializer);
     sse_encode_u_32(self.numOptions, serializer);
-  }
-
-  @protected
-  void sse_encode_api_proxy_chain_answers(
-    ApiProxyChainAnswers self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_prim_u_8_strict(self.protocolCapabilities, serializer);
-    sse_encode_list_prim_u_8_strict(self.voteRound, serializer);
-    sse_encode_opt_list_prim_u_8_strict(self.proxyDelegationParams, serializer);
-  }
-
-  @protected
-  void sse_encode_api_proxy_registry_error(
-    ApiProxyRegistryError self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.message, serializer);
-  }
-
-  @protected
-  void sse_encode_api_proxy_registry_view(
-    ApiProxyRegistryView self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.network, serializer);
-    sse_encode_String(self.registryCache, serializer);
-    sse_encode_opt_list_prim_u_8_strict(self.walletList, serializer);
-  }
-
-  @protected
-  void sse_encode_api_proxy_round_timing(
-    ApiProxyRoundTiming self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_64(self.nowSeconds, serializer);
-    sse_encode_opt_box_autoadd_u_64(self.ceremonyStartSeconds, serializer);
-    sse_encode_opt_box_autoadd_u_64(self.voteEndTimeSeconds, serializer);
   }
 
   @protected
@@ -26496,33 +26320,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_api_delegation_signer_input(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_chain_answers(
-    ApiProxyChainAnswers self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_api_proxy_chain_answers(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_registry_view(
-    ApiProxyRegistryView self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_api_proxy_registry_view(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_round_timing(
-    ApiProxyRoundTiming self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_api_proxy_round_timing(self, serializer);
   }
 
   @protected
@@ -27822,18 +27619,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_api_keystone_signature_input(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_api_pending_proxy_round(
-    List<ApiPendingProxyRound> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_api_pending_proxy_round(item, serializer);
     }
   }
 
@@ -31130,8 +30915,8 @@ class VotingRoundSessionImpl extends RustOpaque implements VotingRoundSession {
   /// may have confirmed the share before the deadline while the last
   /// tracking pass missed the transition. This never resubmits a share or
   /// selects a new helper, so it is safe after the round has ended, and it
-  /// answers now rather than on the tracking cadence — the submission flow,
-  /// and the proxy job for an at-once DC's share 0, gate completion on it.
+  /// answers now rather than on the tracking cadence — the submission flow
+  /// gates completion on it.
   Future<bool> confirmImmediateShare({
     required int bundleIndex,
     required int proposalId,

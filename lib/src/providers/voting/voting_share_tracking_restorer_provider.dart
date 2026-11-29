@@ -41,19 +41,12 @@ final votingPendingShareRestoreRetryDelayProvider = Provider((ref) {
   return const Duration(seconds: 15);
 });
 
-/// Lists the rounds whose committed proxy allocation still owes work, or
-/// whose kept share's recorded answers are not all cast, for the accounts
-/// given; tests replace it.
-typedef VotingPendingProxyRoundLoader =
-    Future<List<rust_delegator.ApiPendingProxyRound>> Function({
-      required String dbPath,
-      required List<String> accountUuids,
-    });
-
-/// zcash_voting's list of rounds with unfinished proxy work.
+/// zcash_voting's list of rounds whose committed proxy allocation still
+/// owes work, or whose kept share's recorded answers are not all cast, for
+/// the accounts given; tests replace it.
 @visibleForTesting
 final votingPendingProxyRoundLoaderProvider =
-    Provider<VotingPendingProxyRoundLoader>(
+    Provider<VotingPendingShareRoundLoader>(
       (ref) =>
           ({required dbPath, required accountUuids}) =>
               rust_delegator.listPendingProxyRounds(

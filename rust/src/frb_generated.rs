@@ -1042,16 +1042,15 @@ fn wire__crate__api__proxy_registry__build_proxy_registry_cache_impl(
             let api_body = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok = crate::api::proxy_registry::build_proxy_registry_cache(
-                            api_network,
-                            api_status,
-                            api_body,
-                        )?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok = crate::api::proxy_registry::build_proxy_registry_cache(
+                        api_network,
+                        api_status,
+                        api_body,
+                    )?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -1470,8 +1469,9 @@ fn wire__crate__api__proxy_delegator__commit_proxy_allocation_impl(
                 <zcash_voting::wire::ProxyAllocationPreview>::sse_decode(&mut deserializer);
             let api_checks =
                 <Vec<zcash_voting::wire::DelegateCheck>>::sse_decode(&mut deserializer);
-            let api_timing =
-                <crate::api::proxy_delegator::ApiProxyRoundTiming>::sse_decode(&mut deserializer);
+            let api_now_seconds = <u64>::sse_decode(&mut deserializer);
+            let api_ceremony_start_seconds = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_vote_end_time_seconds = <Option<u64>>::sse_decode(&mut deserializer);
             let api_roster = <Vec<u32>>::sse_decode(&mut deserializer);
             let api_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -1483,7 +1483,9 @@ fn wire__crate__api__proxy_delegator__commit_proxy_allocation_impl(
                         api_request,
                         api_confirmed,
                         api_checks,
-                        api_timing,
+                        api_now_seconds,
+                        api_ceremony_start_seconds,
+                        api_vote_end_time_seconds,
                         api_roster,
                         api_hotkey_secret,
                     )?;
@@ -7325,18 +7327,22 @@ fn wire__crate__api__proxy_registry__lookup_proxy_delegate_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_view =
-                <crate::api::proxy_registry::ApiProxyRegistryView>::sse_decode(&mut deserializer);
+            let api_network = <String>::sse_decode(&mut deserializer);
+            let api_registry_cache = <String>::sse_decode(&mut deserializer);
+            let api_wallet_list = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_text = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok =
-                            crate::api::proxy_registry::lookup_proxy_delegate(api_view, api_text)?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok = crate::api::proxy_registry::lookup_proxy_delegate(
+                        api_network,
+                        api_registry_cache,
+                        api_wallet_list,
+                        api_text,
+                    )?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -8084,8 +8090,9 @@ fn wire__crate__api__proxy_delegator__preview_proxy_allocation_impl(
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
             let api_request =
                 <zcash_voting::wire::ProxyAllocationRequest>::sse_decode(&mut deserializer);
-            let api_timing =
-                <crate::api::proxy_delegator::ApiProxyRoundTiming>::sse_decode(&mut deserializer);
+            let api_now_seconds = <u64>::sse_decode(&mut deserializer);
+            let api_ceremony_start_seconds = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_vote_end_time_seconds = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
@@ -8093,7 +8100,9 @@ fn wire__crate__api__proxy_delegator__preview_proxy_allocation_impl(
                         api_db_path,
                         api_account_uuid,
                         api_request,
-                        api_timing,
+                        api_now_seconds,
+                        api_ceremony_start_seconds,
+                        api_vote_end_time_seconds,
                     )?;
                     Ok(output_ok)
                 })(
@@ -8513,16 +8522,20 @@ fn wire__crate__api__proxy_registry__proxy_browse_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_view =
-                <crate::api::proxy_registry::ApiProxyRegistryView>::sse_decode(&mut deserializer);
+            let api_network = <String>::sse_decode(&mut deserializer);
+            let api_registry_cache = <String>::sse_decode(&mut deserializer);
+            let api_wallet_list = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok = crate::api::proxy_registry::proxy_browse(api_view)?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok = crate::api::proxy_registry::proxy_browse(
+                        api_network,
+                        api_registry_cache,
+                        api_wallet_list,
+                    )?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -8552,12 +8565,14 @@ fn wire__crate__api__proxy_delegator__proxy_delegation_availability_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
             let api_round_id = <String>::sse_decode(&mut deserializer);
-            let api_chain =
-                <crate::api::proxy_delegator::ApiProxyChainAnswers>::sse_decode(&mut deserializer);
+            let api_protocol_capabilities = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_vote_round = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_proxy_delegation_params = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_gov_nullifiers =
                 <zcash_voting::wire::GovNullifierProof>::sse_decode(&mut deserializer);
-            let api_timing =
-                <crate::api::proxy_delegator::ApiProxyRoundTiming>::sse_decode(&mut deserializer);
+            let api_now_seconds = <u64>::sse_decode(&mut deserializer);
+            let api_ceremony_start_seconds = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_vote_end_time_seconds = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
@@ -8565,9 +8580,13 @@ fn wire__crate__api__proxy_delegator__proxy_delegation_availability_impl(
                         api_db_path,
                         api_account_uuid,
                         api_round_id,
-                        api_chain,
+                        api_protocol_capabilities,
+                        api_vote_round,
+                        api_proxy_delegation_params,
                         api_gov_nullifiers,
-                        api_timing,
+                        api_now_seconds,
+                        api_ceremony_start_seconds,
+                        api_vote_end_time_seconds,
                     )?;
                     Ok(output_ok)
                 })(
@@ -8646,13 +8665,12 @@ fn wire__crate__api__proxy_registry__proxy_registry_entry_keys_impl(
                 <zcash_voting::wire::ProxyAllocationRequest>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok =
-                            crate::api::proxy_registry::proxy_registry_entry_keys(api_request)?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok =
+                        crate::api::proxy_registry::proxy_registry_entry_keys(api_request)?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -9375,16 +9393,15 @@ fn wire__crate__api__proxy_registry__resolve_proxy_wallet_list_impl(
             let api_stored = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok = crate::api::proxy_registry::resolve_proxy_wallet_list(
-                            api_network,
-                            api_document,
-                            api_stored,
-                        )?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok = crate::api::proxy_registry::resolve_proxy_wallet_list(
+                        api_network,
+                        api_document,
+                        api_stored,
+                    )?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -10104,19 +10121,22 @@ fn wire__crate__api__proxy_registry__search_proxy_delegates_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_view =
-                <crate::api::proxy_registry::ApiProxyRegistryView>::sse_decode(&mut deserializer);
+            let api_network = <String>::sse_decode(&mut deserializer);
+            let api_registry_cache = <String>::sse_decode(&mut deserializer);
+            let api_wallet_list = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_query = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, crate::api::proxy_registry::ApiProxyRegistryError>(
-                    (move || {
-                        let output_ok = crate::api::proxy_registry::search_proxy_delegates(
-                            api_view, api_query,
-                        )?;
-                        Ok(output_ok)
-                    })(),
-                )
+                transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
+                    let output_ok = crate::api::proxy_registry::search_proxy_delegates(
+                        api_network,
+                        api_registry_cache,
+                        api_wallet_list,
+                        api_query,
+                    )?;
+                    Ok(output_ok)
+                })(
+                ))
             }
         },
     )
@@ -12809,18 +12829,6 @@ impl SseDecode for crate::api::sync::ApiMempoolTxEvent {
     }
 }
 
-impl SseDecode for crate::api::proxy_delegator::ApiPendingProxyRound {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_accountUuid = <String>::sse_decode(deserializer);
-        let mut var_roundId = <String>::sse_decode(deserializer);
-        return crate::api::proxy_delegator::ApiPendingProxyRound {
-            account_uuid: var_accountUuid,
-            round_id: var_roundId,
-        };
-    }
-}
-
 impl SseDecode for crate::api::voting::ApiPendingShareRound {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -12886,58 +12894,6 @@ impl SseDecode for crate::api::voting_session::ApiProposalRosterEntry {
         return crate::api::voting_session::ApiProposalRosterEntry {
             proposal_id: var_proposalId,
             num_options: var_numOptions,
-        };
-    }
-}
-
-impl SseDecode for crate::api::proxy_delegator::ApiProxyChainAnswers {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_protocolCapabilities = <Vec<u8>>::sse_decode(deserializer);
-        let mut var_voteRound = <Vec<u8>>::sse_decode(deserializer);
-        let mut var_proxyDelegationParams = <Option<Vec<u8>>>::sse_decode(deserializer);
-        return crate::api::proxy_delegator::ApiProxyChainAnswers {
-            protocol_capabilities: var_protocolCapabilities,
-            vote_round: var_voteRound,
-            proxy_delegation_params: var_proxyDelegationParams,
-        };
-    }
-}
-
-impl SseDecode for crate::api::proxy_registry::ApiProxyRegistryError {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_message = <String>::sse_decode(deserializer);
-        return crate::api::proxy_registry::ApiProxyRegistryError {
-            message: var_message,
-        };
-    }
-}
-
-impl SseDecode for crate::api::proxy_registry::ApiProxyRegistryView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_network = <String>::sse_decode(deserializer);
-        let mut var_registryCache = <String>::sse_decode(deserializer);
-        let mut var_walletList = <Option<Vec<u8>>>::sse_decode(deserializer);
-        return crate::api::proxy_registry::ApiProxyRegistryView {
-            network: var_network,
-            registry_cache: var_registryCache,
-            wallet_list: var_walletList,
-        };
-    }
-}
-
-impl SseDecode for crate::api::proxy_delegator::ApiProxyRoundTiming {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_nowSeconds = <u64>::sse_decode(deserializer);
-        let mut var_ceremonyStartSeconds = <Option<u64>>::sse_decode(deserializer);
-        let mut var_voteEndTimeSeconds = <Option<u64>>::sse_decode(deserializer);
-        return crate::api::proxy_delegator::ApiProxyRoundTiming {
-            now_seconds: var_nowSeconds,
-            ceremony_start_seconds: var_ceremonyStartSeconds,
-            vote_end_time_seconds: var_voteEndTimeSeconds,
         };
     }
 }
@@ -14580,20 +14536,6 @@ impl SseDecode for Vec<crate::api::voting::ApiKeystoneSignatureInput> {
             ans_.push(<crate::api::voting::ApiKeystoneSignatureInput>::sse_decode(
                 deserializer,
             ));
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::proxy_delegator::ApiPendingProxyRound> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = vec![];
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::proxy_delegator::ApiPendingProxyRound>::sse_decode(deserializer),
-            );
         }
         return ans_;
     }
@@ -19583,27 +19525,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::ApiMempoolTxEvent>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::proxy_delegator::ApiPendingProxyRound {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.account_uuid.into_into_dart().into_dart(),
-            self.round_id.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::proxy_delegator::ApiPendingProxyRound
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::proxy_delegator::ApiPendingProxyRound>
-    for crate::api::proxy_delegator::ApiPendingProxyRound
-{
-    fn into_into_dart(self) -> crate::api::proxy_delegator::ApiPendingProxyRound {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::voting::ApiPendingShareRound {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -19709,89 +19630,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::voting_session::ApiProposalRo
     for crate::api::voting_session::ApiProposalRosterEntry
 {
     fn into_into_dart(self) -> crate::api::voting_session::ApiProposalRosterEntry {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::proxy_delegator::ApiProxyChainAnswers {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.protocol_capabilities.into_into_dart().into_dart(),
-            self.vote_round.into_into_dart().into_dart(),
-            self.proxy_delegation_params.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::proxy_delegator::ApiProxyChainAnswers
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::proxy_delegator::ApiProxyChainAnswers>
-    for crate::api::proxy_delegator::ApiProxyChainAnswers
-{
-    fn into_into_dart(self) -> crate::api::proxy_delegator::ApiProxyChainAnswers {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::proxy_registry::ApiProxyRegistryError {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.message.into_into_dart().into_dart()].into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::proxy_registry::ApiProxyRegistryError
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::proxy_registry::ApiProxyRegistryError>
-    for crate::api::proxy_registry::ApiProxyRegistryError
-{
-    fn into_into_dart(self) -> crate::api::proxy_registry::ApiProxyRegistryError {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::proxy_registry::ApiProxyRegistryView {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.network.into_into_dart().into_dart(),
-            self.registry_cache.into_into_dart().into_dart(),
-            self.wallet_list.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::proxy_registry::ApiProxyRegistryView
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::proxy_registry::ApiProxyRegistryView>
-    for crate::api::proxy_registry::ApiProxyRegistryView
-{
-    fn into_into_dart(self) -> crate::api::proxy_registry::ApiProxyRegistryView {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::proxy_delegator::ApiProxyRoundTiming {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.now_seconds.into_into_dart().into_dart(),
-            self.ceremony_start_seconds.into_into_dart().into_dart(),
-            self.vote_end_time_seconds.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::proxy_delegator::ApiProxyRoundTiming
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::proxy_delegator::ApiProxyRoundTiming>
-    for crate::api::proxy_delegator::ApiProxyRoundTiming
-{
-    fn into_into_dart(self) -> crate::api::proxy_delegator::ApiProxyRoundTiming {
         self
     }
 }
@@ -25538,14 +25376,6 @@ impl SseEncode for crate::api::sync::ApiMempoolTxEvent {
     }
 }
 
-impl SseEncode for crate::api::proxy_delegator::ApiPendingProxyRound {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.account_uuid, serializer);
-        <String>::sse_encode(self.round_id, serializer);
-    }
-}
-
 impl SseEncode for crate::api::voting::ApiPendingShareRound {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -25590,40 +25420,6 @@ impl SseEncode for crate::api::voting_session::ApiProposalRosterEntry {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.proposal_id, serializer);
         <u32>::sse_encode(self.num_options, serializer);
-    }
-}
-
-impl SseEncode for crate::api::proxy_delegator::ApiProxyChainAnswers {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<u8>>::sse_encode(self.protocol_capabilities, serializer);
-        <Vec<u8>>::sse_encode(self.vote_round, serializer);
-        <Option<Vec<u8>>>::sse_encode(self.proxy_delegation_params, serializer);
-    }
-}
-
-impl SseEncode for crate::api::proxy_registry::ApiProxyRegistryError {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.message, serializer);
-    }
-}
-
-impl SseEncode for crate::api::proxy_registry::ApiProxyRegistryView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.network, serializer);
-        <String>::sse_encode(self.registry_cache, serializer);
-        <Option<Vec<u8>>>::sse_encode(self.wallet_list, serializer);
-    }
-}
-
-impl SseEncode for crate::api::proxy_delegator::ApiProxyRoundTiming {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <u64>::sse_encode(self.now_seconds, serializer);
-        <Option<u64>>::sse_encode(self.ceremony_start_seconds, serializer);
-        <Option<u64>>::sse_encode(self.vote_end_time_seconds, serializer);
     }
 }
 
@@ -26858,16 +26654,6 @@ impl SseEncode for Vec<crate::api::voting::ApiKeystoneSignatureInput> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::voting::ApiKeystoneSignatureInput>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::proxy_delegator::ApiPendingProxyRound> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::proxy_delegator::ApiPendingProxyRound>::sse_encode(item, serializer);
         }
     }
 }

@@ -85,28 +85,32 @@ class ProxyDelegatorClient {
   Future<ProxyAvailability> availability() async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
-    final answers = rust.ApiProxyChainAnswers(
-      protocolCapabilities: (await api.getChainBody(
-        '$kProxyChainPath/protocol-capabilities',
-      ))!,
-      voteRound: (await api.getChainBody(
-        '$kProxyChainPath/round/$_roundPath',
-      ))!,
-      proxyDelegationParams: await api.getChainBody(
-        '$kProxyChainPath/proxy-delegation-params',
-        allowNotFound: true,
-      ),
+    final protocolCapabilities = (await api.getChainBody(
+      '$kProxyChainPath/protocol-capabilities',
+    ))!;
+    final voteRound = (await api.getChainBody(
+      '$kProxyChainPath/round/$_roundPath',
+    ))!;
+    final proxyDelegationParams = await api.getChainBody(
+      '$kProxyChainPath/proxy-delegation-params',
+      allowNotFound: true,
     );
     final access = await _session.proxyRoundAccess();
-    Future<ProxyAvailability> evaluate(GovNullifierProof proof) =>
-        rust.proxyDelegationAvailability(
-          dbPath: access.apiContext.dbPath,
-          accountUuid: key.accountUuid,
-          roundId: key.roundId,
-          chain: answers,
-          govNullifiers: proof,
-          timing: _timing(access.round),
-        );
+    Future<ProxyAvailability> evaluate(GovNullifierProof proof) {
+      final timing = _timing(access.round);
+      return rust.proxyDelegationAvailability(
+        dbPath: access.apiContext.dbPath,
+        accountUuid: key.accountUuid,
+        roundId: key.roundId,
+        protocolCapabilities: protocolCapabilities,
+        voteRound: voteRound,
+        proxyDelegationParams: proxyDelegationParams,
+        govNullifiers: proof,
+        nowSeconds: timing.now,
+        ceremonyStartSeconds: timing.ceremonyStart,
+        voteEndTimeSeconds: timing.voteEnd,
+      );
+    }
     try {
       return await evaluate(GovNullifierProof.unavailable);
     } on ProxyDelegationError catch (error) {
@@ -148,11 +152,14 @@ class ProxyDelegatorClient {
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
+    final timing = _timing(access.round);
     return rust.previewProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       request: request,
-      timing: _timing(access.round),
+      nowSeconds: timing.now,
+      ceremonyStartSeconds: timing.ceremonyStart,
+      voteEndTimeSeconds: timing.voteEnd,
     );
   }
 
@@ -185,13 +192,16 @@ class ProxyDelegatorClient {
       throw const ProxyReviewChangedException();
     }
     final access = await _session.proxyRoundAccess();
+    final timing = _timing(access.round);
     await rust.commitProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       request: request,
       confirmed: confirmed,
       checks: checks,
-      timing: _timing(access.round),
+      nowSeconds: timing.now,
+      ceremonyStartSeconds: timing.ceremonyStart,
+      voteEndTimeSeconds: timing.voteEnd,
       roster: [
         for (final proposal in proposalsFromRound(access.round)) proposal.id,
       ],
@@ -243,19 +253,20 @@ class ProxyDelegatorClient {
     return body;
   }
 
-  /// [round]'s timing at the client's clock.
-  rust.ApiProxyRoundTiming _timing(VotingRoundDetails round) =>
-      rust.ApiProxyRoundTiming(
-        nowSeconds: proxyUnixSeconds(_now()),
-        ceremonyStartSeconds: switch (round.ceremonyStart) {
-          final start? => proxyUnixSeconds(start),
-          null => null,
-        },
-        voteEndTimeSeconds: switch (round.voteEndTime) {
-          final end? => proxyUnixSeconds(end),
-          null => null,
-        },
-      );
+  /// [round]'s timing at the client's clock, in unix seconds.
+  ({BigInt now, BigInt? ceremonyStart, BigInt? voteEnd}) _timing(
+    VotingRoundDetails round,
+  ) => (
+    now: proxyUnixSeconds(_now()),
+    ceremonyStart: switch (round.ceremonyStart) {
+      final start? => proxyUnixSeconds(start),
+      null => null,
+    },
+    voteEnd: switch (round.voteEndTime) {
+      final end? => proxyUnixSeconds(end),
+      null => null,
+    },
+  );
 }
 
 /// zcash_voting's round phase for a vote server [status]: `PENDING` and

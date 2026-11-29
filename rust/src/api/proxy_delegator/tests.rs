@@ -125,7 +125,15 @@ impl Sidecar {
 
     /// [`preview_proxy_allocation`] of [`request`] at [`early`].
     fn preview(&self) -> Result<ProxyAllocationPreview, ProxyDelegationError> {
-        preview_proxy_allocation(self.db_path.clone(), ACCOUNT.to_owned(), request(), early())
+        let (now, start, end) = early();
+        preview_proxy_allocation(
+            self.db_path.clone(),
+            ACCOUNT.to_owned(),
+            request(),
+            now,
+            start,
+            end,
+        )
     }
 
     /// [`commit_proxy_allocation`] of [`request`] at [`early`].
@@ -134,13 +142,16 @@ impl Sidecar {
         confirmed: &ProxyAllocationPreview,
         checks: Vec<DelegateCheck>,
     ) -> Result<(), ProxyDelegationError> {
+        let (now, start, end) = early();
         commit_proxy_allocation(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             request(),
             confirmed.clone(),
             checks,
-            early(),
+            now,
+            start,
+            end,
             ROSTER.to_vec(),
             self.hotkey.clone(),
         )
@@ -174,13 +185,10 @@ impl Sidecar {
     }
 }
 
-/// A timing well before the round's last-moment window.
-fn early() -> ApiProxyRoundTiming {
-    ApiProxyRoundTiming {
-        now_seconds: 10,
-        ceremony_start_seconds: Some(0),
-        vote_end_time_seconds: Some(VOTE_END),
-    }
+/// A timing well before the round's last-moment window: now, the ceremony
+/// start and the vote end.
+fn early() -> (u64, Option<u64>, Option<u64>) {
+    (10, Some(0), Some(VOTE_END))
 }
 
 /// Delegate `index`'s address, from fixed bytes.
@@ -304,9 +312,10 @@ fn a_committed_allocation_owes_work() {
     sidecar.commit(&preview, allowed()).unwrap();
     assert_eq!(
         pending(&sidecar.db_path, &["", "another-account", ACCOUNT]),
-        vec![ApiPendingProxyRound {
+        vec![ApiPendingShareRound {
             account_uuid: ACCOUNT.to_owned(),
             round_id: ROUND_ID.to_owned(),
+            session_json: None,
         }]
     );
 }
@@ -354,18 +363,18 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
 #[test]
 fn availability_is_unsupported_while_zcash_voting_is_dormant() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let chain = ApiProxyChainAnswers {
-        protocol_capabilities: br#"{"proxy_delegation_version":1}"#.to_vec(),
-        vote_round: br#"{"round":{"proxy_delegation":{"enabled":true}}}"#.to_vec(),
-        proxy_delegation_params: Some(br#"{"params":{}}"#.to_vec()),
-    };
+    let (now, start, end) = early();
     let availability = proxy_delegation_availability(
         sidecar.db_path.clone(),
         ACCOUNT.to_owned(),
         ROUND_ID.to_owned(),
-        chain,
+        br#"{"proxy_delegation_version":1}"#.to_vec(),
+        br#"{"round":{"proxy_delegation":{"enabled":true}}}"#.to_vec(),
+        Some(br#"{"params":{}}"#.to_vec()),
         GovNullifierProof::Unspent,
-        early(),
+        now,
+        start,
+        end,
     );
     assert!(!zcash_voting::proxy::PROXY_DELEGATION_ENABLED);
     assert_eq!(

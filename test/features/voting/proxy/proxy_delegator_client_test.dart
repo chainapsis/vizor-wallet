@@ -203,7 +203,7 @@ void main() {
       'round',
       'proxy-delegation-params',
     ]);
-    expect(bridge.availabilityCalls.map((call) => call.proof), [
+    expect(bridge.availabilityCalls, [
       rust_wire.GovNullifierProof.unavailable,
       rust_wire.GovNullifierProof.unspent,
     ]);

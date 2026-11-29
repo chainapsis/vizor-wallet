@@ -14,8 +14,7 @@ import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dar
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer_provider.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
-    as rust_delegator;
+import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
@@ -1571,7 +1570,7 @@ void main() {
           ),
           votingPendingProxyRoundLoaderProvider.overrideWithValue(
             ({required dbPath, required accountUuids}) async => const [
-              rust_delegator.ApiPendingProxyRound(
+              rust_api.ApiPendingShareRound(
                 accountUuid: 'account-1',
                 roundId: _roundId,
               ),

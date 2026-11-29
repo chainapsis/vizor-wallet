@@ -45,14 +45,6 @@ const STAGE_LIST_KEY: (&str, &str) = (
 /// mainnet or testnet.
 static REGTEST_LIST_KEY: OnceLock<PinnedListKey> = OnceLock::new();
 
-/// A registry call refused its input: Dart passed a malformed value, or a
-/// document failed its checks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyRegistryError {
-    /// zcash_voting's description; it names no account data.
-    pub message: String,
-}
-
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET
 /// /shielded-vote/v1/delegates?limit=2000` (zcash_voting
@@ -61,7 +53,7 @@ pub fn build_proxy_registry_cache(
     network: String,
     status: u16,
     body: Vec<u8>,
-) -> Result<String, ApiProxyRegistryError> {
+) -> Result<String, ProxyDelegationError> {
     let cache = RegistryCache::from_response(chain_id(&network)?, status, &body)
         .map_err(|error| invalid_input(format!("registry: {error}")))?;
     serde_json::to_string(&cache).map_err(|error| invalid_input(error.to_string()))
@@ -89,51 +81,48 @@ pub fn resolve_proxy_wallet_list(
     network: String,
     document: Vec<u8>,
     stored: Option<Vec<u8>>,
-) -> Result<WalletListResolution, ApiProxyRegistryError> {
+) -> Result<WalletListResolution, ProxyDelegationError> {
     let pin = wallet_list_pin(&network)?;
     let stored = stored.and_then(|bytes| pin.verify(&bytes).ok());
     registry::resolve_wallet_list(&pin, &document, stored.as_ref()).map_err(registry_error)
 }
 
-/// What a delegator has for finding delegates in one round.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyRegistryView {
-    /// The wallet network: `main`, `test` or `regtest`.
-    pub network: String,
-    /// The stored registry cache, as [`build_proxy_registry_cache`] wrote it.
-    pub registry_cache: String,
-    /// The newest wallet list that verified, or `None`; without it browse is
-    /// empty and nothing shows as reviewed.
-    pub wallet_list: Option<Vec<u8>>,
-}
-
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`).
+/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
+/// the newest wallet list that verified: without one, browse is empty and
+/// nothing shows as reviewed.
 pub fn proxy_browse(
-    view: ApiProxyRegistryView,
-) -> Result<ProxyDelegateBrowse, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
+    network: String,
+    registry_cache: String,
+    wallet_list: Option<Vec<u8>>,
+) -> Result<ProxyDelegateBrowse, ProxyDelegationError> {
+    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
     Ok(parts.view().browse())
 }
 
 /// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`).
+/// `RegistryView::search`). Takes what [`proxy_browse`] takes.
 pub fn search_proxy_delegates(
-    view: ApiProxyRegistryView,
+    network: String,
+    registry_cache: String,
+    wallet_list: Option<Vec<u8>>,
     query: String,
-) -> Result<Vec<ProxyDelegateListing>, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
+) -> Result<Vec<ProxyDelegateListing>, ProxyDelegationError> {
+    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
     Ok(parts.view().search(&query))
 }
 
 /// Paste or scan: the delegate of the first canonical `sv1…` address in
 /// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`).
+/// `RegistryView::lookup`). Takes what [`proxy_browse`] takes.
 pub fn lookup_proxy_delegate(
-    view: ApiProxyRegistryView,
+    network: String,
+    registry_cache: String,
+    wallet_list: Option<Vec<u8>>,
     text: String,
-) -> Result<DelegateLookup, ApiProxyRegistryError> {
-    let parts = ViewParts::new(&view)?;
+) -> Result<DelegateLookup, ProxyDelegationError> {
+    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
     Ok(parts.view().lookup(&text))
 }
 
@@ -143,7 +132,7 @@ pub fn lookup_proxy_delegate(
 /// [`check_proxy_delegates`].
 pub fn proxy_registry_entry_keys(
     request: ProxyAllocationRequest,
-) -> Result<Vec<String>, ApiProxyRegistryError> {
+) -> Result<Vec<String>, ProxyDelegationError> {
     let keys =
         participation::registry_entry_keys(&proof_indices(&request)).map_err(invalid_input)?;
     Ok(keys.iter().map(hex::encode).collect())
@@ -199,7 +188,7 @@ fn proof_indices(request: &ProxyAllocationRequest) -> Vec<u32> {
 }
 
 /// Vizor's list pin for `network`'s vote chain.
-fn wallet_list_pin(network: &str) -> Result<WalletListPin, ApiProxyRegistryError> {
+fn wallet_list_pin(network: &str) -> Result<WalletListPin, ProxyDelegationError> {
     let key = match network {
         "main" => pinned_key(MAIN_LIST_KEY.0, MAIN_LIST_KEY.1).map_err(invalid_input)?,
         "test" => pinned_key(STAGE_LIST_KEY.0, STAGE_LIST_KEY.1).map_err(invalid_input)?,
@@ -248,12 +237,16 @@ struct ViewParts {
 }
 
 impl ViewParts {
-    /// Reads `view`'s cache, which must parse for its chain, and its wallet
-    /// list, which counts as absent when it no longer verifies.
-    fn new(view: &ApiProxyRegistryView) -> Result<Self, ApiProxyRegistryError> {
+    /// Reads the stored `cache`, which must parse for `network`'s chain,
+    /// and `wallet_list`, which counts as absent when it no longer verifies.
+    fn new(
+        network: &str,
+        cache: &str,
+        wallet_list: Option<&[u8]>,
+    ) -> Result<Self, ProxyDelegationError> {
         Ok(Self {
-            cache: parse_cache(&view.network, &view.registry_cache)?,
-            wallet_list: verified_list(&view.network, view.wallet_list.as_deref()),
+            cache: parse_cache(network, cache)?,
+            wallet_list: verified_list(network, wallet_list),
         })
     }
 
@@ -267,7 +260,7 @@ impl ViewParts {
 }
 
 /// The stored registry cache, which must describe `network`'s vote chain.
-fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ApiProxyRegistryError> {
+fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ProxyDelegationError> {
     let cache: RegistryCache = serde_json::from_str(json)
         .map_err(|error| invalid_input(format!("stored registry cache: {error}")))?;
     let chain_id = chain_id(network)?;
@@ -281,19 +274,22 @@ fn parse_cache(network: &str, json: &str) -> Result<RegistryCache, ApiProxyRegis
 }
 
 /// The vote chain id the participation reader trusts for `network`.
-fn chain_id(network: &str) -> Result<String, ApiProxyRegistryError> {
+fn chain_id(network: &str) -> Result<String, ProxyDelegationError> {
     participation::vote_chain_id(network).map_err(invalid_input)
 }
 
 /// The bridge form of a registry error.
-fn registry_error(error: RegistryError) -> ApiProxyRegistryError {
+fn registry_error(error: RegistryError) -> ProxyDelegationError {
     invalid_input(error.to_string())
 }
 
-/// A registry error described by `message`.
-fn invalid_input(message: impl Into<String>) -> ApiProxyRegistryError {
-    ApiProxyRegistryError {
-        message: message.into(),
+/// A registry call refused its input, as zcash_voting's description,
+/// which names no account data: Dart passed a malformed value, or a
+/// document failed its checks.
+fn invalid_input(message: impl Into<String>) -> ProxyDelegationError {
+    ProxyDelegationError {
+        kind: ProxyDelegationErrorKind::Other,
+        detail: Some(message.into()),
     }
 }
 

@@ -6,43 +6,60 @@
 import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'voting.dart';
 
 // These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
 /// `round_id` (`proxy::availability`, contracts-v1 §11.4).
 ///
-/// The wallet capabilities are zcash_voting's defaults, which offer proxy
-/// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
+/// The chain's answers are the bodies Dart fetched of `GET
+/// /shielded-vote/v1/protocol-capabilities`, `GET
+/// /shielded-vote/v1/round/{round_id}` and `GET
+/// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
+/// chain answered 404. The timing is as [`host`] takes it. The wallet
+/// capabilities are zcash_voting's defaults, which offer proxy delegation
+/// only once its `PROXY_DELEGATION_ENABLED` is set.
 Future<ProxyAvailability> proxyDelegationAvailability({
   required String dbPath,
   required String accountUuid,
   required String roundId,
-  required ApiProxyChainAnswers chain,
+  required List<int> protocolCapabilities,
+  required List<int> voteRound,
+  Uint8List? proxyDelegationParams,
   required GovNullifierProof govNullifiers,
-  required ApiProxyRoundTiming timing,
+  required BigInt nowSeconds,
+  BigInt? ceremonyStartSeconds,
+  BigInt? voteEndTimeSeconds,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyDelegationAvailability(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
-  chain: chain,
+  protocolCapabilities: protocolCapabilities,
+  voteRound: voteRound,
+  proxyDelegationParams: proxyDelegationParams,
   govNullifiers: govNullifiers,
-  timing: timing,
+  nowSeconds: nowSeconds,
+  ceremonyStartSeconds: ceremonyStartSeconds,
+  voteEndTimeSeconds: voteEndTimeSeconds,
 );
 
 /// Plans `request` for the account's bundles without recording it
-/// (`proxy::preview`).
+/// (`proxy::preview`). The timing is as [`host`] takes it.
 Future<ProxyAllocationPreview> previewProxyAllocation({
   required String dbPath,
   required String accountUuid,
   required ProxyAllocationRequest request,
-  required ApiProxyRoundTiming timing,
+  required BigInt nowSeconds,
+  BigInt? ceremonyStartSeconds,
+  BigInt? voteEndTimeSeconds,
 }) => RustLib.instance.api.crateApiProxyDelegatorPreviewProxyAllocation(
   dbPath: dbPath,
   accountUuid: accountUuid,
   request: request,
-  timing: timing,
+  nowSeconds: nowSeconds,
+  ceremonyStartSeconds: ceremonyStartSeconds,
+  voteEndTimeSeconds: voteEndTimeSeconds,
 );
 
 /// Records `request` as the round's one allocation (`proxy::commit`).
@@ -53,14 +70,17 @@ Future<ProxyAllocationPreview> previewProxyAllocation({
 /// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
 /// ballots fails with `KeptShareUnanswered` unless the ballot intents
 /// recorded for them answer every one. `hotkey_secret` is the round
-/// hotkey's stored secret, which the slots derive from.
+/// hotkey's stored secret, which the slots derive from. The timing is as
+/// [`host`] takes it.
 Future<void> commitProxyAllocation({
   required String dbPath,
   required String accountUuid,
   required ProxyAllocationRequest request,
   required ProxyAllocationPreview confirmed,
   required List<DelegateCheck> checks,
-  required ApiProxyRoundTiming timing,
+  required BigInt nowSeconds,
+  BigInt? ceremonyStartSeconds,
+  BigInt? voteEndTimeSeconds,
   required List<int> roster,
   required List<int> hotkeySecret,
 }) => RustLib.instance.api.crateApiProxyDelegatorCommitProxyAllocation(
@@ -69,7 +89,9 @@ Future<void> commitProxyAllocation({
   request: request,
   confirmed: confirmed,
   checks: checks,
-  timing: timing,
+  nowSeconds: nowSeconds,
+  ceremonyStartSeconds: ceremonyStartSeconds,
+  voteEndTimeSeconds: voteEndTimeSeconds,
   roster: roster,
   hotkeySecret: hotkeySecret,
 );
@@ -115,109 +137,14 @@ Future<ProxyDelegationProgress?> proxyDelegationProgress({
 /// (`proxy::progress` read as the delegation job reads it while a round
 /// runs), or answers recorded for the kept share whose casts are not all
 /// confirmed, including once every delegation is handed off. Whether each
-/// round is still open is the caller's question.
+/// round is still open is the caller's question. No row carries a session.
 ///
 /// It only reads. A wallet without a voting sidecar has no such round, and
 /// none is created.
-Future<List<ApiPendingProxyRound>> listPendingProxyRounds({
+Future<List<ApiPendingShareRound>> listPendingProxyRounds({
   required String dbPath,
   required List<String> accountUuids,
 }) => RustLib.instance.api.crateApiProxyDelegatorListPendingProxyRounds(
   dbPath: dbPath,
   accountUuids: accountUuids,
 );
-
-/// One round whose committed proxy allocation still owes work.
-class ApiPendingProxyRound {
-  /// The account whose sidecar scope holds the allocation.
-  final String accountUuid;
-
-  /// The round id, lowercase hex.
-  final String roundId;
-
-  const ApiPendingProxyRound({
-    required this.accountUuid,
-    required this.roundId,
-  });
-
-  @override
-  int get hashCode => accountUuid.hashCode ^ roundId.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiPendingProxyRound &&
-          runtimeType == other.runtimeType &&
-          accountUuid == other.accountUuid &&
-          roundId == other.roundId;
-}
-
-/// The vote chain's answers availability reads, as the bytes Dart fetched.
-class ApiProxyChainAnswers {
-  /// The body of `GET /shielded-vote/v1/protocol-capabilities`.
-  final Uint8List protocolCapabilities;
-
-  /// The body of `GET /shielded-vote/v1/round/{round_id}`.
-  final Uint8List voteRound;
-
-  /// The body of `GET /shielded-vote/v1/proxy-delegation-params`, or
-  /// `None` when the chain answered 404.
-  final Uint8List? proxyDelegationParams;
-
-  const ApiProxyChainAnswers({
-    required this.protocolCapabilities,
-    required this.voteRound,
-    this.proxyDelegationParams,
-  });
-
-  @override
-  int get hashCode =>
-      protocolCapabilities.hashCode ^
-      voteRound.hashCode ^
-      proxyDelegationParams.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyChainAnswers &&
-          runtimeType == other.runtimeType &&
-          protocolCapabilities == other.protocolCapabilities &&
-          voteRound == other.voteRound &&
-          proxyDelegationParams == other.proxyDelegationParams;
-}
-
-/// The round's timing as ordinary votes read it and the device clock. A
-/// wrong time can at most pick the other share layout or show or hide the
-/// option: the chain refuses a batch for a round that is not a proxy round
-/// without spending the VAN.
-class ApiProxyRoundTiming {
-  /// Unix seconds now.
-  final BigInt nowSeconds;
-
-  /// The round's ceremony start, if known.
-  final BigInt? ceremonyStartSeconds;
-
-  /// The round's vote end, if known.
-  final BigInt? voteEndTimeSeconds;
-
-  const ApiProxyRoundTiming({
-    required this.nowSeconds,
-    this.ceremonyStartSeconds,
-    this.voteEndTimeSeconds,
-  });
-
-  @override
-  int get hashCode =>
-      nowSeconds.hashCode ^
-      ceremonyStartSeconds.hashCode ^
-      voteEndTimeSeconds.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRoundTiming &&
-          runtimeType == other.runtimeType &&
-          nowSeconds == other.nowSeconds &&
-          ceremonyStartSeconds == other.ceremonyStartSeconds &&
-          voteEndTimeSeconds == other.voteEndTimeSeconds;
-}

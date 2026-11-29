@@ -97,17 +97,32 @@ class ProxyRegistryClient {
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.other] while no registry cache was ever
   /// downloaded.
-  Future<ProxyDelegateBrowse> browse() =>
-      _exclusive(() async => rust.proxyBrowse(view: await _view()));
+  Future<ProxyDelegateBrowse> browse() => _exclusive(
+    () async => rust.proxyBrowse(
+      network: network,
+      registryCache: await _registryCache(),
+      walletList: await _walletList(),
+    ),
+  );
 
   /// Exact handle search over the registry cache's live entries.
   Future<List<ProxyDelegateListing>> search(String query) => _exclusive(
-    () async => rust.searchProxyDelegates(view: await _view(), query: query),
+    () async => rust.searchProxyDelegates(
+      network: network,
+      registryCache: await _registryCache(),
+      walletList: await _walletList(),
+      query: query,
+    ),
   );
 
   /// Paste or scan: the delegate of the first `sv1…` address in [text].
   Future<DelegateLookup> lookup(String text) => _exclusive(
-    () async => rust.lookupProxyDelegate(view: await _view(), text: text),
+    () async => rust.lookupProxyDelegate(
+      network: network,
+      registryCache: await _registryCache(),
+      walletList: await _walletList(),
+      text: text,
+    ),
   );
 
   /// The pre-proving check at confirm: each chosen entry proven in one
@@ -144,14 +159,6 @@ class ProxyRegistryClient {
       nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,
     );
   });
-
-  /// The view a delegator finds delegates with, refreshing the registry
-  /// cache and the wallet list when stale.
-  Future<rust.ApiProxyRegistryView> _view() async => rust.ApiProxyRegistryView(
-    network: network,
-    registryCache: await _registryCache(),
-    walletList: await _walletList(),
-  );
 
   /// The registry cache, downloaded again when older than [registryMaxAge].
   /// A failed download keeps the stored cache; without one it throws.
@@ -297,8 +304,10 @@ class ProxyRegistryClient {
     return result;
   }
 
-  /// Logs a passed-over registry step.
+  /// Logs a passed-over registry step: a bridge error's zcash_voting
+  /// description, which names no account data, or only the error's type.
   static void _log(String what, Object error) => debugPrint(
-    '[zcash] Proxy registry: $what: ${describeProxyRegistryError(error)}',
+    '[zcash] Proxy registry: $what: '
+    '${error is ProxyDelegationError ? describeProxyDelegationError(error) : error.runtimeType}',
   );
 }

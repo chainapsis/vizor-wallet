@@ -48,8 +48,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provide
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_tree_sync_provider.dart';
 import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
-    as rust_delegator;
 import '../../features/voting/fake_rust_api_shapes.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart' as rust_session;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart'
@@ -9820,7 +9818,7 @@ void main() {
     /// proxy work, [kRoundId] alone open, with the dormant flag [enabled].
     ({ProviderContainer container, List<int> listed}) restoring({
       bool enabled = true,
-      Future<List<rust_delegator.ApiPendingProxyRound>> Function()? rounds,
+      Future<List<rust_api.ApiPendingShareRound>> Function()? rounds,
     }) {
       final listed = <int>[];
       final container = _sessionContainer(
@@ -9838,11 +9836,11 @@ void main() {
             listed.add(listed.length);
             return rounds?.call() ??
                 Future.value(const [
-                  rust_delegator.ApiPendingProxyRound(
+                  rust_api.ApiPendingShareRound(
                     accountUuid: 'account-1',
                     roundId: kRoundId,
                   ),
-                  rust_delegator.ApiPendingProxyRound(
+                  rust_api.ApiPendingShareRound(
                     accountUuid: 'account-1',
                     roundId: kOtherRoundId,
                   ),
@@ -9883,7 +9881,7 @@ void main() {
         rounds: () async {
           if (calls++ == 0) throw StateError('sidecar busy');
           return const [
-            rust_delegator.ApiPendingProxyRound(
+            rust_api.ApiPendingShareRound(
               accountUuid: 'account-1',
               roundId: kRoundId,
             ),

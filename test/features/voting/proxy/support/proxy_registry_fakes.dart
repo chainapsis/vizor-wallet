@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_registry.dart' as rust;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
@@ -126,10 +125,11 @@ class FakeProxyRegistryRust {
   }
 
   Future<rust_wire.ProxyDelegateBrowse> browse(
-    rust.ApiProxyRegistryView view,
+    String network,
+    String registryCache,
+    Uint8List? list,
   ) async {
-    final cached = _cached(view);
-    final list = view.walletList;
+    final cached = _cached(network, registryCache);
     if (list == null) {
       return const rust_wire.ProxyDelegateBrowse(
         listed: [],
@@ -148,20 +148,22 @@ class FakeProxyRegistryRust {
 
   /// Finds the first `sv1` word of [text] in the cache.
   Future<rust_wire.DelegateLookup> lookup(
-    rust.ApiProxyRegistryView view,
+    String network,
+    String registryCache,
+    Uint8List? walletList,
     String text,
   ) async {
     final address = text
         .split(RegExp(r'\s+'))
         .where((word) => word.startsWith('sv1'))
         .firstOrNull;
-    final cached = _cached(view);
+    final cached = _cached(network, registryCache);
     for (final listing in listings.values) {
       if (cached.contains(listing.index) && listing.address == address) {
         return rust_wire.DelegateLookup(
           kind: rust_wire.DelegateLookupKind.found,
           listing: listing.toApi(
-            inList: _rows(view.walletList).contains(listing.index),
+            inList: _rows(walletList).contains(listing.index),
           ),
         );
       }
@@ -198,10 +200,10 @@ class FakeProxyRegistryRust {
     ];
   }
 
-  /// The indices [view]'s cache holds, refusing another chain's cache.
-  List<int> _cached(rust.ApiProxyRegistryView view) {
-    final json = jsonDecode(view.registryCache) as Map;
-    if (json['chain'] != chains[view.network]) {
+  /// The indices [registryCache] holds, refusing another chain's cache.
+  List<int> _cached(String network, String registryCache) {
+    final json = jsonDecode(registryCache) as Map;
+    if (json['chain'] != chains[network]) {
       throw _invalid('the stored registry cache is another chain\'s');
     }
     return (json['entries'] as List).cast<int>();
@@ -229,8 +231,11 @@ class FakeProxyRegistryRust {
   static BigInt? _big(int? value) => value == null ? null : BigInt.from(value);
 
   /// An invalid-input error, as zcash_voting reports one.
-  static rust.ApiProxyRegistryError _invalid(String message) =>
-      rust.ApiProxyRegistryError(message: message);
+  static rust_wire.ProxyDelegationError _invalid(String message) =>
+      rust_wire.ProxyDelegationError(
+        kind: rust_wire.ProxyDelegationErrorKind.other,
+        detail: message,
+      );
 }
 
 /// The participation reader's registry evidence without a host: the keys

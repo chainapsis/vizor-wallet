@@ -9,7 +9,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET
@@ -51,28 +50,46 @@ Future<WalletListResolution> resolveProxyWalletList({
 );
 
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`).
-Future<ProxyDelegateBrowse> proxyBrowse({required ApiProxyRegistryView view}) =>
-    RustLib.instance.api.crateApiProxyRegistryProxyBrowse(view: view);
+/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
+/// the newest wallet list that verified: without one, browse is empty and
+/// nothing shows as reviewed.
+Future<ProxyDelegateBrowse> proxyBrowse({
+  required String network,
+  required String registryCache,
+  Uint8List? walletList,
+}) => RustLib.instance.api.crateApiProxyRegistryProxyBrowse(
+  network: network,
+  registryCache: registryCache,
+  walletList: walletList,
+);
 
 /// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`).
+/// `RegistryView::search`). Takes what [`proxy_browse`] takes.
 Future<List<ProxyDelegateListing>> searchProxyDelegates({
-  required ApiProxyRegistryView view,
+  required String network,
+  required String registryCache,
+  Uint8List? walletList,
   required String query,
 }) => RustLib.instance.api.crateApiProxyRegistrySearchProxyDelegates(
-  view: view,
+  network: network,
+  registryCache: registryCache,
+  walletList: walletList,
   query: query,
 );
 
 /// Paste or scan: the delegate of the first canonical `sv1…` address in
 /// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`).
+/// `RegistryView::lookup`). Takes what [`proxy_browse`] takes.
 Future<DelegateLookup> lookupProxyDelegate({
-  required ApiProxyRegistryView view,
+  required String network,
+  required String registryCache,
+  Uint8List? walletList,
   required String text,
 }) => RustLib.instance.api.crateApiProxyRegistryLookupProxyDelegate(
-  view: view,
+  network: network,
+  registryCache: registryCache,
+  walletList: walletList,
   text: text,
 );
 
@@ -108,54 +125,3 @@ Future<List<ConfirmedDelegate>> checkProxyDelegates({
   evidence: evidence,
   nowSeconds: nowSeconds,
 );
-
-/// A registry call refused its input: Dart passed a malformed value, or a
-/// document failed its checks.
-class ApiProxyRegistryError implements FrbException {
-  /// zcash_voting's description; it names no account data.
-  final String message;
-
-  const ApiProxyRegistryError({required this.message});
-
-  @override
-  int get hashCode => message.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRegistryError &&
-          runtimeType == other.runtimeType &&
-          message == other.message;
-}
-
-/// What a delegator has for finding delegates in one round.
-class ApiProxyRegistryView {
-  /// The wallet network: `main`, `test` or `regtest`.
-  final String network;
-
-  /// The stored registry cache, as [`build_proxy_registry_cache`] wrote it.
-  final String registryCache;
-
-  /// The newest wallet list that verified, or `None`; without it browse is
-  /// empty and nothing shows as reviewed.
-  final Uint8List? walletList;
-
-  const ApiProxyRegistryView({
-    required this.network,
-    required this.registryCache,
-    this.walletList,
-  });
-
-  @override
-  int get hashCode =>
-      network.hashCode ^ registryCache.hashCode ^ walletList.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRegistryView &&
-          runtimeType == other.runtimeType &&
-          network == other.network &&
-          registryCache == other.registryCache &&
-          walletList == other.walletList;
-}

@@ -3,8 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_registry.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
@@ -71,14 +69,18 @@ class ProxyRustFake implements RustLibApi {
 
   @override
   Future<ProxyDelegateBrowse> crateApiProxyRegistryProxyBrowse({
-    required ApiProxyRegistryView view,
-  }) => _registry.browse(view);
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
+  }) => _registry.browse(network, registryCache, walletList);
 
   @override
   Future<DelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
-    required ApiProxyRegistryView view,
+    required String network,
+    required String registryCache,
+    Uint8List? walletList,
     required String text,
-  }) => _registry.lookup(view, text);
+  }) => _registry.lookup(network, registryCache, walletList, text);
 
   @override
   Future<List<String>> crateApiProxyRegistryProxyRegistryEntryKeys({
@@ -105,10 +107,14 @@ class ProxyRustFake implements RustLibApi {
     required String dbPath,
     required String accountUuid,
     required String roundId,
-    required ApiProxyChainAnswers chain,
+    required List<int> protocolCapabilities,
+    required List<int> voteRound,
+    List<int>? proxyDelegationParams,
     required GovNullifierProof govNullifiers,
-    required ApiProxyRoundTiming timing,
-  }) => _delegator.availability(chain: chain, govNullifiers: govNullifiers);
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
+  }) => _delegator.availability(govNullifiers);
 
   @override
   Future<void> crateApiProxyDelegatorCommitProxyAllocation({
@@ -117,7 +123,9 @@ class ProxyRustFake implements RustLibApi {
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
     required List<DelegateCheck> checks,
-    required ApiProxyRoundTiming timing,
+    required BigInt nowSeconds,
+    BigInt? ceremonyStartSeconds,
+    BigInt? voteEndTimeSeconds,
     required List<int> roster,
     required List<int> hotkeySecret,
   }) => _delegator.commit(

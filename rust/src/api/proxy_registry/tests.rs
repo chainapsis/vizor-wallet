@@ -167,15 +167,22 @@ fn signed_list(version: u64) -> Vec<u8> {
     list_document(&wallet_list(version), &list_signer(), LIST_KEY_ID)
 }
 
-/// The view a delegator browses with: [`registry`] and version 1 of
-/// Vizor's list.
-fn view() -> ApiProxyRegistryView {
+/// [`proxy_browse`] over [`registry`] and version 1 of Vizor's list.
+fn browse() -> ProxyDelegateBrowse {
     pin_regtest();
-    ApiProxyRegistryView {
-        network: NETWORK.to_owned(),
-        registry_cache: cache_json(),
-        wallet_list: Some(signed_list(1)),
-    }
+    proxy_browse(NETWORK.to_owned(), cache_json(), Some(signed_list(1))).unwrap()
+}
+
+/// [`search_proxy_delegates`] for `query` over what [`browse`] reads.
+fn search(query: &str) -> Vec<ProxyDelegateListing> {
+    pin_regtest();
+    search_proxy_delegates(
+        NETWORK.to_owned(),
+        cache_json(),
+        Some(signed_list(1)),
+        query.to_owned(),
+    )
+    .unwrap()
 }
 
 /// The choice of `listing` as the delegator picked it.
@@ -194,11 +201,7 @@ fn the_registry_answer_builds_a_cache_for_its_chain() {
     assert!(build_proxy_registry_cache(NETWORK.to_owned(), 503, Vec::new()).is_err());
     // A cache stored for another chain never backs a view.
     let other = cache_json().replace(CHAIN_ID, "zvote-1");
-    assert!(proxy_browse(ApiProxyRegistryView {
-        registry_cache: other,
-        ..view()
-    })
-    .is_err());
+    assert!(proxy_browse(NETWORK.to_owned(), other, Some(signed_list(1))).is_err());
 }
 
 #[test]
@@ -269,7 +272,7 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
 
 #[test]
 fn browse_and_search_read_the_stored_cache_and_list() {
-    let browse = proxy_browse(view()).unwrap();
+    let browse = browse();
     assert!(!browse.list_unavailable);
     assert_eq!(
         browse
@@ -288,13 +291,16 @@ fn browse_and_search_read_the_stored_cache_and_list() {
     assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
     assert_eq!(alice.address, address(1).encode());
     assert_eq!(alice.fingerprint, address(1).fingerprint().to_string());
-    let found = search_proxy_delegates(view(), "alice".to_owned()).unwrap();
-    assert_eq!(found, std::slice::from_ref(alice));
+    assert_eq!(search("alice"), std::slice::from_ref(alice));
 }
 
 #[test]
 fn paste_finds_a_delegate_or_says_why_not() {
-    let lookup = |text: String| lookup_proxy_delegate(view(), text).unwrap();
+    pin_regtest();
+    let lookup = |text: String| {
+        lookup_proxy_delegate(NETWORK.to_owned(), cache_json(), Some(signed_list(1)), text)
+            .unwrap()
+    };
     let found = lookup(format!(
         "Delegate to me: {} #shieldedvote",
         address(1).encode()
@@ -316,15 +322,10 @@ fn paste_finds_a_delegate_or_says_why_not() {
 
 #[test]
 fn the_pre_proving_check_proves_each_chosen_entry_once() {
-    let view = view();
-    let alice = choice(&proxy_browse(view.clone()).unwrap().listed[0]);
+    let alice = choice(&browse().listed[0]);
     let request = ProxyAllocationRequest {
         round_id: ROUND_ID.to_owned(),
-        choices: vec![
-            alice.clone(),
-            alice,
-            choice(&search_proxy_delegates(view.clone(), "dave".to_owned()).unwrap()[0]),
-        ],
+        choices: vec![alice.clone(), alice, choice(&search("dave")[0])],
     };
     assert_eq!(
         proxy_registry_entry_keys(request.clone()).unwrap(),
@@ -333,7 +334,7 @@ fn the_pre_proving_check_proves_each_chosen_entry_once() {
     // Evidence the bundled anchor never signed proves nothing.
     let refused = check_proxy_delegates(
         NETWORK.to_owned(),
-        view.wallet_list,
+        Some(signed_list(1)),
         request,
         "{}".to_owned(),
         ISSUED_AT as i64,
