@@ -102,8 +102,8 @@ Future<void> commitProxyAllocation({
 
 /// The account's committed allocation in `round_id`, or `None` before it
 /// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
-/// body of the round's whole delegate ballot list
-/// (`proxy::delegate_ballots_path`), and `round_closed` says the round is
+/// body of the round's whole delegate ballot list, in one answer
+/// (contracts-v1 §15.1, Status), and `round_closed` says the round is
 /// tallying or finalized.
 Future<ApiProxyAllocation?> proxyAllocationStatus({
   required String dbPath,
