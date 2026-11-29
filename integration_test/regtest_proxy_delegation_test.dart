@@ -18,6 +18,7 @@ import 'package:zcash_wallet/src/core/widgets/app_tooltip.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/widgets/proxy_delegate_widgets.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_home_entry_provider.dart';
@@ -188,11 +189,7 @@ void main() {
           timeout: const Duration(minutes: 2),
         );
       }
-      final listed = container
-          .read(proxyDirectoryProvider(draftKey))
-          .value!
-          .browse
-          .listed;
+      final listed = container.read(proxyDirectoryProvider).value!;
       expect(
         listed.map((entry) => entry.index),
         containsAll([a.index, b.index]),
@@ -228,26 +225,28 @@ void main() {
       );
       expect(addField.textInputAction, TextInputAction.search);
       addField.onSubmitted?.call(addField.controller.text);
+      // The delegates the add dialog found.
+      List<ProxyDelegateListing> found() => [
+        for (final row in tester.widgetList<ProxyDelegateListRow>(
+          find.descendant(
+            of: find.byKey(const ValueKey('proxy_add_dialog')),
+            matching: find.byType(ProxyDelegateListRow),
+          ),
+        ))
+          row.entry,
+      ];
       await pumpUntil(
         tester,
-        () => switch (container
-            .read(proxyDirectoryProvider(draftKey))
-            .value
-            ?.search) {
-          ProxySearchResults(:final entries) => entries.any(
-            (entry) =>
-                entry.index == b.index &&
-                entry.reviewed &&
-                entry.handle == b.handle,
-          ),
-          _ => false,
-        },
-        failIf: () => switch (container
-            .read(proxyDirectoryProvider(draftKey))
-            .value
-            ?.search) {
-          ProxySearchResults(:final entries)
-              when !entries.any((entry) => entry.index == b.index) =>
+        () => found().any(
+          (entry) =>
+              entry.index == b.index &&
+              entry.reviewed &&
+              entry.handle == b.handle,
+        ),
+        failIf: () => switch (found()) {
+          final entries
+              when entries.isNotEmpty &&
+                  !entries.any((entry) => entry.index == b.index) =>
             'searching @${b.handle} found ${entries.map((e) => e.index)}',
           _ => null,
         },
@@ -325,9 +324,8 @@ void main() {
         timeout: const Duration(minutes: 2),
       );
       await _shot(tester, '04-questions-split');
-      final proposalIds = round.proposals
-          .map((proposal) => proposal.id)
-          .toList();
+      final proposals = proposalsFromRound(session.round!);
+      final proposalIds = proposals.map((proposal) => proposal.id).toList();
       for (final proposalId in proposalIds) {
         await tapAppWidget(
           tester,
@@ -511,7 +509,7 @@ void main() {
       );
       // Under each question, each delegate's answer reads Counted.
       final counted = '· ${_l10n.proxyCountedLabel}';
-      for (final (position, proposal) in round.proposals.indexed) {
+      for (final (position, proposal) in proposals.indexed) {
         await _scrollTo(tester, 'proxy_question_status_', proposal.id);
         final lines = find.byKey(
           ValueKey('proxy_question_status_${proposal.id}'),
