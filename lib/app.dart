@@ -166,7 +166,6 @@ import 'src/providers/router_refresh_provider.dart';
 import 'src/providers/migration_send_gate_provider.dart';
 import 'src/providers/payment_uri_prefill_provider.dart';
 import 'src/providers/shared_payment_inbox_provider.dart';
-import 'src/providers/voting/voting_proxy_job_restorer_provider.dart';
 import 'src/providers/voting/voting_share_tracking_restorer_provider.dart';
 import 'src/providers/wallet_provider.dart';
 import 'src/providers/windows_update_provider.dart';
@@ -1913,9 +1912,6 @@ class ZcashWalletApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(votingShareTrackingRestorerProvider);
-    if (ref.watch(proxyDelegationFeatureEnabledProvider)) {
-      ref.watch(votingProxyJobRestorerProvider);
-    }
     ref.watch(paymentLinkClaimCoordinatorProvider);
     ref.watch(walletPirServerActivatorProvider);
     final appRouter = ref.watch(_routerProvider);

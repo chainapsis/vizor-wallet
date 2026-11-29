@@ -13,7 +13,7 @@ import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
-import 'package:zcash_wallet/src/providers/voting/voting_proxy_job_restorer_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer_provider.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
     as rust_delegator;
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
@@ -1558,10 +1558,10 @@ void main() {
         extra: [
           proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
           appSecurityProvider.overrideWith(_Unlocked.new),
-          votingProxyJobRestoreAccountsProvider.overrideWithValue(
-            () async => [_key.accountUuid],
-          ),
           votingWalletDbPathProvider.overrideWithValue(() async => 'db'),
+          votingPendingShareRoundLoaderProvider.overrideWithValue(
+            ({required dbPath, required accountUuids}) async => const [],
+          ),
           votingPendingProxyRoundLoaderProvider.overrideWithValue(
             ({required dbPath, required accountUuids}) async => const [
               rust_delegator.ApiPendingProxyRound(
@@ -1574,7 +1574,7 @@ void main() {
         ],
       );
 
-      await container.read(votingProxyJobRestorerProvider).restore();
+      await container.read(votingShareTrackingRestorerProvider).restore();
       final done = await _waitFor(
         container,
         (state) =>
