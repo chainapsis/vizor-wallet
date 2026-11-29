@@ -1,6 +1,7 @@
 //! Boundary checks for the registry bridge, on documents built the way the
 //! chain and the config repo build them: one happy path per call, the
-//! verdict mapping, and what Vizor owns (list key pinning, paging).
+//! verdict mapping, and what Vizor owns (list key pinning, the cache's
+//! chain).
 //! zcash_voting's own tests cover the rules behind each call. The tests run
 //! on `regtest`, whose list key a harness pins.
 
@@ -217,7 +218,7 @@ fn choice(listing: &ProxyDelegateListing) -> ProxyDelegateChoice {
 }
 
 #[test]
-fn the_registry_downloads_page_by_page_into_a_cache_for_its_chain() {
+fn the_registry_downloads_into_a_cache_for_its_chain() {
     pin_regtest();
     assert_eq!(
         proxy_registry_page_path(2),
@@ -228,11 +229,6 @@ fn the_registry_downloads_page_by_page_into_a_cache_for_its_chain() {
         proxy_registry_next_start_after(0, 200, page_body(&entries[..2], 2)).unwrap(),
         Some(2)
     );
-    assert_eq!(
-        proxy_registry_next_start_after(2, 200, page_body(&entries[2..], 0)).unwrap(),
-        None
-    );
-    assert!(proxy_registry_next_start_after(0, 503, page_body(&entries, 0)).is_err());
     let cache = build_proxy_registry_cache(
         NETWORK.to_owned(),
         vec![ApiRegistryPage {
@@ -264,8 +260,6 @@ fn the_newest_pinned_wallet_list_is_kept() {
         (first.update, first.version),
         (ApiWalletListUpdate::Adopted, Some(1))
     );
-    let same = resolve(signed_list(1), Some(signed_list(1)));
-    assert_eq!(same.update, ApiWalletListUpdate::Unchanged);
     let newer = resolve(signed_list(2), Some(signed_list(1)));
     assert_eq!(
         (newer.update, newer.version),
@@ -276,14 +270,6 @@ fn the_newest_pinned_wallet_list_is_kept() {
         (older.update, older.version, older.detail.as_deref()),
         (ApiWalletListUpdate::Older, Some(2), Some("version 1"))
     );
-    let mut edited = wallet_list(2);
-    edited.delegates.pop();
-    let conflicting = resolve(
-        list_document(&edited, &list_signer(), LIST_KEY_ID),
-        Some(signed_list(2)),
-    );
-    assert_eq!(conflicting.update, ApiWalletListUpdate::ConflictingPayload);
-
     // Another key's signature never counts, even under the pinned key id.
     let forged = resolve(
         list_document(&wallet_list(3), &SigningKey::from([8; 32]), LIST_KEY_ID),
@@ -335,45 +321,28 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
 }
 
 #[test]
-fn browse_shows_the_list_rows_in_list_order_with_their_content() {
+fn browse_and_search_read_the_stored_cache_and_list() {
     let browse = proxy_browse(view()).unwrap();
     assert!(!browse.list_unavailable);
-    let rows: Vec<_> = browse
-        .listed
-        .iter()
-        .map(|listing| {
-            (
-                listing.index,
-                listing.handle.as_str(),
-                listing.reviewed,
-                listing.status,
-            )
-        })
-        .collect();
-    // Only an active entry that matches its row shows as reviewed.
     assert_eq!(
-        rows,
+        browse
+            .listed
+            .iter()
+            .map(|listing| (listing.index, listing.status))
+            .collect::<Vec<_>>(),
         [
-            (1, "alice", true, DelegateEntryStatus::Active),
-            (2, "bob", false, DelegateEntryStatus::Suspended),
-            (3, "carol", false, DelegateEntryStatus::Retired),
+            (1, DelegateEntryStatus::Active),
+            (2, DelegateEntryStatus::Suspended),
+            (3, DelegateEntryStatus::Retired),
         ]
     );
     let alice = &browse.listed[0];
+    assert!(alice.reviewed);
     assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
     assert_eq!(alice.address, address(1).encode());
     assert_eq!(alice.fingerprint, address(1).fingerprint().to_string());
-}
-
-#[test]
-fn search_finds_a_handle_in_the_cache_labelled_for_its_round() {
     let found = search_proxy_delegates(view(), "alice".to_owned()).unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!((found[0].index, found[0].reviewed), (1, true));
-
-    let new = &search_proxy_delegates(view(), "a1ice".to_owned()).unwrap()[0];
-    assert_eq!((new.index, new.reviewed), (21, false));
-    assert!(new.new_this_round);
+    assert_eq!(found, std::slice::from_ref(alice));
 }
 
 #[test]

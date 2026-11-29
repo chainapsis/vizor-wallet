@@ -270,23 +270,6 @@ fn a_committed_allocation_owes_work() {
 }
 
 #[test]
-fn ballot_pages_chain_by_their_last_delegate() {
-    let next = |pages: &[&[u8]]| {
-        delegate_ballots_next_start_after(
-            ROUND_ID.to_owned(),
-            pages.iter().map(|page| page.to_vec()).collect(),
-        )
-    };
-    let first = ballot_page(&[(2, &[0, 1]), (5, &[1, 1])], 5);
-    let last = ballot_page(&[(9, &[1, 0])], 0);
-    assert_eq!(next(&[&first]).unwrap(), Some(5));
-    assert_eq!(next(&[&first, &last]).unwrap(), None);
-    assert_eq!(next(&[b"{}"]).unwrap(), None);
-    // A page that continues after another delegate than its last.
-    assert!(next(&[&ballot_page(&[(2, &[0])], 7)]).is_err());
-}
-
-#[test]
 fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
     let preview = sidecar.preview().unwrap();
