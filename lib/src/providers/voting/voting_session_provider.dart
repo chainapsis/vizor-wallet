@@ -689,15 +689,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     HardwareSignerKind? hardwareSigner,
     void Function()? onStepFinished,
   }) async {
-    final secretGuard = mnemonic == null
-        ? null
-        : LinuxSecretOperationGuard(
-            store: ref.read(linuxSecretOperationStoreProvider),
-            coordinator: ref.read(linuxKeyringCoordinatorProvider),
-            isRequestCurrent: () => !_isDisposed && ref.mounted,
-            readAccounts: () => ref.read(accountProvider).value,
-            accountUuid: _sessionAccountUuid,
-          );
+    final secretGuard = _secretGuardFor(mnemonic);
     var outcome = const VotingProxyDriveOutcome();
     await _enqueue(
       () async {
@@ -731,21 +723,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           context,
           alreadyBound: signatures.isNotEmpty,
         );
-        final signer = mnemonic != null
-            ? rust_session.ApiDelegationSignerInput(
-                kind: rust_session.ApiDelegationSignerKind.mnemonic,
-                mnemonic: mnemonic,
-                keystoneSig: null,
-                keystoneSighash: null,
-              )
-            : hardwareSigner != null
-            ? const rust_session.ApiDelegationSignerInput(
-                kind: rust_session.ApiDelegationSignerKind.keystoneStored,
-                mnemonic: null,
-                keystoneSig: null,
-                keystoneSighash: null,
-              )
-            : null;
+        final signer = mnemonic == null && hardwareSigner == null
+            ? null
+            : _signerInput(mnemonic: mnemonic);
         secretGuard?.check();
         final rust = ref.read(votingRustApiProvider);
         final session = _openRoundSession(
@@ -834,15 +814,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     HardwareSignerKind? signerKind,
     String? mnemonic,
   }) {
-    final secretGuard = mnemonic == null
-        ? null
-        : LinuxSecretOperationGuard(
-            store: ref.read(linuxSecretOperationStoreProvider),
-            coordinator: ref.read(linuxKeyringCoordinatorProvider),
-            isRequestCurrent: () => !_isDisposed && ref.mounted,
-            readAccounts: () => ref.read(accountProvider).value,
-            accountUuid: _sessionAccountUuid,
-          );
+    final secretGuard = _secretGuardFor(mnemonic);
     return _enqueue(() async {
       secretGuard?.check();
       var current = await future;
@@ -1006,19 +978,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               session: session,
               context: context,
               fallbackState: current,
-              signer: hardware
-                  ? const rust_session.ApiDelegationSignerInput(
-                      kind: rust_session.ApiDelegationSignerKind.keystoneStored,
-                      mnemonic: null,
-                      keystoneSig: null,
-                      keystoneSighash: null,
-                    )
-                  : rust_session.ApiDelegationSignerInput(
-                      kind: rust_session.ApiDelegationSignerKind.mnemonic,
-                      mnemonic: mnemonic,
-                      keystoneSig: null,
-                      keystoneSighash: null,
-                    ),
+              signer: _signerInput(mnemonic: hardware ? null : mnemonic),
               progress: progress,
               logLabel: hardware ? context.hardwareSignerLabel : 'software',
             ),
@@ -1084,6 +1044,32 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       );
     }, cleanupProcessStateOnError: false);
   }
+
+  /// A guard that checks the account's secret is still current each time
+  /// [mnemonic] is about to be used, or null without one.
+  LinuxSecretOperationGuard? _secretGuardFor(String? mnemonic) =>
+      mnemonic == null
+      ? null
+      : LinuxSecretOperationGuard(
+          store: ref.read(linuxSecretOperationStoreProvider),
+          coordinator: ref.read(linuxKeyringCoordinatorProvider),
+          isRequestCurrent: () => !_isDisposed && ref.mounted,
+          readAccounts: () => ref.read(accountProvider).value,
+          accountUuid: _sessionAccountUuid,
+        );
+
+  /// The signer a round run signs bundles with: [mnemonic] for a software
+  /// account, or the device signatures stored for a hardware one.
+  static rust_session.ApiDelegationSignerInput _signerInput({
+    String? mnemonic,
+  }) => rust_session.ApiDelegationSignerInput(
+    kind: mnemonic == null
+        ? rust_session.ApiDelegationSignerKind.keystoneStored
+        : rust_session.ApiDelegationSignerKind.mnemonic,
+    mnemonic: mnemonic,
+    keystoneSig: null,
+    keystoneSighash: null,
+  );
 
   /// Records a delegation the SDK ended, without failing the round.
   ///
@@ -3220,7 +3206,14 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   /// along the way; success here depends only on the designated immediate
   /// share. Because the round has ended, it never resubmits a share or selects
   /// a new helper.
-  Future<bool> refreshImmediateShareConfirmation() async {
+  ///
+  /// With [dcShareZeros] it also re-reads each handed-off DC's share 0 that
+  /// the plan still lists as unconfirmed, the job's final check for its
+  /// delegation. The plan does not say which DCs were planned at once, so
+  /// every listed share 0 is checked.
+  Future<bool> refreshImmediateShareConfirmation({
+    bool dcShareZeros = false,
+  }) async {
     var confirmed = false;
     await _enqueue(
       () async {
@@ -3233,27 +3226,56 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         final context = await _loadContext(_roundId);
         _currentContext = context;
         var roundPlan = await _loadRoundPlan(context);
-        if (hasConfirmedImmediateShare(roundPlan)) {
-          confirmed = true;
+        confirmed = hasConfirmedImmediateShare(roundPlan);
+        final immediateShare = roundPlan.immediateShareKey;
+        final shares = [
+          // The key is derived from the choices before any cast is made.
+          // With no unconfirmed share row, the designated share has not been
+          // submitted yet: not confirmed, and nothing the helpers can answer.
+          if (!confirmed &&
+              immediateShare != null &&
+              roundPlan.hasUnconfirmedShares)
+            (
+              bundleIndex: immediateShare.bundleIndex,
+              proposalId: immediateShare.proposalId,
+              shareIndex: immediateShare.shareIndex,
+              dcSlot: null,
+            ),
+          if (dcShareZeros)
+            for (final step in roundPlan.nextSteps)
+              if (step.kind == rust_wire.NextStepKind.confirmShare &&
+                  step.dcSlot != null &&
+                  step.shareIndex == 0)
+                (
+                  bundleIndex: step.bundleIndex,
+                  proposalId: step.proposalId,
+                  shareIndex: step.shareIndex,
+                  dcSlot: step.dcSlot,
+                ),
+        ];
+        if (shares.isEmpty || _finalConfirmationCheckCancelled(context)) {
           return;
         }
-
-        final immediateShare = roundPlan.immediateShareKey;
-        if (immediateShare == null) return;
-        // The key is derived from the choices before any cast is made. With
-        // no unconfirmed share row, the designated share has not been
-        // submitted yet: not confirmed, and nothing the helpers can answer.
-        if (!roundPlan.hasUnconfirmedShares) return;
-        if (_finalConfirmationCheckCancelled(context)) return;
 
         final rust = ref.read(votingRustApiProvider);
         final session = _openRoundSession(rust, context);
         _focusedConfirmationSession = session;
-        final check = session.confirmImmediateShare(
-          bundleIndex: immediateShare.bundleIndex,
-          proposalId: immediateShare.proposalId,
-          shareIndex: immediateShare.shareIndex,
-        );
+        Future<bool> confirmEach() async {
+          var immediateConfirmed = false;
+          for (final share in shares) {
+            if (_finalConfirmationCheckCancelled(context)) break;
+            final helperConfirmed = await session.confirmImmediateShare(
+              bundleIndex: share.bundleIndex,
+              proposalId: share.proposalId,
+              shareIndex: share.shareIndex,
+              dcSlot: share.dcSlot,
+            );
+            if (share.dcSlot == null) immediateConfirmed = helperConfirmed;
+          }
+          return immediateConfirmed;
+        }
+
+        final check = confirmEach();
         _focusedConfirmation = check.then<void>((_) {}, onError: (_, _) {});
         final bool helperConfirmed;
         try {
@@ -3265,19 +3287,22 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           }
           _closeRoundSession(session);
         }
-        if (!helperConfirmed || _finalConfirmationCheckCancelled(context)) {
+        if ((!helperConfirmed && !dcShareZeros) ||
+            _finalConfirmationCheckCancelled(context)) {
           return;
         }
         // Persistence is the success boundary. A best-effort state reload
         // keeps this notifier current, but must not turn a durable helper
         // confirmation back into an expiry error if a follow-up read fails.
-        confirmed = true;
+        if (helperConfirmed) confirmed = true;
         try {
           roundPlan = await _loadRoundPlan(context);
           _setStateForContext(
             context,
             (state.value ?? current).copyWith(
-              phase: _phaseWithoutBallotRegression(_phaseForPlans(roundPlan)),
+              phase: helperConfirmed
+                  ? _phaseWithoutBallotRegression(_phaseForPlans(roundPlan))
+                  : null,
               roundPlan: roundPlan,
             ),
           );
@@ -3296,74 +3321,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       propagateError: true,
     );
     return confirmed;
-  }
-
-  /// Re-reads, after `vote_end`, whether each handed-off DC's share 0 that
-  /// the plan still lists as unconfirmed is confirmed: the job's final check
-  /// for its delegation, as [refreshImmediateShareConfirmation] is for its
-  /// vote, since share tracking stops at `vote_end`. The plan does not say which DCs were
-  /// planned at once, so every listed share 0 is checked. It never resubmits
-  /// a share or selects a new helper.
-  Future<void> refreshDcShareZeroConfirmations() async {
-    await _enqueue(
-      () async {
-        if (_automaticShareTrackingStopped ||
-            ref.read(appSecurityProvider).requiresUnlock) {
-          return;
-        }
-        final current = await future;
-        if (_isDisposed || !ref.mounted) return;
-        final context = await _loadContext(_roundId);
-        _currentContext = context;
-        final shareZeros = (await _loadRoundPlan(context)).nextSteps
-            .where(
-              (step) =>
-                  step.kind == rust_wire.NextStepKind.confirmShare &&
-                  step.dcSlot != null &&
-                  step.shareIndex == 0,
-            )
-            .toList(growable: false);
-        if (shareZeros.isEmpty || _finalConfirmationCheckCancelled(context)) {
-          return;
-        }
-
-        final rust = ref.read(votingRustApiProvider);
-        final session = _openRoundSession(rust, context);
-        _focusedConfirmationSession = session;
-        Future<void> confirmEach() async {
-          for (final step in shareZeros) {
-            if (_finalConfirmationCheckCancelled(context)) return;
-            await session.confirmImmediateShare(
-              bundleIndex: step.bundleIndex,
-              proposalId: step.proposalId,
-              shareIndex: step.shareIndex,
-              dcSlot: step.dcSlot,
-            );
-          }
-        }
-
-        final check = confirmEach();
-        _focusedConfirmation = check.then<void>((_) {}, onError: (_, _) {});
-        try {
-          await check;
-        } finally {
-          _focusedConfirmation = null;
-          if (identical(_focusedConfirmationSession, session)) {
-            _focusedConfirmationSession = null;
-          }
-          _closeRoundSession(session);
-        }
-        if (_finalConfirmationCheckCancelled(context)) return;
-        final roundPlan = await _loadRoundPlan(context);
-        _setStateForContext(
-          context,
-          (state.value ?? current).copyWith(roundPlan: roundPlan),
-        );
-      },
-      cleanupProcessStateOnError: false,
-      publishError: false,
-      propagateError: true,
-    );
   }
 
   /// Stops tracking and waits for the run to finish.

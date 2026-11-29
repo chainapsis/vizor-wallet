@@ -319,16 +319,17 @@ class _ProxySession extends _FakeSession {
   }) async => script.ballotCalls++;
 
   @override
-  Future<bool> refreshImmediateShareConfirmation() async => false;
-
-  @override
-  Future<void> refreshDcShareZeroConfirmations() async {
+  Future<bool> refreshImmediateShareConfirmation({
+    bool dcShareZeros = false,
+  }) async {
+    if (!dcShareZeros) return false;
     script.finalChecks++;
     if (script.progressAfterFinalCheck case final confirmed?) {
       script.progress
         ..clear()
         ..add(confirmed);
     }
+    return false;
   }
 }
 
@@ -565,7 +566,9 @@ class _HeldCastSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation() async {
+  Future<bool> refreshImmediateShareConfirmation({
+    bool dcShareZeros = false,
+  }) async {
     final confirmed = sdk.confirmImmediateShare();
     publish();
     return confirmed;
@@ -807,7 +810,9 @@ class _KeptBundleSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation() async {
+  Future<bool> refreshImmediateShareConfirmation({
+    bool dcShareZeros = false,
+  }) async {
     if (!sdk.cast) return false;
     sdk.confirmed = true;
     sdk.log.add('confirm');
@@ -898,7 +903,9 @@ class _SigningCastSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation() async => true;
+  Future<bool> refreshImmediateShareConfirmation({
+    bool dcShareZeros = false,
+  }) async => true;
 }
 
 /// An account list whose one software account holds a mnemonic.

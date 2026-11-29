@@ -1269,7 +1269,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       try {
         await ref
             .read(votingSubmissionSessionProvider(key).notifier)
-            .refreshDcShareZeroConfirmations();
+            .refreshImmediateShareConfirmation(dcShareZeros: true);
       } catch (error, stackTrace) {
         debugPrint(
           '[zcash] Voting: final DC share 0 confirmation failed: '
@@ -2122,14 +2122,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       await _refreshProxyProgress(key: key, generation: generation);
       if (!_isCurrentJob(key: key, generation: generation)) return;
     }
+    final dcSharesChecked = state.proxyProgress?.plannedImmediate ?? false;
     var confirmed = false;
-    var dcSharesChecked = false;
     try {
-      confirmed = await sessionNotifier.refreshImmediateShareConfirmation();
-      if (state.proxyProgress?.plannedImmediate ?? false) {
-        dcSharesChecked = true;
-        await sessionNotifier.refreshDcShareZeroConfirmations();
-      }
+      confirmed = await sessionNotifier.refreshImmediateShareConfirmation(
+        dcShareZeros: dcSharesChecked,
+      );
     } catch (error, stackTrace) {
       debugPrint(
         '[zcash] Voting: final immediate-share confirmation failed: '
