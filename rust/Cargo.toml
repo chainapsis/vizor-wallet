@@ -172,13 +172,6 @@ features = ["orchard", "transparent-inputs", "unstable", "serde"]
 [dependencies.zcash_voting]
 version = "=5.4.0"
 
-# Proxy delegation formats shared with the chain (contracts-v1 section 14).
-# Not on crates.io yet, so only the `[patch.crates-io]` entry below supplies
-# it, from the same zcash_voting rev, and Vizor and zcash_voting build one
-# copy of the crate.
-[dependencies.zcash_vote_delegate]
-version = "=0.1.0"
-
 [dependencies.orchard]
 package = "zakura-orchard"
 version = "=5.4.0"
@@ -276,6 +269,13 @@ features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]
 version = "=0.1.0-rc.8"
+
+# Proxy delegation formats shared with the chain (contracts-v1 section 14),
+# which the bridge tests build documents with. Not on crates.io yet, so only
+# the `[patch.crates-io]` entry below supplies it, from the same zcash_voting
+# rev, and Vizor and zcash_voting build one copy of the crate.
+[dev-dependencies.zcash_vote_delegate]
+version = "=0.1.0"
 
 [dev-dependencies.vote-commitment-tree]
 version = "=0.9.0"
