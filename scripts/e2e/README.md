@@ -183,31 +183,13 @@ define applies.
 
 ## Proxy delegation
 
-`scripts/e2e/flutter-macos-regtest-proxy-delegation.sh` runs proxy delegation through the real desktop app on a full local stack, built only from local checkouts:
-
-- **Zcash:** the Ironwood regtest stack (`scripts/ironwood-regtest/`, in its own Compose project and state directory) and the deterministic wallet funded with 1.01 ZEC through the real Orchard-to-Ironwood migration, eight 0.125 ZEC ballots.
-- **PIR:** `nf-server` and `pir-export` built offline from a local vote-nullifier-pir checkout, serving the regtest nullifiers at the round's snapshot.
-- **Vote chain:** vote-sdk's isolated `PROXY=1` localnet (`make localnet-isolated-init`, vote-sdk `docs/localnet-isolated.md`): `svoted -tags proxyenabled`, registration open with `max_delegates` 2,000, and two vote managers.
-- **Delegates:** two accounts, `delegate-a` and `delegate-b`, made in validator 1's test keyring and registered the way coordinators do: vote manager 1 proposes `MsgRegisterDelegate` (`svoted tx vote propose-register-delegate`) and vote manager 2 approves it, which executes it. Nothing posts to X; the post ids are made up. The delegates ballot with `svoted tx vote submit-delegate-ballot`, signed by their own keys.
-- **Round and config:** a proxy round over the regtest snapshot with two vote-manager approvals (vote-sdk's `create_round_for_zashi` with `ZASHI_PROXY_DELEGATION=1`). The harness writes the static and dynamic configs as `flutter-macos-regtest-voting.sh` does, signs the round's entry in with `voting-config sign` once its ceremony publishes an `ea_pk`, and checks the result with `voting-config verify`. The dynamic config's unsigned `extensions.proxy_delegation_v1` lists two proof hosts (contracts-v1 section 12.1).
-- **Wallet list:** a test Vizor list (`zcash-vote-wallet-list/v1`, contracts-v1 section 12.3) with a row for every entry of the chain's registry, carrying its index, handle and address. The harness signs it with `voting-config wallet-list sign` under the throwaway key that signs the config, and checks it with `wallet-list verify --chain-check` as config CI does. The app reads it from `VIZOR_PROXY_WALLET_LIST_URL` and pins the key in `VIZOR_PROXY_WALLET_LIST_KEY` (`<key_id>:<base64 public key>`), which only a regtest build honours.
-- **Gateway:** `voting-regtest-gateway.py` serves the configs and the list on `config.vizor-vote.invalid`, routes the logical vote and PIR hosts and the proof hosts `proof-a` and `proof-b.vizor-vote.invalid` (both the chain's RPC), and serves the participation RPC, discovery, and a `/delegate-ballots` route that runs the harness's `ballots`. Vizor's regtest endpoint mapper sends every `https://*.vizor-vote.invalid` request to it over plain loopback HTTP, so no certificate is involved.
-- **App:** a debug build with `VIZOR_PROXY_DELEGATION_ENABLED=true` and `VIZOR_UNSTABLE_PROXY_DELEGATION=1`, which turns on zcash_voting's dev-only `unstable-proxy-delegation` feature.
+`scripts/e2e/flutter-macos-regtest-proxy-delegation.sh` runs proxy delegation through the real desktop app on a local stack built from local checkouts: the Ironwood regtest chain, in its own Compose project and state directory, with the deterministic wallet funded through the real migration; a PIR server over its nullifiers; vote-sdk's isolated `PROXY=1` localnet (vote-sdk `docs/localnet-isolated.md`) with two delegates registered through the coordinator action and a proxy round; the voting config and a Vizor wallet list signed with a throwaway key; and `voting-regtest-gateway.py`. `integration_test/regtest_proxy_delegation_test.dart` picks one delegate from the list and finds the other by handle, gives them 25% and 50% of the wallet's ballots, votes the rest itself, has the gateway post the delegates' ballots, and checks the counted status and the chain's tally against a model of the split.
 
 ```bash
-# Go and a warm cargo cache are needed. Nothing is cloned; the only network
-# use is Docker's: the zcashd image and the lightwalletd build the Compose
-# file pins.
 E2E_PIR_SOURCE=~/Documents/vote-nullifier-pir \
   scripts/e2e/flutter-macos-regtest-proxy-delegation.sh          # up, test, down
 scripts/e2e/flutter-macos-regtest-proxy-delegation.sh --keep     # up, test, leave it running
-```
 
-`integration_test/regtest_proxy_delegation_test.dart` reuses the funded wallet (or imports it again when an earlier run's teardown removed it, so `test` can rerun on a live stack after `round`), opens the proxy round and delegates as one way of answering its ballot: from the round's "Let a delegate vote some or all" line it browses Vizor's list, which shows both delegates as reviewed with their addresses and fingerprints, picks delegate A from it, pastes A's `sv1` address and checks it finds A, finds delegate B by exact handle search over the registry cache and picks it, gives them 25% and 50% with the rest kept, returns to the questions and answers them for the kept share, then on the one vote review passes the registry check over real proofs of both entries from the proof hosts, checks the proven entries' addresses and that each row's details bubble shows the delegate's number and fingerprint, and submits once. The one progress screen sends the delegation first and the kept share's casts right after, and the test waits for the vote receipt, which comes only once the delegation is handed off. It then has the gateway post the delegates' ballots, reopens the round, whose status shows each question with the kept vote and both delegates' ballots, waits for the close and both delegations to read `Counted`, and checks the chain's `vote-summary` against a model of the kept vote and both pools. The window is 15 minutes (`E2E_PROXY_VOTE_WINDOW_SECS`), so the test waits out the rest of it; everything before the wait takes about three minutes on a warm build. Logs, the final tally and every service's state are in the state directory.
-
-### By hand
-
-```bash
 scripts/e2e/flutter-macos-regtest-proxy-delegation.sh up       # the stack, the funded wallet and a round
 scripts/e2e/flutter-macos-regtest-proxy-delegation.sh app      # Vizor in a window, against the stack
 scripts/e2e/flutter-macos-regtest-proxy-delegation.sh ballots  # both delegates ballot in the round
@@ -217,28 +199,15 @@ scripts/e2e/flutter-macos-regtest-proxy-delegation.sh status
 scripts/e2e/flutter-macos-regtest-proxy-delegation.sh down     # stop and remove everything
 ```
 
-`app` runs `integration_test/support/regtest_proxy_delegation_manual_main.dart` with the stack's defines; unlock the wallet with `Vizor123!`. After `test`, whose teardown removes the wallet, import it again from the mnemonic in `scripts/ironwood-regtest/run-flutter-test.sh`; its funds stay on the chain. Set `E2E_PROXY_VOTE_WINDOW_SECS` before `up` or `round` for a longer round. Set `E2E_PROXY_SCREENSHOT_DIR` to a folder name before `test` to save a PNG of each delegation screen under the app's sandboxed temp directory (`~/Library/Containers/<bundle id>/Data/tmp/<name>`); the test logs each path. `stack.env` in the state directory records the round, the gateway, the static config source, the chain anchor, the wallet list's URL and key, and the delegates. Validator 1's test keyring (`localnet/val1` in the state directory) holds `vote-manager-1`, `vote-manager-2`, `delegate-a` and `delegate-b`, so the localnet's `bin/svoted` can sign more coordinator actions or delegate messages, such as `retire-delegate`, by hand. `down` stops the gateway, the PIR server and the localnet through their own scripts, and removes the Compose project's containers and volumes.
+`app` runs `integration_test/support/regtest_proxy_delegation_manual_main.dart`; unlock the wallet with `Vizor123!`. After `test`, whose teardown removes the wallet, import it again from the mnemonic in `scripts/ironwood-regtest/run-flutter-test.sh`. A round's window is 15 minutes (`E2E_PROXY_VOTE_WINDOW_SECS`, read by `up` and `round`), and the test waits out the rest of it for the tally. `E2E_PROXY_SCREENSHOT_DIR` names a folder under the app's sandboxed temp directory for a PNG of each delegation screen. Logs, `stack.env` and every service's state live in the state directory (`E2E_PROXY_STATE_DIR`, default `.regtest-proxy-delegation/`), and validator 1's test keyring there holds the vote managers' and delegates' keys.
 
-### Ports
-
-Every port is off vote-sdk's and the voting harness's defaults, and the harness refuses to start while any is taken. The gateway, the funding run's driver and the vote chain listen on 127.0.0.1 only. The PIR server listens on every interface, and Compose publishes zcashd's RPC and lightwalletd on every interface, so run the harness on a trusted network or behind a firewall.
-
-| Port | Service | Variable |
-|---|---|---|
-| 29232, 29067 | zcashd RPC, lightwalletd | `E2E_IRONWOOD_ZCASHD_RPC_PORT`, `E2E_IRONWOOD_LIGHTWALLETD_PORT` |
-| 29078 | the Ironwood driver of the funding run | `E2E_DRIVER_PORT` |
-| 23000 | PIR server | `E2E_PIR_PORT` |
-| 23317, 38657 | vote chain REST and RPC | `E2E_VOTE_PORT`, `E2E_VOTE_RPC_PORT` |
-| 38656, 38658, 38660, 29190, 29191, 26260 | vote chain P2P, ABCI, Prometheus, gRPC, gRPC-web, pprof | `E2E_VOTE_*_PORT` |
-| 28080 | gateway | `E2E_VOTING_GATEWAY_PORT` |
-
-The other settings: `E2E_PROXY_STATE_DIR` (default `.regtest-proxy-delegation/`), `E2E_IRONWOOD_COMPOSE_PROJECT`, `E2E_VOTE_SDK_DIR` (default the sibling checkout), `E2E_PIR_DIR` (a ready checkout) or `E2E_PIR_SOURCE` (a local checkout to clone at `E2E_PIR_REV`), and `E2E_PROXY_DELEGATE_A_OPTIONS` and `E2E_PROXY_DELEGATE_B_OPTIONS` for the delegates' ballots.
+The ports, checkouts and other settings are the `E2E_*` variables at the top of the script. Every port is off vote-sdk's and the voting harness's defaults, and the harness refuses to start while any is taken. The gateway, the funding run's driver and the vote chain listen on 127.0.0.1 only. The PIR server listens on every interface, and Compose publishes zcashd's RPC and lightwalletd on every interface, so run the harness on a trusted network or behind a firewall.
 
 ### Prerequisites
 
-- Docker able to run `linux/amd64` images (Rosetta or QEMU emulation on Apple Silicon): the zcashd image is amd64 only.
-- A Debug macOS build that signs, as every macOS integration test needs. The harness passes the environment through to every Flutter run, so wrap the whole command with your own signing, for example a script that unlocks your keychain and exports `FLUTTER_XCODE_DEVELOPMENT_TEAM`, `FLUTTER_XCODE_CODE_SIGN_STYLE` and `FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER`. Nothing in the harness depends on the bundle ID.
-- No unlocked screen. Vizor stores the macOS mnemonic in the data protection keychain as available only while unlocked, so writing it fails with `-25308` (`errSecInteractionNotAllowed`) whenever the screen is locked, including from an unattended or background shell. Both Flutter runs, the wallet funding and the test, pass `ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true` (honoured only in Debug), which stores it as available after first unlock instead. A new step that writes or reads the reused wallet's mnemonic needs it too.
-- A warm cargo cache for vote-nullifier-pir (the build is `--offline`), and Go for the vote chain and `voting-config`.
+- Local checkouts of vote-sdk (`E2E_VOTE_SDK_DIR`, default the sibling checkout) and vote-nullifier-pir (`E2E_PIR_DIR`, or `E2E_PIR_SOURCE` to clone one at `E2E_PIR_REV`), a warm cargo cache for the offline PIR build, and Go.
+- Docker able to run `linux/amd64` images (Rosetta or QEMU on Apple Silicon): the zcashd image is amd64 only.
+- A Debug macOS build that signs, as every macOS integration test needs. The harness passes the environment to every Flutter run, so wrap the whole command with your own signing.
+- No unlocked screen: both Flutter runs pass `ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true` (honoured only in Debug), which stores the mnemonic as available after first unlock. A new step that writes or reads the reused wallet's mnemonic needs it too.
 
 The older voting harness, `flutter-macos-regtest-voting.sh`, takes `E2E_VOTE_SDK_DIR` and `E2E_PIR_DIR` the same way, to build local checkouts in place instead of fetching its pinned revisions.
