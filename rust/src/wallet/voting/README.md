@@ -342,7 +342,7 @@ changes; an unavailable selected Tor route must never fall back to direct.
 | Helper preflight, delivery, confirmation | `network_clients::helper_client` |
 | Tree pre-sync | `network_clients::sync_vote_tree` |
 | Tree sync during cast | Executor built with `with_tree_transport` in the factory |
-| Proxy registry proofs (the participation check's vote chain RPC host) | Dart `NetworkHttpClient`, through `ProxyRegistryProofClient` |
+| Proxy registry proofs (the participation check's vote chain RPC host) | Dart `NetworkHttpClient`, through `VotingParticipationClient` |
 | Vizor's wallet list (`<env>/wallets/vizor/list.json`, URLs from the build) | Dart `NetworkHttpClient`, through `ProxyRegistryFetcher` |
 | Proxy registry cache (`GET /delegates` pages) | Dart `NetworkHttpClient`, through `VotingApiClient` on the configured vote servers |
 | Proxy delegator reads (protocol capabilities, round, proxy params, delegate ballot pages) | Dart `NetworkHttpClient`, through `VotingApiClient` on the configured vote servers |
@@ -353,9 +353,9 @@ reads, and Vizor's wallet list URLs from the build. Proofs and the signed list c
 after verification; the registry cache is display data that the
 pre-proving check proves again at confirm. A client may fail over to the next
 host in its list, never to another route.
-`proxy_network_roles_test.dart` covers the proof client and the registry
-fetcher on both routes, and checks that every Dart proxy role shares the
-one client `proxyHttpClientProvider` builds.
+`proxy_network_roles_test.dart` covers the registry fetcher on both routes,
+and checks that every Dart proxy role shares the one client
+`proxyHttpClientProvider` builds.
 
 `cargo test --lib` includes real socket-blocking tests for the service wiring,
 a route-switch/cache test, and `sdk_network_construction_stays_in_the_factory`.

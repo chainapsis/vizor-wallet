@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../rust/api/proxy_delegation.dart' as rust_proxy;
 import '../../rust/api/voting.dart' as rust;
 import 'voting_http.dart';
 import 'voting_file_cache.dart';
@@ -19,6 +20,25 @@ class VotingParticipationBridge {
   ) => rust.evaluateVotingParticipation(
     ctx: context,
     fingerprint: fingerprint,
+    evidence: evidence,
+    nowSeconds: now.millisecondsSinceEpoch ~/ 1000,
+  );
+
+  /// The `vote` store keys that prove the registry entries of
+  /// [delegateIndices], in order.
+  Future<List<String>> registryEntryKeys(List<int> delegateIndices) =>
+      rust_proxy.proxyRegistryEntryKeys(delegateIndices: delegateIndices);
+
+  /// Verifies [evidence] for the registry entries of [delegateIndices] on
+  /// [network] at [now], returning each entry's bytes or proven absence.
+  Future<List<rust_proxy.ApiProvenRegistryEntry>> verifyRegistryEntries(
+    String network,
+    List<int> delegateIndices,
+    String evidence,
+    DateTime now,
+  ) => rust_proxy.verifyProxyRegistryEntries(
+    network: network,
+    delegateIndices: delegateIndices,
     evidence: evidence,
     nowSeconds: now.millisecondsSinceEpoch ~/ 1000,
   );
@@ -72,91 +92,7 @@ class VotingParticipationResult {
 /// Largest answer the participation reader takes from a vote chain RPC
 /// host: its own 8 MiB evidence cap (contracts-v1 section 15.1), which a
 /// header and validators from a chain with many validators can approach.
-const kVotingParticipationMaxResponseBytes = 8 * 1024 * 1024;
-
-/// The vote chain RPC host Vizor ships for [network]: the participation
-/// check reads it, and proxy registry proofs fall back to it. Null on
-/// regtest, whose harness supplies its own.
-Uri? builtInVotingRpcEndpoint(String network) => switch (network) {
-  'main' => Uri.parse('https://vote-rpc-primary.valargroup.org'),
-  'test' => Uri.parse('https://stage.vote-rpc-primary.valargroup.org'),
-  _ => null,
-};
-
-/// GETs one vote chain RPC [path] with an optional [query], as one caller
-/// routes and retries it.
-typedef VoteRpcGet =
-    Future<Map<String, dynamic>> Function(
-      String path, [
-      Map<String, String>? query,
-    ]);
-
-/// What the participation reader verifies for vote store keys: a signed
-/// header at the host's tip, its validators, and a proven `abci_query` per
-/// key at the height that header commits, in key order, read four at a time.
-///
-/// With [skipFailedQueries], a key whose read fails is left out of [keys]
-/// and its query dropped; otherwise the first failure throws.
-/// [continueGroups], if given, runs before each group of four and stops the
-/// reads once it returns false.
-Future<
-  ({
-    Map<String, dynamic> commit,
-    Map<String, dynamic> validators,
-    List<String> keys,
-    List<Map<String, dynamic>> queries,
-  })
->
-fetchVoteStoreEvidence(
-  List<String> keys, {
-  required VoteRpcGet get,
-  bool skipFailedQueries = false,
-  bool Function()? continueGroups,
-}) async {
-  final commit = await get('/commit');
-  final header =
-      ((commit['result'] as Map)['signed_header'] as Map)['header'] as Map;
-  final height = int.parse(header['height'] as String);
-  if (height <= 1) throw StateError('Voting chain is not ready');
-  final validators = await get('/validators', {
-    'height': '$height',
-    'per_page': '100',
-  });
-  Future<Map<String, dynamic>> read(String key) => get('/abci_query', {
-    'path': '"/store/vote/key"',
-    'data': '0x$key',
-    'height': '${height - 1}',
-    'prove': 'true',
-  });
-  final queries = <Map<String, dynamic>>[];
-  final queryKeys = <String>[];
-  for (var start = 0; start < keys.length; start += 4) {
-    if (continueGroups?.call() == false) break;
-    final group = keys.skip(start).take(4).toList();
-    final results = await Future.wait(
-      group.map((key) async {
-        if (!skipFailedQueries) return read(key);
-        try {
-          return await read(key);
-        } catch (_) {
-          return null;
-        }
-      }),
-    );
-    for (var i = 0; i < group.length; i++) {
-      if (results[i] case final result?) {
-        queryKeys.add(group[i]);
-        queries.add(result);
-      }
-    }
-  }
-  return (
-    commit: commit,
-    validators: validators,
-    keys: queryKeys,
-    queries: queries,
-  );
-}
+const _maxResponseBytes = 8 * 1024 * 1024;
 
 class VotingParticipationClient {
   VotingParticipationClient(
@@ -226,19 +162,7 @@ class VotingParticipationClient {
     DateTime Function() clock,
     bool Function() isCurrent,
   ) async {
-    final endpoint = switch (context.network) {
-      'main' || 'test' => builtInVotingRpcEndpoint(context.network)!,
-      'regtest'
-          when regtestEndpoint != null &&
-              regtestEndpoint!.scheme == 'http' &&
-              const [
-                '127.0.0.1',
-                'localhost',
-                '::1',
-              ].contains(regtestEndpoint!.host) =>
-        regtestEndpoint!,
-      _ => throw StateError('Unsupported voting participation network'),
-    };
+    final endpoint = _endpoint(context.network);
     final deadline = clock().add(const Duration(minutes: 4));
     void guard() {
       if (!isCurrent()) {
@@ -249,36 +173,13 @@ class VotingParticipationClient {
     Future<Map<String, dynamic>> get(
       String path, [
       Map<String, String>? query,
-    ]) => withVotingRetry(
-      policy: VotingRetryPolicy(
-        name: 'participation-read',
-        delays: const [Duration(milliseconds: 300)],
-        shouldRetry: (error) =>
-            error is _TransientParticipationResponse ||
-            isRetryableVotingError(error),
-      ),
-      delay: _delay,
-      isCancelled: () => !isCurrent() || !clock().isBefore(deadline),
-      operation: () async {
-        guard();
-        final remaining = deadline.difference(clock());
-        if (remaining <= Duration.zero) {
-          throw StateError('Voting participation read deadline exceeded');
-        }
-        final response = await http.get(
-          endpoint.replace(path: path, queryParameters: query),
-          timeout: remaining < requestTimeout ? remaining : requestTimeout,
-        );
-        guard();
-        if (const [429, 500, 502, 503, 504].contains(response.statusCode)) {
-          throw const _TransientParticipationResponse();
-        }
-        if (response.statusCode != 200 ||
-            response.bodyBytes.length > kVotingParticipationMaxResponseBytes) {
-          throw StateError('Voting participation response unavailable');
-        }
-        return response.decodeJsonObject();
-      },
+    ]) => _get(
+      endpoint,
+      path,
+      query,
+      clock: clock,
+      deadline: deadline,
+      isCurrent: isCurrent,
     );
 
     Future<VotingParticipationResult> evaluate(
@@ -363,7 +264,7 @@ class VotingParticipationClient {
     }
     // Preserve successful reads even when a sibling request fails. Rust
     // validates the common header once and each proof independently.
-    final evidence = await fetchVoteStoreEvidence(
+    final evidence = await _fetchVoteStoreEvidence(
       keys,
       get: get,
       skipFailedQueries: true,
@@ -379,6 +280,183 @@ class VotingParticipationClient {
       'queries': evidence.queries,
       'queryKeys': evidence.keys,
     });
+  }
+
+  /// Proves the registry entries of [delegateIndices] on [network]'s vote
+  /// chain RPC host, the one [check] reads, returning each entry's bytes or
+  /// its proven absence in order. Any failed read, invalid evidence or the
+  /// two-minute deadline passing throws, naming no key, URL or body.
+  Future<List<rust_proxy.ApiProvenRegistryEntry>> proveRegistryEntries(
+    String network,
+    List<int> delegateIndices, {
+    DateTime Function() clock = DateTime.now,
+  }) async {
+    if (delegateIndices.isEmpty) return const [];
+    final endpoint = _endpoint(network);
+    final keys = await bridge.registryEntryKeys(delegateIndices);
+    final deadline = clock().add(const Duration(minutes: 2));
+    final evidence = await _fetchVoteStoreEvidence(
+      keys,
+      get: (path, [query]) =>
+          _get(endpoint, path, query, clock: clock, deadline: deadline),
+    );
+    final entries = await bridge.verifyRegistryEntries(
+      network,
+      delegateIndices,
+      jsonEncode({
+        'commit': evidence.commit,
+        'validators': evidence.validators,
+        'queries': evidence.queries,
+      }),
+      clock(),
+    );
+    if (entries.length != delegateIndices.length ||
+        Iterable.generate(
+          entries.length,
+        ).any((i) => entries[i].delegateIndex != delegateIndices[i])) {
+      throw StateError('Proven registry entries out of order');
+    }
+    return entries;
+  }
+
+  /// The vote chain RPC host Vizor reads on [network]; on regtest the
+  /// loopback [regtestEndpoint] the harness supplies.
+  Uri _endpoint(String network) => switch (network) {
+    'main' => Uri.parse('https://vote-rpc-primary.valargroup.org'),
+    'test' => Uri.parse('https://stage.vote-rpc-primary.valargroup.org'),
+    'regtest'
+        when regtestEndpoint != null &&
+            regtestEndpoint!.scheme == 'http' &&
+            const [
+              '127.0.0.1',
+              'localhost',
+              '::1',
+            ].contains(regtestEndpoint!.host) =>
+      regtestEndpoint!,
+    _ => throw StateError('Unsupported voting participation network'),
+  };
+
+  /// GETs [path] with [query] on [endpoint], retrying one transient
+  /// failure, before [deadline] and while [isCurrent] holds.
+  Future<Map<String, dynamic>> _get(
+    Uri endpoint,
+    String path,
+    Map<String, String>? query, {
+    required DateTime Function() clock,
+    required DateTime deadline,
+    bool Function()? isCurrent,
+  }) {
+    void guard() {
+      if (isCurrent?.call() == false) {
+        throw StateError('Voting participation check cancelled');
+      }
+    }
+
+    return withVotingRetry(
+      policy: VotingRetryPolicy(
+        name: 'participation-read',
+        delays: const [Duration(milliseconds: 300)],
+        shouldRetry: (error) =>
+            error is _TransientParticipationResponse ||
+            isRetryableVotingError(error),
+      ),
+      delay: _delay,
+      isCancelled: () =>
+          isCurrent?.call() == false || !clock().isBefore(deadline),
+      operation: () async {
+        guard();
+        final remaining = deadline.difference(clock());
+        if (remaining <= Duration.zero) {
+          throw StateError('Voting participation read deadline exceeded');
+        }
+        final response = await http.get(
+          endpoint.replace(path: path, queryParameters: query),
+          timeout: remaining < requestTimeout ? remaining : requestTimeout,
+          maxBodyBytes: _maxResponseBytes,
+        );
+        guard();
+        if (const [429, 500, 502, 503, 504].contains(response.statusCode)) {
+          throw const _TransientParticipationResponse();
+        }
+        if (response.statusCode != 200 ||
+            response.bodyBytes.length > _maxResponseBytes) {
+          throw StateError('Voting participation response unavailable');
+        }
+        return response.decodeJsonObject();
+      },
+    );
+  }
+
+  /// What the participation reader verifies for vote store [keys]: a signed
+  /// header at the host's tip, its validators, and a proven `abci_query`
+  /// per key at the height that header commits, in key order, read four at
+  /// a time.
+  ///
+  /// With [skipFailedQueries], a key whose read fails is left out of the
+  /// returned keys and its query dropped; otherwise the first failure
+  /// throws. [continueGroups], if given, runs before each group of four and
+  /// stops the reads once it returns false.
+  static Future<
+    ({
+      Map<String, dynamic> commit,
+      Map<String, dynamic> validators,
+      List<String> keys,
+      List<Map<String, dynamic>> queries,
+    })
+  >
+  _fetchVoteStoreEvidence(
+    List<String> keys, {
+    required Future<Map<String, dynamic>> Function(
+      String path, [
+      Map<String, String>? query,
+    ])
+    get,
+    bool skipFailedQueries = false,
+    bool Function()? continueGroups,
+  }) async {
+    final commit = await get('/commit');
+    final header =
+        ((commit['result'] as Map)['signed_header'] as Map)['header'] as Map;
+    final height = int.parse(header['height'] as String);
+    if (height <= 1) throw StateError('Voting chain is not ready');
+    final validators = await get('/validators', {
+      'height': '$height',
+      'per_page': '100',
+    });
+    Future<Map<String, dynamic>> read(String key) => get('/abci_query', {
+      'path': '"/store/vote/key"',
+      'data': '0x$key',
+      'height': '${height - 1}',
+      'prove': 'true',
+    });
+    final queries = <Map<String, dynamic>>[];
+    final queryKeys = <String>[];
+    for (var start = 0; start < keys.length; start += 4) {
+      if (continueGroups?.call() == false) break;
+      final group = keys.skip(start).take(4).toList();
+      final results = await Future.wait(
+        group.map((key) async {
+          if (!skipFailedQueries) return read(key);
+          try {
+            return await read(key);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (var i = 0; i < group.length; i++) {
+        if (results[i] case final result?) {
+          queryKeys.add(group[i]);
+          queries.add(result);
+        }
+      }
+    }
+    return (
+      commit: commit,
+      validators: validators,
+      keys: queryKeys,
+      queries: queries,
+    );
   }
 }
 

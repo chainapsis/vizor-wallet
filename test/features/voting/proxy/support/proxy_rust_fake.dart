@@ -1,7 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart';
@@ -12,11 +10,10 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
 import 'proxy_delegator_fakes.dart';
 import 'proxy_registry_fakes.dart';
-import 'proxy_registry_proof_fakes.dart';
 
 /// Rust as the proxy tests see it: the one [RustLibApi] a test file
 /// installs, which hands each proxy call to the fake a test put in
-/// [registry], [delegator] or [proofs]. A call whose fake is missing, and
+/// [registry] or [delegator]. A call whose fake is missing, and
 /// every other Rust call, fails the test.
 ///
 /// `RustLib.initMock` runs once per isolate, so the shell stays and its
@@ -30,15 +27,10 @@ class ProxyRustFake implements RustLibApi {
   /// and the ballot list paging the delegator client reads.
   FakeProxyDelegatorRust? delegator;
 
-  /// The participation reader for registry entries
-  /// (`rust/src/api/proxy_delegation.rs`).
-  FakeRegistryProofRust? proofs;
-
   /// Removes every part.
   void clear() {
     registry = null;
     delegator = null;
-    proofs = null;
   }
 
   FakeProxyRegistryRust get _registry =>
@@ -46,9 +38,6 @@ class ProxyRustFake implements RustLibApi {
 
   FakeProxyDelegatorRust get _delegator =>
       delegator ?? (throw StateError('no fake delegator is installed'));
-
-  FakeRegistryProofRust get _proofs =>
-      proofs ?? (throw StateError('no fake proof reader is installed'));
 
   @override
   String crateApiProxyRegistryProxyRegistryPagePath({
@@ -116,24 +105,6 @@ class ProxyRustFake implements RustLibApi {
     firstNewIndex: firstNewIndex,
     request: request,
     proven: proven,
-  );
-
-  @override
-  Future<List<String>> crateApiProxyDelegationProxyRegistryEntryKeys({
-    required List<int> delegateIndices,
-  }) => _proofs.entryKeys(delegateIndices);
-
-  @override
-  Future<List<ApiProvenRegistryEntry>>
-  crateApiProxyDelegationVerifyProxyRegistryEntries({
-    required String network,
-    required List<int> delegateIndices,
-    required String evidence,
-    required PlatformInt64 nowSeconds,
-  }) => _proofs.verify(
-    network: network,
-    delegateIndices: delegateIndices,
-    evidence: evidence,
   );
 
   @override

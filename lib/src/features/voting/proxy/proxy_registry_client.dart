@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../../../rust/api/proxy_delegation.dart' as rust_proofs;
 import '../../../rust/api/proxy_registry.dart' as rust;
 import '../../../services/voting/voting_api_client.dart';
+import '../../../services/voting/voting_participation_client.dart';
 import 'proxy_delegation_repository.dart';
 import 'proxy_registry_fetcher.dart';
-import 'proxy_registry_proof_client.dart';
 import 'proxy_registry_store.dart';
 import 'proxy_wallet_list_source.dart';
 
@@ -28,17 +28,16 @@ class ProxyRegistryClient {
   /// reads a round's `next_delegate_index_at_creation` from the vote server,
   /// which only labels listings "new this round". [beginWork] takes the
   /// voting destructive-operation lease, or returns null while deletion
-  /// holds the data. [proofHost] is the vote chain RPC host the
-  /// participation check reads on [network], which serves registry proofs.
+  /// holds the data. [participation] proves registry entries on the vote
+  /// chain RPC host its participation check reads.
   ProxyRegistryClient({
     required this.network,
     required ProxyRegistryStore store,
     required ProxyRegistryFetcher fetcher,
-    required ProxyRegistryProofClient proofs,
+    required VotingParticipationClient participation,
     required Future<VotingChainAnswer> Function(String path) chainGet,
     required Future<int?> Function(String roundId) firstNewIndex,
     required VoidCallback? Function() beginWork,
-    this.proofHost,
     List<String>? walletListUrls,
     ({String keyId, String publicKey})? regtestWalletListKey,
     DateTime Function()? clock,
@@ -46,7 +45,7 @@ class ProxyRegistryClient {
     this.documentMaxAge = const Duration(hours: 1),
   }) : _store = store,
        _fetcher = fetcher,
-       _proofs = proofs,
+       _participation = participation,
        _chainGet = chainGet,
        _firstNewIndex = firstNewIndex,
        _beginWork = beginWork,
@@ -59,10 +58,6 @@ class ProxyRegistryClient {
   /// The wallet network: `main`, `test` or `regtest`.
   final String network;
 
-  /// The vote chain RPC host registry proofs come from; null on a network
-  /// without one, where nothing can be proven.
-  final Uri? proofHost;
-
   /// How long a downloaded registry cache serves before the next read
   /// downloads it again.
   final Duration registryMaxAge;
@@ -73,7 +68,7 @@ class ProxyRegistryClient {
 
   final ProxyRegistryStore _store;
   final ProxyRegistryFetcher _fetcher;
-  final ProxyRegistryProofClient _proofs;
+  final VotingParticipationClient _participation;
   final Future<VotingChainAnswer> Function(String path) _chainGet;
   final Future<int?> Function(String roundId) _firstNewIndex;
   final VoidCallback? Function() _beginWork;
@@ -142,18 +137,27 @@ class ProxyRegistryClient {
     );
   });
 
-  /// Proves the registry entries of [delegateIndices] on [proofHost] with
-  /// the participation reader, in order.
+  /// Proves the registry entries of [delegateIndices] with the
+  /// participation reader, in order.
   ///
-  /// Throws [ProxyDelegationErrorKind.cannotVerify] when the host serves no
-  /// evidence the reader verifies.
+  /// Throws [ProxyDelegationErrorKind.cannotVerify] when the vote chain RPC
+  /// host serves no evidence the reader verifies. The requests name the
+  /// chosen delegates, so the cause is never logged.
   Future<List<rust_proofs.ApiProvenRegistryEntry>> _proveEntries(
     List<int> delegateIndices,
-  ) => _proofs.prove(
-    network: network,
-    proofRpcUrls: [?proofHost],
-    delegateIndices: delegateIndices,
-  );
+  ) async {
+    try {
+      return await _participation.proveRegistryEntries(
+        network,
+        delegateIndices,
+        clock: _clock,
+      );
+    } catch (_) {
+      throw const ProxyDelegationError(
+        kind: ProxyDelegationErrorKind.cannotVerify,
+      );
+    }
+  }
 
   /// The view a delegator finds delegates with in [roundId], refreshing the
   /// registry cache and the wallet list when stale.

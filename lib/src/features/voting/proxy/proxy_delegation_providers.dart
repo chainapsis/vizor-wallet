@@ -13,7 +13,6 @@ import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_api_client.dart';
 import '../../../services/voting/voting_endpoint_mapper.dart';
 import '../../../services/voting/voting_http.dart';
-import '../../../services/voting/voting_participation_client.dart';
 import '../voting_flow_models.dart';
 import 'composite_proxy_delegation_repository.dart';
 import 'proxy_delegation_presentation.dart';
@@ -21,7 +20,6 @@ import 'proxy_delegation_repository.dart';
 import 'proxy_delegator_client.dart';
 import 'proxy_registry_client.dart';
 import 'proxy_registry_fetcher.dart';
-import 'proxy_registry_proof_client.dart';
 import 'proxy_registry_store.dart';
 
 /// Clock for every delegator screen, so timing states are testable.
@@ -66,14 +64,6 @@ final proxyHttpClientProvider = Provider<VotingHttpClient>((ref) {
   return MappedVotingHttpClient(http, ref.watch(votingEndpointMapperProvider));
 });
 
-/// Registry proof requests over the proxy HTTP client.
-final proxyRegistryProofClientProvider = Provider<ProxyRegistryProofClient>(
-  (ref) => ProxyRegistryProofClient(
-    ref.watch(proxyHttpClientProvider),
-    clock: ref.watch(proxyClockProvider),
-  ),
-);
-
 /// Registry document fetches over the proxy HTTP client.
 final proxyRegistryFetcherProvider = Provider<ProxyRegistryFetcher>(
   (ref) => ProxyRegistryFetcher(ref.watch(proxyHttpClientProvider)),
@@ -101,8 +91,7 @@ final proxyRegistryDeletionProvider = Provider<Future<void> Function()>((ref) {
   };
 });
 
-/// zcash_voting's registry client for the delegator screens. Registry
-/// proofs come from the vote chain RPC host the participation check reads.
+/// zcash_voting's registry client for the delegator screens.
 final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
   final network = ref.watch(proxyRegistryNetworkProvider);
   Future<VotingApiClient> voteServers() async {
@@ -114,16 +103,13 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
     network: network,
     store: ref.watch(proxyRegistryStoreProvider),
     fetcher: ref.watch(proxyRegistryFetcherProvider),
-    proofs: ref.watch(proxyRegistryProofClientProvider),
+    participation: ref.watch(votingParticipationClientProvider),
     chainGet: (path) async => (await voteServers()).getChainAnswer(path),
     firstNewIndex: (roundId) async => proxyNextDelegateIndexAtCreation(
       (await (await voteServers()).getRoundStatus(roundId)).rawJson,
     ),
     beginWork: () =>
         ref.read(votingShareTrackingRegistryProvider).beginBackgroundWork(),
-    proofHost: network == 'regtest'
-        ? ref.watch(votingParticipationClientProvider).regtestEndpoint
-        : builtInVotingRpcEndpoint(network),
     clock: ref.watch(proxyClockProvider),
   );
 });

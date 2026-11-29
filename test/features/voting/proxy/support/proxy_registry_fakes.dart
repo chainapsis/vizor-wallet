@@ -5,6 +5,7 @@ import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart' as rust_proofs;
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart' as rust;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
+import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 
 /// A round id in canonical form.
 const kRegistryTestRoundId =
@@ -279,4 +280,35 @@ class FakeProxyRegistryRust {
   /// An invalid-input error, as zcash_voting reports one.
   static rust.ApiProxyRegistryError _invalid(String message) =>
       rust.ApiProxyRegistryError(message: message);
+}
+
+/// The participation reader's registry proofs without a host: odd entries
+/// hold `[8, d]` and even ones are proven absent, unless [rejects] fails
+/// every proof.
+class FakeRegistryProofs implements VotingParticipationClient {
+  /// Fails every proof, as evidence that does not verify does.
+  bool rejects = false;
+
+  /// The entries of every proof asked for, in order.
+  final proved = <List<int>>[];
+
+  @override
+  Future<List<rust_proofs.ApiProvenRegistryEntry>> proveRegistryEntries(
+    String network,
+    List<int> delegateIndices, {
+    DateTime Function() clock = DateTime.now,
+  }) async {
+    proved.add(delegateIndices);
+    if (rejects) throw StateError('the evidence does not verify');
+    return [
+      for (final d in delegateIndices)
+        rust_proofs.ApiProvenRegistryEntry(
+          delegateIndex: d,
+          entry: d.isOdd ? Uint8List.fromList([8, d]) : null,
+        ),
+    ];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

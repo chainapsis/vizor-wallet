@@ -6,14 +6,13 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_reposito
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_proof_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
 
 import 'support/proxy_delegator_fakes.dart';
 import 'support/proxy_registry_fakes.dart';
-import 'support/proxy_registry_proof_fakes.dart';
+import '../../../services/voting/fake_voting_http.dart';
 import 'support/proxy_rust_fake.dart';
 
 /// A registry client whose pre-proving check answers [verdicts] without
@@ -25,8 +24,8 @@ class _CheckingRegistryClient extends ProxyRegistryClient {
         store: ProxyRegistryStore(
           VotingFileCache(directory: () async => throw UnimplementedError()),
         ),
-        fetcher: ProxyRegistryFetcher(FakeProofHosts()),
-        proofs: ProxyRegistryProofClient(FakeProofHosts()),
+        fetcher: ProxyRegistryFetcher(FakeVotingHttpClient()),
+        participation: FakeRegistryProofs(),
         chainGet: (_) async => VotingChainAnswer(503, Uint8List(0)),
         firstNewIndex: (_) async => null,
         beginWork: () => () {},

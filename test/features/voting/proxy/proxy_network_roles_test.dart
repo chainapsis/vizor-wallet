@@ -7,14 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/network/network_http_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_proof_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_http.dart';
-
-import 'support/proxy_registry_proof_fakes.dart';
-import 'support/proxy_rust_fake.dart';
 
 /// One request a [_RecordingTor] carried.
 typedef _TorRequest = ({
@@ -179,28 +174,6 @@ typedef _Role = ({
 
 final _roles = <_Role>[
   (
-    name: 'proof hosts',
-    answer: (uri) => proofHostAnswer(uri, 101),
-    call: (http, network, urls) async {
-      final bridge = proxyRust.proofs = FakeRegistryProofRust();
-      try {
-        await ProxyRegistryProofClient(http, delay: (_) async {}).prove(
-          network: network,
-          proofRpcUrls: [for (final url in urls) Uri.parse(url)],
-          delegateIndices: [1],
-        );
-      } on ProxyDelegationError catch (error) {
-        expect(error.kind, ProxyDelegationErrorKind.cannotVerify);
-        return null;
-      }
-      return bridge.verifiedHosts.join(',');
-    },
-    publicUrl: 'https://proof-a.example',
-    paths: ['/commit', '/validators', '/abci_query'],
-    accepted: (host) => host,
-    maxResponseBytes: ProxyRegistryProofClient.maxResponseBytes,
-  ),
-  (
     name: 'registry mirrors',
     answer: (_) => _json('{"ok":1}'),
     call: (http, network, urls) async {
@@ -279,7 +252,6 @@ DartIoVotingHttpClient _routed(TorHttpBridge tor, {required bool torSelected}) {
 }
 
 void main() {
-  useProxyRustFake();
   for (final role in _roles) {
     group('${role.name} follow the selected route', () {
       test('over the selected Tor route', () async {
@@ -364,7 +336,6 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final http = container.read(proxyHttpClientProvider);
-    expect(container.read(proxyRegistryProofClientProvider).http, same(http));
     expect(container.read(proxyRegistryFetcherProvider).http, same(http));
   });
 
