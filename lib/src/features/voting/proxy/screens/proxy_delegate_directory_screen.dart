@@ -53,7 +53,7 @@ class _ProxyDelegateDirectoryViewState
     final roundId = widget.roundId;
     final key = ref.watch(proxyActiveSessionKeyProvider(roundId));
     if (key == null) return const VotingPaneLoading();
-    final directory = ref.watch(proxyDirectoryProvider(key));
+    final directory = ref.watch(proxyDirectoryProvider);
     final draft = ref.watch(proxyAllocationDraftProvider(key));
     final body = directory.when(
       skipLoadingOnRefresh: false,
@@ -65,9 +65,9 @@ class _ProxyDelegateDirectoryViewState
         message: proxyErrorCopy(context.l10n, error),
         tone: ProxyNoticeTone.error,
         actionLabel: context.l10n.commonTryAgain,
-        onAction: () => ref.invalidate(proxyDirectoryProvider(key)),
+        onAction: () => ref.invalidate(proxyDirectoryProvider),
       ),
-      data: (state) => _content(context, key, state, draft),
+      data: (browse) => _content(context, key, browse, draft),
     );
     return VotingPaneLayout(
       showDesktopToolbar: widget.showDesktopToolbar,
@@ -82,16 +82,17 @@ class _ProxyDelegateDirectoryViewState
     );
   }
 
-  /// The directory's body once [state] has loaded.
+  /// The directory's body once [browse], Vizor's list or null without a
+  /// verified one, has loaded.
   Widget _content(
     BuildContext context,
     VotingSessionKey key,
-    ProxyDirectoryState state,
+    List<ProxyDelegateListing>? browse,
     ProxyAllocationDraft draft,
   ) {
     final l10n = context.l10n;
     final colors = context.colors;
-    final listed = proxyListMatches(state.browse.listed, '');
+    final listed = proxyListMatches(browse ?? const [], '');
     final query = _searchController.text;
     final matches = proxyListMatches(listed, query);
     final labelStyle = AppTypography.bodySmall.copyWith(
@@ -119,7 +120,7 @@ class _ProxyDelegateDirectoryViewState
           onClear: () => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.sm),
-        if (state.browse.listUnavailable)
+        if (browse == null)
           ProxyNotice(
             key: const ValueKey('proxy_list_unavailable'),
             message: l10n.proxyListUnavailable,

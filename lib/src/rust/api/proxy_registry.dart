@@ -41,11 +41,12 @@ Future<bool> resolveProxyWalletList({
 );
 
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// `RegistryView::browse`), or `None` while no verified wallet list is
+/// available. `registry_cache` is the stored cache as
 /// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
-/// the newest wallet list that verified: without one, browse is empty and
-/// nothing shows as reviewed.
-Future<ProxyDelegateBrowse> proxyBrowse({
+/// the newest wallet list that verified: without one, nothing shows as
+/// reviewed.
+Future<List<ProxyDelegateListing>?> proxyBrowse({
   required String network,
   required String registryCache,
   Uint8List? walletList,
@@ -55,29 +56,18 @@ Future<ProxyDelegateBrowse> proxyBrowse({
   walletList: walletList,
 );
 
-/// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`). Takes what [`proxy_browse`] takes.
-Future<List<ProxyDelegateListing>> searchProxyDelegates({
-  required String network,
-  required String registryCache,
-  Uint8List? walletList,
-  required String query,
-}) => RustLib.instance.api.crateApiProxyRegistrySearchProxyDelegates(
-  network: network,
-  registryCache: registryCache,
-  walletList: walletList,
-  query: query,
-);
-
-/// Paste or scan: the delegate of the first canonical `sv1…` address in
-/// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`). Takes what [`proxy_browse`] takes.
-Future<DelegateLookup> lookupProxyDelegate({
+/// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
+/// of the first canonical `sv1…` address in `text`, the address alone or a
+/// whole copied post, gives its delegate, or `None` when no cached entry
+/// has it (zcash_voting `RegistryView::lookup`). Text without such an
+/// address is an exact handle search over the live entries, with or
+/// without its `@` (`RegistryView::search`).
+Future<List<ProxyDelegateListing>?> findProxyDelegates({
   required String network,
   required String registryCache,
   Uint8List? walletList,
   required String text,
-}) => RustLib.instance.api.crateApiProxyRegistryLookupProxyDelegate(
+}) => RustLib.instance.api.crateApiProxyRegistryFindProxyDelegates(
   network: network,
   registryCache: registryCache,
   walletList: walletList,

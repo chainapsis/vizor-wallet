@@ -134,8 +134,7 @@ void main() {
       final browse = await client().browse();
 
       expect(chainPaths, ['$kProxyChainPath/delegates?limit=$kProxyListLimit']);
-      expect(browse.listed.map((entry) => entry.index), [17, 18]);
-      expect(browse.listUnavailable, isFalse);
+      expect(browse!.map((entry) => entry.index), [17, 18]);
       expect(mirrors.requests, [
         _listA,
         _listB,
@@ -165,14 +164,14 @@ void main() {
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(3, rows: [18]);
       final newer = await registry.browse();
-      expect(newer.listed.map((entry) => entry.index), [18]);
+      expect(newer!.map((entry) => entry.index), [18]);
       expect(chainPaths, isNotEmpty, reason: 'the cache was stale too');
 
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
       mirrors.answers[_listB] = fakeWalletList(2, rows: [17]);
       final kept = await registry.browse();
-      expect(kept.listed.map((entry) => entry.index), [18]);
+      expect(kept!.map((entry) => entry.index), [18]);
     });
 
     test('an unchanged or older first mirror passes over to a newer '
@@ -191,7 +190,7 @@ void main() {
         mirrors.requests.clear();
         final browse = await registry.browse();
         expect(mirrors.requests, [_listA, _listB], reason: stale);
-        expect(browse.listed.map((entry) => entry.index), [18], reason: stale);
+        expect(browse!.map((entry) => entry.index), [18], reason: stale);
       }
     });
 
@@ -202,7 +201,7 @@ void main() {
       now = now.add(const Duration(hours: 2));
       registryAnswer = VotingChainAnswer(503, Uint8List(0));
       final browse = await registry.browse();
-      expect(browse.listed.map((entry) => entry.index), [17, 18]);
+      expect(browse!.map((entry) => entry.index), [17, 18]);
 
       await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
@@ -227,9 +226,10 @@ void main() {
   group('paste or scan', () {
     test('finds the address in a pasted post in the cache without a '
         'proof', () async {
-      final found = await client().lookup('Delegate to me: sv1fake19 thanks');
-      expect(found.kind, DelegateLookupKind.found);
-      expect((found.listing!.index, found.listing!.handle), (19, 'carol'));
+      final found = await client().find('Delegate to me: sv1fake19 thanks');
+      expect(found!.map((entry) => (entry.index, entry.handle)), [
+        (19, 'carol'),
+      ]);
       expect(evidence.read, isEmpty);
     });
   });

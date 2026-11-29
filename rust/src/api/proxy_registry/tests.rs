@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use zcash_vote_delegate::{
     DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
 };
-use zcash_voting::wire::{DelegateEntryStatus, DelegateLookupKind, ProxyDelegateChoice};
+use zcash_voting::wire::ProxyDelegateChoice;
 
 use super::*;
 
@@ -166,19 +166,21 @@ fn signed_list(version: u64) -> Vec<u8> {
 }
 
 /// [`proxy_browse`] over [`registry`] and version 1 of Vizor's list.
-fn browse() -> ProxyDelegateBrowse {
+fn browse() -> Vec<ProxyDelegateListing> {
     pin_regtest();
-    proxy_browse(NETWORK.to_owned(), cache_json(), Some(signed_list(1))).unwrap()
+    proxy_browse(NETWORK.to_owned(), cache_json(), Some(signed_list(1)))
+        .unwrap()
+        .unwrap()
 }
 
-/// [`search_proxy_delegates`] for `query` over what [`browse`] reads.
-fn search(query: &str) -> Vec<ProxyDelegateListing> {
+/// [`find_proxy_delegates`] for `text` over what [`browse`] reads.
+fn find(text: &str) -> Option<Vec<ProxyDelegateListing>> {
     pin_regtest();
-    search_proxy_delegates(
+    find_proxy_delegates(
         NETWORK.to_owned(),
         cache_json(),
         Some(signed_list(1)),
-        query.to_owned(),
+        text.to_owned(),
     )
     .unwrap()
 }
@@ -241,61 +243,40 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
 }
 
 #[test]
-fn browse_and_search_read_the_stored_cache_and_list() {
-    let browse = browse();
-    assert!(!browse.list_unavailable);
+fn browse_reads_the_stored_cache_and_list() {
+    let listed = browse();
     assert_eq!(
-        browse
-            .listed
+        listed
             .iter()
-            .map(|listing| (listing.index, listing.status))
+            .map(|listing| listing.index)
             .collect::<Vec<_>>(),
-        [
-            (1, DelegateEntryStatus::Active),
-            (2, DelegateEntryStatus::Suspended),
-            (3, DelegateEntryStatus::Retired),
-        ]
+        [1, 2, 3]
     );
-    let alice = &browse.listed[0];
-    assert!(alice.reviewed);
-    assert_eq!(alice.display_name.as_deref(), Some("Delegate 1"));
-    assert_eq!(alice.address, address(1).encode());
-    assert_eq!(alice.fingerprint, address(1).fingerprint().to_string());
-    assert_eq!(search("alice"), std::slice::from_ref(alice));
+    assert!(listed[0].reviewed);
+    pin_regtest();
+    assert_eq!(
+        proxy_browse(NETWORK.to_owned(), cache_json(), None).unwrap(),
+        None,
+        "no verified list"
+    );
 }
 
 #[test]
-fn paste_finds_a_delegate_or_says_why_not() {
-    pin_regtest();
-    let lookup = |text: String| {
-        lookup_proxy_delegate(NETWORK.to_owned(), cache_json(), Some(signed_list(1)), text)
-            .unwrap()
-    };
-    let found = lookup(format!(
-        "Delegate to me: {} #shieldedvote",
-        address(1).encode()
-    ));
-    assert_eq!(found.kind, DelegateLookupKind::Found);
-    let listing = found.listing.unwrap();
-    assert_eq!((listing.index, listing.handle.as_str()), (1, "alice"));
-    let unrecognized = lookup("hello".to_owned());
-    assert_eq!(
-        (unrecognized.kind, unrecognized.listing),
-        (DelegateLookupKind::Unrecognized, None)
-    );
-    let not_found = lookup(address(99).encode());
-    assert_eq!(
-        (not_found.kind, not_found.listing),
-        (DelegateLookupKind::NotFound, None)
-    );
+fn find_tries_an_address_then_a_handle() {
+    let alice = browse().remove(0);
+    let post = format!("Delegate to me: {} #shieldedvote", address(1).encode());
+    assert_eq!(find(&post), Some(vec![alice.clone()]));
+    assert_eq!(find(&address(99).encode()), None, "an unknown address");
+    assert_eq!(find(" @Alice "), Some(vec![alice]));
+    assert_eq!(find("hello"), Some(Vec::new()));
 }
 
 #[test]
 fn the_pre_proving_check_proves_each_chosen_entry_once() {
-    let alice = choice(&browse().listed[0]);
+    let alice = choice(&browse()[0]);
     let request = ProxyAllocationRequest {
         round_id: ROUND_ID.to_owned(),
-        choices: vec![alice.clone(), alice, choice(&search("dave")[0])],
+        choices: vec![alice.clone(), alice, choice(&find("dave").unwrap()[0])],
     };
     // Evidence the bundled anchor never signed proves nothing.
     let refused = check_proxy_delegates(

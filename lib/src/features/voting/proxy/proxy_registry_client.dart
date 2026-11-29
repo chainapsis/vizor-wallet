@@ -84,12 +84,13 @@ class ProxyRegistryClient {
   DateTime? _registryAt;
   DateTime? _walletListAt;
 
-  /// Browse: Vizor's list rows, in list order.
+  /// Browse: Vizor's list rows, in list order, or null while no verified
+  /// list is available.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.other] while no registry cache was ever
   /// downloaded.
-  Future<ProxyDelegateBrowse> browse() => _exclusive(
+  Future<List<ProxyDelegateListing>?> browse() => _exclusive(
     () async => rust.proxyBrowse(
       network: network,
       registryCache: await _registryCache(),
@@ -97,19 +98,11 @@ class ProxyRegistryClient {
     ),
   );
 
-  /// Exact handle search over the registry cache's live entries.
-  Future<List<ProxyDelegateListing>> search(String query) => _exclusive(
-    () async => rust.searchProxyDelegates(
-      network: network,
-      registryCache: await _registryCache(),
-      walletList: await _walletList(),
-      query: query,
-    ),
-  );
-
-  /// Paste or scan: the delegate of the first `sv1…` address in [text].
-  Future<DelegateLookup> lookup(String text) => _exclusive(
-    () async => rust.lookupProxyDelegate(
+  /// The add dialog's find: the delegate of the first `sv1…` address in
+  /// [text], or null when the registry has none with it; otherwise the live
+  /// entries whose handle is exactly [text], with or without its `@`.
+  Future<List<ProxyDelegateListing>?> find(String text) => _exclusive(
+    () async => rust.findProxyDelegates(
       network: network,
       registryCache: await _registryCache(),
       walletList: await _walletList(),

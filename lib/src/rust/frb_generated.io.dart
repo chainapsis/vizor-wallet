@@ -571,12 +571,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DelegateEntryStatus dco_decode_delegate_entry_status(dynamic raw);
 
   @protected
-  DelegateLookup dco_decode_delegate_lookup(dynamic raw);
-
-  @protected
-  DelegateLookupKind dco_decode_delegate_lookup_kind(dynamic raw);
-
-  @protected
   DelegationProgressKind dco_decode_delegation_progress_kind(dynamic raw);
 
   @protected
@@ -1301,6 +1295,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ProxyDelegateListing>? dco_decode_opt_list_proxy_delegate_listing(
+    dynamic raw,
+  );
+
+  @protected
   OrchardMigrationImmediatePlan dco_decode_orchard_migration_immediate_plan(
     dynamic raw,
   );
@@ -1351,9 +1350,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyBatchStatusView dco_decode_proxy_batch_status_view(dynamic raw);
-
-  @protected
-  ProxyDelegateBrowse dco_decode_proxy_delegate_browse(dynamic raw);
 
   @protected
   ProxyDelegateChoice dco_decode_proxy_delegate_choice(dynamic raw);
@@ -2348,14 +2344,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  DelegateLookup sse_decode_delegate_lookup(SseDeserializer deserializer);
-
-  @protected
-  DelegateLookupKind sse_decode_delegate_lookup_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   DelegationProgressKind sse_decode_delegation_progress_kind(
     SseDeserializer deserializer,
   );
@@ -3278,6 +3266,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<ProxyDelegateListing>? sse_decode_opt_list_proxy_delegate_listing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   OrchardMigrationImmediatePlan sse_decode_orchard_migration_immediate_plan(
     SseDeserializer deserializer,
   );
@@ -3344,11 +3337,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyBatchStatusView sse_decode_proxy_batch_status_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ProxyDelegateBrowse sse_decode_proxy_delegate_browse(
     SseDeserializer deserializer,
   );
 
@@ -4598,18 +4586,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_delegate_lookup(
-    DelegateLookup self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_delegate_lookup_kind(
-    DelegateLookupKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_delegation_progress_kind(
     DelegationProgressKind self,
     SseSerializer serializer,
@@ -5711,6 +5687,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_proxy_delegate_listing(
+    List<ProxyDelegateListing>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_orchard_migration_immediate_plan(
     OrchardMigrationImmediatePlan self,
     SseSerializer serializer,
@@ -5794,12 +5776,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proxy_batch_status_view(
     ProxyBatchStatusView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proxy_delegate_browse(
-    ProxyDelegateBrowse self,
     SseSerializer serializer,
   );
 

@@ -59,19 +59,19 @@ class ProxyRustFake implements RustLibApi {
   );
 
   @override
-  Future<ProxyDelegateBrowse> crateApiProxyRegistryProxyBrowse({
+  Future<List<ProxyDelegateListing>?> crateApiProxyRegistryProxyBrowse({
     required String network,
     required String registryCache,
     Uint8List? walletList,
   }) => _registry.browse(network, registryCache, walletList);
 
   @override
-  Future<DelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
+  Future<List<ProxyDelegateListing>?> crateApiProxyRegistryFindProxyDelegates({
     required String network,
     required String registryCache,
     Uint8List? walletList,
     required String text,
-  }) => _registry.lookup(network, registryCache, walletList, text);
+  }) => _registry.find(network, registryCache, walletList, text);
 
   @override
   Future<List<ConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({

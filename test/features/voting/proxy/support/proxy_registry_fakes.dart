@@ -101,30 +101,21 @@ class FakeProxyRegistryRust {
     return storedVersion == null || (json['version'] as int) > storedVersion;
   }
 
-  Future<rust_wire.ProxyDelegateBrowse> browse(
+  Future<List<rust_wire.ProxyDelegateListing>?> browse(
     String network,
     String registryCache,
     Uint8List? list,
   ) async {
     final cached = _cached(network, registryCache);
-    if (list == null) {
-      return const rust_wire.ProxyDelegateBrowse(
-        listed: [],
-        listUnavailable: true,
-      );
-    }
-    return rust_wire.ProxyDelegateBrowse(
-      listed: [
-        for (final index in _rows(list))
-          if (cached.contains(index)) ?listings[index]?.toApi(inList: true),
-      ],
-      listVersion: _big(_listVersion(list)),
-      listUnavailable: false,
-    );
+    if (list == null) return null;
+    return [
+      for (final index in _rows(list))
+        if (cached.contains(index)) ?listings[index]?.toApi(inList: true),
+    ];
   }
 
   /// Finds the first `sv1` word of [text] in the cache.
-  Future<rust_wire.DelegateLookup> lookup(
+  Future<List<rust_wire.ProxyDelegateListing>?> find(
     String network,
     String registryCache,
     Uint8List? walletList,
@@ -137,17 +128,12 @@ class FakeProxyRegistryRust {
     final cached = _cached(network, registryCache);
     for (final listing in listings.values) {
       if (cached.contains(listing.index) && listing.address == address) {
-        return rust_wire.DelegateLookup(
-          kind: rust_wire.DelegateLookupKind.found,
-          listing: listing.toApi(
-            inList: _rows(walletList).contains(listing.index),
-          ),
-        );
+        return [
+          listing.toApi(inList: _rows(walletList).contains(listing.index)),
+        ];
       }
     }
-    return const rust_wire.DelegateLookup(
-      kind: rust_wire.DelegateLookupKind.notFound,
-    );
+    return null;
   }
 
   /// An ok verdict per choice, with the listing at its index.
@@ -196,9 +182,6 @@ class FakeProxyRegistryRust {
       return null;
     }
   }
-
-  /// [value] as a bridge integer.
-  static BigInt? _big(int? value) => value == null ? null : BigInt.from(value);
 
   /// An invalid-input error, as zcash_voting reports one.
   static rust_wire.ProxyDelegationError _invalid(String message) =>

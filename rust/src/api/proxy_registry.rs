@@ -22,8 +22,8 @@ use zcash_voting::proxy::registry::{
     RegistryView, VerifiedWalletList, WalletListPin,
 };
 use zcash_voting::wire::{
-    ConfirmedDelegate, DelegateLookup, ProxyAllocationRequest, ProxyDelegateBrowse,
-    ProxyDelegateListing, ProxyDelegationError, ProxyDelegationErrorKind, WalletListUpdate,
+    ConfirmedDelegate, DelegateLookupKind, ProxyAllocationRequest, ProxyDelegateListing,
+    ProxyDelegationError, ProxyDelegationErrorKind, WalletListUpdate,
 };
 
 use crate::wallet::voting::participation;
@@ -107,42 +107,41 @@ pub fn resolve_proxy_wallet_list(
 }
 
 /// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// `RegistryView::browse`), or `None` while no verified wallet list is
+/// available. `registry_cache` is the stored cache as
 /// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
-/// the newest wallet list that verified: without one, browse is empty and
-/// nothing shows as reviewed.
+/// the newest wallet list that verified: without one, nothing shows as
+/// reviewed.
 pub fn proxy_browse(
     network: String,
     registry_cache: String,
     wallet_list: Option<Vec<u8>>,
-) -> Result<ProxyDelegateBrowse, ProxyDelegationError> {
+) -> Result<Option<Vec<ProxyDelegateListing>>, ProxyDelegationError> {
     let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
-    Ok(parts.view().browse())
+    let browse = parts.view().browse();
+    Ok((!browse.list_unavailable).then_some(browse.listed))
 }
 
-/// Exact handle search over the registry cache's live entries (zcash_voting
-/// `RegistryView::search`). Takes what [`proxy_browse`] takes.
-pub fn search_proxy_delegates(
-    network: String,
-    registry_cache: String,
-    wallet_list: Option<Vec<u8>>,
-    query: String,
-) -> Result<Vec<ProxyDelegateListing>, ProxyDelegationError> {
-    let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
-    Ok(parts.view().search(&query))
-}
-
-/// Paste or scan: the delegate of the first canonical `sv1…` address in
-/// `text`, the address alone or a whole copied post (zcash_voting
-/// `RegistryView::lookup`). Takes what [`proxy_browse`] takes.
-pub fn lookup_proxy_delegate(
+/// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
+/// of the first canonical `sv1…` address in `text`, the address alone or a
+/// whole copied post, gives its delegate, or `None` when no cached entry
+/// has it (zcash_voting `RegistryView::lookup`). Text without such an
+/// address is an exact handle search over the live entries, with or
+/// without its `@` (`RegistryView::search`).
+pub fn find_proxy_delegates(
     network: String,
     registry_cache: String,
     wallet_list: Option<Vec<u8>>,
     text: String,
-) -> Result<DelegateLookup, ProxyDelegationError> {
+) -> Result<Option<Vec<ProxyDelegateListing>>, ProxyDelegationError> {
     let parts = ViewParts::new(&network, &registry_cache, wallet_list.as_deref())?;
-    Ok(parts.view().lookup(&text))
+    let view = parts.view();
+    let lookup = view.lookup(&text);
+    Ok(match lookup.kind {
+        DelegateLookupKind::Found => lookup.listing.map(|listing| vec![listing]),
+        DelegateLookupKind::NotFound => None,
+        DelegateLookupKind::Unrecognized => Some(view.search(&text)),
+    })
 }
 
 /// The pre-proving check of `request` at confirm (zcash_voting

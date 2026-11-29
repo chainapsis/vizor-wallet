@@ -117,24 +117,29 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   }
 
   @override
-  Future<ProxyDelegateBrowse> browse() async {
-    if (scenario.listUnavailable) {
-      return const ProxyDelegateBrowse(listed: [], listUnavailable: true);
-    }
-    return ProxyDelegateBrowse(
-      listed: [
-        for (final entry in scenario.delegates)
-          if (scenario.listed.contains(entry.index)) entry,
-      ],
-      listUnavailable: false,
-    );
-  }
+  Future<List<ProxyDelegateListing>?> browse() async => scenario.listUnavailable
+      ? null
+      : [
+          for (final entry in scenario.delegates)
+            if (scenario.listed.contains(entry.index)) entry,
+        ];
 
-  /// Exact handle search over the live entries: the handle,
-  /// case-insensitive and with or without `@`.
+  /// Paste or scan of the first word of [text] that is a mock `sv1…`
+  /// address, or else exact handle search over the live entries: the
+  /// handle, case-insensitive and with or without `@`.
   @override
-  Future<List<ProxyDelegateListing>> search(String query) async {
-    var needle = query.trim().toLowerCase();
+  Future<List<ProxyDelegateListing>?> find(String text) async {
+    final address = text
+        .split(RegExp(r'\s+'))
+        .where((word) => word.startsWith('sv1'))
+        .firstOrNull;
+    if (address != null) {
+      final entry = scenario.delegates
+          .where((entry) => entry.address == address)
+          .firstOrNull;
+      return entry == null ? null : [entry];
+    }
+    var needle = text.trim().toLowerCase();
     if (needle.startsWith('@')) needle = needle.substring(1);
     return [
       for (final entry in scenario.delegates)
@@ -142,27 +147,6 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
             entry.status != DelegateEntryStatus.retired)
           entry,
     ];
-  }
-
-  /// Paste or scan: the first word of [text] that is a mock `sv1…`
-  /// address.
-  @override
-  Future<DelegateLookup> lookup(String text) async {
-    final address = text
-        .split(RegExp(r'\s+'))
-        .where((word) => word.startsWith('sv1'))
-        .firstOrNull;
-    final entry = scenario.delegates
-        .where((entry) => entry.address == address)
-        .firstOrNull;
-    return DelegateLookup(
-      kind: address == null
-          ? DelegateLookupKind.unrecognized
-          : entry == null
-          ? DelegateLookupKind.notFound
-          : DelegateLookupKind.found,
-      listing: entry,
-    );
   }
 
   @override
