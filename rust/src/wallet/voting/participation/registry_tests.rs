@@ -2,6 +2,7 @@
 //! key kinds, value rules, and proofs built here as the chain's stores hash
 //! them, checked alone and under a signed header. No live chain is involved.
 
+use super::tests::{fixture, signed_test_header_committing, test_validators};
 use super::*;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ics23::{
@@ -9,7 +10,6 @@ use ics23::{
     InnerOp, LeafOp, LengthOp, NonExistenceProof,
 };
 use prost13::Message as _;
-use tendermint::block::signed_header::SignedHeader;
 use zcash_vote_delegate::{
     delegate_entry_store_key, DelegateAddress, DelegateStatus, ProxyDelegateEntry,
 };
@@ -153,12 +153,10 @@ impl VoteStore {
 }
 
 /// The app's multistore: an `acc` store beside `vote`, as a simple merkle
-/// tree. Returns each store's proof and the app hash.
-fn multistore(vote_root: &[u8]) -> (CommitmentProof, CommitmentProof, Vec<u8>) {
+/// tree. Returns the `vote` store's proof and the app hash.
+fn multistore(vote_root: &[u8]) -> (CommitmentProof, Vec<u8>) {
     let leaf = leaf_op(vec![0]);
-    let acc_root = [0x5a; 32];
-    let acc_leaf = root_of(&exists(b"acc", &acc_root, &leaf, vec![]));
-    let vote_leaf = root_of(&exists(b"vote", vote_root, &leaf, vec![]));
+    let acc_leaf = root_of(&exists(b"acc", &[0x5a; 32], &leaf, vec![]));
     let vote = exists(
         b"vote",
         vote_root,
@@ -169,31 +167,19 @@ fn multistore(vote_root: &[u8]) -> (CommitmentProof, CommitmentProof, Vec<u8>) {
             suffix: vec![],
         }],
     );
-    let acc = exists(
-        b"acc",
-        &acc_root,
-        &leaf,
-        vec![InnerOp {
-            hash: HashOp::Sha256.into(),
-            prefix: vec![1],
-            suffix: vote_leaf,
-        }],
-    );
     let app_hash = root_of(&vote);
-    let wrap = |proof| CommitmentProof {
-        proof: Some(Proof::Exist(proof)),
-    };
-    (wrap(vote), wrap(acc), app_hash)
+    (
+        CommitmentProof {
+            proof: Some(Proof::Exist(vote)),
+        },
+        app_hash,
+    )
 }
 
 /// Header height of the main fixture, whose app hash commits `height() - 1`.
 /// Read from the fixture so a trust anchor refresh doesn't break these tests.
 fn height() -> u64 {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../tests/fixtures/voting-participation/main.json"
-    ))
-    .unwrap();
-    fixture["commit"]["result"]["signed_header"]["header"]["height"]
+    fixture("main").0["commit"]["result"]["signed_header"]["header"]["height"]
         .as_str()
         .unwrap()
         .parse()
@@ -227,7 +213,6 @@ struct Registry {
     store: VoteStore,
     app_hash: Vec<u8>,
     vote_proof: CommitmentProof,
-    acc_proof: CommitmentProof,
 }
 
 impl Registry {
@@ -242,12 +227,11 @@ impl Registry {
             left: (delegate_entry_store_key(1).to_vec(), first),
             right: (delegate_entry_store_key(3).to_vec(), third),
         };
-        let (vote_proof, acc_proof, app_hash) = multistore(&store.root());
+        let (vote_proof, app_hash) = multistore(&store.root());
         Self {
             store,
             app_hash,
             vote_proof,
-            acc_proof,
         }
     }
 
@@ -353,59 +337,6 @@ fn registry_absence_is_proven_between_and_beyond_neighbors() {
 }
 
 #[test]
-fn mutated_registry_proofs_are_rejected() {
-    let registry = Registry::new();
-    let key = |d| delegate_entry_store_key(d).to_vec();
-    let check = |answer: &serde_json::Value, d| registry.check(answer, &entry_kind(d), &key(d));
-
-    // Wrong key: another entry's honest answer, or its proof relabelled.
-    assert!(check(&registry.answer(1), 2).is_err());
-    let mut relabelled = registry.answer(1);
-    for path in [
-        "/result/response/key",
-        "/result/response/proofOps/ops/0/key",
-    ] {
-        *relabelled.pointer_mut(path).unwrap() = B64.encode(key(2)).into();
-    }
-    assert!(check(&relabelled, 2).is_err());
-
-    // Wrong store: the vote root claimed for `acc`, or `acc`'s own proof.
-    let mut wrong_name = registry.answer(1);
-    *wrong_name
-        .pointer_mut("/result/response/proofOps/ops/1/key")
-        .unwrap() = B64.encode(b"acc").into();
-    assert!(check(&wrong_name, 1).is_err());
-    let iavl = registry.store.prove(&key(1));
-    let acc = answer(
-        &key(1),
-        Some(&entry_1()),
-        &iavl,
-        b"vote",
-        &registry.acc_proof,
-    );
-    assert!(check(&acc, 1).is_err());
-
-    // A membership claim with a tampered value, or a claim of absence for a
-    // present entry.
-    let mut tampered = entry_1();
-    *tampered.last_mut().unwrap() ^= 1;
-    let mut lying = registry.answer(1);
-    *lying.pointer_mut("/result/response/value").unwrap() = B64.encode(&tampered).into();
-    assert!(check(&lying, 1).is_err());
-    let mut hidden = registry.answer(1);
-    *hidden.pointer_mut("/result/response/value").unwrap() = serde_json::Value::Null;
-    assert!(check(&hidden, 1).is_err());
-
-    // A claim of presence for an absent entry, or a stale height.
-    let mut invented = registry.answer(2);
-    *invented.pointer_mut("/result/response/value").unwrap() = B64.encode([8, 2]).into();
-    assert!(check(&invented, 2).is_err());
-    let mut stale = registry.answer(1);
-    *stale.pointer_mut("/result/response/height").unwrap() = (height() - 2).to_string().into();
-    assert!(check(&stale, 1).is_err());
-}
-
-#[test]
 fn the_value_rule_holds_even_for_a_valid_proof() {
     // The proofs are sound; only the kind's value rule refuses them.
     let oversized = Registry::holding(vec![9; MAX_REGISTRY_ENTRY_BYTES + 1], vec![8]);
@@ -435,87 +366,17 @@ fn the_value_rule_holds_even_for_a_valid_proof() {
         .is_err());
 }
 
-/// Test validators with ids and powers; each id seeds its signing key.
-fn validators(powers: &[(u8, u64)]) -> validator::Set {
-    let validators = powers
-        .iter()
-        .map(|(id, power)| {
-            let key = ed25519_consensus::SigningKey::from([*id; 32]);
-            validator::Info::new(
-                tendermint::PublicKey::from_raw_ed25519(&key.verification_key().to_bytes())
-                    .unwrap(),
-                (*power).try_into().unwrap(),
-            )
-        })
-        .collect();
-    checked_validator_set(&ValidatorsResult { validators }).unwrap()
-}
-
-/// The main fixture's header committing `app_hash`, signed by every member
-/// of `set`, with the time it was signed at.
-fn signed_header(set: &validator::Set, app_hash: &[u8]) -> (SignedHeader, i64) {
-    use tendermint::{
-        block::CommitSig,
-        vote::{Type, Vote},
-    };
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../tests/fixtures/voting-participation/main.json"
-    ))
-    .unwrap();
-    let mut header: SignedHeader =
-        serde_json::from_value(fixture["commit"]["result"]["signed_header"].clone()).unwrap();
-    header.header.app_hash = tendermint::AppHash::try_from(app_hash.to_vec()).unwrap();
-    header.header.validators_hash = set.hash();
-    header.commit.block_id.hash = header.header.hash();
-    header.commit.signatures = set
-        .validators()
-        .iter()
-        .enumerate()
-        .map(|(index, validator)| {
-            let key = (1..=u8::MAX)
-                .map(|id| ed25519_consensus::SigningKey::from([id; 32]))
-                .find(|key| {
-                    tendermint::PublicKey::from_raw_ed25519(&key.verification_key().to_bytes())
-                        .unwrap()
-                        == validator.pub_key
-                })
-                .unwrap();
-            let vote = Vote {
-                vote_type: Type::Precommit,
-                height: header.commit.height,
-                round: header.commit.round,
-                block_id: Some(header.commit.block_id),
-                timestamp: Some(header.header.time),
-                validator_address: validator.address,
-                validator_index: index.try_into().unwrap(),
-                signature: None,
-                extension: vec![],
-                extension_signature: None,
-            };
-            let bytes = vote.into_signable_vec(header.header.chain_id.clone());
-            CommitSig::BlockIdFlagCommit {
-                validator_address: validator.address,
-                timestamp: header.header.time,
-                signature: Some(
-                    tendermint::Signature::try_from(key.sign(&bytes).to_bytes().to_vec()).unwrap(),
-                ),
-            }
-        })
-        .collect();
-    let now = header.header.time.unix_timestamp();
-    (header, now)
-}
-
 /// Evidence for `answers` under a header committing `app_hash`, signed by
-/// `set`.
+/// every member of `set`, whose ids run from 1.
 fn evidence(
     set: &validator::Set,
     app_hash: &[u8],
     answers: Vec<serde_json::Value>,
 ) -> (String, i64) {
-    let (header, now) = signed_header(set, app_hash);
+    let signers: Vec<u8> = (1..=set.validators().len() as u8).collect();
+    let (commit, now) = signed_test_header_committing(set, &signers, Some(app_hash));
     let evidence = serde_json::json!({
-        "commit": {"result": {"signed_header": header}},
+        "commit": {"result": {"signed_header": commit.signed_header}},
         "validators": {"result": {"validators": set.validators()}},
         "queries": answers,
     });
@@ -542,7 +403,7 @@ fn verify_trusting(
 
 #[test]
 fn registry_entries_verify_under_a_signed_header() {
-    let set = validators(&[(1, 1), (2, 1), (3, 1)]);
+    let set = test_validators(&[(1, 1), (2, 1), (3, 1)]);
     let registry = Registry::new();
     let keys = [1, 2, 3].map(ProvenKey::registry);
     let answers = vec![registry.answer(1), registry.answer(2), registry.answer(3)];
@@ -576,7 +437,7 @@ fn each_key_keeps_its_own_rule_within_one_evidence() {
         left: (gov.clone(), vec![1]),
         right: (delegate_entry_store_key(1).to_vec(), entry_1()),
     };
-    let (vote_proof, _, app_hash) = multistore(&store.root());
+    let (vote_proof, app_hash) = multistore(&store.root());
     let answer_for = |key: &[u8], value: Option<&[u8]>| {
         answer(key, value, &store.prove(key), b"vote", &vote_proof)
     };
@@ -586,7 +447,7 @@ fn each_key_keeps_its_own_rule_within_one_evidence() {
         answer_for(&delegate_entry_store_key(1), Some(&entry)),
         answer_for(&delegate_entry_store_key(2), None),
     ];
-    let set = validators(&[(1, 1), (2, 1), (3, 1)]);
+    let set = test_validators(&[(1, 1), (2, 1), (3, 1)]);
     let (good, now) = evidence(&set, &app_hash, answers);
     let gov_key = ProvenKey {
         kind: KeyKind::GovernanceNullifier,

@@ -675,7 +675,7 @@ mod tests {
         ProdVotingPowerCalculator, VotingPowerCalculator,
     };
 
-    fn fixture(network: &str) -> (serde_json::Value, Vec<String>, i64) {
+    pub(super) fn fixture(network: &str) -> (serde_json::Value, Vec<String>, i64) {
         let text = match network {
             "main" => include_str!("../../../tests/fixtures/voting-participation/main.json"),
             _ => include_str!("../../../tests/fixtures/voting-participation/test.json"),
@@ -776,7 +776,7 @@ mod tests {
         assert_eq!(retained.len(), 1);
     }
 
-    fn test_validators(powers: &[(u8, u64)]) -> validator::Set {
+    pub(super) fn test_validators(powers: &[(u8, u64)]) -> validator::Set {
         let validators = powers
             .iter()
             .map(|(id, power)| {
@@ -792,6 +792,16 @@ mod tests {
     }
 
     fn signed_test_header(set: &validator::Set, signers: &[u8]) -> (CommitResult, i64) {
+        signed_test_header_committing(set, signers, None)
+    }
+
+    /// The main fixture's header signed by `signers` of `set`, committing
+    /// `app_hash` when given, with the fixture's time.
+    pub(super) fn signed_test_header_committing(
+        set: &validator::Set,
+        signers: &[u8],
+        app_hash: Option<&[u8]>,
+    ) -> (CommitResult, i64) {
         use tendermint::{
             block::CommitSig,
             vote::{Type, Vote},
@@ -799,6 +809,9 @@ mod tests {
         let (value, _, now) = fixture("main");
         let mut header: SignedHeader =
             serde_json::from_value(value["commit"]["result"]["signed_header"].clone()).unwrap();
+        if let Some(app_hash) = app_hash {
+            header.header.app_hash = tendermint::AppHash::try_from(app_hash.to_vec()).unwrap();
+        }
         header.header.validators_hash = set.hash();
         header.commit.block_id.hash = header.header.hash();
         header.commit.signatures = set
