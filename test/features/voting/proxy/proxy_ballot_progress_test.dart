@@ -12,7 +12,6 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_provider
 import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
-import 'package:zcash_wallet/src/features/voting/widgets/voting_step_row.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
