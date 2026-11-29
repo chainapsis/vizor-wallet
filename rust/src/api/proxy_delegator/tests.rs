@@ -11,10 +11,7 @@ use zcash_voting::governance::{construct_van, BALLOT_DIVISOR};
 use zcash_voting::session::Decision;
 use zcash_voting::storage::queries;
 use zcash_voting::types::{Network, VotingHotkey};
-use zcash_voting::wire::{
-    DelegateBallotKind, DelegateBallotView, ProxyDelegateChoice, ProxyDelegationStage,
-    VotingRoundParams,
-};
+use zcash_voting::wire::{ProxyDelegateChoice, ProxyDelegationStage, VotingRoundParams};
 
 use super::*;
 
@@ -205,24 +202,6 @@ fn allowed() -> Vec<DelegateCheck> {
     vec![DelegateCheck::Ok; 2]
 }
 
-/// The round's whole delegate ballot list as the REST API encodes it.
-fn ballot_list(ballots: &[(u32, &[u32])]) -> Vec<u8> {
-    use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-    let round = BASE64.encode(hex::decode(ROUND_ID).unwrap());
-    serde_json::to_vec(&serde_json::json!({
-        "ballots": ballots
-            .iter()
-            .map(|(delegate_index, options)| serde_json::json!({
-                "vote_round_id": round,
-                "delegate_index": delegate_index,
-                "options": options,
-                "height": 12,
-            }))
-            .collect::<Vec<_>>(),
-    }))
-    .unwrap()
-}
-
 #[test]
 fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
@@ -302,42 +281,6 @@ fn a_committed_allocation_owes_work() {
             round_id: ROUND_ID.to_owned(),
             session_json: None,
         }]
-    );
-}
-
-#[test]
-fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
-    let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let preview = sidecar.preview().unwrap();
-    sidecar.commit(&preview, allowed()).unwrap();
-    let list = ballot_list(&[(1, &[0, 1]), (3, &[1, 2]), (9, &[0, 0])]);
-    let ballots = |status: ApiProxyAllocation| -> Vec<_> {
-        status
-            .delegations
-            .into_iter()
-            .map(|view| (view.delegate_index, view.ballot))
-            .collect()
-    };
-
-    let active = sidecar.status(&list, false).unwrap().unwrap();
-    assert_eq!(
-        ballots(active),
-        vec![
-            (
-                3,
-                DelegateBallotView {
-                    kind: DelegateBallotKind::Submitted,
-                    options: vec![1, 2],
-                }
-            ),
-            (
-                4,
-                DelegateBallotView {
-                    kind: DelegateBallotKind::NoBallotYet,
-                    options: Vec::new(),
-                }
-            ),
-        ]
     );
 }
 

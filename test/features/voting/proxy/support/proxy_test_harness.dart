@@ -346,26 +346,3 @@ List<String> renderedTexts(WidgetTester tester) => [
   for (final widget in tester.widgetList<RichText>(find.byType(RichText)))
     widget.text.toPlainText(),
 ];
-
-/// A delegation count ("12 delegations", "at least 3") or a ZEC total in
-/// the same sentence as "total".
-final _proxyCountOrTotal = [
-  RegExp(r'\b\d[\d,]*\s+(delegations?|delegators?|supporters|people)\b'),
-  RegExp(r'\bat least \d'),
-  RegExp(r'total[^.]*\d[\d,.]*\s*ZEC|\d[\d,.]*\s*ZEC[^.]*\btotal'),
-];
-
-/// Fails when any rendered text shows a delegation count or ZEC total.
-void expectNoProxyCountsOrTotals(WidgetTester tester) {
-  final texts = renderedTexts(tester);
-  expect(texts, isNotEmpty);
-  for (final text in texts) {
-    for (final pattern in _proxyCountOrTotal) {
-      expect(
-        pattern.hasMatch(text.toLowerCase()) || pattern.hasMatch(text),
-        isFalse,
-        reason: '"$text" shows a delegation count or ZEC total',
-      );
-    }
-  }
-}

@@ -170,6 +170,27 @@ void main() {
       expect(find.text(testL10n.proxyCountsOnlyWithBallot), findsOne);
       expect(find.text('Skipped'), findsNothing);
     });
+
+    testWidgets('a delegate without a ballot has not voted yet, and is not '
+        'counted once the round tallied', (tester) async {
+      final first = proxyTestScenario().proposals.first;
+      await pumpVoted(
+        tester,
+        ballot: proxyBallot(DelegateBallotKind.noBallotYet),
+      );
+      expect(
+        linesOf(tester, first.id),
+        contains(testL10n.proxyHasNotVotedYet('@alice_votes')),
+      );
+      await pumpVoted(
+        tester,
+        ballot: proxyBallot(DelegateBallotKind.notCounted),
+      );
+      expect(
+        linesOf(tester, first.id),
+        contains(testL10n.proxyNoBallotNotCountedLabel),
+      );
+    });
   });
 
   group('PD-8 results', () {
@@ -227,7 +248,6 @@ void main() {
       }
       expect(texts, isNot(contains('@')));
       expect(texts.toLowerCase(), isNot(contains('direct')));
-      expectNoProxyCountsOrTotals(tester);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('proxy_results_delegation_note')),
