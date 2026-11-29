@@ -3,13 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/l10n/l10n.dart';
-import '../../../../core/layout/app_desktop_shell.dart';
 import '../../../../core/layout/app_form_factor.dart';
-import '../../../../core/layout/app_main_sidebar.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../../voting_flow_models.dart';
 import '../../widgets/voting_pane_scroll_area.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
@@ -17,29 +16,6 @@ import '../proxy_delegation_models.dart';
 import '../proxy_delegation_routes.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 import 'proxy_add_delegate_dialog.dart';
-
-/// PD-2 on desktop.
-class ProxyDelegateDirectoryScreen extends StatelessWidget {
-  /// Creates the screen for [roundId].
-  const ProxyDelegateDirectoryScreen({required this.roundId, super.key});
-
-  /// Round being delegated.
-  final String roundId;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppDesktopShell(
-      sidebar: const AppMainSidebar(),
-      pane: AppDesktopPane(
-        padding: EdgeInsets.zero,
-        child: ProxyDelegateDirectoryView(
-          roundId: roundId,
-          showDesktopToolbar: true,
-        ),
-      ),
-    );
-  }
-}
 
 /// PD-2: Vizor's reviewed list, filtered as the user types, with a quiet
 /// way to add someone not on it. Shared by both form factors.
@@ -79,7 +55,6 @@ class _ProxyDelegateDirectoryViewState
     if (key == null) return const VotingPaneLoading();
     final directory = ref.watch(proxyDirectoryProvider(key));
     final draft = ref.watch(proxyAllocationDraftProvider(key));
-    final draftNotifier = ref.read(proxyAllocationDraftProvider(key).notifier);
     final body = directory.when(
       skipLoadingOnRefresh: false,
       loading: () => const Padding(
@@ -92,14 +67,7 @@ class _ProxyDelegateDirectoryViewState
         actionLabel: context.l10n.commonTryAgain,
         onAction: () => ref.invalidate(proxyDirectoryProvider(key)),
       ),
-      data: (state) => ProxyDelegateDirectoryContent(
-        state: state,
-        draft: draft,
-        searchController: _searchController,
-        onSearchChanged: (_) => setState(() {}),
-        onToggle: draftNotifier.toggle,
-        onAddUnlisted: () => showProxyAddDelegateDialog(context, key),
-      ),
+      data: (state) => _content(context, key, state, draft),
     );
     return VotingPaneLayout(
       showDesktopToolbar: widget.showDesktopToolbar,
@@ -113,45 +81,18 @@ class _ProxyDelegateDirectoryViewState
       child: body,
     );
   }
-}
 
-/// Session-free PD-2 body shared by the live view and tests.
-class ProxyDelegateDirectoryContent extends StatelessWidget {
-  /// Creates the body.
-  const ProxyDelegateDirectoryContent({
-    required this.state,
-    required this.draft,
-    required this.searchController,
-    required this.onSearchChanged,
-    required this.onToggle,
-    required this.onAddUnlisted,
-    super.key,
-  });
-
-  /// Vizor's list.
-  final ProxyDirectoryState state;
-
-  /// Current selection.
-  final ProxyAllocationDraft draft;
-
-  /// Search field text, which filters the list.
-  final TextEditingController searchController;
-
-  /// The search text changed.
-  final ValueChanged<String> onSearchChanged;
-
-  /// Adds or removes a delegate.
-  final ValueChanged<ProxyDelegateListing> onToggle;
-
-  /// Opens the dialog for someone not on the list.
-  final VoidCallback onAddUnlisted;
-
-  @override
-  Widget build(BuildContext context) {
+  /// The directory's body once [state] has loaded.
+  Widget _content(
+    BuildContext context,
+    VotingSessionKey key,
+    ProxyDirectoryState state,
+    ProxyAllocationDraft draft,
+  ) {
     final l10n = context.l10n;
     final colors = context.colors;
     final listed = proxyListMatches(state.browse.listed, '');
-    final query = searchController.text;
+    final query = _searchController.text;
     final matches = proxyListMatches(listed, query);
     final labelStyle = AppTypography.bodySmall.copyWith(
       color: colors.text.secondary,
@@ -166,7 +107,7 @@ class ProxyDelegateDirectoryContent extends StatelessWidget {
           label: l10n.proxySearchLabel,
           showLabel: false,
           hintText: l10n.proxySearchHint,
-          controller: searchController,
+          controller: _searchController,
           leading: const AppIcon(AppIcons.search),
           leadingSlotWidth: 40,
           inputHorizontalPadding: AppSpacing.xs,
@@ -174,8 +115,8 @@ class ProxyDelegateDirectoryContent extends StatelessWidget {
           autocorrect: false,
           enableSuggestions: false,
           showClearButton: true,
-          onChanged: onSearchChanged,
-          onClear: () => onSearchChanged(''),
+          onChanged: (_) => setState(() {}),
+          onClear: () => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.sm),
         if (state.browse.listUnavailable)
@@ -213,7 +154,9 @@ class ProxyDelegateDirectoryContent extends StatelessWidget {
                     entry: entry,
                     selected: draft.contains(entry.index),
                     onToggle: draft.contains(entry.index) || !draft.isFull
-                        ? () => onToggle(entry)
+                        ? () => ref
+                              .read(proxyAllocationDraftProvider(key).notifier)
+                              .toggle(entry)
                         : null,
                   ),
               ],
@@ -223,7 +166,7 @@ class ProxyDelegateDirectoryContent extends StatelessWidget {
         Center(
           child: AppButton(
             key: const ValueKey('proxy_directory_add_unlisted'),
-            onPressed: onAddUnlisted,
+            onPressed: () => showProxyAddDelegateDialog(context, key),
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.small,
             growWithContent: true,

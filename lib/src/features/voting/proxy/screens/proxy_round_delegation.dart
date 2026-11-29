@@ -32,56 +32,8 @@ class ProxyVotingPowerLine extends ConsumerWidget {
     if (kind == null || kind == ProxyEntryKind.hidden) {
       return const SizedBox.shrink();
     }
-    return ProxyVotingPowerLineContent(
-      kind: kind,
-      delegation: ref.watch(proxyBallotDelegationProvider(key)),
-      onChoose: () => context.push(proxyDelegateDirectoryRoute(roundId)),
-      // Under the split sits delegate choice, as when the draft was made,
-      // so the split's Add delegate goes back to it.
-      onEdit: () {
-        context.push(proxyDelegateDirectoryRoute(roundId));
-        context.push(proxyAllocationRoute(roundId));
-      },
-      onRetry: () {
-        ref.invalidate(proxyAvailabilityProvider(key));
-        ref.invalidate(proxyRoundContextProvider(key));
-      },
-    );
-  }
-}
-
-/// Session-free round screen card shared by the live widget and tests.
-class ProxyVotingPowerLineContent extends StatelessWidget {
-  /// Creates the content.
-  const ProxyVotingPowerLineContent({
-    required this.kind,
-    this.delegation,
-    this.onChoose,
-    this.onEdit,
-    this.onRetry,
-    super.key,
-  });
-
-  /// What the round allows.
-  final ProxyEntryKind kind;
-
-  /// The delegation the ballot carries, drafted or committed.
-  final ProxyBallotDelegation? delegation;
-
-  /// Opens delegate choice.
-  final VoidCallback? onChoose;
-
-  /// Opens the drafted split to change it.
-  final VoidCallback? onEdit;
-
-  /// Retries a failed check.
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    if (kind == ProxyEntryKind.hidden) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final delegation = this.delegation;
+    final delegation = ref.watch(proxyBallotDelegationProvider(key));
     if (delegation != null) {
       final issue = delegation.issue;
       return _DelegationCard(
@@ -96,8 +48,15 @@ class ProxyVotingPowerLineContent extends StatelessWidget {
                 message: proxyDraftIssueCopy(l10n, issue),
                 tone: ProxyNoticeTone.warning,
               ),
-        // A committed delegation is final.
-        onTap: delegation.committed ? null : onEdit,
+        // A committed delegation is final. Under the split sits delegate
+        // choice, as when the draft was made, so the split's Add delegate
+        // goes back to it.
+        onTap: delegation.committed
+            ? null
+            : () {
+                context.push(proxyDelegateDirectoryRoute(roundId));
+                context.push(proxyAllocationRoute(roundId));
+              },
       );
     }
     if (kind == ProxyEntryKind.available) {
@@ -106,7 +65,7 @@ class ProxyVotingPowerLineContent extends StatelessWidget {
         tapKey: const ValueKey('proxy_let_delegate_vote'),
         title: l10n.proxyDelegateVoteTitle,
         body: l10n.proxyDelegateVoteBody,
-        onTap: onChoose,
+        onTap: () => context.push(proxyDelegateDirectoryRoute(roundId)),
       );
     }
     return ProxyCard(
@@ -120,7 +79,10 @@ class ProxyVotingPowerLineContent extends StatelessWidget {
               : l10n.proxyTimingUnavailable,
           tone: ProxyNoticeTone.warning,
           actionLabel: l10n.commonTryAgain,
-          onAction: onRetry,
+          onAction: () {
+            ref.invalidate(proxyAvailabilityProvider(key));
+            ref.invalidate(proxyRoundContextProvider(key));
+          },
         ),
         _ => Text(
           switch (kind) {
