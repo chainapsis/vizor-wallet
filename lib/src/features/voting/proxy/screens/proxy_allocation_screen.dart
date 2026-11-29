@@ -144,7 +144,7 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
         preview.value != null &&
         !preview.hasError &&
         !closed;
-    return ProxyPaneLayout(
+    return VotingPaneLayout(
       showDesktopToolbar: widget.showDesktopToolbar,
       title: context.l10n.proxyAllocationTitle,
       // The split is part of the ballot: it goes back to the round's

@@ -101,7 +101,7 @@ class _ProxyDelegateDirectoryViewState
         onAddUnlisted: () => showProxyAddDelegateDialog(context, key),
       ),
     );
-    return ProxyPaneLayout(
+    return VotingPaneLayout(
       showDesktopToolbar: widget.showDesktopToolbar,
       title: context.l10n.proxyDirectoryTitle,
       action: ProxyPickerFooter(

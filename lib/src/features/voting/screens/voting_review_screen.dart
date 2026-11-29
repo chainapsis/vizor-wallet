@@ -20,7 +20,6 @@ import '../../../providers/voting/voting_state.dart';
 import '../proxy/proxy_delegation_providers.dart';
 import '../proxy/screens/proxy_ballot_review.dart';
 import '../proxy/screens/proxy_round_delegation.dart';
-import '../proxy/widgets/proxy_delegate_widgets.dart';
 import '../voting_error_messages.dart';
 import '../voting_flow_models.dart';
 import '../voting_message.dart';
@@ -439,7 +438,7 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
           child: Text(context.l10n.votingReviewConfirmSubmit),
         );
         if (readiness != null) {
-          return ProxyPaneLayout(
+          return VotingPaneLayout(
             showDesktopToolbar: widget.showDesktopToolbar,
             title: null,
             action: ProxyConfirmFooter(
@@ -496,26 +495,11 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
             ],
           );
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const AppPaneToolbar(backLinkMinWidth: 60),
-            Expanded(
-              child: VotingPaneScrollView(
-                maxWidth: 560,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                scrollPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: reviewContent,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(
-                top: AppSpacing.xs,
-                bottom: AppSpacing.md,
-              ),
-              child: Center(child: submitButton),
-            ),
-          ],
+        return VotingPaneLayout(
+          showDesktopToolbar: true,
+          title: null,
+          action: Center(heightFactor: 1, child: submitButton),
+          child: reviewContent,
         );
       },
     );

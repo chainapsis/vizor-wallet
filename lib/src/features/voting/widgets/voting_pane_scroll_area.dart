@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_pane_scroll_scaffold.dart';
+import '../../../core/theme/app_theme.dart';
 
 const _mobileVotingScrollbarEdgeGap = 2.0;
 
@@ -156,6 +157,146 @@ class _VotingPaneCenteredScrollViewState
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The largest share of a [VotingPaneLayout]'s height its pinned action
+/// may take, so the body keeps some room. An action that can outgrow it
+/// scrolls a part of itself, as the review's finality footer does.
+const kVotingPinnedActionMaxShare = 0.8;
+
+/// Frame for a voting pane with a pinned action, such as the vote review
+/// and the delegator panes: the desktop toolbar and title, a scrolling body
+/// capped at 560 px, and an optional pinned action of at most
+/// [kVotingPinnedActionMaxShare] of the pane's height.
+class VotingPaneLayout extends StatelessWidget {
+  /// Creates the frame.
+  const VotingPaneLayout({
+    required this.showDesktopToolbar,
+    required this.title,
+    required this.child,
+    this.action,
+    this.toolbarLeading,
+    super.key,
+  });
+
+  /// Desktop shows the toolbar and title; mobile gets both from its nav bar.
+  final bool showDesktopToolbar;
+
+  /// Pane title, shown on desktop only; null when [child] has its own.
+  final String? title;
+
+  /// Scrolling body.
+  final Widget child;
+
+  /// Pinned action below the body.
+  final Widget? action;
+
+  /// Replaces the toolbar's route-derived back link on desktop.
+  final Widget? toolbarLeading;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final action = this.action;
+        return _layout(
+          context,
+          action == null
+              ? null
+              : ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight.isFinite
+                        ? constraints.maxHeight * kVotingPinnedActionMaxShare
+                        : double.infinity,
+                  ),
+                  child: action,
+                ),
+        );
+      },
+    );
+  }
+
+  /// The frame around [action], already capped in height.
+  Widget _layout(BuildContext context, Widget? action) {
+    if (!showDesktopToolbar) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: VotingPaneScrollView(
+              maxWidth: 560,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.sm,
+                AppSpacing.s,
+                AppSpacing.sm,
+                0,
+              ),
+              scrollPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: child,
+            ),
+          ),
+          if (action != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.sm,
+                AppSpacing.xs,
+                AppSpacing.sm,
+                AppSpacing.md,
+              ),
+              child: action,
+            ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppPaneToolbar(leading: toolbarLeading, backLinkMinWidth: 60),
+        Expanded(
+          child: VotingPaneScrollView(
+            maxWidth: 560,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            scrollPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (title case final title?) ...[
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.displaySmall.copyWith(
+                      color: context.colors.text.accent,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                child,
+              ],
+            ),
+          ),
+        ),
+        if (action != null)
+          Padding(
+            padding: const EdgeInsets.only(
+              top: AppSpacing.xs,
+              bottom: AppSpacing.md,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                  ),
+                  child: action,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
