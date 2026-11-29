@@ -185,19 +185,7 @@ define applies.
 
 `scripts/e2e/flutter-macos-regtest-proxy-delegation.sh` runs proxy delegation through the real desktop app on a local stack built from local checkouts: the Ironwood regtest chain, in its own Compose project and state directory, with the deterministic wallet funded through the real migration; a PIR server over its nullifiers; vote-sdk's isolated `PROXY=1` localnet (vote-sdk `docs/localnet-isolated.md`) with two delegates registered through the coordinator action and a proxy round; the voting config and a Vizor wallet list signed with a throwaway key; and `voting-regtest-gateway.py`. `integration_test/regtest_proxy_delegation_test.dart` picks one delegate from the list and finds the other by handle, gives them 25% and 50% of the wallet's ballots, votes the rest itself, has the gateway post the delegates' ballots, and checks the counted status and the chain's tally against a model of the split. The gateway's participation RPC serves the pre-proving check's registry evidence, as it serves the participation check.
 
-```bash
-E2E_PIR_SOURCE=~/Documents/vote-nullifier-pir \
-  scripts/e2e/flutter-macos-regtest-proxy-delegation.sh          # up, test, down
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh --keep     # up, test, leave it running
-
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh up       # the stack, the funded wallet and a round
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh app      # Vizor in a window, against the stack
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh ballots  # both delegates ballot in the round
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh round    # another proxy round over the same snapshot
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh test     # the integration test on the running stack
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh status
-scripts/e2e/flutter-macos-regtest-proxy-delegation.sh down     # stop and remove everything
-```
+The script's header lists its commands: with none it brings the stack up, runs the test and takes the stack down.
 
 `app` runs `integration_test/support/regtest_proxy_delegation_manual_main.dart`; unlock the wallet with `Vizor123!`. After `test`, whose teardown removes the wallet, import it again from the mnemonic in `scripts/ironwood-regtest/run-flutter-test.sh`. A round's window is 15 minutes (`E2E_PROXY_VOTE_WINDOW_SECS`, read by `up` and `round`), and the test waits out the rest of it for the tally. `E2E_PROXY_SCREENSHOT_DIR` names a folder under the app's sandboxed temp directory for a PNG of each delegation screen. Logs, `stack.env` and every service's state live in the state directory (`E2E_PROXY_STATE_DIR`, default `.regtest-proxy-delegation/`), and validator 1's test keyring there holds the vote managers' and delegates' keys.
 
