@@ -11,7 +11,9 @@ use serde_json::{json, Value};
 use zcash_vote_delegate::{
     DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
 };
-use zcash_voting::wire::{DelegateEntryStatus, ProxyDelegateChoice};
+use zcash_voting::wire::{
+    DelegateEntryStatus, DelegateLookupKind, ProxyDelegateChoice, WalletListUpdate,
+};
 
 use super::*;
 
@@ -60,7 +62,7 @@ fn entry(index: u32, handle: &str) -> ProxyDelegateEntry {
 }
 
 /// The registry under test: `alice`, `bob` suspended, `carol` retired, and
-/// `a1ice`, registered after the round was created.
+/// `dave` at a later index.
 fn registry() -> Vec<ProxyDelegateEntry> {
     vec![
         entry(1, "alice"),
@@ -73,7 +75,7 @@ fn registry() -> Vec<ProxyDelegateEntry> {
             status: DelegateStatus::Retired,
             ..entry(3, "carol")
         },
-        entry(21, "a1ice"),
+        entry(21, "dave"),
     ]
 }
 
@@ -95,32 +97,15 @@ fn entry_json(entry: &ProxyDelegateEntry) -> Value {
     value
 }
 
-/// A registry page holding `entries`, continuing after `next`.
-fn page_body(entries: &[ProxyDelegateEntry], next: u32) -> Vec<u8> {
+/// The registry answer holding `entries`.
+fn registry_body(entries: &[ProxyDelegateEntry]) -> Vec<u8> {
     let delegates: Vec<Value> = entries.iter().map(entry_json).collect();
-    json!({ "delegates": delegates, "next_start_after": next })
-        .to_string()
-        .into_bytes()
+    json!({ "delegates": delegates }).to_string().into_bytes()
 }
 
-/// The registry cache of [`registry`], downloaded in two pages.
+/// The registry cache of [`registry`].
 fn cache_json() -> String {
-    let entries = registry();
-    build_proxy_registry_cache(
-        NETWORK.to_owned(),
-        vec![
-            ApiRegistryPage {
-                start_after: 0,
-                body: page_body(&entries[..2], 2),
-            },
-            ApiRegistryPage {
-                start_after: 2,
-                body: page_body(&entries[2..], 0),
-            },
-        ],
-    )
-    .unwrap()
-    .json
+    build_proxy_registry_cache(NETWORK.to_owned(), 200, registry_body(&registry())).unwrap()
 }
 
 /// Vizor's row that describes `entry`.
@@ -141,7 +126,6 @@ fn wallet_list(version: u64) -> WalletList {
         chain_id: CHAIN_ID.to_owned(),
         version,
         issued_at: ISSUED_AT,
-        reserved_names: vec!["zcash".to_owned()],
         delegates: registry()[..3].iter().map(row).collect(),
     }
 }
@@ -167,7 +151,6 @@ fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8
         "chain_id": list.chain_id,
         "version": list.version,
         "issued_at": list.issued_at,
-        "reserved_names": list.reserved_names,
         "delegates": rows,
         "signatures": [{
             "key_id": key_id,
@@ -185,25 +168,13 @@ fn signed_list(version: u64) -> Vec<u8> {
 }
 
 /// The view a delegator browses with: [`registry`] and version 1 of
-/// Vizor's list, in a round with entries from 20 on new.
+/// Vizor's list.
 fn view() -> ApiProxyRegistryView {
     pin_regtest();
     ApiProxyRegistryView {
         network: NETWORK.to_owned(),
         registry_cache: cache_json(),
         wallet_list: Some(signed_list(1)),
-        first_new_index: Some(20),
-    }
-}
-
-/// The proof of entry `index` from [`registry`], or of its absence.
-fn entry_proof(index: u32) -> ApiProvenRegistryEntry {
-    ApiProvenRegistryEntry {
-        delegate_index: index,
-        entry: registry()
-            .into_iter()
-            .find(|entry| entry.index == index)
-            .map(|entry| entry.encode()),
     }
 }
 
@@ -218,30 +189,11 @@ fn choice(listing: &ProxyDelegateListing) -> ProxyDelegateChoice {
 }
 
 #[test]
-fn the_registry_downloads_into_a_cache_for_its_chain() {
+fn the_registry_answer_builds_a_cache_for_its_chain() {
     pin_regtest();
-    assert_eq!(
-        proxy_registry_page_path(2),
-        "/shielded-vote/v1/delegates?start_after=2&limit=1000"
-    );
-    let entries = registry();
-    assert_eq!(
-        proxy_registry_next_start_after(0, 200, page_body(&entries[..2], 2)).unwrap(),
-        Some(2)
-    );
-    let cache = build_proxy_registry_cache(
-        NETWORK.to_owned(),
-        vec![ApiRegistryPage {
-            start_after: 0,
-            body: page_body(&entries, 0),
-        }],
-    )
-    .unwrap();
-    assert_eq!(cache.entries, 4);
-    assert_eq!(cache.json, cache_json());
-
+    assert!(build_proxy_registry_cache(NETWORK.to_owned(), 503, Vec::new()).is_err());
     // A cache stored for another chain never backs a view.
-    let other = cache.json.replace(CHAIN_ID, "zvote-1");
+    let other = cache_json().replace(CHAIN_ID, "zvote-1");
     assert!(proxy_browse(ApiProxyRegistryView {
         registry_cache: other,
         ..view()
@@ -257,18 +209,13 @@ fn the_newest_pinned_wallet_list_is_kept() {
     };
     let first = resolve(signed_list(1), None);
     assert_eq!(
-        (first.update, first.version),
-        (ApiWalletListUpdate::Adopted, Some(1))
-    );
-    let newer = resolve(signed_list(2), Some(signed_list(1)));
-    assert_eq!(
-        (newer.update, newer.version),
-        (ApiWalletListUpdate::Adopted, Some(2))
+        (first.update, first.newest_version),
+        (WalletListUpdate::Adopted, Some(1))
     );
     let older = resolve(signed_list(1), Some(signed_list(2)));
     assert_eq!(
-        (older.update, older.version, older.detail.as_deref()),
-        (ApiWalletListUpdate::Older, Some(2), Some("version 1"))
+        (older.update, older.document_version, older.newest_version),
+        (WalletListUpdate::Older, Some(1), Some(2))
     );
     // Another key's signature never counts, even under the pinned key id.
     let forged = resolve(
@@ -276,16 +223,20 @@ fn the_newest_pinned_wallet_list_is_kept() {
         Some(signed_list(2)),
     );
     assert_eq!(
-        (forged.update, forged.version, forged.detail.as_deref()),
         (
-            ApiWalletListUpdate::Rejected,
+            forged.update,
+            forged.newest_version,
+            forged.rejection.as_deref()
+        ),
+        (
+            WalletListUpdate::Rejected,
             Some(2),
             Some("NoPinnedSignature")
         )
     );
     // A stored list that no longer verifies counts as none.
     let replaced = resolve(signed_list(1), Some(b"{}".to_vec()));
-    assert_eq!(replaced.update, ApiWalletListUpdate::Adopted);
+    assert_eq!(replaced.update, WalletListUpdate::Adopted);
 }
 
 #[test]
@@ -305,11 +256,7 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
             None,
         )
         .unwrap();
-        assert_eq!(
-            resolution.update,
-            ApiWalletListUpdate::Rejected,
-            "{network}"
-        );
+        assert_eq!(resolution.update, WalletListUpdate::Rejected, "{network}");
     }
     assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
     assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");
@@ -348,63 +295,49 @@ fn browse_and_search_read_the_stored_cache_and_list() {
 #[test]
 fn paste_finds_a_delegate_or_says_why_not() {
     let lookup = |text: String| lookup_proxy_delegate(view(), text).unwrap();
-    let found = lookup(address(1).encode());
-    assert_eq!(found.kind, ApiDelegateLookupKind::Found);
+    let found = lookup(format!(
+        "Delegate to me: {} #shieldedvote",
+        address(1).encode()
+    ));
+    assert_eq!(found.kind, DelegateLookupKind::Found);
     let listing = found.listing.unwrap();
     assert_eq!((listing.index, listing.handle.as_str()), (1, "alice"));
     let unrecognized = lookup("hello".to_owned());
     assert_eq!(
         (unrecognized.kind, unrecognized.listing),
-        (ApiDelegateLookupKind::Unrecognized, None)
+        (DelegateLookupKind::Unrecognized, None)
     );
     let not_found = lookup(address(99).encode());
     assert_eq!(
         (not_found.kind, not_found.listing),
-        (ApiDelegateLookupKind::NotFound, None)
+        (DelegateLookupKind::NotFound, None)
     );
 }
 
 #[test]
-fn the_pre_proving_check_gives_each_choice_its_verdict_and_listing() {
+fn the_pre_proving_check_proves_each_chosen_entry_once() {
     let view = view();
     let alice = choice(&proxy_browse(view.clone()).unwrap().listed[0]);
-    // Entry 21, new this round, and entry 30, proven absent.
-    let new = ProxyDelegateChoice {
-        delegate_index: 21,
-        handle: "a1ice".to_owned(),
-        address: address(21).encode(),
-        ..alice.clone()
+    let request = ProxyAllocationRequest {
+        round_id: ROUND_ID.to_owned(),
+        choices: vec![
+            alice.clone(),
+            alice,
+            choice(&search_proxy_delegates(view.clone(), "dave".to_owned()).unwrap()[0]),
+        ],
     };
-    let absent = ProxyDelegateChoice {
-        delegate_index: 30,
-        ..alice.clone()
-    };
-    let confirmed = check_proxy_delegates(
+    assert_eq!(
+        proxy_registry_entry_keys(request.clone()).unwrap(),
+        ["1a0100000001", "1a0100000015"]
+    );
+    // Evidence the bundled anchor never signed proves nothing.
+    let refused = check_proxy_delegates(
         NETWORK.to_owned(),
         view.wallet_list,
-        view.first_new_index,
-        ProxyAllocationRequest {
-            round_id: ROUND_ID.to_owned(),
-            choices: vec![alice, new, absent],
-        },
-        [1, 21, 30].map(entry_proof).to_vec(),
-    );
-    assert_eq!(
-        confirmed
-            .iter()
-            .map(|confirmed| confirmed.check)
-            .collect::<Vec<_>>(),
-        [
-            DelegateCheck::Ok,
-            DelegateCheck::Ok,
-            DelegateCheck::NotFound
-        ]
-    );
-    // The listing comes from the proven entry, labelled by the list and
-    // the round.
-    let alice = confirmed[0].listing.as_ref().unwrap();
-    assert!(alice.reviewed && !alice.new_this_round);
-    let new = confirmed[1].listing.as_ref().unwrap();
-    assert!(!new.reviewed && new.new_this_round);
-    assert!(confirmed[2].listing.is_none());
+        request,
+        "{}".to_owned(),
+        ISSUED_AT as i64,
+    )
+    .unwrap_err();
+    assert_eq!(refused.kind, ProxyDelegationErrorKind::CannotVerify);
 }

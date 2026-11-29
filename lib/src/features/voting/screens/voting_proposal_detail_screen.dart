@@ -492,7 +492,7 @@ class _VotingProposalDetailViewState
 
   /// The status's delegation summary for a committed [status], or null.
   Widget? _delegationSummary(
-    ApiProxyAllocationStatus? status,
+    ProxyAllocationStatus? status,
     VotingRoundDetails round,
   ) {
     if (status == null) return null;
@@ -506,7 +506,7 @@ class _VotingProposalDetailViewState
 
   /// Each question's delegate lines for a committed [status], or null.
   Widget Function(VotingProposalView)? _questionStatusBuilder(
-    ApiProxyAllocationStatus? status,
+    ProxyAllocationStatus? status,
     Map<int, int?> ownChoices,
   ) {
     if (status == null) return null;

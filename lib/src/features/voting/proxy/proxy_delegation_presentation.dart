@@ -40,21 +40,20 @@ enum ProxyEntryKind {
 /// A committed allocation always shows, whatever availability says, because
 /// gates only control new allocations (LIV-12).
 ProxyEntryKind proxyEntryKindFor({
-  required ApiProxyAllocationStatus? status,
-  required ApiProxyAvailability availability,
+  required ProxyAllocationStatus? status,
+  required ProxyAvailability availability,
 }) {
   if (status != null) return ProxyEntryKind.locked;
   return switch (availability.kind) {
-    ApiProxyAvailabilityKind.available => ProxyEntryKind.available,
-    ApiProxyAvailabilityKind.unsupported => ProxyEntryKind.hidden,
-    ApiProxyAvailabilityKind.paused => ProxyEntryKind.paused,
-    ApiProxyAvailabilityKind.alreadyVoted =>
+    ProxyAvailabilityKind.available => ProxyEntryKind.available,
+    ProxyAvailabilityKind.unsupported => ProxyEntryKind.hidden,
+    ProxyAvailabilityKind.paused => ProxyEntryKind.paused,
+    ProxyAvailabilityKind.alreadyVoted =>
       availability.usedElsewhere
           ? ProxyEntryKind.usedElsewhere
           : ProxyEntryKind.alreadyVoted,
-    ApiProxyAvailabilityKind.timingUnavailable =>
-      ProxyEntryKind.timingUnavailable,
-    ApiProxyAvailabilityKind.voteEnded => ProxyEntryKind.voteEnded,
+    ProxyAvailabilityKind.timingUnavailable => ProxyEntryKind.timingUnavailable,
+    ProxyAvailabilityKind.voteEnded => ProxyEntryKind.voteEnded,
   };
 }
 
@@ -62,17 +61,17 @@ ProxyEntryKind proxyEntryKindFor({
 /// The confirm step re-checks availability immediately before commit.
 String? proxyAvailabilityBlockCopy(
   AppLocalizations l10n,
-  ApiProxyAvailability availability,
+  ProxyAvailability availability,
 ) => switch (availability.kind) {
-  ApiProxyAvailabilityKind.available => null,
-  ApiProxyAvailabilityKind.unsupported => l10n.proxyUnsupported,
-  ApiProxyAvailabilityKind.paused => l10n.proxyPaused,
-  ApiProxyAvailabilityKind.alreadyVoted =>
+  ProxyAvailabilityKind.available => null,
+  ProxyAvailabilityKind.unsupported => l10n.proxyUnsupported,
+  ProxyAvailabilityKind.paused => l10n.proxyPaused,
+  ProxyAvailabilityKind.alreadyVoted =>
     availability.usedElsewhere
         ? l10n.proxyUsedElsewhere
         : l10n.proxyAlreadyVoted,
-  ApiProxyAvailabilityKind.timingUnavailable => l10n.proxyTimingUnavailable,
-  ApiProxyAvailabilityKind.voteEnded => l10n.proxyTooLate,
+  ProxyAvailabilityKind.timingUnavailable => l10n.proxyTimingUnavailable,
+  ProxyAvailabilityKind.voteEnded => l10n.proxyTooLate,
 };
 
 /// Copy for a failure from the delegator calls; [fallback] covers unknown
@@ -189,7 +188,7 @@ final class ProxyProgressNotCounted extends ProxyProgressOutcome {
 /// Maps a progress snapshot to its outcome, in precedence order: complete,
 /// not counted, expired at `vote_end`, refused by the chain, running.
 ProxyProgressOutcome proxyProgressOutcome(
-  ApiProxyDelegationProgress progress, {
+  ProxyDelegationProgress progress, {
   required DateTime now,
   required DateTime voteEnd,
 }) {
@@ -212,7 +211,7 @@ ProxyProgressOutcome proxyProgressOutcome(
 }
 
 /// The earliest step any delegation is on.
-ProxyProgressStep _progressStep(List<ApiProxyDelegationView> delegations) {
+ProxyProgressStep _progressStep(List<ProxyDelegationView> delegations) {
   var step = ProxyProgressStep.handingOff;
   for (final view in delegations) {
     final viewStep = switch (view.stage) {
@@ -236,17 +235,15 @@ String proxyStageLabel(AppLocalizations l10n, ProxyDelegationStage stage) =>
     };
 
 /// The round status's summary line for one delegation.
-String proxyDelegationLine(
-  AppLocalizations l10n,
-  ApiProxyDelegationView view,
-) => l10n.proxyDelegatedLine(
-  formatProxyBallots(view.ballots),
-  proxyViewName(view),
-  proxyStageLabel(l10n, view.stage),
-);
+String proxyDelegationLine(AppLocalizations l10n, ProxyDelegationView view) =>
+    l10n.proxyDelegatedLine(
+      formatProxyBallots(view.ballots),
+      proxyViewName(view),
+      proxyStageLabel(l10n, view.stage),
+    );
 
 /// How a committed delegation names its delegate in a sentence.
-String proxyViewName(ApiProxyDelegationView view) =>
+String proxyViewName(ProxyDelegationView view) =>
     proxyDelegateName(view.handle);
 
 /// How a listing names its delegate in a sentence.
@@ -494,7 +491,7 @@ class ProxyBallotDelegation {
 /// the round screen's [draft] and its planner [preview]. Null when neither
 /// names a delegate.
 ProxyBallotDelegation? proxyBallotDelegationFor({
-  required ApiProxyAllocationStatus? status,
+  required ProxyAllocationStatus? status,
   required ProxyAllocationDraft draft,
   required ProxyAllocationPreview? preview,
 }) {
@@ -606,20 +603,20 @@ String? proxyDelegationSplitText(
 /// Where a delegation stands for the progress screen: zcash_voting's live
 /// [progress], each delegation advanced to the furthest stage [status] has
 /// seen, since the two are read at different times.
-ApiProxyDelegationProgress mergedProxyProgress({
-  required ApiProxyAllocationStatus status,
-  ApiProxyDelegationProgress? progress,
+ProxyDelegationProgress mergedProxyProgress({
+  required ProxyAllocationStatus status,
+  ProxyDelegationProgress? progress,
 }) {
   final byIndex = {
-    for (final view
-        in progress?.delegations ?? const <ApiProxyDelegationView>[])
+    for (final view in progress?.delegations ?? const <ProxyDelegationView>[])
       view.delegateIndex: view,
   };
-  return ApiProxyDelegationProgress(
+  return ProxyDelegationProgress(
     delegations: [
       for (final view in status.delegations)
         _furtherView(view, byIndex[view.delegateIndex]),
     ],
+    broadcastStarted: progress?.broadcastStarted ?? false,
     plannedImmediate: progress?.plannedImmediate ?? false,
     immediateRevealConfirmed: progress?.immediateRevealConfirmed ?? false,
     refusedByChain: progress?.refusedByChain ?? false,
@@ -627,9 +624,9 @@ ApiProxyDelegationProgress mergedProxyProgress({
 }
 
 /// Whichever of [a] and [b] is further along; an end state wins.
-ApiProxyDelegationView _furtherView(
-  ApiProxyDelegationView a,
-  ApiProxyDelegationView? b,
+ProxyDelegationView _furtherView(
+  ProxyDelegationView a,
+  ProxyDelegationView? b,
 ) {
   if (b == null) return a;
   return b.stage.index >= a.stage.index ? b : a;
@@ -693,7 +690,7 @@ class ProxyBallotProgress {
 /// done; both are absent without a casting row. [jobComplete] ends every
 /// row.
 ProxyBallotProgress proxyBallotProgress({
-  required ApiProxyDelegationProgress delegation,
+  required ProxyDelegationProgress delegation,
   required bool castsVotes,
   required int? ballotStep,
   required bool ballotComplete,
@@ -762,7 +759,7 @@ String proxyBallotStepLabel(
     l10n,
     VotingSubmissionProgressStep.provingAuthority,
   ),
-  ProxyBallotStep.delegating => l10n.proxyDelegatingStep(
+  ProxyBallotStep.delegating => l10n.proxyDelegatingTo(
     proxyNamesPhrase(l10n, names),
   ),
   ProxyBallotStep.casting => votingSubmissionProgressStepLabel(
@@ -787,7 +784,7 @@ List<ProxyQuestionLine> proxyQuestionLines(
   AppLocalizations l10n, {
   required VotingProposalView proposal,
   required int? ownChoice,
-  required ApiProxyAllocationStatus status,
+  required ProxyAllocationStatus status,
 }) {
   return [
     if (ownChoice != null && status.keptBallots > BigInt.zero)
@@ -809,19 +806,19 @@ List<ProxyQuestionLine> proxyQuestionLines(
 String _delegateAnswer(
   AppLocalizations l10n,
   VotingProposalView proposal,
-  ApiProxyDelegationView view,
+  ProxyDelegationView view,
 ) {
   if (view.stage == ProxyDelegationStage.notCounted) {
     return l10n.proxyNotCountedLabel;
   }
   final options = view.ballot.options;
   return switch (view.ballot.kind) {
-    ApiDelegateBallotKind.noBallotYet => l10n.proxyHasNotVotedYet(
+    DelegateBallotKind.noBallotYet => l10n.proxyHasNotVotedYet(
       proxyViewName(view),
     ),
-    ApiDelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
-    ApiDelegateBallotKind.submitted => _ballotOption(l10n, proposal, options),
-    ApiDelegateBallotKind.counted =>
+    DelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
+    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, options),
+    DelegateBallotKind.counted =>
       '${_ballotOption(l10n, proposal, options)} · ${l10n.proxyCountedLabel}',
   };
 }

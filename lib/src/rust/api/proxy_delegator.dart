@@ -7,20 +7,20 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `api_availability`, `ballot_list`, `delegation_view`, `host`, `open`, `owes_kept_casts`, `round_phase`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
 /// `round_id` (`proxy::availability`, contracts-v1 §11.4).
 ///
 /// The wallet capabilities are zcash_voting's defaults, which offer proxy
 /// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
-Future<ApiProxyAvailability> proxyDelegationAvailability({
+Future<ProxyAvailability> proxyDelegationAvailability({
   required String dbPath,
   required String accountUuid,
   required String roundId,
   required ApiProxyChainAnswers chain,
-  required ApiGovNullifierProof govNullifiers,
+  required GovNullifierProof govNullifiers,
   required ApiProxyRoundTiming timing,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyDelegationAvailability(
   dbPath: dbPath,
@@ -52,7 +52,8 @@ Future<ProxyAllocationPreview> previewProxyAllocation({
 /// confirm-time pre-proving verdicts, one per choice in order, and only
 /// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
 /// ballots fails with `KeptShareUnanswered` unless the ballot intents
-/// recorded for them answer every one.
+/// recorded for them answer every one. `hotkey_secret` is the round
+/// hotkey's stored secret, which the slots derive from.
 Future<void> commitProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -61,6 +62,7 @@ Future<void> commitProxyAllocation({
   required List<DelegateCheck> checks,
   required ApiProxyRoundTiming timing,
   required List<int> roster,
+  required List<int> hotkeySecret,
 }) => RustLib.instance.api.crateApiProxyDelegatorCommitProxyAllocation(
   dbPath: dbPath,
   accountUuid: accountUuid,
@@ -69,51 +71,41 @@ Future<void> commitProxyAllocation({
   checks: checks,
   timing: timing,
   roster: roster,
+  hotkeySecret: hotkeySecret,
 );
 
 /// The account's committed allocation in `round_id` as the delegator sees
-/// it, or `None` before it commits one (`proxy::status`). `ballot_pages`
-/// must be the round's complete delegate ballot list, page by page.
-Future<ApiProxyAllocationStatus?> proxyAllocationStatus({
+/// it, or `None` before it commits one (`proxy::status`). `ballots` is the
+/// body of the round's whole delegate ballot list
+/// (`proxy::delegate_ballots_path`).
+Future<ProxyAllocationStatus?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
-  required List<Uint8List> ballotPages,
-  required ApiProxyRoundPhase phase,
+  required List<int> ballots,
+  required ProxyRoundPhase phase,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
-  ballotPages: ballotPages,
+  ballots: ballots,
   phase: phase,
-);
-
-/// Where the next page of `round_id`'s delegate ballot list starts, or
-/// `None` once `pages` holds the whole list. `pages` are the pages fetched
-/// so far, in order from `start_after = 0`, and zcash_voting checks each and
-/// how they chain.
-Future<int?> delegateBallotsNextStartAfter({
-  required String roundId,
-  required List<Uint8List> pages,
-}) => RustLib.instance.api.crateApiProxyDelegatorDelegateBallotsNextStartAfter(
-  roundId: roundId,
-  pages: pages,
 );
 
 /// The delegation job's view of the account's committed allocation in
 /// `round_id`, or `None` before it commits one (`proxy::progress`). Takes
 /// what [`proxy_allocation_status`] takes.
-Future<ApiProxyDelegationProgress?> proxyDelegationProgress({
+Future<ProxyDelegationProgress?> proxyDelegationProgress({
   required String dbPath,
   required String accountUuid,
   required String roundId,
-  required List<Uint8List> ballotPages,
-  required ApiProxyRoundPhase phase,
+  required List<int> ballots,
+  required ProxyRoundPhase phase,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyDelegationProgress(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
-  ballotPages: ballotPages,
+  ballots: ballots,
   phase: phase,
 );
 
@@ -134,58 +126,6 @@ Future<List<ApiPendingProxyRound>> listPendingProxyRounds({
   dbPath: dbPath,
   accountUuids: accountUuids,
 );
-
-/// Which delegate ballot view applies: the variants of zcash_voting's
-/// `DelegateBallotView`.
-enum ApiDelegateBallotKind {
-  /// The round is active and no ballot landed.
-  noBallotYet,
-
-  /// The round is active and the ballot landed.
-  submitted,
-
-  /// The tally counted the delegate's pool into this ballot.
-  counted,
-
-  /// No ballot landed before the tally, so the pool was not counted.
-  notCounted,
-}
-
-/// zcash_voting's `DelegateBallotView`, flattened.
-class ApiDelegateBallotView {
-  /// The view.
-  final ApiDelegateBallotKind kind;
-
-  /// `Submitted` and `Counted`: one option per proposal, in proposal
-  /// order. Empty for the other kinds.
-  final Uint32List options;
-
-  const ApiDelegateBallotView({required this.kind, required this.options});
-
-  @override
-  int get hashCode => kind.hashCode ^ options.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiDelegateBallotView &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          options == other.options;
-}
-
-/// What the participation reader proved about the account's governance
-/// nullifiers in the round: zcash_voting's `GovNullifierProof`.
-enum ApiGovNullifierProof {
-  /// None is spent.
-  unspent,
-
-  /// At least one is proven spent.
-  spent,
-
-  /// No proof could be fetched or verified.
-  unavailable,
-}
 
 /// One round whose committed proxy allocation still owes work.
 class ApiPendingProxyRound {
@@ -210,76 +150,6 @@ class ApiPendingProxyRound {
           runtimeType == other.runtimeType &&
           accountUuid == other.accountUuid &&
           roundId == other.roundId;
-}
-
-/// zcash_voting's `ProxyAllocationStatus` with its views flattened.
-class ApiProxyAllocationStatus {
-  /// One view per chosen delegate, in request order.
-  final List<ApiProxyDelegationView> delegations;
-
-  /// The ballots the wallet votes itself.
-  final BigInt keptBallots;
-
-  const ApiProxyAllocationStatus({
-    required this.delegations,
-    required this.keptBallots,
-  });
-
-  @override
-  int get hashCode => delegations.hashCode ^ keptBallots.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyAllocationStatus &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          keptBallots == other.keptBallots;
-}
-
-/// zcash_voting's `ProxyAvailability`, flattened.
-class ApiProxyAvailability {
-  /// The result.
-  final ApiProxyAvailabilityKind kind;
-
-  /// `AlreadyVoted`: spent from another install. False for every other
-  /// kind.
-  final bool usedElsewhere;
-
-  const ApiProxyAvailability({required this.kind, required this.usedElsewhere});
-
-  @override
-  int get hashCode => kind.hashCode ^ usedElsewhere.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyAvailability &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          usedElsewhere == other.usedElsewhere;
-}
-
-/// Which availability result applies: the variants of zcash_voting's
-/// `ProxyAvailability`.
-enum ApiProxyAvailabilityKind {
-  /// None of the other results applies.
-  available,
-
-  /// This build, the chain or the round does not offer proxy delegation.
-  unsupported,
-
-  /// Coordinators paused new delegations.
-  paused,
-
-  /// The wallet's weight in the round may already be spent.
-  alreadyVoted,
-
-  /// The host has no round timing.
-  timingUnavailable,
-
-  /// The round's vote end has passed.
-  voteEnded,
 }
 
 /// The vote chain's answers availability reads, as the bytes Dart fetched.
@@ -314,100 +184,6 @@ class ApiProxyChainAnswers {
           protocolCapabilities == other.protocolCapabilities &&
           voteRound == other.voteRound &&
           proxyDelegationParams == other.proxyDelegationParams;
-}
-
-/// zcash_voting's `ProxyDelegationProgress` with its views flattened.
-class ApiProxyDelegationProgress {
-  /// One view per chosen delegate, in request order.
-  final List<ApiProxyDelegationView> delegations;
-
-  /// A landed DC's share 0 was planned with `submit_at = 0`.
-  final bool plannedImmediate;
-
-  /// Every such share 0's reveal is confirmed.
-  final bool immediateRevealConfirmed;
-
-  /// The chain refused a sent batch's last attempt. The job keeps sending
-  /// it until it lands or voting ends.
-  final bool refusedByChain;
-
-  const ApiProxyDelegationProgress({
-    required this.delegations,
-    required this.plannedImmediate,
-    required this.immediateRevealConfirmed,
-    required this.refusedByChain,
-  });
-
-  @override
-  int get hashCode =>
-      delegations.hashCode ^
-      plannedImmediate.hashCode ^
-      immediateRevealConfirmed.hashCode ^
-      refusedByChain.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyDelegationProgress &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          plannedImmediate == other.plannedImmediate &&
-          immediateRevealConfirmed == other.immediateRevealConfirmed &&
-          refusedByChain == other.refusedByChain;
-}
-
-/// zcash_voting's `ProxyDelegationView` with its ballot flattened.
-class ApiProxyDelegationView {
-  /// The delegate's registry index.
-  final int delegateIndex;
-
-  /// The delegate's X handle, without `@`.
-  final String handle;
-
-  /// The ballots delegated.
-  final BigInt ballots;
-
-  /// Where the delegation stands.
-  final ProxyDelegationStage stage;
-
-  /// The delegate's ballot as published.
-  final ApiDelegateBallotView ballot;
-
-  const ApiProxyDelegationView({
-    required this.delegateIndex,
-    required this.handle,
-    required this.ballots,
-    required this.stage,
-    required this.ballot,
-  });
-
-  @override
-  int get hashCode =>
-      delegateIndex.hashCode ^
-      handle.hashCode ^
-      ballots.hashCode ^
-      stage.hashCode ^
-      ballot.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyDelegationView &&
-          runtimeType == other.runtimeType &&
-          delegateIndex == other.delegateIndex &&
-          handle == other.handle &&
-          ballots == other.ballots &&
-          stage == other.stage &&
-          ballot == other.ballot;
-}
-
-/// Where the round stands on chain: zcash_voting's `ProxyRoundPhase`.
-enum ApiProxyRoundPhase {
-  /// `PENDING` or `ACTIVE`.
-  active,
-
-  /// `TALLYING` or `FINALIZED`.
-  closed,
 }
 
 /// The round's timing as ordinary votes read it and the device clock. A

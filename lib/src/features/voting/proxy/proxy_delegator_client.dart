@@ -12,7 +12,6 @@ import '../../../services/voting/voting_models.dart';
 import '../voting_flow_models.dart';
 import 'proxy_delegation_models.dart';
 import 'proxy_delegation_providers.dart';
-import 'proxy_registry_client.dart';
 
 /// zcash_voting's delegator calls (contracts-v1 §15.1) for one round and
 /// account: round facts, availability, preview, commit, status and
@@ -32,15 +31,12 @@ class ProxyDelegatorClient {
   /// reads before the next read fetches it again.
   static const ballotListMaxAge = Duration(seconds: 15);
 
-  /// Most pages one round's ballot list may take: 1,000 ballots each.
-  static const maxBallotPages = 1000;
-
   /// Keeps the session loaded from the first call for as long as the
   /// client's provider lives.
   ProviderSubscription<Object?>? _held;
 
   /// The round's delegate ballot list, and when it was fetched.
-  ({DateTime at, List<Uint8List> pages})? _ballots;
+  ({DateTime at, Uint8List body})? _ballots;
 
   /// The session notifier the calls read.
   VotingSessionNotifier get _session {
@@ -50,9 +46,6 @@ class ProxyDelegatorClient {
   }
 
   DateTime _now() => _ref.read(proxyClockProvider)();
-
-  /// The vote chain's REST prefix under a vote server.
-  static const _chainPath = '/shielded-vote/v1';
 
   /// [key]'s round id as the vote chain's paths name it.
   String get _roundPath => normalizeVotingRoundId(key.roundId);
@@ -91,37 +84,38 @@ class ProxyDelegatorClient {
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
   /// cannot verify the chain against its bundled anchor.
-  Future<ApiProxyAvailability> availability() async {
+  Future<ProxyAvailability> availability() async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final answers = rust.ApiProxyChainAnswers(
       protocolCapabilities: (await api.getChainBody(
-        '$_chainPath/protocol-capabilities',
+        '$kProxyChainPath/protocol-capabilities',
       ))!,
-      voteRound: (await api.getChainBody('$_chainPath/round/$_roundPath'))!,
+      voteRound: (await api.getChainBody(
+        '$kProxyChainPath/round/$_roundPath',
+      ))!,
       proxyDelegationParams: await api.getChainBody(
-        '$_chainPath/proxy-delegation-params',
+        '$kProxyChainPath/proxy-delegation-params',
         allowNotFound: true,
       ),
     );
     final access = await _session.proxyRoundAccess();
-    Future<rust.ApiProxyAvailability> evaluate(
-      rust.ApiGovNullifierProof proof,
-    ) => rust.proxyDelegationAvailability(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      roundId: key.roundId,
-      chain: answers,
-      govNullifiers: proof,
-      timing: _timing(access.round),
-    );
+    Future<ProxyAvailability> evaluate(GovNullifierProof proof) =>
+        rust.proxyDelegationAvailability(
+          dbPath: access.apiContext.dbPath,
+          accountUuid: key.accountUuid,
+          roundId: key.roundId,
+          chain: answers,
+          govNullifiers: proof,
+          timing: _timing(access.round),
+        );
     try {
-      return await evaluate(rust.ApiGovNullifierProof.unavailable);
+      return await evaluate(GovNullifierProof.unavailable);
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
     final proof = await _govNullifiers(access);
-    if (proof == rust.ApiGovNullifierProof.unavailable) {
+    if (proof == GovNullifierProof.unavailable) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
         detail:
@@ -134,20 +128,20 @@ class ProxyDelegatorClient {
   /// The participation reader's check of the account's notes: any proven or
   /// locally confirmed use is spent; a check that could not finish, or
   /// failed, is unavailable.
-  Future<rust.ApiGovNullifierProof> _govNullifiers(
+  Future<GovNullifierProof> _govNullifiers(
     VotingProxyRoundAccess access,
   ) async {
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
           .check(access.apiContext, _now, () => _ref.mounted);
-      if (result.usedCount > 0) return rust.ApiGovNullifierProof.spent;
+      if (result.usedCount > 0) return GovNullifierProof.spent;
       return result.complete
-          ? rust.ApiGovNullifierProof.unspent
-          : rust.ApiGovNullifierProof.unavailable;
+          ? GovNullifierProof.unspent
+          : GovNullifierProof.unavailable;
     } catch (_) {
       // The reader's errors may name queried keys; never log them.
-      return rust.ApiGovNullifierProof.unavailable;
+      return GovNullifierProof.unavailable;
     }
   }
 
@@ -203,64 +197,52 @@ class ProxyDelegatorClient {
       roster: [
         for (final proposal in proposalsFromRound(access.round)) proposal.id,
       ],
+      hotkeySecret: await _session.proxyHotkeySecret(),
     );
     _ballots = null;
   }
 
   /// The committed allocation, or null before the account delegates.
-  Future<ApiProxyAllocationStatus?> status() async {
+  Future<ProxyAllocationStatus?> status() async {
     final access = await _session.proxyRoundAccess();
     return rust.proxyAllocationStatus(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       roundId: key.roundId,
-      ballotPages: await _ballotPages(),
+      ballots: await _ballotList(),
       phase: proxyRoundPhaseForStatus(access.round.status),
     );
   }
 
   /// The delegation job's view of the committed allocation, or null before
   /// the account delegates.
-  Future<ApiProxyDelegationProgress?> progress() async {
+  Future<ProxyDelegationProgress?> progress() async {
     final access = await _session.proxyRoundAccess();
     return rust.proxyDelegationProgress(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       roundId: key.roundId,
-      ballotPages: await _ballotPages(),
+      ballots: await _ballotList(),
       phase: proxyRoundPhaseForStatus(access.round.status),
     );
   }
 
-  /// The round's whole delegate ballot list (contract §8
-  /// `DelegateBallots`), page by page, fetched again once older than
+  /// The body of the round's whole delegate ballot list (contract §8
+  /// `DelegateBallots`), in one response, fetched again once older than
   /// [ballotListMaxAge].
-  Future<List<Uint8List>> _ballotPages() async {
+  Future<Uint8List> _ballotList() async {
     final now = _now();
     final cached = _ballots;
     if (cached != null && now.difference(cached.at) < ballotListMaxAge) {
-      return cached.pages;
+      return cached.body;
     }
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
-    final pages = List<Uint8List>.unmodifiable(
-      await fetchProxyPages<Uint8List>(
-        maxPages: maxBallotPages,
-        fetch: (startAfter) async {
-          final query =
-              'start_after=$startAfter&limit=1000'; // l10n-ignore: REST query
-          return (await api.getChainBody(
-            '$_chainPath/delegate-ballots/$_roundPath?$query',
-          ))!;
-        },
-        nextStartAfter: (pages) => rust.delegateBallotsNextStartAfter(
-          roundId: key.roundId,
-          pages: pages,
-        ),
-      ),
-    );
-    _ballots = (at: now, pages: pages);
-    return pages;
+    final body = (await api.getChainBody(
+      '$kProxyChainPath/delegate-ballots/$_roundPath?limit=$kProxyListLimit',
+    ))!;
+    _ballots = (at: now, body: body);
+    return body;
   }
 
   /// [round]'s timing at the client's clock.
@@ -282,7 +264,7 @@ class ProxyDelegatorClient {
 /// `ACTIVE` are active, `TALLYING` and `FINALIZED` closed. Statuses arrive as
 /// enum names or numbers; anything else reads as active, so no delegation
 /// is reported "Not counted" before the round closes.
-rust.ApiProxyRoundPhase proxyRoundPhaseForStatus(String status) {
+ProxyRoundPhase proxyRoundPhaseForStatus(String status) {
   final value = status.trim().toUpperCase();
   const closed = {
     '2',
@@ -293,6 +275,6 @@ rust.ApiProxyRoundPhase proxyRoundPhaseForStatus(String status) {
     'FINALIZED', // l10n-ignore: protocol status
   };
   return closed.contains(value)
-      ? rust.ApiProxyRoundPhase.closed
-      : rust.ApiProxyRoundPhase.active;
+      ? ProxyRoundPhase.closed
+      : ProxyRoundPhase.active;
 }

@@ -539,7 +539,6 @@ class _AllocationRow extends StatelessWidget {
     final colors = context.colors;
     final l10n = context.l10n;
     final entry = delegate.entry;
-    final lookalike = entry.lookalikeOf;
     return Padding(
       key: ValueKey('proxy_allocation_row_${entry.index}'),
       padding: const EdgeInsets.symmetric(
@@ -596,13 +595,6 @@ class _AllocationRow extends StatelessWidget {
               ],
             ),
           ),
-          if (lookalike != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            ProxyNotice(
-              message: l10n.proxyLookalike(lookalike),
-              tone: ProxyNoticeTone.warning,
-            ),
-          ],
         ],
       ),
     );

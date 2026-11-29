@@ -10,33 +10,33 @@ import 'support/proxy_values.dart';
 
 void main() {
   group('availability mapping (PD-1)', () {
-    final cases = <ApiProxyAvailability, ProxyEntryKind>{
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.available,
+    final cases = <ProxyAvailability, ProxyEntryKind>{
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.available,
         usedElsewhere: false,
       ): ProxyEntryKind.available,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.unsupported,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.unsupported,
         usedElsewhere: false,
       ): ProxyEntryKind.hidden,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.paused,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.paused,
         usedElsewhere: false,
       ): ProxyEntryKind.paused,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.alreadyVoted,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.alreadyVoted,
         usedElsewhere: false,
       ): ProxyEntryKind.alreadyVoted,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.alreadyVoted,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.alreadyVoted,
         usedElsewhere: true,
       ): ProxyEntryKind.usedElsewhere,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.timingUnavailable,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.timingUnavailable,
         usedElsewhere: false,
       ): ProxyEntryKind.timingUnavailable,
-      const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.voteEnded,
+      const ProxyAvailability(
+        kind: ProxyAvailabilityKind.voteEnded,
         usedElsewhere: false,
       ): ProxyEntryKind.voteEnded,
     };
@@ -64,7 +64,7 @@ void main() {
     test('every result except Available blocks a commit with copy', () {
       for (final availability in cases.keys) {
         final copy = proxyAvailabilityBlockCopy(testL10n, availability);
-        if (availability.kind == ApiProxyAvailabilityKind.available) {
+        if (availability.kind == ProxyAvailabilityKind.available) {
           expect(copy, isNull);
         } else {
           expect(copy, isNotEmpty, reason: '${availability.kind}');
@@ -73,8 +73,8 @@ void main() {
       expect(
         proxyAvailabilityBlockCopy(
           testL10n,
-          const ApiProxyAvailability(
-            kind: ApiProxyAvailabilityKind.paused,
+          const ProxyAvailability(
+            kind: ProxyAvailabilityKind.paused,
             usedElsewhere: false,
           ),
         ),
@@ -119,21 +119,21 @@ void main() {
     final before = voteEnd.subtract(const Duration(minutes: 1));
 
     /// One delegation per entry of [stages].
-    List<ApiProxyDelegationView> views(List<ProxyDelegationStage> stages) => [
+    List<ProxyDelegationView> views(List<ProxyDelegationStage> stages) => [
       for (final (i, stage) in stages.indexed)
         proxyView(
           delegateIndex: i + 1,
           handle: 'd${i + 1}',
           ballots: BigInt.from(10),
           stage: stage,
-          ballot: proxyBallot(ApiDelegateBallotKind.noBallotYet),
+          ballot: proxyBallot(DelegateBallotKind.noBallotYet),
         ),
     ];
 
     /// The PD-6 outcome of [progress] at [now], by default one minute
     /// before the end.
     ProxyProgressOutcome outcome(
-      ApiProxyDelegationProgress progress, {
+      ProxyDelegationProgress progress, {
       DateTime? now,
     }) => proxyProgressOutcome(progress, now: now ?? before, voteEnd: voteEnd);
 
@@ -251,12 +251,12 @@ void main() {
           VotingOptionView(index: 1, label: 'No'),
         ],
       );
-      List<ProxyQuestionLine> lines(ApiDelegateBallotView ballot) =>
+      List<ProxyQuestionLine> lines(DelegateBallotView ballot) =>
           proxyQuestionLines(
             testL10n,
             proposal: proposal,
             ownChoice: 1,
-            status: ApiProxyAllocationStatus(
+            status: ProxyAllocationStatus(
               delegations: [
                 proxyView(
                   delegateIndex: 1,
@@ -269,20 +269,20 @@ void main() {
               keptBallots: BigInt.from(8),
             ),
           );
-      expect(lines(proxyBallot(ApiDelegateBallotKind.noBallotYet)), [
+      expect(lines(proxyBallot(DelegateBallotKind.noBallotYet)), [
         (who: 'You', amount: '1 ZEC', answer: 'No'),
         (who: '@alice', amount: '12.5 ZEC', answer: "@alice hasn't voted yet"),
       ]);
       expect(
-        lines(proxyBallot(ApiDelegateBallotKind.submitted, [0])).last.answer,
+        lines(proxyBallot(DelegateBallotKind.submitted, [0])).last.answer,
         'Yes',
       );
       expect(
-        lines(proxyBallot(ApiDelegateBallotKind.counted, [0])).last.answer,
+        lines(proxyBallot(DelegateBallotKind.counted, [0])).last.answer,
         'Yes · Counted',
       );
       expect(
-        lines(proxyBallot(ApiDelegateBallotKind.notCounted)).last.answer,
+        lines(proxyBallot(DelegateBallotKind.notCounted)).last.answer,
         'No ballot. Not counted this round.',
       );
     });

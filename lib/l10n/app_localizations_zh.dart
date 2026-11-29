@@ -8003,7 +8003,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyAddAnotherDelegateLabel => '再添加一位代理人';
 
   @override
-  String get proxyAddDialogBody => '用于添加不在 Vizor 列表中的代理人。请输入其 X 用户名，或粘贴其代理人地址。';
+  String get proxyAddDialogBody =>
+      '用于添加不在 Vizor 列表中的代理人。请输入其 X 用户名，或粘贴其代理人地址或包含该地址的帖子。';
 
   @override
   String get proxyAddDialogTitle => '添加代理人';
@@ -8132,11 +8133,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String proxyDelegatingStep(String handles) {
-    return '正在委托给 $handles';
-  }
-
-  @override
   String proxyDelegatingTo(String names) {
     return '正在委托给 $names';
   }
@@ -8221,12 +8217,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyLoadError => '无法加载委托详情。请重试。';
 
   @override
-  String proxyLookalike(String handle) {
-    return '与 @$handle 很像。委托前请核对指纹。';
-  }
-
-  @override
-  String get proxyLookupNotFound => '没有代理人使用该地址、编号或指纹注册。';
+  String get proxyLookupNotFound => '没有代理人使用该地址注册。';
 
   @override
   String get proxyManualFieldHint => 'X 用户名，或 sv1...';
@@ -8243,9 +8234,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String proxyNamesAnd(String names, String last) {
     return '$names 和 $last';
   }
-
-  @override
-  String get proxyNewThisRound => '本轮新增。于投票开始后注册。';
 
   @override
   String proxyNoBallot(String name) {

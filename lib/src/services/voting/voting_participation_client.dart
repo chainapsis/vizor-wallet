@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import '../../rust/api/proxy_delegation.dart' as rust_proxy;
 import '../../rust/api/voting.dart' as rust;
 import 'voting_http.dart';
 import 'voting_file_cache.dart';
@@ -20,25 +19,6 @@ class VotingParticipationBridge {
   ) => rust.evaluateVotingParticipation(
     ctx: context,
     fingerprint: fingerprint,
-    evidence: evidence,
-    nowSeconds: now.millisecondsSinceEpoch ~/ 1000,
-  );
-
-  /// The `vote` store keys that prove the registry entries of
-  /// [delegateIndices], in order.
-  Future<List<String>> registryEntryKeys(List<int> delegateIndices) =>
-      rust_proxy.proxyRegistryEntryKeys(delegateIndices: delegateIndices);
-
-  /// Verifies [evidence] for the registry entries of [delegateIndices] on
-  /// [network] at [now], returning each entry's bytes or proven absence.
-  Future<List<rust_proxy.ApiProvenRegistryEntry>> verifyRegistryEntries(
-    String network,
-    List<int> delegateIndices,
-    String evidence,
-    DateTime now,
-  ) => rust_proxy.verifyProxyRegistryEntries(
-    network: network,
-    delegateIndices: delegateIndices,
     evidence: evidence,
     nowSeconds: now.millisecondsSinceEpoch ~/ 1000,
   );
@@ -282,41 +262,28 @@ class VotingParticipationClient {
     });
   }
 
-  /// Proves the registry entries of [delegateIndices] on [network]'s vote
-  /// chain RPC host, the one [check] reads, returning each entry's bytes or
-  /// its proven absence in order. Any failed read, invalid evidence or the
-  /// two-minute deadline passing throws, naming no key, URL or body.
-  Future<List<rust_proxy.ApiProvenRegistryEntry>> proveRegistryEntries(
+  /// The participation reader's evidence for vote store [keys] on
+  /// [network]'s vote chain RPC host, the one [check] reads: a signed
+  /// header, its validators and one proven `abci_query` per key, in order,
+  /// as JSON for Rust to verify. Any failed read or the two-minute deadline
+  /// passing throws, naming no key, URL or body.
+  Future<String> registryEvidence(
     String network,
-    List<int> delegateIndices, {
+    List<String> keys, {
     DateTime Function() clock = DateTime.now,
   }) async {
-    if (delegateIndices.isEmpty) return const [];
     final endpoint = _endpoint(network);
-    final keys = await bridge.registryEntryKeys(delegateIndices);
     final deadline = clock().add(const Duration(minutes: 2));
     final evidence = await _fetchVoteStoreEvidence(
       keys,
       get: (path, [query]) =>
           _get(endpoint, path, query, clock: clock, deadline: deadline),
     );
-    final entries = await bridge.verifyRegistryEntries(
-      network,
-      delegateIndices,
-      jsonEncode({
-        'commit': evidence.commit,
-        'validators': evidence.validators,
-        'queries': evidence.queries,
-      }),
-      clock(),
-    );
-    if (entries.length != delegateIndices.length ||
-        Iterable.generate(
-          entries.length,
-        ).any((i) => entries[i].delegateIndex != delegateIndices[i])) {
-      throw StateError('Proven registry entries out of order');
-    }
-    return entries;
+    return jsonEncode({
+      'commit': evidence.commit,
+      'validators': evidence.validators,
+      'queries': evidence.queries,
+    });
   }
 
   /// The vote chain RPC host Vizor reads on [network]; on regtest the

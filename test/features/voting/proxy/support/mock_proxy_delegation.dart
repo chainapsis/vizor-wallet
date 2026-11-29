@@ -17,8 +17,8 @@ class ProxyMockScenario {
   ProxyMockScenario({
     required this.round,
     required this.delegates,
-    this.availability = const ApiProxyAvailability(
-      kind: ApiProxyAvailabilityKind.available,
+    this.availability = const ProxyAvailability(
+      kind: ProxyAvailabilityKind.available,
       usedElsewhere: false,
     ),
     this.availabilityCannotVerify = false,
@@ -61,7 +61,7 @@ class ProxyMockScenario {
   Set<int> listed;
 
   /// Result of [MockProxyDelegation.availability].
-  ApiProxyAvailability availability;
+  ProxyAvailability availability;
 
   /// Makes availability fail as a trust-anchor verification failure.
   bool availabilityCannotVerify;
@@ -73,7 +73,7 @@ class ProxyMockScenario {
   Map<int, DelegateCheck> checks;
 
   /// The committed allocation, or null before delegating.
-  ApiProxyAllocationStatus? status;
+  ProxyAllocationStatus? status;
 
   /// Makes the pre-proving check fail as it does when no proof host serves
   /// evidence the reader verifies.
@@ -102,7 +102,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   Future<ProxyRoundContext> roundContext() async => scenario.round;
 
   @override
-  Future<ApiProxyAvailability> availability() async {
+  Future<ProxyAvailability> availability() async {
     availabilityCalls++;
     if (scenario.availabilityCannotVerify) {
       throw const ProxyDelegationError(
@@ -113,7 +113,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   }
 
   @override
-  Future<ProxyDelegateBrowse> browse(String roundId) async {
+  Future<ProxyDelegateBrowse> browse() async {
     if (scenario.listUnavailable) {
       return const ProxyDelegateBrowse(listed: [], listUnavailable: true);
     }
@@ -129,10 +129,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   /// Exact handle search over the live entries: the handle,
   /// case-insensitive and with or without `@`.
   @override
-  Future<List<ProxyDelegateListing>> search(
-    String roundId,
-    String query,
-  ) async {
+  Future<List<ProxyDelegateListing>> search(String query) async {
     var needle = query.trim().toLowerCase();
     if (needle.startsWith('@')) needle = needle.substring(1);
     return [
@@ -143,20 +140,26 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
     ];
   }
 
-  /// Paste or scan of a mock `sv1…` address.
+  /// Paste or scan: the first word of [text] that is a mock `sv1…`
+  /// address.
   @override
-  Future<ApiDelegateLookup> lookup(String roundId, String text) async =>
-      switch (scenario.delegates
-          .where((entry) => entry.address == text.trim())
-          .firstOrNull) {
-        final entry? => ApiDelegateLookup(
-          kind: ApiDelegateLookupKind.found,
-          listing: entry,
-        ),
-        null => const ApiDelegateLookup(
-          kind: ApiDelegateLookupKind.unrecognized,
-        ),
-      };
+  Future<DelegateLookup> lookup(String text) async {
+    final address = text
+        .split(RegExp(r'\s+'))
+        .where((word) => word.startsWith('sv1'))
+        .firstOrNull;
+    final entry = scenario.delegates
+        .where((entry) => entry.address == address)
+        .firstOrNull;
+    return DelegateLookup(
+      kind: address == null
+          ? DelegateLookupKind.unrecognized
+          : entry == null
+          ? DelegateLookupKind.notFound
+          : DelegateLookupKind.found,
+      listing: entry,
+    );
+  }
 
   @override
   Future<ProxyAllocationPreview> preview(
@@ -167,7 +170,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   );
 
   @override
-  Future<List<ApiConfirmedDelegate>> check(
+  Future<List<ConfirmedDelegate>> check(
     String roundId,
     List<ProxyDelegateChoice> choices,
   ) async {
@@ -179,7 +182,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
     }
     return [
       for (final choice in choices)
-        ApiConfirmedDelegate(
+        ConfirmedDelegate(
           check: scenario.checks[choice.delegateIndex] ?? DelegateCheck.ok,
           listing: scenario.delegates
               .where((entry) => entry.index == choice.delegateIndex)
@@ -201,15 +204,15 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
     }
     final preview = await this.preview(request);
     commits.add(request);
-    final status = ApiProxyAllocationStatus(
+    final status = ProxyAllocationStatus(
       delegations: [
         for (final (i, choice) in request.choices.indexed)
-          ApiProxyDelegationView(
+          ProxyDelegationView(
             delegateIndex: choice.delegateIndex,
             handle: choice.handle,
             ballots: preview.delegations[i].ballots,
             stage: ProxyDelegationStage.preparing,
-            ballot: proxyBallot(ApiDelegateBallotKind.noBallotYet),
+            ballot: proxyBallot(DelegateBallotKind.noBallotYet),
           ),
       ],
       keptBallots: preview.keptBallots,
@@ -218,7 +221,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   }
 
   @override
-  Future<ApiProxyAllocationStatus?> status() async => scenario.status;
+  Future<ProxyAllocationStatus?> status() async => scenario.status;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -332,8 +335,6 @@ typedef _DevelopmentDelegate = ({
   String? name,
   bool listed,
   bool retired,
-  String? lookalikeOf,
-  bool newThisRound,
 });
 
 const List<_DevelopmentDelegate> _developmentDelegates = [
@@ -342,104 +343,72 @@ const List<_DevelopmentDelegate> _developmentDelegates = [
     name: 'Alice Moreau',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'bjorn_dev',
     name: 'Bjorn Lindqvist',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'chidi_node',
     name: 'Chidi Okafor',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: true,
   ),
   (
     handle: 'dana_research',
     name: 'Dana Reyes',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'emeka',
     name: 'Emeka Nwosu',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'freya_z',
     name: 'Freya Holm',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'gustavo',
     name: 'Gustavo Prado',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'hana_k',
     name: 'Hana Kobayashi',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'ines_p',
     name: 'Ines Pereira',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'jonas_vote',
     name: 'Jonas Weber',
     listed: true,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
-  ),
-  (
-    handle: 'a1ice_votes',
-    name: null,
-    listed: false,
-    retired: false,
-    lookalikeOf: 'alice_votes',
-    newThisRound: true,
   ),
   (
     handle: 'kofi_m',
     name: null,
     listed: false,
     retired: false,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
   (
     handle: 'lena_old',
     name: 'Lena Fischer',
     listed: true,
     retired: true,
-    lookalikeOf: null,
-    newThisRound: false,
   ),
 ];
 
@@ -453,11 +422,9 @@ ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
     reviewed: seed.listed && !seed.retired,
     handle: seed.handle,
     displayName: seed.listed ? seed.name : null,
-    newThisRound: seed.newThisRound,
     status: seed.retired
         ? DelegateEntryStatus.retired
         : DelegateEntryStatus.active,
-    lookalikeOf: seed.lookalikeOf,
   );
 }
 

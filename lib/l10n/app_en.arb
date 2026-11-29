@@ -11033,7 +11033,7 @@
   "@proxyAddAnotherDelegateLabel": {
     "description": "Quiet button under the split screen's delegates, back to choosing delegates."
   },
-  "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X handle, or paste their delegate address.",
+  "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X handle, or paste their delegate address or a post that shows it.",
   "@proxyAddDialogBody": {
     "description": "Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list."
   },
@@ -11259,19 +11259,9 @@
       }
     }
   },
-  "proxyDelegatingStep": "Delegating to {handles}",
-  "@proxyDelegatingStep": {
-    "description": "Progress step while a delegation is sent. {handles} names the delegates, such as @a and @b.",
-    "placeholders": {
-      "handles": {
-        "type": "String",
-        "example": "@alice and @bob"
-      }
-    }
-  },
   "proxyDelegatingTo": "Delegating to {names}",
   "@proxyDelegatingTo": {
-    "description": "Title of the round screen's delegation card while the chosen delegates' shares are not set yet. {names} is a list of delegate names such as @alice and @bob.",
+    "description": "Title of the round screen's delegation card while the chosen delegates' shares are not set yet, and the progress step while the delegation is sent. {names} is a list of delegate names such as @alice and @bob.",
     "placeholders": {
       "names": {
         "type": "String",
@@ -11397,17 +11387,7 @@
   "@proxyLoadError": {
     "description": "Message on the delegator's status, progress and error text."
   },
-  "proxyLookalike": "Looks like @{handle}. Check the fingerprint before you delegate.",
-  "@proxyLookalike": {
-    "description": "Warning on a delegate whose handle looks like another delegate's. {handle} is the other handle without the @.",
-    "placeholders": {
-      "handle": {
-        "type": "String",
-        "example": "alice"
-      }
-    }
-  },
-  "proxyLookupNotFound": "No delegate is registered with that address, number or fingerprint.",
+  "proxyLookupNotFound": "No delegate is registered with that address.",
   "@proxyLookupNotFound": {
     "description": "Message on the choose-delegates directory screen."
   },
@@ -11442,10 +11422,6 @@
         "example": "@c"
       }
     }
-  },
-  "proxyNewThisRound": "New this round. Registered after voting started.",
-  "@proxyNewThisRound": {
-    "description": "Message on a delegate's profile screen."
   },
   "proxyNoBallot": "{name} didn't submit a ballot before voting ended, so your delegated ZEC wasn't counted this round.",
   "@proxyNoBallot": {

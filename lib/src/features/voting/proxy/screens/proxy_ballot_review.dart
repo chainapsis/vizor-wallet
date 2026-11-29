@@ -36,7 +36,7 @@ class ProxyDelegationReadiness {
   final ProxyAllocationPreview? preview;
 
   /// The pre-proving registry check: one result per delegate.
-  final AsyncValue<List<ApiConfirmedDelegate>> checks;
+  final AsyncValue<List<ConfirmedDelegate>> checks;
 
   /// Current time.
   final DateTime now;
@@ -76,7 +76,7 @@ ProxyDelegationReadiness watchProxyDelegationReadiness(
 
 /// Whether the pre-proving check results let a commit go ahead: loaded, and
 /// every verdict ok.
-bool proxyChecksAllowCommit(List<ApiConfirmedDelegate>? checks) =>
+bool proxyChecksAllowCommit(List<ConfirmedDelegate>? checks) =>
     checks != null &&
     checks.every((delegate) => delegate.check == DelegateCheck.ok);
 
@@ -306,8 +306,7 @@ class ProxyConfirmFooter extends StatelessWidget {
 
 /// One delegate on the review: identity, exact weight and share, and what
 /// the pre-proving check said. Once the check ran, the row shows the
-/// delegate as the chain proved it, lookalike warning included
-/// (contracts-v1 §11.11).
+/// delegate as the chain proved it (contracts-v1 §11.11).
 class ProxyReviewDelegateRow extends StatelessWidget {
   /// Creates the row.
   const ProxyReviewDelegateRow({
@@ -324,7 +323,7 @@ class ProxyReviewDelegateRow extends StatelessWidget {
   final BigInt? ballots;
 
   /// Its pre-proving check, once run.
-  final ApiConfirmedDelegate? confirmed;
+  final ConfirmedDelegate? confirmed;
 
   @override
   Widget build(BuildContext context) {
@@ -340,7 +339,6 @@ class ProxyReviewDelegateRow extends StatelessWidget {
       ),
       null => null,
     };
-    final lookalike = entry.lookalikeOf;
     return ProxyCard(
       key: ValueKey('proxy_review_row_${entry.index}'),
       child: Column(
@@ -371,13 +369,6 @@ class ProxyReviewDelegateRow extends StatelessWidget {
               ],
             ),
           ),
-          if (lookalike != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            ProxyNotice(
-              message: context.l10n.proxyLookalike(lookalike),
-              tone: ProxyNoticeTone.warning,
-            ),
-          ],
           if (block != null) ...[
             const SizedBox(height: AppSpacing.xs),
             ProxyNotice(

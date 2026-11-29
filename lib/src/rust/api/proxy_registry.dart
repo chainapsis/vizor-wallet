@@ -6,38 +6,23 @@
 import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'proxy_delegation.dart';
 
-// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `page`, `parse_cache`, `pinned_key`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
+// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
-/// The REST path of the registry page after `start_after`.
-String proxyRegistryPagePath({required int startAfter}) => RustLib.instance.api
-    .crateApiProxyRegistryProxyRegistryPagePath(startAfter: startAfter);
-
-/// Checks the answer to [`proxy_registry_page_path`]`(start_after)` and
-/// returns the `start_after` of the next page, or `None` on the last one
-/// (zcash_voting `parse_registry_page`).
-Future<int?> proxyRegistryNextStartAfter({
-  required int startAfter,
+/// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
+/// from the HTTP `status` and `body` of the answer to `GET
+/// /shielded-vote/v1/delegates?limit=2000` (zcash_voting
+/// `RegistryCache::from_response`). It is unproven and drives display only.
+Future<String> buildProxyRegistryCache({
+  required String network,
   required int status,
   required List<int> body,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyRegistryNextStartAfter(
-  startAfter: startAfter,
-  status: status,
-  body: body,
-);
-
-/// The registry cache for `network`'s vote chain from every page of one
-/// download, fetched in order from `start_after = 0` (zcash_voting
-/// `RegistryCache::from_pages`). It is unproven and drives display only.
-Future<ApiProxyRegistryCache> buildProxyRegistryCache({
-  required String network,
-  required List<ApiRegistryPage> pages,
 }) => RustLib.instance.api.crateApiProxyRegistryBuildProxyRegistryCache(
   network: network,
-  pages: pages,
+  status: status,
+  body: body,
 );
 
 /// Pins the key a regtest harness signs Vizor's test list with: `key_id`
@@ -55,7 +40,7 @@ Future<void> configureRegtestWalletListKey({
 /// signer and keeps the newest of it and `stored`, the bytes Dart stored for
 /// the last adopted list (zcash_voting `resolve_wallet_list`). A stored list
 /// that no longer verifies counts as none.
-Future<ApiWalletListResolution> resolveProxyWalletList({
+Future<WalletListResolution> resolveProxyWalletList({
   required String network,
   required List<int> document,
   Uint8List? stored,
@@ -80,9 +65,10 @@ Future<List<ProxyDelegateListing>> searchProxyDelegates({
   query: query,
 );
 
-/// Paste or scan of a marker post, `sv1…` address, index or fingerprint
-/// (zcash_voting `RegistryView::lookup`).
-Future<ApiDelegateLookup> lookupProxyDelegate({
+/// Paste or scan: the delegate of the first canonical `sv1…` address in
+/// `text`, the address alone or a whole copied post (zcash_voting
+/// `RegistryView::lookup`).
+Future<DelegateLookup> lookupProxyDelegate({
   required ApiProxyRegistryView view,
   required String text,
 }) => RustLib.instance.api.crateApiProxyRegistryLookupProxyDelegate(
@@ -90,104 +76,38 @@ Future<ApiDelegateLookup> lookupProxyDelegate({
   text: text,
 );
 
-/// The pre-proving check of `request` against `proven`, the proofs of its
-/// chosen entries, one verdict per choice in request order (zcash_voting
-/// `check_delegates`, contracts-v1 §11.11). An entry `proven` lacks counts
-/// as unproven. `wallet_list` is the stored list and `first_new_index` the
-/// round's `next_delegate_index_at_creation`; both only label the listings.
-Future<List<ApiConfirmedDelegate>> checkProxyDelegates({
+/// The `vote` store keys, lowercase hex, that prove the entries
+/// `request` chooses, each distinct entry once in request order
+/// (zcash_voting `confirm_proof_requests`). Dart fetches their evidence for
+/// [`check_proxy_delegates`].
+Future<List<String>> proxyRegistryEntryKeys({
+  required ProxyAllocationRequest request,
+}) => RustLib.instance.api.crateApiProxyRegistryProxyRegistryEntryKeys(
+  request: request,
+);
+
+/// The pre-proving check of `request` at confirm (zcash_voting
+/// `check_delegates`, contracts-v1 §11.11): `evidence` is verified under
+/// `network`'s bundled trust anchor at `now_seconds`, then each choice gets
+/// its verdict and listing, in request order. The evidence is a signed
+/// header, its validators and one proven `abci_query` answer per key of
+/// [`proxy_registry_entry_keys`], in order. `wallet_list` is the stored
+/// list, which only labels the listings.
+///
+/// Fails with `CannotVerify` when the evidence does not verify.
+Future<List<ConfirmedDelegate>> checkProxyDelegates({
   required String network,
   Uint8List? walletList,
-  int? firstNewIndex,
   required ProxyAllocationRequest request,
-  required List<ApiProvenRegistryEntry> proven,
+  required String evidence,
+  required PlatformInt64 nowSeconds,
 }) => RustLib.instance.api.crateApiProxyRegistryCheckProxyDelegates(
   network: network,
   walletList: walletList,
-  firstNewIndex: firstNewIndex,
   request: request,
-  proven: proven,
+  evidence: evidence,
+  nowSeconds: nowSeconds,
 );
-
-/// One choice at confirm: zcash_voting's `ConfirmedDelegate`.
-class ApiConfirmedDelegate {
-  /// The verdict a commit takes.
-  final DelegateCheck check;
-
-  /// The delegate from the proven entry; `None` unless it is proven and
-  /// decodes.
-  final ProxyDelegateListing? listing;
-
-  const ApiConfirmedDelegate({required this.check, this.listing});
-
-  @override
-  int get hashCode => check.hashCode ^ listing.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiConfirmedDelegate &&
-          runtimeType == other.runtimeType &&
-          check == other.check &&
-          listing == other.listing;
-}
-
-/// zcash_voting's `DelegateLookup`, flattened.
-class ApiDelegateLookup {
-  /// The answer.
-  final ApiDelegateLookupKind kind;
-
-  /// `Found`: the delegate.
-  final ProxyDelegateListing? listing;
-
-  const ApiDelegateLookup({required this.kind, this.listing});
-
-  @override
-  int get hashCode => kind.hashCode ^ listing.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiDelegateLookup &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          listing == other.listing;
-}
-
-/// Which answer a paste or scan got: zcash_voting's `DelegateLookup`.
-enum ApiDelegateLookupKind {
-  /// The text names this delegate.
-  found,
-
-  /// The text names no delegate in the registry cache.
-  notFound,
-
-  /// The text is not a marker post, an address, an index or a fingerprint.
-  unrecognized,
-}
-
-/// A registry cache built from one complete download.
-class ApiProxyRegistryCache {
-  /// zcash_voting's serde form of `RegistryCache`, which Dart stores per
-  /// network and passes back unread.
-  final String json;
-
-  /// How many entries it holds.
-  final int entries;
-
-  const ApiProxyRegistryCache({required this.json, required this.entries});
-
-  @override
-  int get hashCode => json.hashCode ^ entries.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyRegistryCache &&
-          runtimeType == other.runtimeType &&
-          json == other.json &&
-          entries == other.entries;
-}
 
 /// A registry call refused its input: Dart passed a malformed value, or a
 /// document failed its checks.
@@ -213,30 +133,22 @@ class ApiProxyRegistryView {
   /// The wallet network: `main`, `test` or `regtest`.
   final String network;
 
-  /// The stored registry cache, [`ApiProxyRegistryCache::json`].
+  /// The stored registry cache, as [`build_proxy_registry_cache`] wrote it.
   final String registryCache;
 
   /// The newest wallet list that verified, or `None`; without it browse is
   /// empty and nothing shows as reviewed.
   final Uint8List? walletList;
 
-  /// The round's `next_delegate_index_at_creation` as the RPC reports it,
-  /// which labels entries new this round.
-  final int? firstNewIndex;
-
   const ApiProxyRegistryView({
     required this.network,
     required this.registryCache,
     this.walletList,
-    this.firstNewIndex,
   });
 
   @override
   int get hashCode =>
-      network.hashCode ^
-      registryCache.hashCode ^
-      walletList.hashCode ^
-      firstNewIndex.hashCode;
+      network.hashCode ^ registryCache.hashCode ^ walletList.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -245,78 +157,5 @@ class ApiProxyRegistryView {
           runtimeType == other.runtimeType &&
           network == other.network &&
           registryCache == other.registryCache &&
-          walletList == other.walletList &&
-          firstNewIndex == other.firstNewIndex;
-}
-
-/// One fetched registry page.
-class ApiRegistryPage {
-  /// The `start_after` it was fetched with.
-  final int startAfter;
-
-  /// The 200 answer's body.
-  final Uint8List body;
-
-  const ApiRegistryPage({required this.startAfter, required this.body});
-
-  @override
-  int get hashCode => startAfter.hashCode ^ body.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiRegistryPage &&
-          runtimeType == other.runtimeType &&
-          startAfter == other.startAfter &&
-          body == other.body;
-}
-
-/// The wallet list to show after reading one document.
-class ApiWalletListResolution {
-  /// What the document did.
-  final ApiWalletListUpdate update;
-
-  /// The older version or the rejection's name, for logs.
-  final String? detail;
-
-  /// The newest verified list's version, or `None` without one.
-  final BigInt? version;
-
-  const ApiWalletListResolution({
-    required this.update,
-    this.detail,
-    this.version,
-  });
-
-  @override
-  int get hashCode => update.hashCode ^ detail.hashCode ^ version.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiWalletListResolution &&
-          runtimeType == other.runtimeType &&
-          update == other.update &&
-          detail == other.detail &&
-          version == other.version;
-}
-
-/// What one fetched wallet list did to the stored one (zcash_voting
-/// `WalletListUpdate`).
-enum ApiWalletListUpdate {
-  /// The document is now the newest list; Dart stores its bytes.
-  adopted,
-
-  /// The document repeats the stored list.
-  unchanged,
-
-  /// The document is an older version; the stored list stays.
-  older,
-
-  /// The document has the stored version with another payload; the stored
-  /// list stays and the conflict is logged.
-  conflictingPayload,
-
-  /// The document failed verification; the stored list stays.
-  rejected,
+          walletList == other.walletList;
 }

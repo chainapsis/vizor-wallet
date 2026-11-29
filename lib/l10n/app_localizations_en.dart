@@ -8656,7 +8656,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address.';
+      'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address or a post that shows it.';
 
   @override
   String get proxyAddDialogTitle => 'Add a delegate';
@@ -8793,11 +8793,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String proxyDelegatingStep(String handles) {
-    return 'Delegating to $handles';
-  }
-
-  @override
   String proxyDelegatingTo(String names) {
     return 'Delegating to $names';
   }
@@ -8887,13 +8882,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get proxyLoadError => 'Couldn\'t load delegation details. Try again.';
 
   @override
-  String proxyLookalike(String handle) {
-    return 'Looks like @$handle. Check the fingerprint before you delegate.';
-  }
-
-  @override
   String get proxyLookupNotFound =>
-      'No delegate is registered with that address, number or fingerprint.';
+      'No delegate is registered with that address.';
 
   @override
   String get proxyManualFieldHint => 'X handle, or sv1...';
@@ -8910,10 +8900,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String proxyNamesAnd(String names, String last) {
     return '$names and $last';
   }
-
-  @override
-  String get proxyNewThisRound =>
-      'New this round. Registered after voting started.';
 
   @override
   String proxyNoBallot(String name) {

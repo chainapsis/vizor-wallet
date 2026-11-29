@@ -1,22 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart' as rust_proofs;
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart' as rust;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 
-/// A round id in canonical form.
-const kRegistryTestRoundId =
-    '0101010101010101010101010101010101010101010101010101010101010101';
-
-/// A fake registry page listing [indices], continuing after [next] (0 on
-/// the last page).
-Uint8List fakeRegistryPage(List<int> indices, {int next = 0}) =>
-    Uint8List.fromList(
-      utf8.encode(jsonEncode({'delegates': indices, 'next': next})),
-    );
+/// A fake registry answer listing [indices].
+Uint8List fakeRegistryAnswer(List<int> indices) =>
+    Uint8List.fromList(utf8.encode(jsonEncode({'delegates': indices})));
 
 /// A fake wallet list of [version] naming [rows] by index, signed by the
 /// pinned key unless [signed] is false.
@@ -57,11 +49,8 @@ class FakeListing {
   String get fingerprint => 'fp$index-aaaa-bbbb-cccc';
 
   /// The listing as the bridge returns it, with the wallet list's content
-  /// when [inList], and new this round from [firstNewIndex] on.
-  rust_wire.ProxyDelegateListing toApi({
-    bool inList = false,
-    int? firstNewIndex,
-  }) {
+  /// when [inList].
+  rust_wire.ProxyDelegateListing toApi({bool inList = false}) {
     return rust_wire.ProxyDelegateListing(
       index: index,
       handle: handle,
@@ -69,7 +58,6 @@ class FakeListing {
       fingerprint: fingerprint,
       reviewed: inList && status == rust_wire.DelegateEntryStatus.active,
       displayName: inList ? name : null,
-      newThisRound: firstNewIndex != null && index >= firstNewIndex,
       status: status,
     );
   }
@@ -77,23 +65,17 @@ class FakeListing {
 
 /// Stands in for zcash_voting's registry client, which Dart tests cannot
 /// load. It reads the fake documents above and applies the registry's rules
-/// in miniature: pages chain by their last index, only a signed list of a
-/// higher version is adopted, and search and paste read the cache. Its check
-/// finds every choice ok. The Dart plumbing around the bridge is what these
-/// fakes test; the rules themselves are tested in Rust.
+/// in miniature: only a signed list of a higher version is adopted, and
+/// paste reads the cache. Its check finds every choice ok. The Dart
+/// plumbing around the bridge is what these fakes test; the rules
+/// themselves are tested in Rust.
 class FakeProxyRegistryRust {
   /// The delegates the fake registry describes, by index.
   final listings = <int, FakeListing>{};
 
-  /// The requests of every check that ran, with their proofs.
+  /// The requests of every check that ran, with their evidence.
   final checked =
-      <
-        ({
-          rust_wire.ProxyAllocationRequest request,
-          List<rust_proofs.ApiProvenRegistryEntry> proven,
-          int? firstNewIndex,
-        })
-      >[];
+      <({rust_wire.ProxyAllocationRequest request, String evidence})>[];
 
   /// Every regtest list key configured.
   final regtestKeys = <String>[];
@@ -101,32 +83,14 @@ class FakeProxyRegistryRust {
   /// The chain each network's documents name.
   static const chains = {'main': 'zvote-1', 'test': 'svote-1'};
 
-  String registryPagePath(int startAfter) =>
-      '/shielded-vote/v1/delegates?start_after=$startAfter&limit=1000';
-
-  Future<int?> registryNextStartAfter({
-    required int startAfter,
+  Future<String> buildRegistryCache({
+    required String network,
     required int status,
     required List<int> body,
   }) async {
     if (status != 200) throw _invalid('status $status');
-    final next = (jsonDecode(utf8.decode(body)) as Map)['next'] as int;
-    return next == 0 ? null : next;
-  }
-
-  Future<rust.ApiProxyRegistryCache> buildRegistryCache({
-    required String network,
-    required List<rust.ApiRegistryPage> pages,
-  }) async {
-    final indices = [
-      for (final page in pages)
-        ...((jsonDecode(utf8.decode(page.body)) as Map)['delegates'] as List)
-            .cast<int>(),
-    ];
-    return rust.ApiProxyRegistryCache(
-      json: jsonEncode({'chain': chains[network], 'entries': indices}),
-      entries: indices.length,
-    );
+    final indices = (_json(body)!['delegates'] as List).cast<int>();
+    return jsonEncode({'chain': chains[network], 'entries': indices});
   }
 
   Future<void> configureRegtestWalletListKey({
@@ -134,7 +98,7 @@ class FakeProxyRegistryRust {
     required String publicKey,
   }) async => regtestKeys.add('$keyId:$publicKey');
 
-  Future<rust.ApiWalletListResolution> resolveWalletList({
+  Future<rust_wire.WalletListResolution> resolveWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -142,24 +106,22 @@ class FakeProxyRegistryRust {
     final storedVersion = _listVersion(stored);
     final json = _json(document);
     if (json == null || json['signed'] != true) {
-      return rust.ApiWalletListResolution(
-        update: rust.ApiWalletListUpdate.rejected,
-        detail: 'NoPinnedSignature',
-        version: _big(storedVersion),
+      return rust_wire.WalletListResolution(
+        update: rust_wire.WalletListUpdate.rejected,
+        rejection: 'NoPinnedSignature',
+        newestVersion: _big(storedVersion),
       );
     }
     final version = json['version'] as int;
-    if (storedVersion == null || version > storedVersion) {
-      return rust.ApiWalletListResolution(
-        update: rust.ApiWalletListUpdate.adopted,
-        version: BigInt.from(version),
-      );
-    }
-    return rust.ApiWalletListResolution(
-      update: version == storedVersion
-          ? rust.ApiWalletListUpdate.unchanged
-          : rust.ApiWalletListUpdate.older,
-      version: BigInt.from(storedVersion),
+    final adopted = storedVersion == null || version > storedVersion;
+    return rust_wire.WalletListResolution(
+      update: adopted
+          ? rust_wire.WalletListUpdate.adopted
+          : version == storedVersion
+          ? rust_wire.WalletListUpdate.unchanged
+          : rust_wire.WalletListUpdate.older,
+      documentVersion: BigInt.from(version),
+      newestVersion: BigInt.from(adopted ? version : storedVersion),
     );
   }
 
@@ -177,75 +139,64 @@ class FakeProxyRegistryRust {
     return rust_wire.ProxyDelegateBrowse(
       listed: [
         for (final index in _rows(list))
-          if (cached.contains(index))
-            ?listings[index]?.toApi(
-              inList: true,
-              firstNewIndex: view.firstNewIndex,
-            ),
+          if (cached.contains(index)) ?listings[index]?.toApi(inList: true),
       ],
+      listVersion: _big(_listVersion(list)),
       listUnavailable: false,
     );
   }
 
-  /// Finds `#d` and `d` in the cache.
-  Future<rust.ApiDelegateLookup> lookup(
+  /// Finds the first `sv1` word of [text] in the cache.
+  Future<rust_wire.DelegateLookup> lookup(
     rust.ApiProxyRegistryView view,
     String text,
   ) async {
-    final index = int.tryParse(text.trim().replaceFirst('#', ''));
-    for (final listing in _found(view)) {
-      if (listing.index == index) {
-        return rust.ApiDelegateLookup(
-          kind: rust.ApiDelegateLookupKind.found,
-          listing: _listed(view, listing),
+    final address = text
+        .split(RegExp(r'\s+'))
+        .where((word) => word.startsWith('sv1'))
+        .firstOrNull;
+    final cached = _cached(view);
+    for (final listing in listings.values) {
+      if (cached.contains(listing.index) && listing.address == address) {
+        return rust_wire.DelegateLookup(
+          kind: rust_wire.DelegateLookupKind.found,
+          listing: listing.toApi(
+            inList: _rows(view.walletList).contains(listing.index),
+          ),
         );
       }
     }
-    return const rust.ApiDelegateLookup(
-      kind: rust.ApiDelegateLookupKind.notFound,
+    return const rust_wire.DelegateLookup(
+      kind: rust_wire.DelegateLookupKind.notFound,
     );
   }
 
+  /// One state key per choice, named by its index.
+  Future<List<String>> entryKeys(
+    rust_wire.ProxyAllocationRequest request,
+  ) async => [
+    for (final choice in request.choices) 'key${choice.delegateIndex}',
+  ];
+
   /// An ok verdict per choice, with the listing at its index.
-  Future<List<rust.ApiConfirmedDelegate>> checkDelegates({
+  Future<List<rust_wire.ConfirmedDelegate>> checkDelegates({
     required String network,
     Uint8List? walletList,
-    int? firstNewIndex,
     required rust_wire.ProxyAllocationRequest request,
-    required List<rust_proofs.ApiProvenRegistryEntry> proven,
+    required String evidence,
   }) async {
-    checked.add((
-      request: request,
-      proven: proven,
-      firstNewIndex: firstNewIndex,
-    ));
+    checked.add((request: request, evidence: evidence));
     final rows = _rows(walletList);
     return [
       for (final choice in request.choices)
-        rust.ApiConfirmedDelegate(
+        rust_wire.ConfirmedDelegate(
           check: rust_wire.DelegateCheck.ok,
           listing: listings[choice.delegateIndex]?.toApi(
             inList: rows.contains(choice.delegateIndex),
-            firstNewIndex: firstNewIndex,
           ),
         ),
     ];
   }
-
-  /// The delegates [view]'s cache holds.
-  Iterable<FakeListing> _found(rust.ApiProxyRegistryView view) {
-    final cached = _cached(view);
-    return listings.values.where((listing) => cached.contains(listing.index));
-  }
-
-  /// [listing] as [view] shows it.
-  rust_wire.ProxyDelegateListing _listed(
-    rust.ApiProxyRegistryView view,
-    FakeListing listing,
-  ) => listing.toApi(
-    inList: _rows(view.walletList).contains(listing.index),
-    firstNewIndex: view.firstNewIndex,
-  );
 
   /// The indices [view]'s cache holds, refusing another chain's cache.
   List<int> _cached(rust.ApiProxyRegistryView view) {
@@ -282,31 +233,24 @@ class FakeProxyRegistryRust {
       rust.ApiProxyRegistryError(message: message);
 }
 
-/// The participation reader's registry proofs without a host: odd entries
-/// hold `[8, d]` and even ones are proven absent, unless [rejects] fails
-/// every proof.
-class FakeRegistryProofs implements VotingParticipationClient {
-  /// Fails every proof, as evidence that does not verify does.
+/// The participation reader's registry evidence without a host: the keys
+/// asked for, unless [rejects] fails every read.
+class FakeRegistryEvidence implements VotingParticipationClient {
+  /// Fails every read, as evidence that does not verify does.
   bool rejects = false;
 
-  /// The entries of every proof asked for, in order.
-  final proved = <List<int>>[];
+  /// The keys of every read asked for, in order.
+  final read = <List<String>>[];
 
   @override
-  Future<List<rust_proofs.ApiProvenRegistryEntry>> proveRegistryEntries(
+  Future<String> registryEvidence(
     String network,
-    List<int> delegateIndices, {
+    List<String> keys, {
     DateTime Function() clock = DateTime.now,
   }) async {
-    proved.add(delegateIndices);
+    read.add(keys);
     if (rejects) throw StateError('the evidence does not verify');
-    return [
-      for (final d in delegateIndices)
-        rust_proofs.ApiProvenRegistryEntry(
-          delegateIndex: d,
-          entry: d.isOdd ? Uint8List.fromList([8, d]) : null,
-        ),
-    ];
+    return jsonEncode({'queries': keys});
   }
 
   @override

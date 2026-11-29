@@ -13,7 +13,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_participation_provider.
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart' as rust;
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
@@ -80,6 +79,9 @@ class _Session extends VotingSubmissionSessionNotifier {
           },
         ),
       );
+
+  @override
+  Future<List<int>> proxyHotkeySecret() async => const [7, 7];
 }
 
 class _Context implements rust_api.ApiVotingRoundContext {
@@ -120,10 +122,10 @@ class _Registry implements ProxyRegistryClient {
   List<DelegateCheck> verdicts = const [DelegateCheck.ok];
 
   @override
-  Future<List<ApiConfirmedDelegate>> check(
+  Future<List<ConfirmedDelegate>> check(
     String roundId,
     List<ProxyDelegateChoice> choices,
-  ) async => [for (final check in verdicts) ApiConfirmedDelegate(check: check)];
+  ) async => [for (final check in verdicts) ConfirmedDelegate(check: check)];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -183,18 +185,18 @@ void main() {
   test('availability reads the chain in zcash_voting\'s order and proves '
       'the gov nullifiers only once it asks for them', () async {
     bridge.availabilityFor = (proof) => switch (proof) {
-      rust.ApiGovNullifierProof.unavailable =>
+      rust_wire.GovNullifierProof.unavailable =>
         throw const rust_wire.ProxyDelegationError(
           kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
         ),
-      _ => rust.ApiProxyAvailability(
-        kind: rust.ApiProxyAvailabilityKind.available,
-        usedElsewhere: proof == rust.ApiGovNullifierProof.spent,
+      _ => rust_wire.ProxyAvailability(
+        kind: rust_wire.ProxyAvailabilityKind.available,
+        usedElsewhere: proof == rust_wire.GovNullifierProof.spent,
       ),
     };
     expect(
       (await client.availability()).kind,
-      ApiProxyAvailabilityKind.available,
+      ProxyAvailabilityKind.available,
     );
     expect(chain.reads, [
       'protocol-capabilities',
@@ -202,16 +204,16 @@ void main() {
       'proxy-delegation-params',
     ]);
     expect(bridge.availabilityCalls.map((call) => call.proof), [
-      rust.ApiGovNullifierProof.unavailable,
-      rust.ApiGovNullifierProof.unspent,
+      rust_wire.GovNullifierProof.unavailable,
+      rust_wire.GovNullifierProof.unspent,
     ]);
 
     participation.used = 1;
     expect((await client.availability()).usedElsewhere, isTrue);
     expect(participation.checks, 2);
 
-    bridge.availabilityFor = (_) => const rust.ApiProxyAvailability(
-      kind: rust.ApiProxyAvailabilityKind.unsupported,
+    bridge.availabilityFor = (_) => const rust_wire.ProxyAvailability(
+      kind: rust_wire.ProxyAvailabilityKind.unsupported,
       usedElsewhere: false,
     );
     await client.availability();
@@ -254,18 +256,19 @@ void main() {
     await client.commit(request, confirmed: confirmed);
     expect(bridge.committed!.checks, [DelegateCheck.ok]);
     expect(bridge.committed!.roster, [1], reason: "the round's proposals");
+    expect(bridge.committed!.hotkeySecret, [7, 7]);
   });
 
   test('a round reads as active or closed from its status', () {
     final phases = {
-      'SESSION_STATUS_ACTIVE': rust.ApiProxyRoundPhase.active,
-      'SESSION_STATUS_PENDING': rust.ApiProxyRoundPhase.active,
-      '1': rust.ApiProxyRoundPhase.active,
-      'SESSION_STATUS_TALLYING': rust.ApiProxyRoundPhase.closed,
-      'SESSION_STATUS_FINALIZED': rust.ApiProxyRoundPhase.closed,
-      '2': rust.ApiProxyRoundPhase.closed,
-      '3': rust.ApiProxyRoundPhase.closed,
-      'something new': rust.ApiProxyRoundPhase.active,
+      'SESSION_STATUS_ACTIVE': rust_wire.ProxyRoundPhase.active,
+      'SESSION_STATUS_PENDING': rust_wire.ProxyRoundPhase.active,
+      '1': rust_wire.ProxyRoundPhase.active,
+      'SESSION_STATUS_TALLYING': rust_wire.ProxyRoundPhase.closed,
+      'SESSION_STATUS_FINALIZED': rust_wire.ProxyRoundPhase.closed,
+      '2': rust_wire.ProxyRoundPhase.closed,
+      '3': rust_wire.ProxyRoundPhase.closed,
+      'something new': rust_wire.ProxyRoundPhase.active,
     };
     for (final MapEntry(:key, :value) in phases.entries) {
       expect(proxyRoundPhaseForStatus(key), value, reason: key);

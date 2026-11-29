@@ -653,6 +653,20 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     );
   }
 
+  /// The round hotkey's stored secret for a proxy commit, which its slots
+  /// derive from: the stored hotkey, or a new one while the round has none
+  /// bound.
+  Future<List<int>> proxyHotkeySecret() async {
+    List<int>? secret;
+    await _enqueue(
+      () async => secret = await _ensureHotkey(await _loadContext(_roundId)),
+      cleanupProcessStateOnError: false,
+      publishError: false,
+      propagateError: true,
+    );
+    return secret ?? (throw StateError('The voting session changed.'));
+  }
+
   /// Persists the round's bundle plan when the account has none yet, so the
   /// proxy planner has bundles to pack. Idempotent, as for
   /// [recordBallotIntents].

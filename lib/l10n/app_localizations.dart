@@ -14153,7 +14153,7 @@ abstract class AppLocalizations {
   /// Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list.
   ///
   /// In en, this message translates to:
-  /// **'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address.'**
+  /// **'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address or a post that shows it.'**
   String get proxyAddDialogBody;
 
   /// Title of the dialog that adds a delegate who isn't on Vizor's list.
@@ -14342,13 +14342,7 @@ abstract class AppLocalizations {
   /// **'Delegating {delegated} of {total}'**
   String proxyDelegatingPart(String delegated, String total);
 
-  /// Progress step while a delegation is sent. {handles} names the delegates, such as @a and @b.
-  ///
-  /// In en, this message translates to:
-  /// **'Delegating to {handles}'**
-  String proxyDelegatingStep(String handles);
-
-  /// Title of the round screen's delegation card while the chosen delegates' shares are not set yet. {names} is a list of delegate names such as @alice and @bob.
+  /// Title of the round screen's delegation card while the chosen delegates' shares are not set yet, and the progress step while the delegation is sent. {names} is a list of delegate names such as @alice and @bob.
   ///
   /// In en, this message translates to:
   /// **'Delegating to {names}'**
@@ -14474,16 +14468,10 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load delegation details. Try again.'**
   String get proxyLoadError;
 
-  /// Warning on a delegate whose handle looks like another delegate's. {handle} is the other handle without the @.
-  ///
-  /// In en, this message translates to:
-  /// **'Looks like @{handle}. Check the fingerprint before you delegate.'**
-  String proxyLookalike(String handle);
-
   /// Message on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
-  /// **'No delegate is registered with that address, number or fingerprint.'**
+  /// **'No delegate is registered with that address.'**
   String get proxyLookupNotFound;
 
   /// Placeholder in the add-a-delegate dialog's field. sv1 is the start of a delegate address and stays as is.
@@ -14509,12 +14497,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{names} and {last}'**
   String proxyNamesAnd(String names, String last);
-
-  /// Message on a delegate's profile screen.
-  ///
-  /// In en, this message translates to:
-  /// **'New this round. Registered after voting started.'**
-  String get proxyNewThisRound;
 
   /// Round status after voting closed, for a delegate who submitted no ballot. {name} is the delegate's name, such as @alice.
   ///

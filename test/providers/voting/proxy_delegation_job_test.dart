@@ -176,16 +176,16 @@ abstract class _FakeSession extends VotingSubmissionSessionNotifier {
 }
 
 /// Delegate 3's delegation at [stage].
-ApiProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
+ProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
   delegateIndex: 3,
   handle: 'delegate3',
   ballots: BigInt.from(75),
   stage: stage,
-  ballot: proxyBallot(ApiDelegateBallotKind.noBallotYet),
+  ballot: proxyBallot(DelegateBallotKind.noBallotYet),
 );
 
 /// A progress snapshot with delegate 3 at [stage].
-ApiProxyDelegationProgress _progress(
+ProxyDelegationProgress _progress(
   ProxyDelegationStage stage, {
   bool plannedImmediate = false,
   bool immediateRevealConfirmed = false,
@@ -201,7 +201,7 @@ ApiProxyDelegationProgress _progress(
 class _Script {
   _Script({
     required this.plan,
-    List<ApiProxyDelegationProgress?> progress = const [],
+    List<ProxyDelegationProgress?> progress = const [],
     this.hardware = false,
   }) : progress = [...progress];
 
@@ -209,7 +209,7 @@ class _Script {
   rust_wire.RoundPlanView plan;
 
   /// Progress answers, in order; the last repeats.
-  final List<ApiProxyDelegationProgress?> progress;
+  final List<ProxyDelegationProgress?> progress;
 
   /// Whether the account signs with a Keystone.
   final bool hardware;
@@ -252,13 +252,13 @@ class _Script {
   int finalChecks = 0;
 
   /// The progress every read answers once the final check ran, when set.
-  ApiProxyDelegationProgress? progressAfterFinalCheck;
+  ProxyDelegationProgress? progressAfterFinalCheck;
 
   /// The clock the job reads.
   DateTime now = _voteEnd.subtract(const Duration(days: 1));
 
   /// The next progress answer.
-  ApiProxyDelegationProgress? nextProgress() {
+  ProxyDelegationProgress? nextProgress() {
     if (failedProgressReads > 0) {
       failedProgressReads--;
       throw const SocketException('vote server down');
@@ -501,7 +501,7 @@ class _HeldCastSdk {
   }
 
   /// The delegation's progress as zcash_voting reports it.
-  ApiProxyDelegationProgress progress() => _progress(switch (batch) {
+  ProxyDelegationProgress progress() => _progress(switch (batch) {
     _Batch.planned || _Batch.proved => ProxyDelegationStage.preparing,
     _Batch.dispatched => ProxyDelegationStage.submitting,
     _Batch.landed => ProxyDelegationStage.handedOff,
@@ -689,7 +689,7 @@ class _KeptBundleSdk {
   }
 
   /// The delegation's progress as zcash_voting reports it.
-  ApiProxyDelegationProgress progress() => _progress(switch (batch) {
+  ProxyDelegationProgress progress() => _progress(switch (batch) {
     _Batch.landed => ProxyDelegationStage.handedOff,
     _Batch.dispatched => ProxyDelegationStage.submitting,
     _ => ProxyDelegationStage.preparing,

@@ -5,7 +5,6 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart' as rust_proxy;
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust;
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 import 'fake_voting_http.dart';
@@ -76,26 +75,6 @@ class _Bridge extends VotingParticipationBridge {
     });
   }
 
-  @override
-  Future<List<String>> registryEntryKeys(List<int> delegateIndices) async => [
-    for (final d in delegateIndices)
-      '1a01${d.toRadixString(16).padLeft(8, '0')}',
-  ];
-
-  @override
-  Future<List<rust_proxy.ApiProvenRegistryEntry>> verifyRegistryEntries(
-    String network,
-    List<int> delegateIndices,
-    String evidence,
-    DateTime now,
-  ) async {
-    this.evidence = evidence;
-    if (reject) throw StateError('invalid proof');
-    return [
-      for (final d in delegateIndices)
-        rust_proxy.ApiProvenRegistryEntry(delegateIndex: d, entry: null),
-    ];
-  }
 }
 
 void main() {
@@ -291,16 +270,16 @@ void main() {
       }
     },
   );
-  test('registry proofs read the participation host and verify each entry '
-      'in order', () async {
+  test('registry evidence reads the participation host for each key in '
+      'order', () async {
     final transport = http();
-    final bridge = _Bridge();
-    final client = VotingParticipationClient(transport, bridge);
-    final entries = await client.proveRegistryEntries('main', [
-      17,
-      4,
-    ], clock: () => now);
-    expect(entries.map((entry) => entry.delegateIndex), [17, 4]);
+    final client = VotingParticipationClient(transport, _Bridge());
+    final evidence = jsonDecode(
+      await client.registryEvidence('main', [
+        '1a0100000011',
+        '1a0100000004',
+      ], clock: () => now),
+    );
     expect(transport.requests.map((request) => request.uri.host).toSet(), {
       'vote-rpc-primary.valargroup.org',
     });
@@ -311,13 +290,7 @@ void main() {
       ],
       ['0x1a0100000011', '0x1a0100000004'],
     );
-    expect((jsonDecode(bridge.evidence!)['queries'] as List), hasLength(2));
-
-    bridge.reject = true;
-    await expectLater(
-      client.proveRegistryEntries('main', [17], clock: () => now),
-      throwsStateError,
-    );
+    expect(evidence['queries'], hasLength(2));
   });
   test('invalid proof never yields an unavailable result', () async {
     final bridge = _Bridge()..reject = true;

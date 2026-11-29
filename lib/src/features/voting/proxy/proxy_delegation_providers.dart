@@ -66,9 +66,6 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
     http: ref.watch(votingHttpClientProvider),
     participation: ref.watch(votingParticipationClientProvider),
     chainGet: (path) async => (await voteServers()).getChainAnswer(path),
-    firstNewIndex: (roundId) async => proxyNextDelegateIndexAtCreation(
-      (await (await voteServers()).getRoundStatus(roundId)).rawJson,
-    ),
     beginWork: () =>
         ref.read(votingShareTrackingRegistryProvider).beginBackgroundWork(),
     clock: ref.watch(proxyClockProvider),
@@ -89,13 +86,13 @@ final proxyRoundContextProvider = FutureProvider.autoDispose
 
 /// The round's committed allocation, or null before delegating.
 final proxyAllocationStatusProvider = FutureProvider.autoDispose
-    .family<ApiProxyAllocationStatus?, VotingSessionKey>((ref, key) {
+    .family<ProxyAllocationStatus?, VotingSessionKey>((ref, key) {
       return ref.watch(proxyDelegatorClientProvider(key)).status();
     }, retry: proxyNoRetry);
 
 /// Availability for new allocations in the round.
 final proxyAvailabilityProvider = FutureProvider.autoDispose
-    .family<ApiProxyAvailability, VotingSessionKey>((ref, key) {
+    .family<ProxyAvailability, VotingSessionKey>((ref, key) {
       return ref.watch(proxyDelegatorClientProvider(key)).availability();
     }, retry: proxyNoRetry);
 
@@ -182,7 +179,7 @@ final class ProxyLookupDone extends ProxyLookupState {
   final String text;
 
   /// What it names.
-  final ApiDelegateLookup answer;
+  final DelegateLookup answer;
 }
 
 /// The lookup failed.
@@ -234,7 +231,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
 
   @override
   Future<ProxyDirectoryState> build() async => ProxyDirectoryState(
-    browse: await ref.watch(proxyRegistryClientProvider).browse(key.roundId),
+    browse: await ref.watch(proxyRegistryClientProvider).browse(),
   );
 
   /// Matches [query] exactly against the registry's handles.
@@ -246,9 +243,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
       return;
     }
     state = AsyncData(current.withSearch(ProxySearchRunning(query)));
-    final entries = await ref
-        .read(proxyRegistryClientProvider)
-        .search(key.roundId, query);
+    final entries = await ref.read(proxyRegistryClientProvider).search(query);
     if (!ref.mounted) return;
     final latest = state.value ?? current;
     state = AsyncData(latest.withSearch(ProxySearchResults(query, entries)));
@@ -274,7 +269,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
     try {
       result = ProxyLookupDone(
         text,
-        await ref.read(proxyRegistryClientProvider).lookup(key.roundId, text),
+        await ref.read(proxyRegistryClientProvider).lookup(text),
       );
     } catch (error) {
       result = ProxyLookupFailed(text, error);
@@ -283,15 +278,15 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
     state = AsyncData((state.value ?? current).withLookup(result));
   }
 
-  /// Finds [text] for the add-a-delegate dialog: a pasted address, number,
-  /// fingerprint or marker post first, and otherwise an exact handle, with
-  /// or without its `@`.
+  /// Finds [text] for the add-a-delegate dialog: an `sv1…` address
+  /// anywhere in it first, so a whole copied post works, and otherwise an
+  /// exact handle, with or without its `@`.
   Future<void> find(String text) async {
     await lookup(text);
     final found = state.value?.lookup;
     if (found is ProxyLookupDone &&
         found.text == text &&
-        found.answer.kind == ApiDelegateLookupKind.unrecognized) {
+        found.answer.kind == DelegateLookupKind.unrecognized) {
       await search(proxyHandleQuery(text));
     } else {
       clearSearch();
@@ -437,7 +432,7 @@ final proxyBallotDelegationProvider = Provider.autoDispose
 /// The pre-proving registry check of the draft's delegates, one result per
 /// delegate in draft order.
 final proxyDelegateChecksProvider = FutureProvider.autoDispose
-    .family<List<ApiConfirmedDelegate>, VotingSessionKey>((ref, key) {
+    .family<List<ConfirmedDelegate>, VotingSessionKey>((ref, key) {
       final draft = ref.watch(proxyAllocationDraftProvider(key));
       return ref
           .watch(proxyRegistryClientProvider)

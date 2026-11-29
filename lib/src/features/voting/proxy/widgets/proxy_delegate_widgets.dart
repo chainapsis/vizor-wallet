@@ -531,7 +531,6 @@ class ProxyDelegateDetailsTip extends StatelessWidget {
                 : l10n.proxyNotReviewedByVizor,
             style: text.copyWith(fontWeight: FontWeight.w600),
           ),
-          if (entry.newThisRound) TextSpan(text: '\n${l10n.proxyNewThisRound}'),
           TextSpan(text: '\n${l10n.proxyDelegateNumber(entry.index)}'),
           TextSpan(text: '\n${l10n.proxyFingerprintLabel} '),
           TextSpan(text: entry.fingerprint, style: code),
@@ -553,21 +552,15 @@ class ProxyDelegateDetailsTip extends StatelessWidget {
 }
 
 /// The notices a delegate's row and profile show under its summary: not
-/// reviewed, a lookalike handle, and a suspended or retired delegate.
+/// reviewed, and a suspended or retired delegate.
 List<Widget> proxyDelegateNotices(
   AppLocalizations l10n,
   ProxyDelegateListing entry,
 ) {
-  final lookalike = entry.lookalikeOf;
   return [
     if (!entry.reviewed && !entry.blocked)
       ProxyNotice(
         message: l10n.proxyNotReviewed,
-        tone: ProxyNoticeTone.warning,
-      ),
-    if (lookalike != null)
-      ProxyNotice(
-        message: l10n.proxyLookalike(lookalike),
         tone: ProxyNoticeTone.warning,
       ),
     if (entry.blocked)

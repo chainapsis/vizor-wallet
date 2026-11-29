@@ -15,6 +15,10 @@ import 'package:zcash_wallet/src/services/voting/voting_http.dart';
 import 'support/proxy_registry_fakes.dart';
 import 'support/proxy_rust_fake.dart';
 
+/// A round id in canonical form.
+const _roundId =
+    '0101010101010101010101010101010101010101010101010101010101010101';
+
 /// The device time.
 final _now = DateTime.fromMillisecondsSinceEpoch(1790259200 * 1000);
 
@@ -66,8 +70,8 @@ void main() {
   late FakeProxyRegistryRust bridge;
   late VotingShareTrackingRegistry drain;
   late _Mirrors mirrors;
-  late FakeRegistryProofs proofs;
-  late Map<int, VotingChainAnswer> pages;
+  late FakeRegistryEvidence evidence;
+  late VotingChainAnswer registryAnswer;
   late List<String> chainPaths;
   late DateTime now;
 
@@ -91,11 +95,11 @@ void main() {
         _listA: fakeWalletList(2, rows: [17, 18], signed: false),
         _listB: fakeWalletList(1, rows: [17, 18]),
       });
-    proofs = FakeRegistryProofs();
-    pages = {
-      0: VotingChainAnswer(200, fakeRegistryPage([17, 18], next: 18)),
-      18: VotingChainAnswer(200, fakeRegistryPage([19, 21])),
-    };
+    evidence = FakeRegistryEvidence();
+    registryAnswer = VotingChainAnswer(
+      200,
+      fakeRegistryAnswer([17, 18, 19, 21]),
+    );
     chainPaths = [];
     now = _now;
   });
@@ -116,15 +120,11 @@ void main() {
     network: network,
     cache: cache,
     http: mirrors,
-    participation: proofs,
+    participation: evidence,
     chainGet: (path) async {
       chainPaths.add(path);
-      final startAfter = int.parse(
-        Uri.parse(path).queryParameters['start_after']!,
-      );
-      return pages[startAfter] ?? VotingChainAnswer(503, Uint8List(0));
+      return registryAnswer;
     },
-    firstNewIndex: (_) async => 18,
     beginWork: drain.beginBackgroundWork,
     walletListUrls: walletListUrls,
     regtestWalletListKey: regtestKey,
@@ -132,14 +132,11 @@ void main() {
   );
 
   group('browse', () {
-    test('downloads the whole registry page by page, keeps the newest '
+    test('downloads the whole registry in one answer, keeps the newest '
         'signed list, and shows its rows in list order', () async {
-      final browse = await client().browse(kRegistryTestRoundId);
+      final browse = await client().browse();
 
-      expect(chainPaths, [
-        bridge.registryPagePath(0),
-        bridge.registryPagePath(18),
-      ]);
+      expect(chainPaths, ['$kProxyChainPath/delegates?limit=$kProxyListLimit']);
       expect(browse.listed.map((entry) => entry.index), [17, 18]);
       expect(browse.listUnavailable, isFalse);
       expect(mirrors.requests, [
@@ -161,23 +158,23 @@ void main() {
     test('a later browse within the max ages fetches nothing, and a lower '
         'version never replaces the stored list', () async {
       final registry = client();
-      await registry.browse(kRegistryTestRoundId);
+      await registry.browse();
       mirrors.requests.clear();
       chainPaths.clear();
-      await registry.browse(kRegistryTestRoundId);
+      await registry.browse();
       expect(mirrors.requests, isEmpty);
       expect(chainPaths, isEmpty);
 
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(3, rows: [18]);
-      final newer = await registry.browse(kRegistryTestRoundId);
+      final newer = await registry.browse();
       expect(newer.listed.map((entry) => entry.index), [18]);
       expect(chainPaths, isNotEmpty, reason: 'the cache was stale too');
 
       now = now.add(const Duration(hours: 2));
       mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
       mirrors.answers[_listB] = fakeWalletList(2, rows: [17]);
-      final kept = await registry.browse(kRegistryTestRoundId);
+      final kept = await registry.browse();
       expect(kept.listed.map((entry) => entry.index), [18]);
     });
 
@@ -185,7 +182,7 @@ void main() {
         'second one', () async {
       final registry = client();
       mirrors.answers[_listA] = fakeWalletList(3, rows: [17]);
-      await registry.browse(kRegistryTestRoundId);
+      await registry.browse();
       // The stored list is version 3, then 4.
       for (final (stale, first, second) in [
         ('unchanged', 3, 4),
@@ -195,7 +192,7 @@ void main() {
         mirrors.answers[_listA] = fakeWalletList(first, rows: [17]);
         mirrors.answers[_listB] = fakeWalletList(second, rows: [18]);
         mirrors.requests.clear();
-        final browse = await registry.browse(kRegistryTestRoundId);
+        final browse = await registry.browse();
         expect(mirrors.requests, [_listA, _listB], reason: stale);
         expect(browse.listed.map((entry) => entry.index), [18], reason: stale);
       }
@@ -204,15 +201,15 @@ void main() {
     test('a failed download keeps the stored cache, and without one browse '
         'fails', () async {
       final registry = client();
-      await registry.browse(kRegistryTestRoundId);
+      await registry.browse();
       now = now.add(const Duration(hours: 2));
-      pages[18] = VotingChainAnswer(503, Uint8List(0));
-      final browse = await registry.browse(kRegistryTestRoundId);
+      registryAnswer = VotingChainAnswer(503, Uint8List(0));
+      final browse = await registry.browse();
       expect(browse.listed.map((entry) => entry.index), [17, 18]);
 
       await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
-        client().browse(kRegistryTestRoundId),
+        client().browse(),
         throwsA(isA<ProxyDelegationError>()),
       );
     });
@@ -223,13 +220,13 @@ void main() {
         regtestKey: (keyId: 'vizor-regtest', publicKey: 'AAAA'),
       );
       for (var i = 0; i < 2; i++) {
-        await registry.browse(kRegistryTestRoundId);
+        await registry.browse();
         now = now.add(const Duration(hours: 2));
       }
       expect(bridge.regtestKeys, ['vizor-regtest:AAAA']);
       await client(
         regtestKey: (keyId: 'k', publicKey: 'p'),
-      ).browse(kRegistryTestRoundId);
+      ).browse();
       expect(bridge.regtestKeys, hasLength(1), reason: 'mainnet ignores it');
     });
   });
@@ -242,16 +239,17 @@ void main() {
         public.replace(userInfo: 'user:secret').toString(),
         'not a url',
       ],
-    ).browse(kRegistryTestRoundId);
+    ).browse();
     expect(mirrors.requests, isEmpty);
   });
 
   group('paste or scan', () {
-    test('finds an entry in the cache without a proof', () async {
-      final found = await client().lookup(kRegistryTestRoundId, '#19');
-      expect(found.kind, ApiDelegateLookupKind.found);
+    test('finds the address in a pasted post in the cache without a '
+        'proof', () async {
+      final found = await client().lookup('Delegate to me: sv1fake19 thanks');
+      expect(found.kind, DelegateLookupKind.found);
       expect((found.listing!.index, found.listing!.handle), (19, 'carol'));
-      expect(proofs.proved, isEmpty);
+      expect(evidence.read, isEmpty);
     });
   });
 
@@ -271,20 +269,19 @@ void main() {
 
     test('proves every chosen entry in one evidence answer and returns the '
         'proven delegates', () async {
-      final confirmed = await client().check(kRegistryTestRoundId, [
+      final confirmed = await client().check(_roundId, [
         alice,
         carol,
       ]);
 
-      expect(proofs.proved.single, [17, 19]);
+      expect(evidence.read.single, ['key17', 'key19']);
       expect(
         [for (final delegate in confirmed) delegate.check],
         [DelegateCheck.ok, DelegateCheck.ok],
       );
       expect(confirmed.first.listing?.reviewed, isTrue);
-      expect(confirmed.last.listing?.newThisRound, isTrue);
       final check = bridge.checked.single;
-      expect(check.firstNewIndex, 18);
+      expect(jsonDecode(check.evidence)['queries'], ['key17', 'key19']);
       expect(
         [
           for (final choice in check.request.choices)
@@ -295,9 +292,9 @@ void main() {
     });
 
     test('a proof that does not verify means it cannot verify', () async {
-      proofs.rejects = true;
+      evidence.rejects = true;
       await expectLater(
-        client().check(kRegistryTestRoundId, [alice, carol]),
+        client().check(_roundId, [alice, carol]),
         throwsA(
           isA<ProxyDelegationError>().having(
             (error) => error.kind,
@@ -310,34 +307,11 @@ void main() {
     });
   });
 
-  group('round facts', () {
-    test('read the proxy state from the vote server\'s round JSON', () {
-      expect(
-        proxyNextDelegateIndexAtCreation({
-          'proxy_delegation': {
-            'enabled': true,
-            'next_delegate_index_at_creation': 7,
-          },
-        }),
-        7,
-      );
-      expect(
-        proxyNextDelegateIndexAtCreation({
-          'round': {
-            'proxy_delegation': {'next_delegate_index_at_creation': '9'},
-          },
-        }),
-        9,
-      );
-      expect(proxyNextDelegateIndexAtCreation(const {}), isNull);
-    });
-  });
-
   test('nothing is fetched or written while deletion holds the voting '
       'data', () async {
     final draining = drain.quiesceAndDrain(accountUuid: 'account-1');
     await expectLater(
-      client().browse(kRegistryTestRoundId),
+      client().browse(),
       throwsA(isA<ProxyDelegationError>()),
     );
     await draining;
