@@ -51,11 +51,6 @@ class ProxyRustFake implements RustLibApi {
       proofs ?? (throw StateError('no fake proof reader is installed'));
 
   @override
-  Future<ApiProxyServiceUrls?> crateApiProxyRegistryProxyServiceUrls({
-    required List<int> dynamicConfigBytes,
-  }) => _registry.serviceUrls(dynamicConfigBytes);
-
-  @override
   String crateApiProxyRegistryProxyRegistryPagePath({
     required int startAfter,
   }) => _registry.registryPagePath(startAfter);

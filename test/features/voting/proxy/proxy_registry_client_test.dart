@@ -8,7 +8,6 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dar
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_proof_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_service_sources.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
@@ -70,7 +69,6 @@ void main() {
   late ProxyRegistryStore store;
   late FakeProxyRegistryRust bridge;
   late VotingShareTrackingRegistry drain;
-  late ProxyServiceSources sources;
   late _Mirrors mirrors;
   late FakeProofHosts proofHosts;
   late FakeRegistryProofRust proofBridge;
@@ -93,15 +91,6 @@ void main() {
         ),
       });
     drain = VotingShareTrackingRegistry();
-    sources = ProxyServiceSources();
-    await sources.ingest(
-      fakeConfigFetch([
-        fakeDynamicConfig(
-          proofRpcUrls: ['https://rpc-a.example', 'https://rpc-b.example'],
-        ),
-      ]),
-      network: 'main',
-    );
     mirrors = _Mirrors()
       ..answers.addAll({
         _listA: fakeWalletList(2, rows: [17, 18], signed: false),
@@ -120,15 +109,13 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  /// The client under test on [network], with [builtInProofHost] as Vizor's
-  /// own host.
+  /// The client under test on [network], proving on [proofHost].
   ProxyRegistryClient client({
-    Uri? builtInProofHost,
+    String proofHost = 'https://rpc-a.example',
     String network = 'main',
     ({String keyId, String publicKey})? regtestKey,
   }) => ProxyRegistryClient(
     network: network,
-    sources: sources,
     store: store,
     fetcher: ProxyRegistryFetcher(mirrors),
     proofs: ProxyRegistryProofClient(
@@ -145,7 +132,7 @@ void main() {
     },
     firstNewIndex: (_) async => 18,
     beginWork: drain.beginBackgroundWork,
-    builtInProofHost: builtInProofHost,
+    proofHost: Uri.parse(proofHost),
     walletListUrls: const [_listA, _listB],
     regtestWalletListKey: regtestKey,
     clock: () => now,
@@ -300,22 +287,8 @@ void main() {
       );
     });
 
-    test("proves entries on the proof hosts, then Vizor's own", () async {
-      final own = Uri.parse('https://vizor-rpc.example');
-      proofHosts = FakeProofHosts(
-        failing: {
-          'rpc-a.example': const SocketException('down'),
-          'rpc-b.example': const SocketException('down'),
-        },
-      );
-      await client(builtInProofHost: own).check(kRegistryTestRoundId, [alice]);
-      expect(proofBridge.verified.single.delegateIndices, [17]);
-      expect(proofBridge.verifiedHosts, [own.host]);
-      expect(proofHosts.requests.last.host, own.host);
-    });
-
-    test('no proof host that verifies means it cannot verify', () async {
-      proofBridge.rejectedHosts.addAll(['rpc-a.example', 'rpc-b.example']);
+    test('a proof host that does not verify means it cannot verify', () async {
+      proofBridge.rejectedHosts.add('rpc-a.example');
       await expectLater(
         client().check(kRegistryTestRoundId, [alice, carol]),
         throwsA(

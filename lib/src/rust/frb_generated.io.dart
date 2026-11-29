@@ -280,9 +280,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiProxyRoundTiming dco_decode_api_proxy_round_timing(dynamic raw);
 
   @protected
-  ApiProxyServiceUrls dco_decode_api_proxy_service_urls(dynamic raw);
-
-  @protected
   ApiRegistryPage dco_decode_api_registry_page(dynamic raw);
 
   @protected
@@ -411,11 +408,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiProxyRoundTiming dco_decode_box_autoadd_api_proxy_round_timing(
-    dynamic raw,
-  );
-
-  @protected
-  ApiProxyServiceUrls dco_decode_box_autoadd_api_proxy_service_urls(
     dynamic raw,
   );
 
@@ -1236,11 +1228,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiProxyDelegationProgress?
   dco_decode_opt_box_autoadd_api_proxy_delegation_progress(dynamic raw);
-
-  @protected
-  ApiProxyServiceUrls? dco_decode_opt_box_autoadd_api_proxy_service_urls(
-    dynamic raw,
-  );
 
   @protected
   ApiRoundDrivePolicy? dco_decode_opt_box_autoadd_api_round_drive_policy(
@@ -2105,11 +2092,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ApiProxyServiceUrls sse_decode_api_proxy_service_urls(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ApiRegistryPage sse_decode_api_registry_page(SseDeserializer deserializer);
 
   @protected
@@ -2282,11 +2264,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiProxyRoundTiming sse_decode_box_autoadd_api_proxy_round_timing(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyServiceUrls sse_decode_box_autoadd_api_proxy_service_urls(
     SseDeserializer deserializer,
   );
 
@@ -3319,11 +3296,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiProxyDelegationProgress?
   sse_decode_opt_box_autoadd_api_proxy_delegation_progress(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ApiProxyServiceUrls? sse_decode_opt_box_autoadd_api_proxy_service_urls(
     SseDeserializer deserializer,
   );
 
@@ -4427,12 +4399,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_api_proxy_service_urls(
-    ApiProxyServiceUrls self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_api_registry_page(
     ApiRegistryPage self,
     SseSerializer serializer,
@@ -4645,12 +4611,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_proxy_round_timing(
     ApiProxyRoundTiming self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_api_proxy_service_urls(
-    ApiProxyServiceUrls self,
     SseSerializer serializer,
   );
 
@@ -5899,12 +5859,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_proxy_delegation_progress(
     ApiProxyDelegationProgress? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_api_proxy_service_urls(
-    ApiProxyServiceUrls? self,
     SseSerializer serializer,
   );
 

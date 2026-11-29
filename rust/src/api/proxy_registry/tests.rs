@@ -217,26 +217,6 @@ fn choice(listing: &ProxyDelegateListing) -> ProxyDelegateChoice {
 }
 
 #[test]
-fn service_urls_read_the_config_list() {
-    let document = json!({
-        "extensions": {"proxy_delegation_v1": {
-            "proof_rpc_urls": ["https://rpc-a.example", "https://rpc-b.example"],
-        }}
-    });
-    assert_eq!(
-        proxy_service_urls(document.to_string().into_bytes()).unwrap(),
-        Some(ApiProxyServiceUrls {
-            proof_rpc_urls: vec![
-                "https://rpc-a.example".to_owned(),
-                "https://rpc-b.example".to_owned()
-            ],
-        })
-    );
-    assert_eq!(proxy_service_urls(b"{}".to_vec()).unwrap(), None);
-    assert!(proxy_service_urls(b"[".to_vec()).is_err());
-}
-
-#[test]
 fn the_registry_downloads_page_by_page_into_a_cache_for_its_chain() {
     pin_regtest();
     assert_eq!(

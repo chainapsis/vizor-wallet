@@ -5,35 +5,10 @@ import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart' as rust_proofs;
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart' as rust;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
-import 'package:zcash_wallet/src/services/voting/voting_config_loader.dart';
 
 /// A round id in canonical form.
 const kRegistryTestRoundId =
     '0101010101010101010101010101010101010101010101010101010101010101';
-
-/// A dynamic config document with the proxy extension's URL list, or no
-/// extension when [proxy] is false. v1's members ride along unread.
-Uint8List fakeDynamicConfig({
-  bool proxy = true,
-  List<String> proofRpcUrls = const ['https://rpc-a.example'],
-}) => Uint8List.fromList(
-  utf8.encode(
-    jsonEncode({
-      'config_version': 1,
-      if (proxy)
-        'extensions': {
-          'proxy_delegation_v1': {
-            'rounds': {'ignored': true},
-            'proof_rpc_urls': proofRpcUrls,
-          },
-        },
-    }),
-  ),
-);
-
-/// A load that fetched [documents].
-VotingDynamicConfigFetch fakeConfigFetch(List<Uint8List> documents) =>
-    VotingDynamicConfigFetch(documents: documents);
 
 /// A fake registry page listing [indices], continuing after [next] (0 on
 /// the last page).
@@ -124,16 +99,6 @@ class FakeProxyRegistryRust {
 
   /// The chain each network's documents name.
   static const chains = {'main': 'zvote-1', 'test': 'svote-1'};
-
-  Future<rust.ApiProxyServiceUrls?> serviceUrls(List<int> document) async {
-    final extension =
-        ((jsonDecode(utf8.decode(document)) as Map)['extensions']
-            as Map?)?['proxy_delegation_v1'];
-    if (extension == null) return null;
-    return rust.ApiProxyServiceUrls(
-      proofRpcUrls: List<String>.from(extension['proof_rpc_urls']),
-    );
-  }
 
   String registryPagePath(int startAfter) =>
       '/shielded-vote/v1/delegates?start_after=$startAfter&limit=1000';

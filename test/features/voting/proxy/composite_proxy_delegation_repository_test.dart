@@ -8,7 +8,6 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dar
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_proof_client.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_service_sources.dart';
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
 
@@ -23,7 +22,6 @@ class _CheckingRegistryClient extends ProxyRegistryClient {
   _CheckingRegistryClient()
     : super(
         network: 'main',
-        sources: ProxyServiceSources(),
         store: ProxyRegistryStore(
           VotingFileCache(directory: () async => throw UnimplementedError()),
         ),

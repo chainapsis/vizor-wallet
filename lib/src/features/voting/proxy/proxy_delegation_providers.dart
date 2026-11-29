@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/voting/proxy_delegator_host.dart';
 import '../../../providers/voting/voting_config_provider.dart';
+import '../../../providers/voting/voting_home_cache_provider.dart';
+import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
 import '../../../services/voting/resolved_voting_config_extensions.dart';
@@ -19,7 +22,7 @@ import 'proxy_delegator_client.dart';
 import 'proxy_registry_client.dart';
 import 'proxy_registry_fetcher.dart';
 import 'proxy_registry_proof_client.dart';
-import 'proxy_registry_providers.dart';
+import 'proxy_registry_store.dart';
 
 /// Clock for every delegator screen, so timing states are testable.
 final proxyClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
@@ -76,7 +79,30 @@ final proxyRegistryFetcherProvider = Provider<ProxyRegistryFetcher>(
   (ref) => ProxyRegistryFetcher(ref.watch(proxyHttpClientProvider)),
 );
 
-/// zcash_voting's registry client for the delegator screens.
+/// The persisted registry state, in the voting cache directory.
+final proxyRegistryStoreProvider = Provider<ProxyRegistryStore>(
+  (ref) => ProxyRegistryStore(ref.watch(votingFileCacheProvider)),
+);
+
+/// The wallet network whose registry state the delegator screens use.
+final proxyRegistryNetworkProvider = Provider<String>(
+  (ref) => ref.watch(
+    rpcEndpointFailoverProvider.select((state) => state.current.networkName),
+  ),
+);
+
+/// Deletes the stored registry state, as account deletion and wallet reset
+/// require (plan section 4.4, Deletion). Does nothing while the dormant
+/// flag is off.
+final proxyRegistryDeletionProvider = Provider<Future<void> Function()>((ref) {
+  final enabled = ref.watch(proxyDelegationFeatureEnabledProvider);
+  return () async {
+    if (enabled) await ref.read(proxyRegistryStoreProvider).clear();
+  };
+});
+
+/// zcash_voting's registry client for the delegator screens. Registry
+/// proofs come from the vote chain RPC host the participation check reads.
 final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
   final network = ref.watch(proxyRegistryNetworkProvider);
   Future<VotingApiClient> voteServers() async {
@@ -86,7 +112,6 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
 
   return ProxyRegistryClient(
     network: network,
-    sources: ref.watch(proxyServiceSourcesProvider),
     store: ref.watch(proxyRegistryStoreProvider),
     fetcher: ref.watch(proxyRegistryFetcherProvider),
     proofs: ref.watch(proxyRegistryProofClientProvider),
@@ -96,7 +121,9 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
     ),
     beginWork: () =>
         ref.read(votingShareTrackingRegistryProvider).beginBackgroundWork(),
-    builtInProofHost: builtInVotingRpcEndpoint(network),
+    proofHost: network == 'regtest'
+        ? ref.watch(votingParticipationClientProvider).regtestEndpoint
+        : builtInVotingRpcEndpoint(network),
     clock: ref.watch(proxyClockProvider),
   );
 });

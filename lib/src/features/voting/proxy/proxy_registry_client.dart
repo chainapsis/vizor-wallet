@@ -9,7 +9,6 @@ import 'proxy_delegation_repository.dart';
 import 'proxy_registry_fetcher.dart';
 import 'proxy_registry_proof_client.dart';
 import 'proxy_registry_store.dart';
-import 'proxy_service_sources.dart';
 import 'proxy_wallet_list_source.dart';
 
 /// The registry side of the delegator screens (contracts-v1 sections
@@ -29,25 +28,23 @@ class ProxyRegistryClient {
   /// reads a round's `next_delegate_index_at_creation` from the vote server,
   /// which only labels listings "new this round". [beginWork] takes the
   /// voting destructive-operation lease, or returns null while deletion
-  /// holds the data. [builtInProofHost] is Vizor's own vote RPC
-  /// host for [network], the proof hosts' last fallback.
+  /// holds the data. [proofHost] is the vote chain RPC host the
+  /// participation check reads on [network], which serves registry proofs.
   ProxyRegistryClient({
     required this.network,
-    required ProxyServiceSources sources,
     required ProxyRegistryStore store,
     required ProxyRegistryFetcher fetcher,
     required ProxyRegistryProofClient proofs,
     required Future<VotingChainAnswer> Function(String path) chainGet,
     required Future<int?> Function(String roundId) firstNewIndex,
     required VoidCallback? Function() beginWork,
-    this.builtInProofHost,
+    this.proofHost,
     List<String>? walletListUrls,
     ({String keyId, String publicKey})? regtestWalletListKey,
     DateTime Function()? clock,
     this.registryMaxAge = const Duration(minutes: 10),
     this.documentMaxAge = const Duration(hours: 1),
-  }) : _sources = sources,
-       _store = store,
+  }) : _store = store,
        _fetcher = fetcher,
        _proofs = proofs,
        _chainGet = chainGet,
@@ -62,9 +59,9 @@ class ProxyRegistryClient {
   /// The wallet network: `main`, `test` or `regtest`.
   final String network;
 
-  /// Vizor's vote RPC host for [network], tried after the config's
-  /// `proof_rpc_urls`.
-  final Uri? builtInProofHost;
+  /// The vote chain RPC host registry proofs come from; null on a network
+  /// without one, where nothing can be proven.
+  final Uri? proofHost;
 
   /// How long a downloaded registry cache serves before the next read
   /// downloads it again.
@@ -74,7 +71,6 @@ class ProxyRegistryClient {
   /// again.
   final Duration documentMaxAge;
 
-  final ProxyServiceSources _sources;
   final ProxyRegistryStore _store;
   final ProxyRegistryFetcher _fetcher;
   final ProxyRegistryProofClient _proofs;
@@ -146,30 +142,18 @@ class ProxyRegistryClient {
     );
   });
 
-  /// Proves the registry entries of [delegateIndices] on the proof hosts
-  /// with the participation reader, in order.
+  /// Proves the registry entries of [delegateIndices] on [proofHost] with
+  /// the participation reader, in order.
   ///
-  /// Throws [ProxyDelegationErrorKind.cannotVerify] when no proof host
-  /// serves evidence the reader verifies.
+  /// Throws [ProxyDelegationErrorKind.cannotVerify] when the host serves no
+  /// evidence the reader verifies.
   Future<List<rust_proofs.ApiProvenRegistryEntry>> _proveEntries(
     List<int> delegateIndices,
   ) => _proofs.prove(
     network: network,
-    proofRpcUrls: _proofHosts(),
+    proofRpcUrls: [?proofHost],
     delegateIndices: delegateIndices,
   );
-
-  /// The proof hosts: the config's `proof_rpc_urls`, then Vizor's own host,
-  /// so a substituted URL list cannot block verification.
-  List<Uri> _proofHosts() {
-    final hosts = <Uri>[];
-    final seen = <String>{};
-    final listed = _sources.of(network)?.proofRpcUrls ?? const [];
-    for (final host in [...listed.map(Uri.tryParse), builtInProofHost]) {
-      if (host != null && seen.add(host.toString())) hosts.add(host);
-    }
-    return hosts;
-  }
 
   /// The view a delegator finds delegates with in [roundId], refreshing the
   /// registry cache and the wallet list when stale.

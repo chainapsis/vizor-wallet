@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/voting/proxy/proxy_registry_providers.dart';
 import '../../features/voting/voting_recovery_service.dart';
 import '../../core/config/rpc_endpoint_config.dart';
 import '../../core/storage/app_secure_store.dart';
@@ -51,7 +50,6 @@ final votingConfigLoaderProvider = Provider<VotingConfigLoader>((ref) {
     httpClient: ref.watch(votingHttpClientProvider),
     sourceUrl: source?.sourceUrl,
     timeout: ref.watch(votingConfigLoaderTimeoutProvider),
-    onDynamicConfigFetched: ref.watch(proxyDynamicConfigObserverProvider),
   );
 });
 
