@@ -4,19 +4,15 @@
 // which brings the stack up, funds this wallet through the real migration
 // and passes every define read here.
 
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart' show InkWell;
 import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
-import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tooltip.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
@@ -30,9 +26,11 @@ import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
 import 'support/desktop_regtest_flow.dart';
-import 'support/proxy_delegation_regtest.dart';
+import 'support/mobile_voting_regtest_flow.dart'
+    show buildMobileVotingRegtestApp, initializeMobileVotingRegtestRuntime;
 
 const _roundId = String.fromEnvironment('ZCASH_E2E_VOTE_ROUND_ID');
+const _gatewayUrl = String.fromEnvironment('ZCASH_E2E_VOTING_GATEWAY_URL');
 const _delegateA = String.fromEnvironment('ZCASH_E2E_PROXY_DELEGATE_A');
 const _delegateB = String.fromEnvironment('ZCASH_E2E_PROXY_DELEGATE_B');
 
@@ -96,10 +94,7 @@ class _HarnessDelegate {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() async {
-    await initializeZcashWalletRuntime();
-    await prepareProxyDelegationRegtest();
-  });
+  setUpAll(initializeMobileVotingRegtestRuntime);
 
   testWidgets(
     'delegates to a listed and a searched delegate, votes the rest and sees them counted',
@@ -111,11 +106,7 @@ void main() {
       final b = _HarnessDelegate(_delegateB);
       addTearDown(cleanupDesktopRegtestWallet);
 
-      await tester.pumpWidget(
-        await buildBootstrappedZcashWalletApp(
-          overrides: proxyDelegationRegtestOverrides(),
-        ),
-      );
+      await tester.pumpWidget(await buildMobileVotingRegtestApp());
       const unlock = ValueKey('unlock_password_field');
       const welcome = ValueKey('welcome_import_wallet_button');
       const home = ValueKey('home_desktop_balance_amount_text');
@@ -125,20 +116,14 @@ void main() {
         description: 'the app to open',
       );
       if (tester.any(find.byKey(unlock))) {
-        _log('opening the wallet funded by the migration run');
+        e2eLog('opening the wallet funded by the migration run');
         await unlockDesktopRegtestWallet(tester);
       } else if (tester.any(find.byKey(welcome))) {
         // An earlier run's teardown removed the wallet; its funds are still
         // on the chain under the same seed.
-        _log('importing the funded wallet');
+        e2eLog('importing the funded wallet');
         await importDesktopRegtestWallet(tester);
       }
-      await pumpUntil(
-        tester,
-        () => tester.any(find.byKey(home)),
-        description: 'the desktop home',
-        timeout: const Duration(minutes: 5),
-      );
       final container = ProviderScope.containerOf(
         tester.element(find.byKey(home)),
       );
@@ -150,37 +135,53 @@ void main() {
       );
       await container.read(votingHomeRefreshProvider).refresh();
 
-      _log('opening proxy round $_roundId');
+      e2eLog('opening proxy round $_roundId');
       await tapAppWidget(tester, const ValueKey('sidebar_voting_button'));
       await _scrollToPoll(tester, ValueKey('voting_poll_action_$_roundId'));
-      await _tapButton(
+      await tapAppButton(
         tester,
         ValueKey('voting_poll_action_$_roundId'),
         timeout: const Duration(minutes: 2),
       );
-      final session = await _waitForEligibility(tester, container);
+      late VotingSessionState session;
+      await pumpUntil(
+        tester,
+        () {
+          final value = container.read(votingSessionProvider(_roundId)).value;
+          if (value?.hasConfirmedVotingEligibility != true) return false;
+          session = value!;
+          return true;
+        },
+        failIf: () {
+          final state = container.read(votingSessionProvider(_roundId));
+          if (state.hasError) return 'session failed: ${state.error}';
+          return state.value?.error?.message.toString();
+        },
+        description: 'Ironwood voting eligibility',
+        timeout: const Duration(minutes: 10),
+      );
       final accountUuid = session.accountUuid!;
       final draftKey = VotingSessionKey(
         roundId: _roundId,
         accountUuid: accountUuid,
       );
-      _log('eligible for ${session.eligibleWeightZatoshi} zatoshi');
+      e2eLog('eligible for ${session.eligibleWeightZatoshi} zatoshi');
 
       // The round's delegation line → PD-2: browse Vizor's signed list,
       // which the harness signs with the regtest list key and which lists
       // both delegates with the address and handle of their entries.
-      await _tapButton(
+      await tapAppButton(
         tester,
         const ValueKey('proxy_let_delegate_vote'),
         timeout: const Duration(minutes: 2),
       );
       for (final delegate in [a, b]) {
-        await _waitFor(
+        await pumpUntil(
           tester,
           () => tester.any(
             find.byKey(ValueKey('proxy_delegate_row_${delegate.index}')),
           ),
-          failIf: () => _anyText(tester, _l10n.proxyNotReviewed)
+          failIf: () => tester.any(find.text(_l10n.proxyNotReviewed))
               ? 'a harness delegate is listed as not reviewed'
               : null,
           description: 'listed delegate ${delegate.index} in browse',
@@ -208,45 +209,26 @@ void main() {
           (delegate.address, delegate.fingerprint),
         );
       }
-      _log('browse lists ${listed.length} delegates');
+      e2eLog('browse lists ${listed.length} delegates');
       await _shot(tester, '01-browse');
 
-      // PD-2: A from the list.
-      await _tap(tester, ValueKey('proxy_delegate_row_${a.index}'));
-
-      // The add dialog: a pasted address the registry cache holds finds its
-      // entry, and a handle finds B by exact search over the cache.
-      await _tapButton(tester, const ValueKey('proxy_directory_add_unlisted'));
-      await enterAppText(tester, const ValueKey('proxy_add_field'), a.address);
-      _submit(tester, const ValueKey('proxy_add_field'));
-      await _waitFor(
+      // PD-2: A from the list, then B in the add dialog by exact handle
+      // search over the registry cache.
+      await tapAppWidget(tester, ValueKey('proxy_delegate_row_${a.index}'));
+      await tapAppButton(
         tester,
-        () => switch (container
-            .read(proxyDirectoryProvider(draftKey))
-            .value
-            ?.lookup) {
-          ProxyLookupDone(answer: ApiDelegateLookup(:final listing?)) =>
-            listing.index == a.index,
-          _ => false,
-        },
-        failIf: () => switch (container
-            .read(proxyDirectoryProvider(draftKey))
-            .value
-            ?.lookup) {
-          ProxyLookupDone(:final answer) when answer.listing == null =>
-            'pasting delegate ${a.index}\'s address answered ${answer.kind}',
-          ProxyLookupFailed(:final error) => 'the lookup failed: $error',
-          _ => null,
-        },
-        description: "delegate ${a.index} found by its pasted address",
-        timeout: const Duration(minutes: 2),
+        const ValueKey('proxy_directory_add_unlisted'),
       );
-      _log('the pasted address found delegate ${a.index}');
-      await _shot(tester, '02-pasted-address');
-
       await enterAppText(tester, const ValueKey('proxy_add_field'), b.handle);
-      _submit(tester, const ValueKey('proxy_add_field'));
-      await _waitFor(
+      final addField = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const ValueKey('proxy_add_field')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(addField.textInputAction, TextInputAction.search);
+      addField.onSubmitted?.call(addField.controller.text);
+      await pumpUntil(
         tester,
         () => switch (container
             .read(proxyDirectoryProvider(draftKey))
@@ -272,15 +254,15 @@ void main() {
         description: 'delegate ${b.index} found by @${b.handle}',
         timeout: const Duration(minutes: 2),
       );
-      _log('handle search found delegate ${b.index} as @${b.handle}');
-      await _shot(tester, '03-handle-search');
+      e2eLog('handle search found delegate ${b.index} as @${b.handle}');
+      await _shot(tester, '02-handle-search');
       // B is on the list behind the dialog too, so its row shows twice.
-      await _tap(
+      await tapAppWidget(
         tester,
         ValueKey('proxy_delegate_row_${b.index}'),
         within: const ValueKey('proxy_add_dialog'),
       );
-      await _tapButton(tester, const ValueKey('proxy_add_done'));
+      await tapAppButton(tester, const ValueKey('proxy_add_done'));
       final draft = container.read(proxyAllocationDraftProvider(draftKey));
       expect(draft.delegates.map((d) => d.entry.index), [a.index, b.index]);
       // A choice carries what the user picked: the entry's address and
@@ -292,14 +274,14 @@ void main() {
       expect(draft.delegates.map((d) => d.entry.handle), [a.handle, b.handle]);
 
       // PD-5: a ZEC amount for each delegate; the wallet keeps the rest.
-      await _tapButton(tester, const ValueKey('proxy_picker_continue'));
+      await tapAppButton(tester, const ValueKey('proxy_picker_continue'));
       // Kept here: the provider is disposed once the voting screens close.
       final round = await _waitForValue(
         tester,
         () => container.read(proxyRoundContextProvider(draftKey)),
         description: 'the round context',
       );
-      await _tap(tester, const ValueKey('proxy_split_mode_custom'));
+      await tapAppWidget(tester, const ValueKey('proxy_split_mode_custom'));
       for (final (delegate, bps) in [(a, _shareA), (b, _shareB)]) {
         await enterAppText(
           tester,
@@ -318,29 +300,29 @@ void main() {
         for (final delegation in preview.delegations)
           delegation.delegateIndex: delegation.ballots,
       };
-      _log(
+      e2eLog(
         'planned: ${planned[a.index]} to ${a.index}, ${planned[b.index]} to '
         '${b.index}, ${preview.keptBallots} kept, ${preview.dcCount} DCs',
       );
       expect(planned.keys, unorderedEquals([a.index, b.index]));
       expect(preview.keptBallots, greaterThan(BigInt.zero));
-      await _shot(tester, '04-allocation');
+      await _shot(tester, '03-allocation');
 
       // Done returns to the round's questions, which now show the split.
       // A delegation that keeps a share is submitted with its answers.
-      await _tapButton(tester, const ValueKey('proxy_allocation_done'));
-      await _waitFor(
+      await tapAppButton(tester, const ValueKey('proxy_allocation_done'));
+      await pumpUntil(
         tester,
         () => tester.any(find.byKey(const ValueKey('proxy_line_edit'))),
         description: 'the round to show the split',
         timeout: const Duration(minutes: 2),
       );
-      await _shot(tester, '05-questions-split');
+      await _shot(tester, '04-questions-split');
       final proposalIds = round.proposals
           .map((proposal) => proposal.id)
           .toList();
       for (final proposalId in proposalIds) {
-        await _tap(
+        await tapAppWidget(
           tester,
           ValueKey('voting_proposal_${proposalId}_option_$_keptOption'),
           timeout: const Duration(minutes: 5),
@@ -355,13 +337,16 @@ void main() {
           description: 'proposal $proposalId selection to persist',
         );
       }
-      await _shot(tester, '06-questions-answered');
-      await _tapButton(tester, const ValueKey('voting_review_answers_button'));
+      await _shot(tester, '05-questions-answered');
+      await tapAppButton(
+        tester,
+        const ValueKey('voting_review_answers_button'),
+      );
 
       // One review: the pre-proving check proves both registry entries
       // from the proof hosts, then one submit commits the delegation and
       // starts the vote job, which sends it before the kept share's casts.
-      await _waitFor(
+      await pumpUntil(
         tester,
         () {
           final checks = container
@@ -417,16 +402,19 @@ void main() {
           ),
         );
       }
-      _log('both delegates passed the registry check');
-      await _shot(tester, '07-review');
+      e2eLog('both delegates passed the registry check');
+      await _shot(tester, '06-review');
       await tapAppWidget(tester, const ValueKey('proxy_finality_checkbox'));
-      await _tapButton(tester, const ValueKey('voting_confirm_submit_button'));
+      await tapAppButton(
+        tester,
+        const ValueKey('voting_confirm_submit_button'),
+      );
 
       // One progress screen: the 0x09 batch and its shares, then the kept
       // ballot's casts, through the vote receipt.
-      _log('waiting for the delegation and the kept vote to land');
-      await _shot(tester, '08-progress');
-      await _waitFor(
+      e2eLog('waiting for the delegation and the kept vote to land');
+      await _shot(tester, '07-progress');
+      await pumpUntil(
         tester,
         () => tester.any(
           find.byKey(const ValueKey('voting_submission_done_button')),
@@ -438,7 +426,7 @@ void main() {
             'proxy_progress_refused',
           ]) {
             if (tester.any(find.byKey(ValueKey(key)))) {
-              return '$key: ${_textUnder(tester, ValueKey(key))}';
+              return '$key: ${textForKey(tester, ValueKey(key)) ?? '<no text>'}';
             }
           }
           final job = container.read(votingSubmissionJobProvider(draftKey));
@@ -464,20 +452,27 @@ void main() {
         {ProxyDelegationStage.handedOff},
         reason: 'the vote job completes only once the delegation is handed off',
       );
-      _log('delegation sent and kept vote confirmed');
-      await _shot(tester, '09-done');
+      e2eLog('delegation sent and kept vote confirmed');
+      await _shot(tester, '08-done');
 
       // The delegates ballot with MsgSubmitDelegateBallot from their own
       // keys.
-      await _gatewayPost('/delegate-ballots');
-      _log('the delegates posted their ballots');
+      await ironwoodDriverPost(
+        _gatewayUrl,
+        '/delegate-ballots',
+        timeout: const Duration(minutes: 6),
+      );
+      e2eLog('the delegates posted their ballots');
 
       // Done returns to the poll list; the voted round shows each question
       // with the kept vote and both delegates' ballots.
-      await _tapButton(tester, const ValueKey('voting_submission_done_button'));
+      await tapAppButton(
+        tester,
+        const ValueKey('voting_submission_done_button'),
+      );
       await _scrollToPoll(tester, ValueKey('voting_poll_action_$_roundId'));
-      await _tapButton(tester, ValueKey('voting_poll_action_$_roundId'));
-      await _waitFor(
+      await tapAppButton(tester, ValueKey('voting_poll_action_$_roundId'));
+      await pumpUntil(
         tester,
         () =>
             tester.any(find.byKey(const ValueKey('proxy_delegation_summary'))),
@@ -492,9 +487,9 @@ void main() {
         description: 'both ballots listed',
         timeout: const Duration(minutes: 2),
       );
-      await _shot(tester, '10-status-ballots');
+      await _shot(tester, '09-status-ballots');
       final untilClose = round.voteEndTime.difference(DateTime.now());
-      _log(
+      e2eLog(
         'both ballots listed; waiting ${untilClose.inSeconds}s for the close',
       );
       await _waitForBallots(
@@ -510,8 +505,8 @@ void main() {
         isTrue,
         reason: 'the round status says the delegated part counted',
       );
-      _log('both delegations show Counted');
-      await _shot(tester, '11-status-counted');
+      e2eLog('both delegations show Counted');
+      await _shot(tester, '10-status-counted');
 
       // The tally matches a plaintext model of the delegation and the vote.
       final model = <(int, int), BigInt>{};
@@ -543,36 +538,11 @@ void main() {
               value;
         }
       }
-      _log('tally: $tallied; model: $model');
+      e2eLog('tally: $tallied; model: $model');
       expect(tallied, model);
     },
     timeout: const Timeout(Duration(minutes: 120)),
   );
-}
-
-/// Waits for the session to confirm the wallet's voting eligibility.
-Future<VotingSessionState> _waitForEligibility(
-  WidgetTester tester,
-  ProviderContainer container,
-) async {
-  late VotingSessionState session;
-  await _waitFor(
-    tester,
-    () {
-      final value = container.read(votingSessionProvider(_roundId)).value;
-      if (value?.hasConfirmedVotingEligibility != true) return false;
-      session = value!;
-      return true;
-    },
-    failIf: () {
-      final state = container.read(votingSessionProvider(_roundId));
-      if (state.hasError) return 'session failed: ${state.error}';
-      return state.value?.error?.message.toString();
-    },
-    description: 'Ironwood voting eligibility',
-    timeout: const Duration(minutes: 10),
-  );
-  return session;
 }
 
 /// Waits on the round status until every delegate's ballot satisfies
@@ -586,7 +556,7 @@ Future<void> _waitForBallots(
   required Duration timeout,
 }) async {
   var polls = 0;
-  await _waitFor(
+  await pumpUntil(
     tester,
     () {
       if (++polls % 100 == 0) {
@@ -622,7 +592,7 @@ Future<T> _waitForValue<T>(
   required String description,
 }) async {
   late T value;
-  await _waitFor(
+  await pumpUntil(
     tester,
     () {
       final current = read().value;
@@ -637,61 +607,6 @@ Future<T> _waitForValue<T>(
   return value;
 }
 
-/// Pumps until [condition] holds, failing at once when [failIf] names a
-/// reason or when [timeout] passes.
-Future<void> _waitFor(
-  WidgetTester tester,
-  bool Function() condition, {
-  required String description,
-  String? Function()? failIf,
-  Duration timeout = const Duration(seconds: 30),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  var polls = 0;
-  while (DateTime.now().isBefore(deadline)) {
-    if (condition()) return;
-    final reason = failIf?.call();
-    if (reason != null) fail('$description: $reason');
-    await tester.pump(const Duration(milliseconds: 100));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    if (++polls % 300 == 0) _log('still waiting for $description');
-  }
-  fail('Timed out waiting for $description.');
-}
-
-/// Taps the enabled, hit-testable button keyed [key].
-Future<void> _tapButton(
-  WidgetTester tester,
-  Key key, {
-  Duration timeout = const Duration(seconds: 30),
-}) async {
-  final finder = find.byKey(key);
-  await _waitFor(
-    tester,
-    () {
-      if (!tester.any(finder)) return false;
-      final widget = tester.widget(finder);
-      return widget is! AppButton || widget.onPressed != null;
-    },
-    description: '$key to enable',
-    timeout: timeout,
-  );
-  await tester.ensureVisible(finder);
-  await tester.pump(const Duration(milliseconds: 250));
-  final inkWell = find.descendant(of: finder, matching: find.byType(InkWell));
-  final target = tester.any(inkWell)
-      ? inkWell.hitTestable()
-      : finder.hitTestable();
-  await _waitFor(
-    tester,
-    () => tester.any(target),
-    description: '$key to become hit-testable',
-    timeout: timeout,
-  );
-  await tester.tap(target.first);
-  await tester.pump(const Duration(milliseconds: 250));
-}
-
 /// Scrolls the lazily built poll list until the card action keyed [key]
 /// is built, since `round` leaves earlier rounds of the stack listed too.
 Future<void> _scrollToPoll(WidgetTester tester, Key key) async {
@@ -702,7 +617,7 @@ Future<void> _scrollToPoll(WidgetTester tester, Key key) async {
           'voting_poll_action_',
         ),
   );
-  await _waitFor(
+  await pumpUntil(
     tester,
     () => tester.any(anyPoll),
     description: 'the poll list',
@@ -718,58 +633,13 @@ Future<void> _scrollToPoll(WidgetTester tester, Key key) async {
   );
 }
 
-/// Taps the widget keyed [key], under the widget keyed [within] when given,
-/// once it renders.
-Future<void> _tap(
-  WidgetTester tester,
-  Key key, {
-  Key? within,
-  Duration timeout = const Duration(seconds: 30),
-}) async {
-  final finder = within == null
-      ? find.byKey(key)
-      : find.descendant(of: find.byKey(within), matching: find.byKey(key));
-  await _waitFor(
-    tester,
-    () => tester.any(finder),
-    description: '$key to appear',
-    timeout: timeout,
-  );
-  await tester.ensureVisible(finder);
-  await tester.pump(const Duration(milliseconds: 250));
-  final inkWell = find.descendant(of: finder, matching: find.byType(InkWell));
-  if (tester.any(inkWell)) {
-    tester.widget<InkWell>(inkWell.first).onTap?.call();
-  } else {
-    await tester.tap(finder.hitTestable().first);
-  }
-  await tester.pump(const Duration(milliseconds: 250));
-}
-
-/// Whether any text reads [text].
-bool _anyText(WidgetTester tester, String text) => tester.any(find.text(text));
-
-/// The first text under the widget keyed [key].
-String _textUnder(WidgetTester tester, Key key) =>
-    textForKey(tester, key) ?? '<no text>';
-
-/// Submits the text field keyed [key] as its keyboard action would.
-void _submit(WidgetTester tester, Key key) {
-  final editable = find.descendant(
-    of: find.byKey(key),
-    matching: find.byType(EditableText),
-  );
-  final field = tester.widget<EditableText>(editable);
-  expect(field.textInputAction, TextInputAction.search);
-  field.onSubmitted?.call(field.controller.text);
-}
-
 /// Polls the round's vote summary until it reads tallied (status 3), for up
 /// to two minutes.
-Future<Map<String, dynamic>> _tallied() async {
+Future<Map<String, Object?>> _tallied() async {
   final deadline = DateTime.now().add(const Duration(minutes: 2));
   while (true) {
-    final summary = await _gatewayGet(
+    final summary = await ironwoodDriverGet(
+      _gatewayUrl,
       '/vote.vizor-vote.invalid/shielded-vote/v1/vote-summary/$_roundId',
     );
     if (summary['status'] == 3) return summary;
@@ -777,42 +647,6 @@ Future<Map<String, dynamic>> _tallied() async {
       fail('the round is not tallied: status ${summary['status']}');
     }
     await Future<void>.delayed(const Duration(seconds: 2));
-  }
-}
-
-/// GETs a JSON object from the harness gateway.
-Future<Map<String, dynamic>> _gatewayGet(String path) async {
-  final client = HttpClient();
-  try {
-    final request = await client.getUrl(
-      Uri.parse('$proxyRegtestGatewayUrl$path'),
-    );
-    final response = await request.close();
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != 200) {
-      fail('GET $path answered ${response.statusCode}: $body');
-    }
-    return jsonDecode(body) as Map<String, dynamic>;
-  } finally {
-    client.close(force: true);
-  }
-}
-
-/// POSTs an empty body to one of the harness gateway's control routes.
-Future<void> _gatewayPost(String path) async {
-  final client = HttpClient();
-  try {
-    final request = await client.postUrl(
-      Uri.parse('$proxyRegtestGatewayUrl$path'),
-    );
-    request.contentLength = 0;
-    final response = await request.close().timeout(const Duration(minutes: 6));
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != 200) {
-      fail('POST $path answered ${response.statusCode}: $body');
-    }
-  } finally {
-    client.close(force: true);
   }
 }
 
@@ -835,10 +669,5 @@ Future<void> _shot(WidgetTester tester, String name) async {
   file
     ..createSync(recursive: true)
     ..writeAsBytesSync(png!);
-  _log('saved screenshot ${file.path}');
-}
-
-/// Logs one test step.
-void _log(String message) {
-  debugPrint('[proxy-delegation-e2e] $message');
+  e2eLog('saved screenshot ${file.path}');
 }

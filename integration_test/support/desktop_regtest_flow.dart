@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart' show InkWell;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,10 +31,7 @@ var _nextE2ePointer = 1000;
 int _takeE2ePointer() => _nextE2ePointer++;
 
 Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -78,10 +76,7 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
         tester.any(find.byKey(const ValueKey('welcome_import_wallet_button'))),
     description: 'add-account import option',
   );
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -525,34 +520,69 @@ Future<void> stopRustWorkForCleanup() async {
   }
 }
 
-Future<void> tapAppButton(WidgetTester tester, Key key) async {
+/// Taps the button keyed [key] once it is enabled and a tap at its centre
+/// reaches it, waiting up to [timeout] for each.
+Future<void> tapAppButton(
+  WidgetTester tester,
+  Key key, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
   final finder = find.byKey(key);
-  await pumpUntil(tester, () {
-    final elements = finder.evaluate();
-    if (elements.isEmpty) return false;
-    final buttons = [
-      for (final element in elements)
-        if (element.widget case final AppButton button) button,
-    ];
-    if (buttons.isEmpty) return true;
-    return buttons.any((button) => button.onPressed != null);
-  }, description: '$key button to be enabled');
+  await pumpUntil(
+    tester,
+    () {
+      final elements = finder.evaluate();
+      if (elements.isEmpty) return false;
+      final buttons = [
+        for (final element in elements)
+          if (element.widget case final AppButton button) button,
+      ];
+      if (buttons.isEmpty) return true;
+      return buttons.any((button) => button.onPressed != null);
+    },
+    description: '$key button to be enabled',
+    timeout: timeout,
+  );
   await tester.ensureVisible(finder);
   await tester.pump(const Duration(milliseconds: 50));
+  // A tap that lands while something covers the button, such as a closing
+  // dialog's barrier, is lost.
+  await pumpUntil(
+    tester,
+    () => tester.any(finder.hitTestable()),
+    description: '$key button to be tappable',
+    timeout: timeout,
+  );
   await tester.tap(finder, pointer: _takeE2ePointer());
   await tester.pump(const Duration(milliseconds: 250));
   e2eLog('tapped $key');
 }
 
-Future<void> tapAppWidget(WidgetTester tester, Key key) async {
-  final finder = find.byKey(key);
+/// Taps the widget keyed [key], under the widget keyed [within] when given,
+/// once it renders within [timeout]. When a tap at its centre would miss,
+/// as under a pinned footer, it calls the widget's InkWell instead.
+Future<void> tapAppWidget(
+  WidgetTester tester,
+  Key key, {
+  Key? within,
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final finder = within == null
+      ? find.byKey(key)
+      : find.descendant(of: find.byKey(within), matching: find.byKey(key));
   await pumpUntil(
     tester,
     () => tester.any(finder),
     description: '$key widget to render',
+    timeout: timeout,
   );
   await tester.ensureVisible(finder);
-  await tester.tap(finder, pointer: _takeE2ePointer());
+  final inkWell = find.descendant(of: finder, matching: find.byType(InkWell));
+  if (!tester.any(finder.hitTestable()) && tester.any(inkWell)) {
+    tester.widget<InkWell>(inkWell.first).onTap?.call();
+  } else {
+    await tester.tap(finder, pointer: _takeE2ePointer());
+  }
   await tester.pump(const Duration(milliseconds: 250));
   e2eLog('tapped $key');
 }
@@ -603,16 +633,21 @@ String? textForKey(WidgetTester tester, Key key) {
   return null;
 }
 
+/// Pumps until [condition] holds, failing once [timeout] passes or as soon
+/// as [failIf], checked first, names a reason.
 Future<void> pumpUntil(
   WidgetTester tester,
   bool Function() condition, {
   required String description,
   Duration timeout = const Duration(seconds: 30),
+  String? Function()? failIf,
 }) async {
   final end = DateTime.now().add(timeout);
   Object? lastError;
   var polls = 0;
   while (DateTime.now().isBefore(end)) {
+    final reason = failIf?.call();
+    if (reason != null) fail('$description: $reason');
     try {
       if (condition()) return;
     } catch (error) {
