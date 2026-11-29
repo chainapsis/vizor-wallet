@@ -33,21 +33,14 @@ const _key = VotingSessionKey(
 class _Chain implements VotingApiClient {
   final reads = <String>[];
 
-  Uint8List _read(String name) {
-    reads.add(name);
+  @override
+  Future<Uint8List?> getChainBody(
+    String path, {
+    bool allowNotFound = false,
+  }) async {
+    reads.add(path.split('/')[3]);
     return Uint8List.fromList(utf8.encode('{}'));
   }
-
-  @override
-  Future<Uint8List> getProtocolCapabilitiesBody() async =>
-      _read('protocol-capabilities');
-
-  @override
-  Future<Uint8List> getRoundBody(String roundId) async => _read('round');
-
-  @override
-  Future<Uint8List?> getProxyDelegationParamsBody() async =>
-      _read('proxy-delegation-params');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

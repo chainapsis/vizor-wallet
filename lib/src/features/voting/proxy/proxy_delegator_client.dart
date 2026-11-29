@@ -8,6 +8,7 @@ import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
 import '../../../services/voting/resolved_voting_config_extensions.dart';
+import '../../../services/voting/voting_models.dart';
 import '../voting_flow_models.dart';
 import 'proxy_delegation_models.dart';
 import 'proxy_delegation_providers.dart';
@@ -50,6 +51,12 @@ class ProxyDelegatorClient {
 
   DateTime _now() => _ref.read(proxyClockProvider)();
 
+  /// The vote chain's REST prefix under a vote server.
+  static const _chainPath = '/shielded-vote/v1';
+
+  /// [key]'s round id as the vote chain's paths name it.
+  String get _roundPath => normalizeVotingRoundId(key.roundId);
+
   /// The round's title, proposals, vote end and the account's voting power.
   ///
   /// Throws [ProxyDelegationError] when the vote server reports no vote
@@ -88,9 +95,14 @@ class ProxyDelegatorClient {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final answers = rust.ApiProxyChainAnswers(
-      protocolCapabilities: await api.getProtocolCapabilitiesBody(),
-      voteRound: await api.getRoundBody(key.roundId),
-      proxyDelegationParams: await api.getProxyDelegationParamsBody(),
+      protocolCapabilities: (await api.getChainBody(
+        '$_chainPath/protocol-capabilities',
+      ))!,
+      voteRound: (await api.getChainBody('$_chainPath/round/$_roundPath'))!,
+      proxyDelegationParams: await api.getChainBody(
+        '$_chainPath/proxy-delegation-params',
+        allowNotFound: true,
+      ),
     );
     final access = await _session.proxyRoundAccess();
     Future<rust.ApiProxyAvailability> evaluate(
@@ -234,8 +246,13 @@ class ProxyDelegatorClient {
     final pages = List<Uint8List>.unmodifiable(
       await fetchProxyPages<Uint8List>(
         maxPages: maxBallotPages,
-        fetch: (startAfter) =>
-            api.getDelegateBallotsPageBody(key.roundId, startAfter: startAfter),
+        fetch: (startAfter) async {
+          final query =
+              'start_after=$startAfter&limit=1000'; // l10n-ignore: REST query
+          return (await api.getChainBody(
+            '$_chainPath/delegate-ballots/$_roundPath?$query',
+          ))!;
+        },
         nextStartAfter: (pages) => rust.delegateBallotsNextStartAfter(
           roundId: key.roundId,
           pages: pages,
