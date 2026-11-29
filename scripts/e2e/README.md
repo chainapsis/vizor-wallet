@@ -221,7 +221,7 @@ scripts/e2e/flutter-macos-regtest-proxy-delegation.sh down     # stop and remove
 
 ### Ports
 
-Every listener binds 127.0.0.1, off vote-sdk's and the voting harness's defaults; the harness refuses to start while any is taken.
+Every port is off vote-sdk's and the voting harness's defaults, and the harness refuses to start while any is taken. The gateway, the funding run's driver and the vote chain listen on 127.0.0.1 only. The PIR server listens on every interface, and Compose publishes zcashd's RPC and lightwalletd on every interface, so run the harness on a trusted network or behind a firewall.
 
 | Port | Service | Variable |
 |---|---|---|
