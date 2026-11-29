@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../../../rust/api/proxy_delegation.dart' as rust_proofs;
 import '../../../rust/api/proxy_registry.dart' as rust;
 import '../../../services/voting/voting_api_client.dart';
 import '../../../services/voting/voting_config_loader.dart';
@@ -15,26 +14,6 @@ import 'proxy_wallet_list_source.dart';
 
 /// Folder of the voting cache directory that holds the proxy registry state.
 const kProxyRegistryCacheFolder = 'proxy-registry';
-
-/// Fetches a paged list from `start_after = 0`: [fetch] answers one page,
-/// and [nextStartAfter] checks the pages so far, in order, and says where
-/// the next one starts, null after the last. Throws once a list passes
-/// [maxPages].
-Future<List<T>> fetchProxyPages<T>({
-  required int maxPages,
-  required Future<T> Function(int startAfter) fetch,
-  required Future<int?> Function(List<T> pages) nextStartAfter,
-}) async {
-  final pages = <T>[];
-  for (int? startAfter = 0; startAfter != null;) {
-    if (pages.length >= maxPages) {
-      throw StateError('the list has too many pages');
-    }
-    pages.add(await fetch(startAfter));
-    startAfter = await nextStartAfter(pages);
-  }
-  return pages;
-}
 
 /// The registry side of the delegator screens (contracts-v1 sections
 /// 11.10, 11.11 and 12): the registry cache, Vizor's signed wallet list,
@@ -52,19 +31,16 @@ Future<List<T>> fetchProxyPages<T>({
 class ProxyRegistryClient {
   /// Creates the client for [network].
   ///
-  /// [chainGet] answers a `GET` under the vote servers. [firstNewIndex]
-  /// reads a round's `next_delegate_index_at_creation` from the vote server,
-  /// which only labels listings "new this round". [beginWork] takes the
-  /// voting destructive-operation lease, or returns null while deletion
-  /// holds the data. [participation] proves registry entries on the vote
-  /// chain RPC host its participation check reads.
+  /// [chainGet] answers a `GET` under the vote servers. [beginWork] takes
+  /// the voting destructive-operation lease, or returns null while deletion
+  /// holds the data. [participation] reads the evidence for registry
+  /// entries from the vote chain RPC host its participation check reads.
   ProxyRegistryClient({
     required this.network,
     required VotingFileCache cache,
     required VotingHttpClient http,
     required VotingParticipationClient participation,
     required Future<VotingChainAnswer> Function(String path) chainGet,
-    required Future<int?> Function(String roundId) firstNewIndex,
     required VoidCallback? Function() beginWork,
     List<String>? walletListUrls,
     ({String keyId, String publicKey})? regtestWalletListKey,
@@ -75,7 +51,6 @@ class ProxyRegistryClient {
        _http = http,
        _participation = participation,
        _chainGet = chainGet,
-       _firstNewIndex = firstNewIndex,
        _beginWork = beginWork,
        _walletListUrls = walletListUrls ?? proxyWalletListUrls(network),
        _regtestWalletListKey = network == 'regtest'
@@ -98,14 +73,10 @@ class ProxyRegistryClient {
   final VotingHttpClient _http;
   final VotingParticipationClient _participation;
   final Future<VotingChainAnswer> Function(String path) _chainGet;
-  final Future<int?> Function(String roundId) _firstNewIndex;
   final VoidCallback? Function() _beginWork;
   final List<String> _walletListUrls;
   final ({String keyId, String publicKey})? _regtestWalletListKey;
   final DateTime Function() _clock;
-
-  /// Most registry pages one download takes: 1,000 entries each.
-  static const maxRegistryPages = 200;
 
   /// Largest wallet list accepted: its 1 MiB cap (contracts-v1 section
   /// 15.1). The transport stops reading past it.
@@ -121,67 +92,43 @@ class ProxyRegistryClient {
   /// Whether the regtest list key reached Rust.
   bool _regtestKeyConfigured = false;
 
-  /// Each round's first new index from the vote server, kept for the
-  /// session.
-  final _firstNewIndexes = <String, int?>{};
-
   /// Browse: Vizor's list rows, in list order.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.other] while no registry cache was ever
   /// downloaded.
-  Future<ProxyDelegateBrowse> browse(String roundId) =>
-      _exclusive(() async => rust.proxyBrowse(view: await _view(roundId)));
+  Future<ProxyDelegateBrowse> browse() =>
+      _exclusive(() async => rust.proxyBrowse(view: await _view()));
 
   /// Exact handle search over the registry cache's live entries.
-  Future<List<ProxyDelegateListing>> search(String roundId, String query) =>
-      _exclusive(
-        () async =>
-            rust.searchProxyDelegates(view: await _view(roundId), query: query),
-      );
+  Future<List<ProxyDelegateListing>> search(String query) => _exclusive(
+    () async => rust.searchProxyDelegates(view: await _view(), query: query),
+  );
 
-  /// Paste or scan: the registry cache's entry [text] names.
-  Future<ApiDelegateLookup> lookup(String roundId, String text) => _exclusive(
-    () async =>
-        rust.lookupProxyDelegate(view: await _view(roundId), text: text),
+  /// Paste or scan: the delegate of the first `sv1…` address in [text].
+  Future<DelegateLookup> lookup(String text) => _exclusive(
+    () async => rust.lookupProxyDelegate(view: await _view(), text: text),
   );
 
   /// The pre-proving check at confirm: each chosen entry proven in one
   /// evidence answer, one result per choice in order.
   ///
   /// Throws [ProxyDelegationError] with
-  /// [ProxyDelegationErrorKind.cannotVerify] when no proof host serves
-  /// evidence the participation reader verifies.
-  Future<List<ApiConfirmedDelegate>> check(
+  /// [ProxyDelegationErrorKind.cannotVerify] when the vote chain RPC host
+  /// serves no evidence the participation reader verifies. The requests
+  /// name the chosen delegates, so a failed read is never logged.
+  Future<List<ConfirmedDelegate>> check(
     String roundId,
     List<ProxyDelegateChoice> choices,
   ) => _exclusive(() async {
+    if (choices.isEmpty) return const [];
+    final request = ProxyAllocationRequest(roundId: roundId, choices: choices);
     final walletList = await _walletList();
-    final proven = await _proveEntries(
-      {for (final choice in choices) choice.delegateIndex}.toList(),
-    );
-    return rust.checkProxyDelegates(
-      network: network,
-      walletList: walletList,
-      firstNewIndex: await _newFrom(roundId),
-      request: ProxyAllocationRequest(roundId: roundId, choices: choices),
-      proven: proven,
-    );
-  });
-
-  /// Proves the registry entries of [delegateIndices] with the
-  /// participation reader, in order.
-  ///
-  /// Throws [ProxyDelegationErrorKind.cannotVerify] when the vote chain RPC
-  /// host serves no evidence the reader verifies. The requests name the
-  /// chosen delegates, so the cause is never logged.
-  Future<List<rust_proofs.ApiProvenRegistryEntry>> _proveEntries(
-    List<int> delegateIndices,
-  ) async {
+    final String evidence;
     try {
-      return await _participation.proveRegistryEntries(
+      evidence = await _participation.registryEvidence(
         network,
-        delegateIndices,
+        await rust.proxyRegistryEntryKeys(request: request),
         clock: _clock,
       );
     } catch (_) {
@@ -189,17 +136,22 @@ class ProxyRegistryClient {
         kind: ProxyDelegationErrorKind.cannotVerify,
       );
     }
-  }
+    return rust.checkProxyDelegates(
+      network: network,
+      walletList: walletList,
+      request: request,
+      evidence: evidence,
+      nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,
+    );
+  });
 
-  /// The view a delegator finds delegates with in [roundId], refreshing the
-  /// registry cache and the wallet list when stale.
-  Future<rust.ApiProxyRegistryView> _view(String roundId) async =>
-      rust.ApiProxyRegistryView(
-        network: network,
-        registryCache: await _registryCache(),
-        walletList: await _walletList(),
-        firstNewIndex: await _newFrom(roundId),
-      );
+  /// The view a delegator finds delegates with, refreshing the registry
+  /// cache and the wallet list when stale.
+  Future<rust.ApiProxyRegistryView> _view() async => rust.ApiProxyRegistryView(
+    network: network,
+    registryCache: await _registryCache(),
+    walletList: await _walletList(),
+  );
 
   /// The registry cache, downloaded again when older than [registryMaxAge].
   /// A failed download keeps the stored cache; without one it throws.
@@ -221,34 +173,17 @@ class ProxyRegistryClient {
     }
   }
 
-  /// Every registry page from the vote servers, in order, as one cache.
+  /// The whole registry from the vote servers, in one response, as a
+  /// cache.
   Future<String> _downloadRegistry() async {
-    final pages =
-        await fetchProxyPages<({int startAfter, VotingChainAnswer answer})>(
-          maxPages: maxRegistryPages,
-          fetch: (startAfter) async => (
-            startAfter: startAfter,
-            answer: await _chainGet(
-              rust.proxyRegistryPagePath(startAfter: startAfter),
-            ),
-          ),
-          nextStartAfter: (pages) => rust.proxyRegistryNextStartAfter(
-            startAfter: pages.last.startAfter,
-            status: pages.last.answer.statusCode,
-            body: pages.last.answer.body,
-          ),
-        );
-    final cache = await rust.buildProxyRegistryCache(
-      network: network,
-      pages: [
-        for (final page in pages)
-          rust.ApiRegistryPage(
-            startAfter: page.startAfter,
-            body: page.answer.body,
-          ),
-      ],
+    final answer = await _chainGet(
+      '$kProxyChainPath/delegates?limit=$kProxyListLimit',
     );
-    return cache.json;
+    return rust.buildProxyRegistryCache(
+      network: network,
+      status: answer.statusCode,
+      body: answer.body,
+    );
   }
 
   /// Vizor's newest verified wallet list, fetched again when older than
@@ -276,17 +211,17 @@ class ProxyRegistryClient {
           document: body,
           stored: stored,
         );
-        if (resolution.update == rust.ApiWalletListUpdate.adopted) {
+        if (resolution.update == WalletListUpdate.adopted) {
           await _cache.write(_path('wallet-list.json'), base64Encode(body));
           newest = body;
           break;
         }
-        if (resolution.update == rust.ApiWalletListUpdate.conflictingPayload ||
-            resolution.update == rust.ApiWalletListUpdate.rejected) {
+        if (resolution.update == WalletListUpdate.conflictingPayload ||
+            resolution.update == WalletListUpdate.rejected) {
           debugPrint(
             '[zcash] Proxy registry: wallet list kept '
             '(${resolution.update.name}'
-            '${resolution.detail == null ? '' : ': ${resolution.detail}'})',
+            '${resolution.rejection == null ? '' : ': ${resolution.rejection}'})',
           );
         }
       } catch (error) {
@@ -336,13 +271,6 @@ class ProxyRegistryClient {
     }
   }
 
-  /// The round's first new index from the vote server, read once per
-  /// session.
-  Future<int?> _newFrom(String roundId) async =>
-      _firstNewIndexes.containsKey(roundId)
-      ? _firstNewIndexes[roundId]
-      : _firstNewIndexes[roundId] = await _firstNewIndex(roundId);
-
   /// Whether a refresh at [at] still serves for [maxAge].
   bool _fresh(DateTime? at, Duration maxAge) =>
       at != null && _clock().difference(at) < maxAge;
@@ -373,29 +301,4 @@ class ProxyRegistryClient {
   static void _log(String what, Object error) => debugPrint(
     '[zcash] Proxy registry: $what: ${describeProxyRegistryError(error)}',
   );
-}
-
-/// The round's `proxy_delegation.next_delegate_index_at_creation` from the
-/// chain's round JSON, or null when the round carries none. It only marks
-/// listings "new this round", so it is read unverified.
-int? proxyNextDelegateIndexAtCreation(Map<String, dynamic> roundJson) {
-  final state = _proxyState(roundJson);
-  final index = state?['next_delegate_index_at_creation'];
-  return switch (index) {
-    final int value when value > 0 => value,
-    final String text => int.tryParse(text),
-    _ => null,
-  };
-}
-
-/// The round JSON's `proxy_delegation` object, at the top level or under
-/// `round`.
-Map<dynamic, dynamic>? _proxyState(Map<String, dynamic> roundJson) {
-  final direct = roundJson['proxy_delegation'];
-  if (direct is Map) return direct;
-  final round = roundJson['round'];
-  if (round is Map && round['proxy_delegation'] is Map) {
-    return round['proxy_delegation'] as Map;
-  }
-  return null;
 }

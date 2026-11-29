@@ -90,12 +90,12 @@ void main() {
     /// Bjorn, whose ballots read [ballot].
     Future<void> pumpVoted(
       WidgetTester tester, {
-      ApiDelegateBallotView? ballot,
+      DelegateBallotView? ballot,
       Map<int, int?> ownChoices = const {1: 0, 2: 1, 3: 0},
     }) async {
       final scenario = proxyTestScenario(
-        availability: const ApiProxyAvailability(
-          kind: ApiProxyAvailabilityKind.alreadyVoted,
+        availability: const ProxyAvailability(
+          kind: ProxyAvailabilityKind.alreadyVoted,
           usedElsewhere: false,
         ),
       );
@@ -154,7 +154,7 @@ void main() {
         'amounts', (tester) async {
       await pumpVoted(
         tester,
-        ballot: proxyBallot(ApiDelegateBallotKind.submitted, [1, 0, 1]),
+        ballot: proxyBallot(DelegateBallotKind.submitted, [1, 0, 1]),
       );
       final scenario = proxyTestScenario();
       final first = scenario.round.proposals.first;
@@ -180,7 +180,7 @@ void main() {
       scenario.status = proxyStatus(scenario, [
         'alice_votes',
         'bjorn_dev',
-      ], ballot: proxyBallot(ApiDelegateBallotKind.counted, [0, 2, 1]));
+      ], ballot: proxyBallot(DelegateBallotKind.counted, [0, 2, 1]));
       return pumpProxyRoute(
         tester,
         '/results',

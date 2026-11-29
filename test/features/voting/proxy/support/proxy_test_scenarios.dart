@@ -13,8 +13,8 @@ final kProxyTestNow = DateTime(2026, 10, 7, 12);
 /// days out unless [voteEnd] says otherwise.
 ProxyMockScenario proxyTestScenario({
   DateTime? voteEnd,
-  ApiProxyAvailability availability = const ApiProxyAvailability(
-    kind: ApiProxyAvailabilityKind.available,
+  ProxyAvailability availability = const ProxyAvailability(
+    kind: ProxyAvailabilityKind.available,
     usedElsewhere: false,
   ),
   BigInt? eligibleBallots,
@@ -37,23 +37,23 @@ ProxyDelegateListing proxyEntry(ProxyMockScenario scenario, String handle) =>
     scenario.delegates.firstWhere((entry) => entry.handle == handle);
 
 /// A committed allocation to [handles] with every delegation at [stage].
-ApiProxyAllocationStatus proxyStatus(
+ProxyAllocationStatus proxyStatus(
   ProxyMockScenario scenario,
   List<String> handles, {
   ProxyDelegationStage stage = ProxyDelegationStage.handedOff,
-  ApiDelegateBallotView? ballot,
+  DelegateBallotView? ballot,
   int ballotsEach = 100,
   int keptBallots = 100,
 }) {
-  return ApiProxyAllocationStatus(
+  return ProxyAllocationStatus(
     delegations: [
       for (final handle in handles)
-        ApiProxyDelegationView(
+        ProxyDelegationView(
           delegateIndex: proxyEntry(scenario, handle).index,
           handle: handle,
           ballots: BigInt.from(ballotsEach),
           stage: stage,
-          ballot: ballot ?? proxyBallot(ApiDelegateBallotKind.noBallotYet),
+          ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
         ),
     ],
     keptBallots: BigInt.from(keptBallots),

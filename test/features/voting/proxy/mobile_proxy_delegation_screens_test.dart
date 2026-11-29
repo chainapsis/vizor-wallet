@@ -84,7 +84,7 @@ void main() {
     scenario.status = proxyStatus(scenario, [
       'alice_votes',
       'dana_research',
-    ], ballot: proxyBallot(ApiDelegateBallotKind.counted, [0, 2, 1]));
+    ], ballot: proxyBallot(DelegateBallotKind.counted, [0, 2, 1]));
     await _pumpMobile(
       tester,
       '/voting/poll/$kProxyTestRoundId',
@@ -110,11 +110,11 @@ void main() {
         of: find.byKey(const ValueKey('proxy_add_field')),
         matching: find.byType(EditableText),
       ),
-      'a1ice_votes',
+      'kofi_m',
     );
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await settleProxy(tester);
-    expect(find.text(testL10n.proxyLookalike('alice_votes')), findsOne);
+    expect(find.text(testL10n.proxyNotReviewed), findsOne);
     expect(tester.takeException(), isNull);
   });
 

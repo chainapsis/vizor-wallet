@@ -1,43 +1,51 @@
 /// The delegator types of the proxy delegation client API (contracts-v1
-/// section 15.1), as the bridge generates them, with the constants and
-/// derived values the screens share.
+/// section 15.1), zcash_voting's `wire` types as the bridge generates them,
+/// with the constants and derived values the screens share.
 ///
-/// Rust `u64` fields are [BigInt] and `u32`/`u16` fields are [int]. An enum
-/// that carries data crosses as a flat `Api*` struct with a `kind`.
+/// Rust `u64` fields are [BigInt] and `u32`/`u16` fields are [int]. An
+/// answer with several kinds is a kind enum plus the fields each kind fills.
 library;
 
 import 'package:flutter/foundation.dart';
 
-import '../../../rust/api/proxy_delegator.dart';
 import '../../../rust/api/proxy_registry.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart';
 import '../voting_flow_models.dart';
 
-export '../../../rust/api/proxy_delegator.dart'
-    show
-        ApiDelegateBallotKind,
-        ApiDelegateBallotView,
-        ApiGovNullifierProof,
-        ApiProxyAllocationStatus,
-        ApiProxyAvailability,
-        ApiProxyAvailabilityKind,
-        ApiProxyDelegationProgress,
-        ApiProxyDelegationView;
-export '../../../rust/api/proxy_registry.dart'
-    show ApiConfirmedDelegate, ApiDelegateLookup, ApiDelegateLookupKind;
 export '../../../rust/third_party/zcash_voting/wire.dart'
     show
+        ConfirmedDelegate,
+        DelegateBallotKind,
+        DelegateBallotView,
         DelegateCheck,
         DelegateEntryStatus,
+        DelegateLookup,
+        DelegateLookupKind,
+        GovNullifierProof,
         ProxyAllocationPreview,
         ProxyAllocationRequest,
+        ProxyAllocationStatus,
+        ProxyAvailability,
+        ProxyAvailabilityKind,
         ProxyDelegateBrowse,
         ProxyDelegateChoice,
         ProxyDelegateListing,
         ProxyDelegationError,
         ProxyDelegationErrorKind,
+        ProxyDelegationProgress,
         ProxyDelegationStage,
-        ProxyPreviewDelegation;
+        ProxyDelegationView,
+        ProxyPreviewDelegation,
+        ProxyRoundPhase,
+        WalletListUpdate;
+
+/// The vote chain's REST prefix under a vote server.
+const kProxyChainPath = '/shielded-vote/v1';
+
+/// The `limit` the wallet reads the registry and a round's delegate ballots
+/// with: zcash_voting's `REGISTRY_LIMIT`, so one answer holds the whole
+/// list. zcash_voting refuses an answer that continues.
+const kProxyListLimit = 2000;
 
 /// Most delegates one allocation may name (plan section 4.4).
 const kProxyMaxDelegates = 8;
@@ -128,7 +136,7 @@ extension ProxyAllocationPreviewTotals on ProxyAllocationPreview {
 }
 
 /// What the screens derive from a committed allocation.
-extension ProxyAllocationStatusTotals on ApiProxyAllocationStatus {
+extension ProxyAllocationStatusTotals on ProxyAllocationStatus {
   /// Ballots delegated across all delegates.
   BigInt get delegatedBallots =>
       delegations.fold(BigInt.zero, (sum, view) => sum + view.ballots);

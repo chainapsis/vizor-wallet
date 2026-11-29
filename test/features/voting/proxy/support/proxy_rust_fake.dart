@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -38,26 +39,15 @@ class ProxyRustFake implements RustLibApi {
       delegator ?? (throw StateError('no fake delegator is installed'));
 
   @override
-  String crateApiProxyRegistryProxyRegistryPagePath({
-    required int startAfter,
-  }) => _registry.registryPagePath(startAfter);
-
-  @override
-  Future<int?> crateApiProxyRegistryProxyRegistryNextStartAfter({
-    required int startAfter,
+  Future<String> crateApiProxyRegistryBuildProxyRegistryCache({
+    required String network,
     required int status,
     required List<int> body,
-  }) => _registry.registryNextStartAfter(
-    startAfter: startAfter,
+  }) => _registry.buildRegistryCache(
+    network: network,
     status: status,
     body: body,
   );
-
-  @override
-  Future<ApiProxyRegistryCache> crateApiProxyRegistryBuildProxyRegistryCache({
-    required String network,
-    required List<ApiRegistryPage> pages,
-  }) => _registry.buildRegistryCache(network: network, pages: pages);
 
   @override
   Future<void> crateApiProxyRegistryConfigureRegtestWalletListKey({
@@ -69,7 +59,7 @@ class ProxyRustFake implements RustLibApi {
   );
 
   @override
-  Future<ApiWalletListResolution> crateApiProxyRegistryResolveProxyWalletList({
+  Future<WalletListResolution> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -85,34 +75,38 @@ class ProxyRustFake implements RustLibApi {
   }) => _registry.browse(view);
 
   @override
-  Future<ApiDelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
+  Future<DelegateLookup> crateApiProxyRegistryLookupProxyDelegate({
     required ApiProxyRegistryView view,
     required String text,
   }) => _registry.lookup(view, text);
 
   @override
-  Future<List<ApiConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({
+  Future<List<String>> crateApiProxyRegistryProxyRegistryEntryKeys({
+    required ProxyAllocationRequest request,
+  }) => _registry.entryKeys(request);
+
+  @override
+  Future<List<ConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({
     required String network,
     Uint8List? walletList,
-    int? firstNewIndex,
     required ProxyAllocationRequest request,
-    required List<ApiProvenRegistryEntry> proven,
+    required String evidence,
+    required PlatformInt64 nowSeconds,
   }) => _registry.checkDelegates(
     network: network,
     walletList: walletList,
-    firstNewIndex: firstNewIndex,
     request: request,
-    proven: proven,
+    evidence: evidence,
   );
 
   @override
-  Future<ApiProxyAvailability>
+  Future<ProxyAvailability>
   crateApiProxyDelegatorProxyDelegationAvailability({
     required String dbPath,
     required String accountUuid,
     required String roundId,
     required ApiProxyChainAnswers chain,
-    required ApiGovNullifierProof govNullifiers,
+    required GovNullifierProof govNullifiers,
     required ApiProxyRoundTiming timing,
   }) => _delegator.availability(chain: chain, govNullifiers: govNullifiers);
 
@@ -125,7 +119,13 @@ class ProxyRustFake implements RustLibApi {
     required List<DelegateCheck> checks,
     required ApiProxyRoundTiming timing,
     required List<int> roster,
-  }) => _delegator.commit(request: request, checks: checks, roster: roster);
+    required List<int> hotkeySecret,
+  }) => _delegator.commit(
+    request: request,
+    checks: checks,
+    roster: roster,
+    hotkeySecret: hotkeySecret,
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

@@ -222,15 +222,6 @@ void main() {
       expect(_row(proxyEntry(scenario, 'kofi_m').index), findsOne);
     });
 
-    testWidgets('warns about lookalikes and new registrations', (tester) async {
-      final scenario = proxyTestScenario();
-      await pumpProxyRoute(tester, _directory, scenario: scenario);
-      await _add(tester, 'a1ice_votes');
-      expect(_row(proxyEntry(scenario, 'a1ice_votes').index), findsOne);
-      expect(find.text(testL10n.proxyLookalike('alice_votes')), findsOne);
-      expect(find.text(testL10n.proxyNewThisRound), findsOne);
-    });
-
     testWidgets('an unknown handle says so', (tester) async {
       await pumpProxyRoute(tester, _directory, scenario: proxyTestScenario());
       await _add(tester, 'nobody_here');

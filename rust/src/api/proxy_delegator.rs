@@ -3,23 +3,20 @@
 //! `VIZOR_PROXY_DELEGATION_ENABLED`.
 //!
 //! zcash_voting decides everything: these calls open the account's voting
-//! sidecar, hand over the bytes Dart fetched and map the answers onto flat
-//! bridge types where the wire type is an enum with data, which the bridge
-//! does not carry. Every call fails with zcash_voting's
+//! sidecar, hand over the bytes Dart fetched and return zcash_voting's
+//! `wire` types. Every call fails with zcash_voting's
 //! [`ProxyDelegationError`].
 
 use std::path::Path;
 use std::sync::Arc;
 
 use zcash_voting::config::WalletCapabilities;
-use zcash_voting::proxy::{
-    self, DelegateBallotList, GovNullifierProof, ProxyAvailabilityInputs, ProxyRoundPhase,
-};
+use zcash_voting::proxy::{self, DelegateBallotList, ProxyAvailabilityInputs};
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
-    DelegateBallotView, DelegateCheck, ProxyAllocationPreview, ProxyAllocationRequest,
+    DelegateCheck, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
     ProxyAllocationStatus, ProxyAvailability, ProxyDelegationError, ProxyDelegationProgress,
-    ProxyDelegationStage, ProxyDelegationView,
+    ProxyRoundPhase,
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
@@ -39,18 +36,6 @@ pub struct ApiProxyRoundTiming {
     pub vote_end_time_seconds: Option<u64>,
 }
 
-/// What the participation reader proved about the account's governance
-/// nullifiers in the round: zcash_voting's `GovNullifierProof`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApiGovNullifierProof {
-    /// None is spent.
-    Unspent,
-    /// At least one is proven spent.
-    Spent,
-    /// No proof could be fetched or verified.
-    Unavailable,
-}
-
 /// The vote chain's answers availability reads, as the bytes Dart fetched.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiProxyChainAnswers {
@@ -63,34 +48,6 @@ pub struct ApiProxyChainAnswers {
     pub proxy_delegation_params: Option<Vec<u8>>,
 }
 
-/// Which availability result applies: the variants of zcash_voting's
-/// `ProxyAvailability`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApiProxyAvailabilityKind {
-    /// None of the other results applies.
-    Available,
-    /// This build, the chain or the round does not offer proxy delegation.
-    Unsupported,
-    /// Coordinators paused new delegations.
-    Paused,
-    /// The wallet's weight in the round may already be spent.
-    AlreadyVoted,
-    /// The host has no round timing.
-    TimingUnavailable,
-    /// The round's vote end has passed.
-    VoteEnded,
-}
-
-/// zcash_voting's `ProxyAvailability`, flattened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ApiProxyAvailability {
-    /// The result.
-    pub kind: ApiProxyAvailabilityKind,
-    /// `AlreadyVoted`: spent from another install. False for every other
-    /// kind.
-    pub used_elsewhere: bool,
-}
-
 /// Whether a delegator may preview and commit a new allocation in
 /// `round_id` (`proxy::availability`, contracts-v1 §11.4).
 ///
@@ -101,9 +58,9 @@ pub fn proxy_delegation_availability(
     account_uuid: String,
     round_id: String,
     chain: ApiProxyChainAnswers,
-    gov_nullifiers: ApiGovNullifierProof,
+    gov_nullifiers: GovNullifierProof,
     timing: ApiProxyRoundTiming,
-) -> Result<ApiProxyAvailability, ProxyDelegationError> {
+) -> Result<ProxyAvailability, ProxyDelegationError> {
     let db = open(&db_path, &account_uuid)?;
     let capabilities = WalletCapabilities::default();
     let inputs = ProxyAvailabilityInputs {
@@ -111,14 +68,9 @@ pub fn proxy_delegation_availability(
         protocol_capabilities: &chain.protocol_capabilities,
         vote_round: &chain.vote_round,
         proxy_delegation_params: chain.proxy_delegation_params.as_deref(),
-        gov_nullifiers: match gov_nullifiers {
-            ApiGovNullifierProof::Unspent => GovNullifierProof::Unspent,
-            ApiGovNullifierProof::Spent => GovNullifierProof::Spent,
-            ApiGovNullifierProof::Unavailable => GovNullifierProof::Unavailable,
-        },
+        gov_nullifiers,
     };
-    let availability = proxy::availability(&db, &round_id, &inputs, &host(timing))?;
-    Ok(api_availability(availability))
+    proxy::availability(&db, &round_id, &inputs, &host(timing))
 }
 
 /// Plans `request` for the account's bundles without recording it
@@ -140,7 +92,8 @@ pub fn preview_proxy_allocation(
 /// confirm-time pre-proving verdicts, one per choice in order, and only
 /// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
 /// ballots fails with `KeptShareUnanswered` unless the ballot intents
-/// recorded for them answer every one.
+/// recorded for them answer every one. `hotkey_secret` is the round
+/// hotkey's stored secret, which the slots derive from.
 pub fn commit_proxy_allocation(
     db_path: String,
     account_uuid: String,
@@ -149,117 +102,34 @@ pub fn commit_proxy_allocation(
     checks: Vec<DelegateCheck>,
     timing: ApiProxyRoundTiming,
     roster: Vec<u32>,
+    hotkey_secret: Vec<u8>,
 ) -> Result<(), ProxyDelegationError> {
     let db = open(&db_path, &account_uuid)?;
-    proxy::commit(&db, &request, &confirmed, &checks, &host(timing), &roster)
-}
-
-/// Where the round stands on chain: zcash_voting's `ProxyRoundPhase`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApiProxyRoundPhase {
-    /// `PENDING` or `ACTIVE`.
-    Active,
-    /// `TALLYING` or `FINALIZED`.
-    Closed,
-}
-
-/// Which delegate ballot view applies: the variants of zcash_voting's
-/// `DelegateBallotView`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ApiDelegateBallotKind {
-    /// The round is active and no ballot landed.
-    NoBallotYet,
-    /// The round is active and the ballot landed.
-    Submitted,
-    /// The tally counted the delegate's pool into this ballot.
-    Counted,
-    /// No ballot landed before the tally, so the pool was not counted.
-    NotCounted,
-}
-
-/// zcash_voting's `DelegateBallotView`, flattened.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiDelegateBallotView {
-    /// The view.
-    pub kind: ApiDelegateBallotKind,
-    /// `Submitted` and `Counted`: one option per proposal, in proposal
-    /// order. Empty for the other kinds.
-    pub options: Vec<u32>,
-}
-
-/// zcash_voting's `ProxyDelegationView` with its ballot flattened.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyDelegationView {
-    /// The delegate's registry index.
-    pub delegate_index: u32,
-    /// The delegate's X handle, without `@`.
-    pub handle: String,
-    /// The ballots delegated.
-    pub ballots: u64,
-    /// Where the delegation stands.
-    pub stage: ProxyDelegationStage,
-    /// The delegate's ballot as published.
-    pub ballot: ApiDelegateBallotView,
-}
-
-/// zcash_voting's `ProxyAllocationStatus` with its views flattened.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyAllocationStatus {
-    /// One view per chosen delegate, in request order.
-    pub delegations: Vec<ApiProxyDelegationView>,
-    /// The ballots the wallet votes itself.
-    pub kept_ballots: u64,
-}
-
-/// zcash_voting's `ProxyDelegationProgress` with its views flattened.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApiProxyDelegationProgress {
-    /// One view per chosen delegate, in request order.
-    pub delegations: Vec<ApiProxyDelegationView>,
-    /// A landed DC's share 0 was planned with `submit_at = 0`.
-    pub planned_immediate: bool,
-    /// Every such share 0's reveal is confirmed.
-    pub immediate_reveal_confirmed: bool,
-    /// The chain refused a sent batch's last attempt. The job keeps sending
-    /// it until it lands or voting ends.
-    pub refused_by_chain: bool,
+    proxy::commit(
+        &db,
+        &request,
+        &confirmed,
+        &checks,
+        &host(timing),
+        &roster,
+        &hotkey_secret,
+    )
 }
 
 /// The account's committed allocation in `round_id` as the delegator sees
-/// it, or `None` before it commits one (`proxy::status`). `ballot_pages`
-/// must be the round's complete delegate ballot list, page by page.
+/// it, or `None` before it commits one (`proxy::status`). `ballots` is the
+/// body of the round's whole delegate ballot list
+/// (`proxy::delegate_ballots_path`).
 pub fn proxy_allocation_status(
     db_path: String,
     account_uuid: String,
     round_id: String,
-    ballot_pages: Vec<Vec<u8>>,
-    phase: ApiProxyRoundPhase,
-) -> Result<Option<ApiProxyAllocationStatus>, ProxyDelegationError> {
-    let ballots = ballot_list(&round_id, &ballot_pages)?;
+    ballots: Vec<u8>,
+    phase: ProxyRoundPhase,
+) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
+    let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
     let db = open(&db_path, &account_uuid)?;
-    Ok(
-        proxy::status(&db, &round_id, &ballots, round_phase(phase))?.map(
-            |status: ProxyAllocationStatus| ApiProxyAllocationStatus {
-                delegations: status
-                    .delegations
-                    .into_iter()
-                    .map(delegation_view)
-                    .collect(),
-                kept_ballots: status.kept_ballots,
-            },
-        ),
-    )
-}
-
-/// Where the next page of `round_id`'s delegate ballot list starts, or
-/// `None` once `pages` holds the whole list. `pages` are the pages fetched
-/// so far, in order from `start_after = 0`, and zcash_voting checks each and
-/// how they chain.
-pub fn delegate_ballots_next_start_after(
-    round_id: String,
-    pages: Vec<Vec<u8>>,
-) -> Result<Option<u32>, ProxyDelegationError> {
-    Ok(ballot_list(&round_id, &pages)?.next_start_after())
+    proxy::status(&db, &round_id, &ballots, phase)
 }
 
 /// The delegation job's view of the account's committed allocation in
@@ -269,25 +139,12 @@ pub fn proxy_delegation_progress(
     db_path: String,
     account_uuid: String,
     round_id: String,
-    ballot_pages: Vec<Vec<u8>>,
-    phase: ApiProxyRoundPhase,
-) -> Result<Option<ApiProxyDelegationProgress>, ProxyDelegationError> {
-    let ballots = ballot_list(&round_id, &ballot_pages)?;
+    ballots: Vec<u8>,
+    phase: ProxyRoundPhase,
+) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
+    let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
     let db = open(&db_path, &account_uuid)?;
-    Ok(
-        proxy::progress(&db, &round_id, &ballots, round_phase(phase))?.map(
-            |progress: ProxyDelegationProgress| ApiProxyDelegationProgress {
-                delegations: progress
-                    .delegations
-                    .into_iter()
-                    .map(delegation_view)
-                    .collect(),
-                planned_immediate: progress.planned_immediate,
-                immediate_reveal_confirmed: progress.immediate_reveal_confirmed,
-                refused_by_chain: progress.refused_by_chain,
-            },
-        ),
-    )
+    proxy::progress(&db, &round_id, &ballots, phase)
 }
 
 /// One round whose committed proxy allocation still owes work.
@@ -321,8 +178,7 @@ pub fn list_pending_proxy_rounds(
         let db = open(&db_path, account_uuid)?;
         for round in db.list_rounds()? {
             // Ballots change no stage, so an empty list serves.
-            let mut ballots = DelegateBallotList::new(&round.round_id)?;
-            ballots.add_page(b"{}")?;
+            let ballots = DelegateBallotList::from_response(&round.round_id, b"{}")?;
             let Some(progress) =
                 proxy::progress(&db, &round.round_id, &ballots, ProxyRoundPhase::Active)?
             else {
@@ -340,8 +196,8 @@ pub fn list_pending_proxy_rounds(
 }
 
 /// Whether `round_id` has recorded answers whose casts are not all
-/// confirmed: the round plan over the recorded proposals has a vote to
-/// cast, which is the Dart restorer's `roundPlanOwesBallotCasts`.
+/// confirmed: the round plan over the recorded proposals leaves no
+/// proposal open yet has an undecided one.
 fn owes_kept_casts(db: &VotingDb, round_id: &str) -> Result<bool, ProxyDelegationError> {
     let proposal_ids: Vec<u32> = db
         .ballot_intents(round_id)?
@@ -372,62 +228,6 @@ fn host(timing: ApiProxyRoundTiming) -> RoundHostContext {
         delegation: None,
         chain_policy: ChainAdvancePolicy::default(),
         max_proof_concurrency: 1,
-    }
-}
-
-/// The round's ballot list from `pages`, fetched in order.
-fn ballot_list(
-    round_id: &str,
-    pages: &[Vec<u8>],
-) -> Result<DelegateBallotList, ProxyDelegationError> {
-    let mut list = DelegateBallotList::new(round_id)?;
-    for page in pages {
-        list.add_page(page)?;
-    }
-    Ok(list)
-}
-
-/// zcash_voting's phase for `phase`.
-fn round_phase(phase: ApiProxyRoundPhase) -> ProxyRoundPhase {
-    match phase {
-        ApiProxyRoundPhase::Active => ProxyRoundPhase::Active,
-        ApiProxyRoundPhase::Closed => ProxyRoundPhase::Closed,
-    }
-}
-
-/// The bridge form of an availability result.
-fn api_availability(availability: ProxyAvailability) -> ApiProxyAvailability {
-    let kind = |kind| ApiProxyAvailability {
-        kind,
-        used_elsewhere: false,
-    };
-    match availability {
-        ProxyAvailability::Available => kind(ApiProxyAvailabilityKind::Available),
-        ProxyAvailability::Unsupported => kind(ApiProxyAvailabilityKind::Unsupported),
-        ProxyAvailability::Paused => kind(ApiProxyAvailabilityKind::Paused),
-        ProxyAvailability::AlreadyVoted { used_elsewhere } => ApiProxyAvailability {
-            kind: ApiProxyAvailabilityKind::AlreadyVoted,
-            used_elsewhere,
-        },
-        ProxyAvailability::TimingUnavailable => kind(ApiProxyAvailabilityKind::TimingUnavailable),
-        ProxyAvailability::VoteEnded => kind(ApiProxyAvailabilityKind::VoteEnded),
-    }
-}
-
-/// The bridge form of a delegation view.
-fn delegation_view(view: ProxyDelegationView) -> ApiProxyDelegationView {
-    let (kind, options) = match view.ballot {
-        DelegateBallotView::NoBallotYet => (ApiDelegateBallotKind::NoBallotYet, Vec::new()),
-        DelegateBallotView::Submitted { options } => (ApiDelegateBallotKind::Submitted, options),
-        DelegateBallotView::Counted { options } => (ApiDelegateBallotKind::Counted, options),
-        DelegateBallotView::NotCounted => (ApiDelegateBallotKind::NotCounted, Vec::new()),
-    };
-    ApiProxyDelegationView {
-        delegate_index: view.delegate_index,
-        handle: view.handle,
-        ballots: view.ballots,
-        stage: view.stage,
-        ballot: ApiDelegateBallotView { kind, options },
     }
 }
 

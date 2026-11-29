@@ -375,8 +375,8 @@ void main() {
     ) async {
       final scenario = proxyTestScenario();
       final harness = await pumpConfirm(tester, scenario: scenario);
-      scenario.availability = const ApiProxyAvailability(
-        kind: ApiProxyAvailabilityKind.paused,
+      scenario.availability = const ProxyAvailability(
+        kind: ProxyAvailabilityKind.paused,
         usedElsewhere: false,
       );
       await tester.tap(find.byKey(const ValueKey('proxy_finality_checkbox')));

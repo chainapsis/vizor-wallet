@@ -255,7 +255,7 @@ class ProxyQuestionStatus extends StatelessWidget {
   final int? ownChoice;
 
   /// The committed allocation with its delegates' ballots.
-  final ApiProxyAllocationStatus status;
+  final ProxyAllocationStatus status;
 
   @override
   Widget build(BuildContext context) {
@@ -313,7 +313,7 @@ class ProxyDelegationSummary extends StatelessWidget {
   });
 
   /// The committed allocation.
-  final ApiProxyAllocationStatus status;
+  final ProxyAllocationStatus status;
 
   /// `now < vote_end`.
   final bool roundActive;
@@ -334,7 +334,7 @@ class ProxyDelegationSummary extends StatelessWidget {
             ),
             if (view.stage == ProxyDelegationStage.notCounted)
               ProxyBodyText(context.l10n.proxyNotCounted)
-            else if (view.ballot.kind == ApiDelegateBallotKind.notCounted)
+            else if (view.ballot.kind == DelegateBallotKind.notCounted)
               ProxyBodyText(context.l10n.proxyNoBallot(proxyViewName(view))),
           ],
           if (roundActive) ...[
@@ -350,7 +350,7 @@ class ProxyDelegationSummary extends StatelessWidget {
 /// The active account's delegation in [roundId], from the committed
 /// allocation. Null with the dormant flag off or without a committed
 /// allocation, so the caller can leave the status as it was.
-ApiProxyAllocationStatus? watchProxyRoundStatus(WidgetRef ref, String roundId) {
+ProxyAllocationStatus? watchProxyRoundStatus(WidgetRef ref, String roundId) {
   if (!ref.watch(proxyDelegationFeatureEnabledProvider)) return null;
   final key = ref.watch(proxyActiveSessionKeyProvider(roundId));
   if (key == null) return null;

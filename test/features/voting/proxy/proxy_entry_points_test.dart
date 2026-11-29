@@ -18,8 +18,8 @@ void main() {
         tester,
         _poll,
         scenario: proxyTestScenario(
-          availability: const ApiProxyAvailability(
-            kind: ApiProxyAvailabilityKind.alreadyVoted,
+          availability: const ProxyAvailability(
+            kind: ProxyAvailabilityKind.alreadyVoted,
             usedElsewhere: false,
           ),
         ),
@@ -44,8 +44,8 @@ void main() {
         tester,
         _poll,
         scenario: proxyTestScenario(
-          availability: const ApiProxyAvailability(
-            kind: ApiProxyAvailabilityKind.unsupported,
+          availability: const ProxyAvailability(
+            kind: ProxyAvailabilityKind.unsupported,
             usedElsewhere: false,
           ),
         ),

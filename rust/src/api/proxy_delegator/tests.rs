@@ -3,12 +3,18 @@
 //! pending-round scan). zcash_voting's own tests cover the rules behind
 //! each call.
 
+use ff::PrimeField;
+use pasta_curves::group::{Group, GroupEncoding};
+use pasta_curves::pallas;
 use zcash_vote_delegate::DelegateAddress;
-use zcash_voting::governance::BALLOT_DIVISOR;
+use zcash_voting::governance::{construct_van, BALLOT_DIVISOR};
 use zcash_voting::session::Decision;
 use zcash_voting::storage::queries;
-use zcash_voting::types::Network;
-use zcash_voting::wire::{ProxyDelegateChoice, VotingRoundParams};
+use zcash_voting::types::{Network, VotingHotkey};
+use zcash_voting::wire::{
+    DelegateBallotKind, DelegateBallotView, ProxyDelegateChoice, ProxyDelegationStage,
+    VotingRoundParams,
+};
 
 use super::*;
 
@@ -22,11 +28,13 @@ const VOTE_END: u64 = 100_000;
 const ROSTER: [u32; 1] = [1];
 
 /// A sidecar beside a temporary wallet database whose round has bundles
-/// `0, 1, …` holding `weights` whole ballots each, with every [`ROSTER`]
-/// proposal answered.
+/// `0, 1, …` holding `weights` whole ballots each, registered to the round
+/// hotkey [`Sidecar::hotkey`], with every [`ROSTER`] proposal answered.
 struct Sidecar {
     _dir: tempfile::TempDir,
     db_path: String,
+    /// The round hotkey's stored secret.
+    hotkey: Vec<u8>,
 }
 
 impl Sidecar {
@@ -44,7 +52,7 @@ impl Sidecar {
                 &VotingRoundParams {
                     vote_round_id: ROUND_ID.to_owned(),
                     snapshot_height: 1_000,
-                    ea_pk: vec![0xEA; 32],
+                    ea_pk: pallas::Point::generator().to_bytes().to_vec(),
                     nc_root: vec![0xAA; 32],
                     nullifier_imt_root: vec![0xBB; 32],
                 },
@@ -59,11 +67,46 @@ impl Sidecar {
             db.set_ballot_intent(ROUND_ID, proposal_id, Decision::Skipped, 2)
                 .unwrap();
         }
-        let sidecar = Self { _dir: dir, db_path };
+        let sidecar = Self {
+            _dir: dir,
+            db_path,
+            hotkey: crate::api::voting::generate_voting_hotkey("test".to_owned()).unwrap(),
+        };
         for (bundle_index, &ballots) in weights.iter().enumerate() {
             sidecar.set_bundle_ballots(bundle_index as u32, ballots);
+            sidecar.register(bundle_index as u32, ballots);
         }
         sidecar
+    }
+
+    /// Stores the registration of `bundle_index`, holding `ballots`, that
+    /// the round hotkey reproduces: its VAN blinding, address index 0 and
+    /// the VAN they commit to.
+    fn register(&self, bundle_index: u32, ballots: u64) {
+        let rand = pallas::Base::from(1_000 + u64::from(bundle_index)).to_repr();
+        let target = VotingHotkey::from_stored_secret(&self.hotkey, Network::Testnet)
+            .unwrap()
+            .delegation_target();
+        let (g_d_x, pk_d_x) = zcash_voting::action::derive_hotkey_x_coords_from_raw_address(
+            target.raw_orchard_address(),
+        )
+        .unwrap();
+        let van = construct_van(
+            &g_d_x,
+            &pk_d_x,
+            ballots * BALLOT_DIVISOR,
+            &hex::decode(ROUND_ID).unwrap(),
+            &rand,
+        )
+        .unwrap();
+        let db = db::open_voting_db(&self.db_path, ACCOUNT).unwrap();
+        db.conn()
+            .execute(
+                "UPDATE bundles SET van_comm_rand = ?1, gov_comm = ?2, address_index = 0
+                  WHERE round_id = ?3 AND wallet_id = ?4 AND bundle_index = ?5",
+                (rand.to_vec(), van, ROUND_ID, ACCOUNT, bundle_index),
+            )
+            .unwrap();
     }
 
     /// Stores `ballots` whole ballots, plus a remainder planning drops, as
@@ -99,32 +142,34 @@ impl Sidecar {
             checks,
             early(),
             ROSTER.to_vec(),
+            self.hotkey.clone(),
         )
     }
 
-    /// [`proxy_allocation_status`] from `pages` in `phase`.
+    /// [`proxy_allocation_status`] from the ballot list `ballots` in
+    /// `phase`.
     fn status(
         &self,
-        pages: &[&[u8]],
-        phase: ApiProxyRoundPhase,
-    ) -> Result<Option<ApiProxyAllocationStatus>, ProxyDelegationError> {
+        ballots: &[u8],
+        phase: ProxyRoundPhase,
+    ) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
         proxy_allocation_status(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
-            pages.iter().map(|page| page.to_vec()).collect(),
+            ballots.to_vec(),
             phase,
         )
     }
 
     /// [`proxy_delegation_progress`] from an empty ballot list.
-    fn progress(&self) -> Result<Option<ApiProxyDelegationProgress>, ProxyDelegationError> {
+    fn progress(&self) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
         proxy_delegation_progress(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
-            vec![b"{}".to_vec()],
-            ApiProxyRoundPhase::Active,
+            b"{}".to_vec(),
+            ProxyRoundPhase::Active,
         )
     }
 }
@@ -163,8 +208,8 @@ fn allowed() -> Vec<DelegateCheck> {
     vec![DelegateCheck::Ok; 2]
 }
 
-/// One delegate ballot page as the REST API encodes it.
-fn ballot_page(ballots: &[(u32, &[u32])], next_start_after: u32) -> Vec<u8> {
+/// The round's whole delegate ballot list as the REST API encodes it.
+fn ballot_list(ballots: &[(u32, &[u32])]) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
     let round = BASE64.encode(hex::decode(ROUND_ID).unwrap());
     serde_json::to_vec(&serde_json::json!({
@@ -177,7 +222,6 @@ fn ballot_page(ballots: &[(u32, &[u32])], next_start_after: u32) -> Vec<u8> {
                 "height": 12,
             }))
             .collect::<Vec<_>>(),
-        "next_start_after": next_start_after,
     }))
     .unwrap()
 }
@@ -186,9 +230,7 @@ fn ballot_page(ballots: &[(u32, &[u32])], next_start_after: u32) -> Vec<u8> {
 fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
     assert_eq!(
-        sidecar
-            .status(&[b"{}"], ApiProxyRoundPhase::Active)
-            .unwrap(),
+        sidecar.status(b"{}", ProxyRoundPhase::Active).unwrap(),
         None,
         "nothing is committed yet"
     );
@@ -205,7 +247,7 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     sidecar.commit(&preview, allowed()).unwrap();
 
     let status = sidecar
-        .status(&[b"{}"], ApiProxyRoundPhase::Active)
+        .status(b"{}", ProxyRoundPhase::Active)
         .unwrap()
         .unwrap();
     assert_eq!(status.kept_ballots, 37);
@@ -274,9 +316,8 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
     let preview = sidecar.preview().unwrap();
     sidecar.commit(&preview, allowed()).unwrap();
-    let first = ballot_page(&[(1, &[0, 1]), (3, &[1, 2])], 3);
-    let last = ballot_page(&[(9, &[0, 0])], 0);
-    let ballots = |status: ApiProxyAllocationStatus| -> Vec<_> {
+    let list = ballot_list(&[(1, &[0, 1]), (3, &[1, 2]), (9, &[0, 0])]);
+    let ballots = |status: ProxyAllocationStatus| -> Vec<_> {
         status
             .delegations
             .into_iter()
@@ -285,7 +326,7 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
     };
 
     let active = sidecar
-        .status(&[&first, &last], ApiProxyRoundPhase::Active)
+        .status(&list, ProxyRoundPhase::Active)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -293,15 +334,15 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
         vec![
             (
                 3,
-                ApiDelegateBallotView {
-                    kind: ApiDelegateBallotKind::Submitted,
+                DelegateBallotView {
+                    kind: DelegateBallotKind::Submitted,
                     options: vec![1, 2],
                 }
             ),
             (
                 4,
-                ApiDelegateBallotView {
-                    kind: ApiDelegateBallotKind::NoBallotYet,
+                DelegateBallotView {
+                    kind: DelegateBallotKind::NoBallotYet,
                     options: Vec::new(),
                 }
             ),
@@ -323,14 +364,14 @@ fn availability_is_unsupported_while_zcash_voting_is_dormant() {
         ACCOUNT.to_owned(),
         ROUND_ID.to_owned(),
         chain,
-        ApiGovNullifierProof::Unspent,
+        GovNullifierProof::Unspent,
         early(),
     );
     assert!(!zcash_voting::proxy::PROXY_DELEGATION_ENABLED);
     assert_eq!(
         availability.unwrap(),
-        ApiProxyAvailability {
-            kind: ApiProxyAvailabilityKind::Unsupported,
+        ProxyAvailability {
+            kind: zcash_voting::wire::ProxyAvailabilityKind::Unsupported,
             used_elsewhere: false,
         }
     );

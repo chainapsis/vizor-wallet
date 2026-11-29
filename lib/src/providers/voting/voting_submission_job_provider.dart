@@ -72,7 +72,7 @@ final votingSubmissionJobClockProvider = Provider<DateTime Function()>(
 
 /// Reads zcash_voting's delegation progress for a job's round and account.
 typedef ProxyJobProgressReader =
-    Future<ApiProxyDelegationProgress?> Function(VotingSessionKey key);
+    Future<ProxyDelegationProgress?> Function(VotingSessionKey key);
 
 /// zcash_voting's `proxy::progress` for a job, through the delegator client
 /// bound to the job's pinned session.
@@ -142,7 +142,7 @@ class VotingSubmissionJobState {
 
   /// zcash_voting's latest view of the round's delegation, when the job
   /// has read one.
-  final ApiProxyDelegationProgress? proxyProgress;
+  final ProxyDelegationProgress? proxyProgress;
 
   bool get hasVisibleJob =>
       key != null && status != VotingSubmissionJobStatus.idle;
@@ -176,7 +176,7 @@ class VotingSubmissionJobState {
     bool clearPendingDraftVotes = false,
     List<int>? pendingProposalIds,
     bool? pendingRecoveryWithoutDraft,
-    ApiProxyDelegationProgress? proxyProgress,
+    ProxyDelegationProgress? proxyProgress,
     bool clearProxyProgress = false,
   }) {
     return VotingSubmissionJobState(
@@ -1263,7 +1263,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   Future<void> _finalProxyCheck({
     required VotingSessionKey key,
     required int generation,
-    required ApiProxyDelegationProgress progress,
+    required ProxyDelegationProgress progress,
   }) async {
     if (progress.plannedImmediate && !progress.immediateRevealConfirmed) {
       try {
@@ -1313,7 +1313,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     required int generation,
   }) async {
     final read = ++_proxyProgressReads;
-    final ApiProxyDelegationProgress? progress;
+    final ProxyDelegationProgress? progress;
     try {
       progress = await ref.read(proxyJobProgressReaderProvider)(key);
     } catch (error) {

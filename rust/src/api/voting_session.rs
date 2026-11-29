@@ -590,8 +590,8 @@ impl VotingRoundSession {
     /// may have confirmed the share before the deadline while the last
     /// tracking pass missed the transition. This never resubmits a share or
     /// selects a new helper, so it is safe after the round has ended, and it
-    /// answers now rather than on the tracking cadence — the submission flow,
-    /// and the proxy job for an at-once DC's share 0, gate completion on it.
+    /// answers now rather than on the tracking cadence — the submission flow
+    /// gates completion on it.
     pub async fn confirm_immediate_share(
         &self,
         bundle_index: u32,

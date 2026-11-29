@@ -258,10 +258,6 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
               gap,
               notice,
             ],
-            if (entry.newThisRound) ...[
-              gap,
-              ProxyNotice(message: l10n.proxyNewThisRound),
-            ],
           ],
           if (draft.isFull &&
               entries.any((entry) => !draft.contains(entry.index))) ...[
@@ -314,12 +310,12 @@ class _ProxyAddDelegateFormState extends ConsumerState<ProxyAddDelegateForm> {
     ),
     ProxyLookupDone(text: final t, :final answer) when t == text =>
       switch (answer) {
-        ApiDelegateLookup(:final listing?) => (
+        DelegateLookup(:final listing?) => (
           entries: [listing],
           message: null,
           loading: false,
         ),
-        ApiDelegateLookup(kind: ApiDelegateLookupKind.unrecognized) =>
+        DelegateLookup(kind: DelegateLookupKind.unrecognized) =>
           switch (state.search) {
             ProxySearchResults(:final query, :final entries)
                 when query == handle =>

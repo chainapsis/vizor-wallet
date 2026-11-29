@@ -28,7 +28,7 @@ const _key = VotingSessionKey(
 );
 
 /// Delegations to Alice and Dana, each at [stage].
-ApiProxyDelegationProgress _progress(
+ProxyDelegationProgress _progress(
   ProxyDelegationStage stage, {
   bool refusedByChain = false,
 }) => proxyProgress(
@@ -39,7 +39,7 @@ ApiProxyDelegationProgress _progress(
         handle: handle,
         ballots: BigInt.from(100),
         stage: stage,
-        ballot: proxyBallot(ApiDelegateBallotKind.noBallotYet),
+        ballot: proxyBallot(DelegateBallotKind.noBallotYet),
       ),
   ],
   refusedByChain: refusedByChain,
@@ -47,7 +47,7 @@ ApiProxyDelegationProgress _progress(
 
 /// [proxyBallotProgress] at the test's clock.
 ProxyBallotProgress _rows(
-  ApiProxyDelegationProgress delegation, {
+  ProxyDelegationProgress delegation, {
   bool castsVotes = false,
   int? ballotStep,
   bool ballotComplete = false,
@@ -190,7 +190,7 @@ void main() {
 
     test('the live progress and the stored status merge to the further '
         'stage', () {
-      final status = ApiProxyAllocationStatus(
+      final status = ProxyAllocationStatus(
         delegations: _progress(ProxyDelegationStage.included).delegations,
         keptBallots: BigInt.from(100),
       );
