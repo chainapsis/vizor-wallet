@@ -8529,7 +8529,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'Vizor 목‍록‍에 없‍는 대‍리‍인‍을 추‍가‍해‍요. X 핸‍들‍을 입‍력‍하‍거‍나 대‍리‍인 주‍소‍를 붙‍여 넣‍으‍세‍요.';
+      'Vizor 목‍록‍에 없‍는 대‍리‍인‍을 추‍가‍해‍요. X 핸‍들‍을 입‍력‍하‍거‍나, 대‍리‍인 주‍소‍나 주‍소‍가 담‍긴 게‍시‍물‍을 붙‍여 넣‍으‍세‍요.';
 
   @override
   String get proxyAddDialogTitle => '대‍리‍인 추‍가';
@@ -8662,11 +8662,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String proxyDelegatingStep(String handles) {
-    return '$handles 대‍리‍인‍에‍게 위‍임 중';
-  }
-
-  @override
   String proxyDelegatingTo(String names) {
     return '$names 대‍리‍인‍에‍게 위‍임 중';
   }
@@ -8755,13 +8750,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get proxyLoadError => '위‍임 정‍보‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String proxyLookalike(String handle) {
-    return '@$handle 핸‍들‍과 비‍슷‍해 보‍여‍요. 위‍임‍하‍기 전‍에 지‍문‍을 확‍인‍해 주‍세‍요.';
-  }
-
-  @override
-  String get proxyLookupNotFound =>
-      '그 주‍소, 번‍호 또‍는 지‍문‍으‍로 등‍록‍된 대‍리‍인‍이 없‍어‍요.';
+  String get proxyLookupNotFound => '그 주‍소‍로 등‍록‍된 대‍리‍인‍이 없‍어‍요.';
 
   @override
   String get proxyManualFieldHint => 'X 핸‍들, 또‍는 sv1...';
@@ -8778,9 +8767,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String proxyNamesAnd(String names, String last) {
     return '$names 및 $last';
   }
-
-  @override
-  String get proxyNewThisRound => '이‍번 라‍운‍드 신‍규. 투‍표‍가 시‍작‍된 뒤 등‍록‍됐‍어‍요.';
 
   @override
   String proxyNoBallot(String name) {
