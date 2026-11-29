@@ -491,7 +491,7 @@ void main() {
         container,
         draftKey,
         [a, b],
-        ApiDelegateBallotKind.submitted,
+        DelegateBallotKind.submitted,
         description: 'both ballots listed',
         timeout: const Duration(minutes: 2),
       );
@@ -505,7 +505,7 @@ void main() {
         container,
         draftKey,
         [a, b],
-        ApiDelegateBallotKind.counted,
+        DelegateBallotKind.counted,
         description: 'both delegations to read Counted',
         timeout: untilClose + const Duration(minutes: 20),
       );
@@ -582,7 +582,7 @@ Future<void> _waitForBallots(
   ProviderContainer container,
   VotingSessionKey draftKey,
   List<_HarnessDelegate> delegates,
-  ApiDelegateBallotKind kind, {
+  DelegateBallotKind kind, {
   required String description,
   required Duration timeout,
 }) async {
@@ -614,7 +614,7 @@ Future<void> _waitForBallots(
           .value;
       for (final view in status?.delegations ?? const []) {
         if (view.stage == ProxyDelegationStage.notCounted ||
-            view.ballot.kind == ApiDelegateBallotKind.notCounted) {
+            view.ballot.kind == DelegateBallotKind.notCounted) {
           return 'delegate ${view.delegateIndex} was not counted';
         }
       }
