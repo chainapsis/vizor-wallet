@@ -33,7 +33,7 @@ import '../features/payment_links/providers/payment_link_claim_lifecycle_registr
 import '../features/payment_links/services/payment_link_received_store.dart';
 import '../features/payment_links/models/vizor_payment_link.dart';
 import '../features/payment_links/services/payment_link_recovery_store.dart';
-import '../features/voting/proxy/proxy_registry_providers.dart';
+import '../features/voting/proxy/proxy_delegation_providers.dart';
 import '../features/voting/voting_flow_models.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/voting.dart' as rust_voting;

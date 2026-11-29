@@ -1,9 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegation.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_registry.dart';
@@ -12,11 +9,10 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
 import 'proxy_delegator_fakes.dart';
 import 'proxy_registry_fakes.dart';
-import 'proxy_registry_proof_fakes.dart';
 
 /// Rust as the proxy tests see it: the one [RustLibApi] a test file
 /// installs, which hands each proxy call to the fake a test put in
-/// [registry], [delegator] or [proofs]. A call whose fake is missing, and
+/// [registry] or [delegator]. A call whose fake is missing, and
 /// every other Rust call, fails the test.
 ///
 /// `RustLib.initMock` runs once per isolate, so the shell stays and its
@@ -26,19 +22,13 @@ class ProxyRustFake implements RustLibApi {
   /// zcash_voting's registry client (`rust/src/api/proxy_registry.rs`).
   FakeProxyRegistryRust? registry;
 
-  /// zcash_voting's delegator calls (`rust/src/api/proxy_delegator.rs`),
-  /// and the ballot list paging the delegator client reads.
+  /// zcash_voting's delegator calls (`rust/src/api/proxy_delegator.rs`).
   FakeProxyDelegatorRust? delegator;
-
-  /// The participation reader for registry entries
-  /// (`rust/src/api/proxy_delegation.rs`).
-  FakeRegistryProofRust? proofs;
 
   /// Removes every part.
   void clear() {
     registry = null;
     delegator = null;
-    proofs = null;
   }
 
   FakeProxyRegistryRust get _registry =>
@@ -46,14 +36,6 @@ class ProxyRustFake implements RustLibApi {
 
   FakeProxyDelegatorRust get _delegator =>
       delegator ?? (throw StateError('no fake delegator is installed'));
-
-  FakeRegistryProofRust get _proofs =>
-      proofs ?? (throw StateError('no fake proof reader is installed'));
-
-  @override
-  Future<ApiProxyServiceUrls?> crateApiProxyRegistryProxyServiceUrls({
-    required List<int> dynamicConfigBytes,
-  }) => _registry.serviceUrls(dynamicConfigBytes);
 
   @override
   String crateApiProxyRegistryProxyRegistryPagePath({
@@ -124,24 +106,6 @@ class ProxyRustFake implements RustLibApi {
   );
 
   @override
-  Future<List<String>> crateApiProxyDelegationProxyRegistryEntryKeys({
-    required List<int> delegateIndices,
-  }) => _proofs.entryKeys(delegateIndices);
-
-  @override
-  Future<List<ApiProvenRegistryEntry>>
-  crateApiProxyDelegationVerifyProxyRegistryEntries({
-    required String network,
-    required List<int> delegateIndices,
-    required String evidence,
-    required PlatformInt64 nowSeconds,
-  }) => _proofs.verify(
-    network: network,
-    delegateIndices: delegateIndices,
-    evidence: evidence,
-  );
-
-  @override
   Future<ApiProxyAvailability>
   crateApiProxyDelegatorProxyDelegationAvailability({
     required String dbPath,
@@ -150,25 +114,7 @@ class ProxyRustFake implements RustLibApi {
     required ApiProxyChainAnswers chain,
     required ApiGovNullifierProof govNullifiers,
     required ApiProxyRoundTiming timing,
-  }) => _delegator.availability(
-    account: ProxyDelegatorAccount(dbPath: dbPath, accountUuid: accountUuid),
-    roundId: roundId,
-    chain: chain,
-    govNullifiers: govNullifiers,
-    timing: timing,
-  );
-
-  @override
-  Future<ProxyAllocationPreview> crateApiProxyDelegatorPreviewProxyAllocation({
-    required String dbPath,
-    required String accountUuid,
-    required ProxyAllocationRequest request,
-    required ApiProxyRoundTiming timing,
-  }) => _delegator.preview(
-    account: ProxyDelegatorAccount(dbPath: dbPath, accountUuid: accountUuid),
-    request: request,
-    timing: timing,
-  );
+  }) => _delegator.availability(chain: chain, govNullifiers: govNullifiers);
 
   @override
   Future<void> crateApiProxyDelegatorCommitProxyAllocation({
@@ -179,51 +125,7 @@ class ProxyRustFake implements RustLibApi {
     required List<DelegateCheck> checks,
     required ApiProxyRoundTiming timing,
     required List<int> roster,
-  }) => _delegator.commit(
-    account: ProxyDelegatorAccount(dbPath: dbPath, accountUuid: accountUuid),
-    request: request,
-    confirmed: confirmed,
-    checks: checks,
-    timing: timing,
-    roster: roster,
-  );
-
-  @override
-  Future<ApiProxyAllocationStatus?>
-  crateApiProxyDelegatorProxyAllocationStatus({
-    required String dbPath,
-    required String accountUuid,
-    required String roundId,
-    required List<Uint8List> ballotPages,
-    required ApiProxyRoundPhase phase,
-  }) => _delegator.status(
-    account: ProxyDelegatorAccount(dbPath: dbPath, accountUuid: accountUuid),
-    roundId: roundId,
-    ballotPages: ballotPages,
-    phase: phase,
-  );
-
-  @override
-  Future<ApiProxyDelegationProgress?>
-  crateApiProxyDelegatorProxyDelegationProgress({
-    required String dbPath,
-    required String accountUuid,
-    required String roundId,
-    required List<Uint8List> ballotPages,
-    required ApiProxyRoundPhase phase,
-  }) => _delegator.progress(
-    account: ProxyDelegatorAccount(dbPath: dbPath, accountUuid: accountUuid),
-    roundId: roundId,
-    ballotPages: ballotPages,
-    phase: phase,
-  );
-
-  /// The ballot list's paging the delegator client reads.
-  @override
-  Future<int?> crateApiProxyDelegatorDelegateBallotsNextStartAfter({
-    required String roundId,
-    required List<Uint8List> pages,
-  }) => _delegator.ballotsNextStartAfter(roundId: roundId, pages: pages);
+  }) => _delegator.commit(request: request, checks: checks, roster: roster);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

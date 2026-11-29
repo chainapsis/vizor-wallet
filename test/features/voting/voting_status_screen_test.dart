@@ -77,7 +77,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 
 import 'fake_voting_round_session.dart';
-import 'proxy/support/mock_proxy_delegation_repository.dart';
+import 'proxy/support/mock_proxy_delegation.dart';
 import 'round_plan_test_utils.dart';
 import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
@@ -2062,78 +2062,6 @@ void main() {
     },
   );
 
-  testWidgets('a delegation job that leaves ZEC to answer completes back '
-      'on the round\'s questions', (tester) async {
-    const key = VotingSessionKey(roundId: _roundId, accountUuid: 'account-1');
-    final jobNotifier = _CompletableVotingSubmissionJobNotifier(
-      key,
-      const VotingSubmissionJobState(
-        key: key,
-        status: VotingSubmissionJobStatus.running,
-        generation: 1,
-        kind: VotingSubmissionJobKind.proxy,
-      ),
-    );
-    final container = _statusContainer(
-      accountOverride: _MnemonicAccountNotifier.new,
-      overrides: [
-        votingSubmissionJobsProvider.overrideWith(
-          () => _StaticVotingSubmissionJobsNotifier(
-            const VotingSubmissionJobsState(jobKeys: [key]),
-          ),
-        ),
-        votingSubmissionJobProvider(key).overrideWith(() => jobNotifier),
-        votingSubmissionJobSessionProvider(key).overrideWithValue(
-          AsyncValue.data(
-            VotingSessionState(
-              roundId: _roundId,
-              accountUuid: key.accountUuid,
-              phase: VotingSessionPhase.done,
-            ),
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final router = GoRouter(
-      initialLocation: votingStatusRoute(_roundId, accountUuid: 'account-1'),
-      routes: [
-        GoRoute(
-          path: '/voting/poll/:roundId/status',
-          builder: (_, state) => VotingStatusView(
-            roundId: state.pathParameters['roundId']!,
-            accountUuid: state.uri.queryParameters['account'],
-          ),
-        ),
-        GoRoute(
-          path: '/voting/poll/:roundId/submitted',
-          builder: (_, _) => const Text('submission confirmed route'),
-        ),
-        GoRoute(
-          path: '/voting/poll/:roundId',
-          builder: (_, _) => const Text('round route'),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          localizationsDelegates: appLocalizationsDelegates,
-          routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    jobNotifier.complete();
-    await _pumpUntilFound(tester, find.text('round route'));
-    expect(find.text('submission confirmed route'), findsNothing);
-  });
-
   testWidgets(
     'completed mobile status navigates before voting power refresh finishes',
     (tester) async {
@@ -2939,9 +2867,7 @@ void main() {
         overrides: [
           proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
           proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-          proxyDelegationRepositoryProvider.overrideWith(
-            (_, _) => MockProxyDelegationRepository(scenario),
-          ),
+          ...mockProxyClients(MockProxyDelegation(scenario)),
           votingSubmissionJobProvider(
             _draftKey,
           ).overrideWith(() => _FixedJob(_draftKey, job)),

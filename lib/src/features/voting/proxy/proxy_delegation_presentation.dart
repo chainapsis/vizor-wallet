@@ -14,7 +14,7 @@ import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_progress_presentation.dart';
 import 'proxy_delegation_copy.dart';
-import 'proxy_delegation_repository.dart';
+import 'proxy_delegation_models.dart';
 
 /// What the round screen's delegation line shows.
 enum ProxyEntryKind {
@@ -75,8 +75,8 @@ String? proxyAvailabilityBlockCopy(
   ApiProxyAvailabilityKind.voteEnded => l10n.proxyTooLate,
 };
 
-/// Copy for a failure from the repository; [fallback] covers unknown ones,
-/// [AppLocalizations.proxyLoadError] when null.
+/// Copy for a failure from the delegator calls; [fallback] covers unknown
+/// ones, [AppLocalizations.proxyLoadError] when null.
 String proxyErrorCopy(AppLocalizations l10n, Object error, {String? fallback}) {
   if (error is ProxyReviewChangedException) return l10n.proxyReviewChanged;
   if (error is! ProxyDelegationError) return fallback ?? l10n.proxyLoadError;
@@ -253,30 +253,6 @@ String proxyViewName(ApiProxyDelegationView view) =>
 String proxyListingName(ProxyDelegateListing listing) =>
     proxyDelegateName(listing.handle);
 
-/// One published choice: the proposal and the option the ballot picked.
-typedef ProxyBallotChoice = ({String proposal, String option});
-
-/// The ballot's choices labelled with [proposals]; empty without a ballot.
-List<ProxyBallotChoice> proxyBallotChoices(
-  AppLocalizations l10n,
-  ApiDelegateBallotView ballot,
-  List<VotingProposalView> proposals,
-) {
-  final options = switch (ballot.kind) {
-    ApiDelegateBallotKind.submitted ||
-    ApiDelegateBallotKind.counted => ballot.options,
-    _ => const <int>[],
-  };
-  return [
-    for (final proposal in proposals)
-      if (proposal.id >= 1 && proposal.id <= options.length)
-        (
-          proposal: proposal.title,
-          option: _optionLabel(l10n, proposal, options[proposal.id - 1]),
-        ),
-  ];
-}
-
 /// The label of option [index], or a numbered fallback.
 String _optionLabel(
   AppLocalizations l10n,
@@ -304,16 +280,6 @@ String formatProxyPercent(int bps) {
   final fraction = (bps % 100).toString().padLeft(2, '0');
   final trimmed = fraction.replaceFirst(RegExp(r'0+$'), '');
   return trimmed.isEmpty ? '$whole%' : '$whole.$trimmed%';
-}
-
-/// Parses a percentage with at most two decimals into basis points, or
-/// returns null when [text] is not a number.
-int? parseProxyPercent(String text) {
-  final match = RegExp(r'^(\d{1,3})(?:\.(\d{0,2}))?$').firstMatch(text.trim());
-  if (match == null) return null;
-  final whole = int.parse(match[1]!);
-  final fraction = (match[2] ?? '').padRight(2, '0');
-  return whole * 100 + int.parse(fraction);
 }
 
 /// The canonical delegate display, for example `#17 · qqqs-yqcy-q5rq-wzqf`.
@@ -724,7 +690,8 @@ class ProxyBallotProgress {
 /// [castsVotes] is false when the delegates took everything, or the
 /// wallet answered nothing, so no casting row shows. [ballotStep] is the
 /// vote job's ratcheted step, with [ballotComplete] once its casts are
-/// done; both are absent for a proxy job. [jobComplete] ends every row.
+/// done; both are absent without a casting row. [jobComplete] ends every
+/// row.
 ProxyBallotProgress proxyBallotProgress({
   required ApiProxyDelegationProgress delegation,
   required bool castsVotes,

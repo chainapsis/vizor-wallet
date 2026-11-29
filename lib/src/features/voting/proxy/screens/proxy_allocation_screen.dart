@@ -19,7 +19,7 @@ import '../../voting_routes.dart';
 import '../../widgets/voting_pane_scroll_area.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
-import '../proxy_delegation_repository.dart';
+import '../proxy_delegation_models.dart';
 import '../proxy_delegation_routes.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 
@@ -144,7 +144,7 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
         preview.value != null &&
         !preview.hasError &&
         !closed;
-    return ProxyPaneLayout(
+    return VotingPaneLayout(
       showDesktopToolbar: widget.showDesktopToolbar,
       title: context.l10n.proxyAllocationTitle,
       // The split is part of the ballot: it goes back to the round's

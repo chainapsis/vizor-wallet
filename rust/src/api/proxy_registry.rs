@@ -55,25 +55,6 @@ pub struct ApiProxyRegistryError {
     pub message: String,
 }
 
-/// The unsigned URL list of `extensions.proxy_delegation_v1` (§12.1).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ApiProxyServiceUrls {
-    /// RPC hosts that serve the participation reader's proofs.
-    pub proof_rpc_urls: Vec<String>,
-}
-
-/// The URL list of one dynamic config document, or `None` when it has no
-/// `extensions.proxy_delegation_v1` (zcash_voting `proxy_service_urls`).
-pub fn proxy_service_urls(
-    dynamic_config_bytes: Vec<u8>,
-) -> Result<Option<ApiProxyServiceUrls>, ApiProxyRegistryError> {
-    Ok(registry::proxy_service_urls(&dynamic_config_bytes)
-        .map_err(registry_error)?
-        .map(|urls| ApiProxyServiceUrls {
-            proof_rpc_urls: urls.proof_rpc_urls,
-        }))
-}
-
 /// The REST path of the registry page after `start_after`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn proxy_registry_page_path(start_after: u32) -> String {

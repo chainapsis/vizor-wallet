@@ -17,7 +17,6 @@ import '../../widgets/voting_pane_scroll_area.dart';
 import '../proxy_delegation_models.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
-import '../proxy_delegation_repository.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 
 /// How long typing pauses before the field is looked up.

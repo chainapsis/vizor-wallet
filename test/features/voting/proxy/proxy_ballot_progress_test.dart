@@ -9,7 +9,6 @@ import '../../../support/test_l10n.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
@@ -17,7 +16,7 @@ import 'package:zcash_wallet/src/features/voting/widgets/voting_step_row.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
-import 'support/mock_proxy_delegation_repository.dart';
+import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
 
@@ -270,10 +269,13 @@ void main() {
         overrides: [
           proxyDelegationFeatureEnabledProvider.overrideWithValue(enabled),
           proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-          proxyDelegationRepositoryProvider.overrideWith((ref, key) {
+          proxyDelegatorClientProvider.overrideWith((ref, key) {
             expect(key, _key, reason: 'only the shown account is read');
-            return MockProxyDelegationRepository(scenario);
+            return MockProxyDelegation(scenario);
           }),
+          proxyRegistryClientProvider.overrideWithValue(
+            MockProxyDelegation(scenario),
+          ),
           if (job != null) ...[
             votingSubmissionJobsProvider.overrideWith(
               RecordingSubmissionJobs.new,
@@ -345,7 +347,6 @@ void main() {
         job: const VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          kind: VotingSubmissionJobKind.ballot,
         ),
       );
       expect(find.text('platform progress'), findsNothing);
@@ -365,7 +366,6 @@ void main() {
         job: VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          kind: VotingSubmissionJobKind.proxy,
           proxyProgress: proxyProgress(
             delegations: scenario.status!.delegations,
             refusedByChain: true,

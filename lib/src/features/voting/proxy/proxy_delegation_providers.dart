@@ -2,24 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../providers/account_provider.dart';
-import '../../../providers/voting/proxy_delegator_host.dart';
+import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/voting/voting_config_provider.dart';
+import '../../../providers/voting/voting_home_cache_provider.dart';
+import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_api_client.dart';
-import '../../../services/voting/voting_endpoint_mapper.dart';
-import '../../../services/voting/voting_http.dart';
-import '../../../services/voting/voting_participation_client.dart';
 import '../voting_flow_models.dart';
-import 'composite_proxy_delegation_repository.dart';
+import 'proxy_delegation_models.dart';
 import 'proxy_delegation_presentation.dart';
-import 'proxy_delegation_repository.dart';
 import 'proxy_delegator_client.dart';
 import 'proxy_registry_client.dart';
-import 'proxy_registry_fetcher.dart';
-import 'proxy_registry_proof_client.dart';
-import 'proxy_registry_providers.dart';
 
 /// Clock for every delegator screen, so timing states are testable.
 final proxyClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
@@ -37,66 +32,45 @@ final proxyActiveSessionKeyProvider = Provider.autoDispose
           : VotingSessionKey(roundId: roundId, accountUuid: account);
     });
 
-/// The delegator data source pinned to one round and account, whichever
-/// account is active: zcash_voting's registry client and delegator calls
-/// over that account's submission session.
-final proxyDelegationRepositoryProvider = Provider.autoDispose
-    .family<ProxyDelegationRepository, VotingSessionKey>((ref, key) {
-      final clock = ref.watch(proxyClockProvider);
-      return CompositeProxyDelegationRepository(
-        registry: ref.watch(proxyRegistryClientProvider),
-        delegator: ProxyDelegatorClient(
-          host: SessionProxyDelegatorHost(ref, key: key, clock: clock),
-          clock: clock,
-        ),
-      );
-    });
+/// zcash_voting's delegator calls pinned to one round and account,
+/// whichever account is active, over that account's submission session.
+final proxyDelegatorClientProvider = Provider.autoDispose
+    .family<ProxyDelegatorClient, VotingSessionKey>(ProxyDelegatorClient.new);
 
-/// The one HTTP client of every proxy delegation network role: proof RPC
-/// hosts and registry mirrors. It rides the selected network route, so a
-/// role's failover changes the host but never the route, and it maps the
-/// regtest harness's logical hosts as the voting config fetch does.
-/// Which hosts a role may use is [proxyRegistryHostAllowed].
-final proxyHttpClientProvider = Provider<VotingHttpClient>((ref) {
-  final http = DartIoVotingHttpClient();
-  ref.onDispose(() => http.close(force: true));
-  return MappedVotingHttpClient(http, ref.watch(votingEndpointMapperProvider));
+/// Deletes the stored registry state, as account deletion and wallet reset
+/// require (plan section 4.4, Deletion). Does nothing while the dormant
+/// flag is off.
+final proxyRegistryDeletionProvider = Provider<Future<void> Function()>((ref) {
+  final enabled = ref.watch(proxyDelegationFeatureEnabledProvider);
+  return () async {
+    if (!enabled) return;
+    await ref
+        .read(votingFileCacheProvider)
+        .removeFolder(kProxyRegistryCacheFolder);
+  };
 });
 
-/// Registry proof requests over the proxy HTTP client.
-final proxyRegistryProofClientProvider = Provider<ProxyRegistryProofClient>(
-  (ref) => ProxyRegistryProofClient(
-    ref.watch(proxyHttpClientProvider),
-    clock: ref.watch(proxyClockProvider),
-  ),
-);
-
-/// Registry document fetches over the proxy HTTP client.
-final proxyRegistryFetcherProvider = Provider<ProxyRegistryFetcher>(
-  (ref) => ProxyRegistryFetcher(ref.watch(proxyHttpClientProvider)),
-);
-
-/// zcash_voting's registry client for the delegator screens.
+/// zcash_voting's registry client for the delegator screens, on the wallet
+/// network's registry state.
 final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
-  final network = ref.watch(proxyRegistryNetworkProvider);
   Future<VotingApiClient> voteServers() async {
     final config = await ref.read(votingConfigProvider.future);
     return ref.read(votingApiClientProvider(config.apiServers));
   }
 
   return ProxyRegistryClient(
-    network: network,
-    sources: ref.watch(proxyServiceSourcesProvider),
-    store: ref.watch(proxyRegistryStoreProvider),
-    fetcher: ref.watch(proxyRegistryFetcherProvider),
-    proofs: ref.watch(proxyRegistryProofClientProvider),
+    network: ref.watch(
+      rpcEndpointFailoverProvider.select((state) => state.current.networkName),
+    ),
+    cache: ref.watch(votingFileCacheProvider),
+    http: ref.watch(votingHttpClientProvider),
+    participation: ref.watch(votingParticipationClientProvider),
     chainGet: (path) async => (await voteServers()).getChainAnswer(path),
     firstNewIndex: (roundId) async => proxyNextDelegateIndexAtCreation(
       (await (await voteServers()).getRoundStatus(roundId)).rawJson,
     ),
     beginWork: () =>
         ref.read(votingShareTrackingRegistryProvider).beginBackgroundWork(),
-    builtInProofHost: builtInVotingRpcEndpoint(network),
     clock: ref.watch(proxyClockProvider),
   );
 });
@@ -110,29 +84,23 @@ Duration? proxyNoRetry(int retryCount, Object error) => null;
 /// Round facts for the delegator screens.
 final proxyRoundContextProvider = FutureProvider.autoDispose
     .family<ProxyRoundContext, VotingSessionKey>((ref, key) {
-      return ref
-          .watch(proxyDelegationRepositoryProvider(key))
-          .roundContext(key.roundId);
+      return ref.watch(proxyDelegatorClientProvider(key)).roundContext();
     }, retry: proxyNoRetry);
 
 /// The round's committed allocation, or null before delegating.
 final proxyAllocationStatusProvider = FutureProvider.autoDispose
     .family<ApiProxyAllocationStatus?, VotingSessionKey>((ref, key) {
-      return ref
-          .watch(proxyDelegationRepositoryProvider(key))
-          .allocationStatus(key.roundId);
+      return ref.watch(proxyDelegatorClientProvider(key)).status();
     }, retry: proxyNoRetry);
 
 /// Availability for new allocations in the round.
 final proxyAvailabilityProvider = FutureProvider.autoDispose
     .family<ApiProxyAvailability, VotingSessionKey>((ref, key) {
-      return ref
-          .watch(proxyDelegationRepositoryProvider(key))
-          .availability(key.roundId);
+      return ref.watch(proxyDelegatorClientProvider(key)).availability();
     }, retry: proxyNoRetry);
 
 /// What the round screen's delegation line shows. Hidden whenever the
-/// dormant flag is off, without touching the repository.
+/// dormant flag is off, without touching the client library.
 final proxyEntryKindProvider = FutureProvider.autoDispose
     .family<ProxyEntryKind, VotingSessionKey>((ref, key) async {
       if (!ref.watch(proxyDelegationFeatureEnabledProvider)) {
@@ -266,9 +234,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
 
   @override
   Future<ProxyDirectoryState> build() async => ProxyDirectoryState(
-    browse: await ref
-        .watch(proxyDelegationRepositoryProvider(key))
-        .browse(key.roundId),
+    browse: await ref.watch(proxyRegistryClientProvider).browse(key.roundId),
   );
 
   /// Matches [query] exactly against the registry's handles.
@@ -281,7 +247,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
     }
     state = AsyncData(current.withSearch(ProxySearchRunning(query)));
     final entries = await ref
-        .read(proxyDelegationRepositoryProvider(key))
+        .read(proxyRegistryClientProvider)
         .search(key.roundId, query);
     if (!ref.mounted) return;
     final latest = state.value ?? current;
@@ -308,9 +274,7 @@ class ProxyDirectoryNotifier extends AsyncNotifier<ProxyDirectoryState> {
     try {
       result = ProxyLookupDone(
         text,
-        await ref
-            .read(proxyDelegationRepositoryProvider(key))
-            .lookup(key.roundId, text),
+        await ref.read(proxyRegistryClientProvider).lookup(key.roundId, text),
       );
     } catch (error) {
       result = ProxyLookupFailed(text, error);
@@ -453,13 +417,13 @@ final proxyAllocationPreviewProvider = FutureProvider.autoDispose
       final draft = ref.watch(proxyAllocationDraftProvider(key));
       if (draft.issue != null) return null;
       return ref
-          .watch(proxyDelegationRepositoryProvider(key))
+          .watch(proxyDelegatorClientProvider(key))
           .preview(draft.toRequest(key.roundId));
     }, retry: proxyNoRetry);
 
 /// The delegation part of the round's ballot, from the committed allocation
 /// or the round screen's draft (see [proxyBallotDelegationFor]). Null with
-/// the dormant flag off, without touching the repository.
+/// the dormant flag off, without touching the client library.
 final proxyBallotDelegationProvider = Provider.autoDispose
     .family<ProxyBallotDelegation?, VotingSessionKey>((ref, key) {
       if (!ref.watch(proxyDelegationFeatureEnabledProvider)) return null;
@@ -476,6 +440,6 @@ final proxyDelegateChecksProvider = FutureProvider.autoDispose
     .family<List<ApiConfirmedDelegate>, VotingSessionKey>((ref, key) {
       final draft = ref.watch(proxyAllocationDraftProvider(key));
       return ref
-          .watch(proxyDelegationRepositoryProvider(key))
-          .checkDelegates(key.roundId, draft.toRequest(key.roundId).choices);
+          .watch(proxyRegistryClientProvider)
+          .check(key.roundId, draft.toRequest(key.roundId).choices);
     }, retry: proxyNoRetry);

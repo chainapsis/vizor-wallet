@@ -1,6 +1,6 @@
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 
-import 'mock_proxy_delegation_repository.dart';
+import 'mock_proxy_delegation.dart';
 import 'proxy_values.dart';
 
 /// Round every proxy test uses.
@@ -24,7 +24,6 @@ ProxyMockScenario proxyTestScenario({
   scenario
     ..availability = availability
     ..round = ProxyRoundContext(
-      roundId: kProxyTestRoundId,
       title: round.title,
       proposals: round.proposals,
       voteEndTime: voteEnd ?? kProxyTestNow.add(const Duration(days: 3)),

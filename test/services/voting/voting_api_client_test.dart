@@ -466,75 +466,6 @@ void main() {
     ]);
   });
 
-  test('reads the proxy delegation routes as unread bodies, with a 404 for '
-      'missing proxy params', () async {
-    final http = FakeVotingHttpClient(
-      responses: {
-        '/shielded-vote/v1/protocol-capabilities': {
-          'proxy_delegation_version': 1,
-        },
-        '/shielded-vote/v1/round/$hexRoundId': {
-          'round': {'vote_round_id': encodedRoundId},
-        },
-        '/shielded-vote/v1/proxy-delegation-params': jsonResponse({
-          'code': 5,
-        }, statusCode: 404),
-        '/shielded-vote/v1/delegate-ballots/$hexRoundId': {
-          'ballots': <Object>[],
-          'next_start_after': 0,
-        },
-      },
-    );
-    final client = VotingApiClient(
-      baseUrl: Uri.parse('https://voting.valargroup.org'),
-      httpClient: http,
-    );
-
-    expect(
-      utf8.decode(await client.getProtocolCapabilitiesBody()),
-      '{"proxy_delegation_version":1}',
-    );
-    expect(
-      utf8.decode(await client.getRoundBody(encodedRoundId)),
-      contains(encodedRoundId),
-    );
-    expect(await client.getProxyDelegationParamsBody(), isNull);
-    expect(
-      utf8.decode(
-        await client.getDelegateBallotsPageBody(hexRoundId, startAfter: 7),
-      ),
-      contains('next_start_after'),
-    );
-    expect(http.requests.last.uri.queryParameters, {
-      'start_after': '7',
-      'limit': '1000',
-    });
-  });
-
-  test('any other failure of a proxy route is an error', () async {
-    final client = VotingApiClient(
-      baseUrl: Uri.parse('https://voting.valargroup.org'),
-      httpClient: FakeVotingHttpClient(
-        responses: {
-          '/shielded-vote/v1/protocol-capabilities': jsonResponse({
-            'code': 5,
-          }, statusCode: 404),
-          '/shielded-vote/v1/proxy-delegation-params': jsonResponse({
-            'error': 'bad',
-          }, statusCode: 400),
-        },
-      ),
-    );
-    await expectLater(
-      client.getProtocolCapabilitiesBody(),
-      throwsA(isA<VotingHttpException>()),
-    );
-    await expectLater(
-      client.getProxyDelegationParamsBody(),
-      throwsA(isA<VotingHttpException>()),
-    );
-  });
-
   group('chain answers', () {
     final primary = Uri.parse('https://vote-primary.example/api');
     final secondary = Uri.parse('https://vote-secondary.example');
@@ -613,6 +544,47 @@ void main() {
         client(down).getChainAnswer('/shielded-vote/v1/height'),
         throwsA(isA<VotingHttpException>()),
       );
+    });
+
+    test('a body read hands back a 2xx body unread, a 404 as null when '
+        'allowed, and throws on any other answer', () async {
+      final http = FakeVotingHttpClient(
+        responses: {
+          '/api/shielded-vote/v1/protocol-capabilities': {
+            'proxy_delegation_version': 1,
+          },
+          '/api/shielded-vote/v1/proxy-delegation-params': jsonResponse({
+            'code': 5,
+          }, statusCode: 404),
+          '/api/shielded-vote/v1/round/$hexRoundId': jsonResponse({
+            'error': 'bad',
+          }, statusCode: 400),
+        },
+      );
+      final api = client(http);
+      expect(
+        utf8.decode(
+          (await api.getChainBody('/shielded-vote/v1/protocol-capabilities'))!,
+        ),
+        '{"proxy_delegation_version":1}',
+      );
+      expect(
+        await api.getChainBody(
+          '/shielded-vote/v1/proxy-delegation-params',
+          allowNotFound: true,
+        ),
+        isNull,
+      );
+      for (final path in [
+        '/shielded-vote/v1/proxy-delegation-params',
+        '/shielded-vote/v1/round/$hexRoundId',
+      ]) {
+        await expectLater(
+          api.getChainBody(path, allowNotFound: path.contains('round')),
+          throwsA(isA<VotingHttpException>()),
+          reason: path,
+        );
+      }
     });
 
     test('every read asks for the codespace, on every server tried', () async {

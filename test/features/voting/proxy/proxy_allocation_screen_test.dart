@@ -5,7 +5,7 @@ import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dar
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_ballot_review.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
@@ -14,7 +14,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
 import '../../../support/test_l10n.dart';
-import 'support/mock_proxy_delegation_repository.dart';
+import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 
 /// Opens the directory, chooses [shares] (handle to basis points, or null
@@ -26,7 +26,7 @@ Future<ProxyTestHarness> _pumpDraft(
   ProxyMockScenario? scenario,
   bool review = false,
   VotingDraftState answers = const VotingDraftState(),
-  ProxyDelegationRepository? backing,
+  MockProxyDelegation? backing,
 }) async {
   final round = scenario ?? proxyTestScenario();
   final harness = await pumpProxyRoute(
@@ -69,7 +69,7 @@ String? _text(WidgetTester tester, String key) =>
 
 /// The mock repository, except that every commit is refused as [kind], as
 /// zcash_voting refuses a bundle whose proxy batch could never be proved.
-class _RefusingCommits extends MockProxyDelegationRepository {
+class _RefusingCommits extends MockProxyDelegation {
   _RefusingCommits(super.scenario, this.kind);
 
   /// The kind each commit is refused with.
@@ -269,7 +269,7 @@ void main() {
       await settleProxy(tester);
       expect(find.text(testL10n.proxyAnswerKeptShare), findsOne);
       expect(_button(tester, 'voting_confirm_submit_button').onPressed, isNull);
-      expect(harness.repository.commits, isEmpty);
+      expect(harness.mock.commits, isEmpty);
     });
 
     testWidgets('commits only after the finality checkbox, recording the '
@@ -290,11 +290,11 @@ void main() {
       expect(harness.session.recorded, [
         {1: 0},
       ]);
-      expect(harness.repository.commits, hasLength(1));
-      expect(
-        harness.repository.commits.single.choices.map((c) => c.percentBps),
-        [5000, 2500],
-      );
+      expect(harness.mock.commits, hasLength(1));
+      expect(harness.mock.commits.single.choices.map((c) => c.percentBps), [
+        5000,
+        2500,
+      ]);
       expect(
         harness.location,
         votingStatusRoute(kProxyTestRoundId, accountUuid: kProxyTestAccount),
@@ -302,7 +302,6 @@ void main() {
       expect(harness.jobs.started, [
         kProxyTestRoundId,
       ], reason: 'the vote job sends the delegation first, then the casts');
-      expect(harness.jobs.proxyStarted, isEmpty);
       expect(
         harness.container
             .read(proxyAllocationDraftProvider(kProxyTestKey))
@@ -363,8 +362,7 @@ void main() {
         find.byKey(const ValueKey('voting_confirm_submit_button')),
       );
       await settleProxy(tester);
-      expect(harness.jobs.proxyStarted, [kProxyTestRoundId]);
-      expect(harness.jobs.started, isEmpty);
+      expect(harness.jobs.started, [kProxyTestRoundId]);
       final key = VotingSessionKey(
         roundId: kProxyTestRoundId,
         accountUuid: kProxyTestAccount,
@@ -389,10 +387,9 @@ void main() {
       await settleProxy(tester);
       expect(find.byKey(const ValueKey('proxy_confirm_error')), findsOne);
       expect(find.text(testL10n.proxyPaused), findsOne);
-      expect(harness.repository.commits, isEmpty);
+      expect(harness.mock.commits, isEmpty);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.jobs.proxyStarted, isEmpty);
     });
 
     testWidgets('a commit zcash_voting refuses says why, stays and leaves no '
@@ -418,7 +415,7 @@ void main() {
       expect(find.byKey(const ValueKey('proxy_confirm_error')), findsOne);
       expect(find.text(testL10n.proxyAlreadyStartedVoting), findsOne);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
-      expect(harness.jobs.proxyStarted, isEmpty);
+      expect(harness.jobs.started, isEmpty);
       expect(harness.session.cleared, [
         [1, 2, 3],
       ], reason: 'the refused commit leaves no answers behind');
@@ -439,7 +436,7 @@ void main() {
         find.byKey(ValueKey('proxy_review_refused_${alice.index}')),
         findsNothing,
       );
-      final checksBefore = harness.repository.checkCalls;
+      final checksBefore = harness.mock.checkCalls;
       scenario.checks[alice.index] = DelegateCheck.suspended;
       await tester.tap(find.byKey(const ValueKey('proxy_finality_checkbox')));
       await settleProxy(tester);
@@ -450,11 +447,11 @@ void main() {
 
       expect(find.text(testL10n.proxyReviewChanged), findsOne);
       expect(
-        harness.repository.checkCalls,
+        harness.mock.checkCalls,
         checksBefore + 2,
         reason: "the commit's own check, then the review's again",
       );
-      expect(harness.repository.commits, isEmpty);
+      expect(harness.mock.commits, isEmpty);
       expect(
         find.byKey(ValueKey('proxy_review_refused_${alice.index}')),
         findsOne,
@@ -462,7 +459,6 @@ void main() {
       expect(_button(tester, 'voting_confirm_submit_button').onPressed, isNull);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.jobs.proxyStarted, isEmpty);
     });
 
     testWidgets('a refused delegate blocks the commit', (tester) async {
@@ -497,7 +493,7 @@ void main() {
       await tester.ensureVisible(find.text(testL10n.commonTryAgain));
       await tester.tap(find.text(testL10n.commonTryAgain));
       await settleProxy(tester);
-      expect(harness.repository.checkCalls, 2);
+      expect(harness.mock.checkCalls, 2);
       expect(find.text(testL10n.proxyCannotVerify), findsNothing);
       expect(
         _button(tester, 'voting_confirm_submit_button').onPressed,
@@ -513,16 +509,19 @@ void main() {
       accountUuid: 'account-2',
     );
     final scenario = proxyTestScenario();
-    final repositories = <String, MockProxyDelegationRepository>{};
+    final repositories = <String, MockProxyDelegation>{};
     final container = ProviderContainer(
       overrides: [
         proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
         proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-        proxyDelegationRepositoryProvider.overrideWith(
+        proxyDelegatorClientProvider.overrideWith(
           (_, key) => repositories.putIfAbsent(
             key.accountUuid,
-            () => MockProxyDelegationRepository(scenario),
+            () => MockProxyDelegation(scenario),
           ),
+        ),
+        proxyRegistryClientProvider.overrideWithValue(
+          MockProxyDelegation(scenario),
         ),
         votingSubmissionSessionProvider(
           kProxyTestKey,

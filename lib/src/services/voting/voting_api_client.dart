@@ -161,33 +161,6 @@ class VotingApiClient {
     return tally;
   }
 
-  /// The body of `GET /protocol-capabilities`, unread: zcash_voting's proxy
-  /// availability reads it.
-  Future<Uint8List> getProtocolCapabilitiesBody() async =>
-      (await _getBody(['protocol-capabilities']))!;
-
-  /// The body of `GET /round/{roundId}`, unread: zcash_voting's proxy
-  /// availability reads it.
-  Future<Uint8List> getRoundBody(String roundId) async =>
-      (await _getBody(['round', normalizeVotingRoundId(roundId)]))!;
-
-  /// The body of `GET /proxy-delegation-params`, or null when the chain
-  /// answers 404 because it has no proxy delegation.
-  Future<Uint8List?> getProxyDelegationParamsBody() =>
-      _getBody(['proxy-delegation-params'], allowNotFound: true);
-
-  /// One page of the round's whole delegate ballot list,
-  /// `GET /delegate-ballots/{roundId}?start_after=&limit=`, unread:
-  /// zcash_voting checks and chains the pages.
-  Future<Uint8List> getDelegateBallotsPageBody(
-    String roundId, {
-    required int startAfter,
-    int limit = 1000,
-  }) async => (await _getBody(
-    ['delegate-ballots', normalizeVotingRoundId(roundId)],
-    queryParameters: {'start_after': '$startAfter', 'limit': '$limit'},
-  ))!;
-
   /// The vote chain's answer to `GET` [path], a path under a vote server's
   /// base URL that zcash_voting names, such as
   /// `/shielded-vote/v1/delegates?start_after=0&limit=1000`, with its query.
@@ -222,6 +195,25 @@ class VotingApiClient {
     return VotingChainAnswer(response.statusCode, response.bodyBytes);
   }
 
+  /// The body of the vote chain's 2xx answer to `GET` [path] (see
+  /// [getChainAnswer]), unread: zcash_voting parses it. A 404 is null when
+  /// [allowNotFound]; any other answer throws [VotingHttpException].
+  Future<Uint8List?> getChainBody(
+    String path, {
+    bool allowNotFound = false,
+  }) async {
+    final answer = await getChainAnswer(path);
+    if (allowNotFound && answer.statusCode == 404) return null;
+    if (answer.statusCode < 200 || answer.statusCode >= 300) {
+      throw VotingHttpException(
+        uri: Uri.parse(path),
+        statusCode: answer.statusCode,
+        body: utf8.decode(answer.body, allowMalformed: true),
+      );
+    }
+    return answer.body;
+  }
+
   /// [target]'s path and query under [baseUrl], whose own path is kept.
   Uri _endpointForPath(Uri target, Uri baseUrl) {
     final baseSegments = baseUrl.pathSegments
@@ -236,37 +228,6 @@ class VotingApiClient {
           ? null
           : target.queryParameters,
     );
-  }
-
-  /// The body of a `GET` on [pathSegments] with vote-server failover and the
-  /// read retry policy; null for a 404 when [allowNotFound].
-  Future<Uint8List?> _getBody(
-    List<String> pathSegments, {
-    Map<String, String>? queryParameters,
-    bool allowNotFound = false,
-  }) async {
-    final response = await _withVoteServerFailover(
-      policy: _readRetryPolicy,
-      operation: (baseUrl) {
-        final uri = _endpoint(
-          pathSegments,
-          queryParameters: queryParameters,
-          baseUrl: baseUrl,
-        );
-        return _runRequestWithRetry(
-          retryPolicy: _readRetryPolicy,
-          operation: () async {
-            final response = await _get(uri, timeout: _timeout);
-            if (!(allowNotFound && response.statusCode == 404)) {
-              _throwIfNotSuccess(uri, response);
-            }
-            return response;
-          },
-        );
-      },
-    );
-    if (response.statusCode == 404) return null;
-    return response.bodyBytes;
   }
 
   Uri _endpoint(

@@ -10,7 +10,7 @@ import '../../../../providers/voting/voting_submission_job_provider.dart';
 import '../../voting_flow_models.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
-import '../proxy_delegation_repository.dart';
+import '../proxy_delegation_models.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 
 /// Whether the round screen's drafted delegation may be submitted now, and
@@ -437,8 +437,8 @@ class _FinalityCheckbox extends StatelessWidget {
 /// skipped): they are recorded first, because zcash_voting refuses a
 /// commit that keeps ballots without them, and the vote job then sends the
 /// delegation and the casts right after it. One that delegates everything
-/// has no [answers] and starts the proxy job; answers the delegates
-/// override are dropped.
+/// has no [answers], and its vote job only sends the delegation; answers
+/// the delegates override are dropped.
 ///
 /// Availability is checked again right before the commit, so a pause fails
 /// here with nothing recorded, and a refused commit clears the answers it
@@ -460,11 +460,11 @@ Future<String?> submitProxyBallot(
       .toRequest(roundId);
   // Held until the job starts, as the review may close meanwhile.
   final held = [
-    container.listen(proxyDelegationRepositoryProvider(key), (_, _) {}),
+    container.listen(proxyDelegatorClientProvider(key), (_, _) {}),
     container.listen(votingSubmissionSessionProvider(key), (_, _) {}),
   ];
   try {
-    final repository = container.read(proxyDelegationRepositoryProvider(key));
+    final delegator = container.read(proxyDelegatorClientProvider(key));
     final session = container.read(
       votingSubmissionSessionProvider(key).notifier,
     );
@@ -472,7 +472,7 @@ Future<String?> submitProxyBallot(
     try {
       final block = proxyAvailabilityBlockCopy(
         l10n,
-        await repository.availability(roundId),
+        await delegator.availability(),
       );
       if (block != null) return block;
       if (answers.isNotEmpty) {
@@ -482,7 +482,7 @@ Future<String?> submitProxyBallot(
         );
         answersRecorded = true;
       }
-      await repository.commit(request, confirmed: preview);
+      await delegator.commit(request, confirmed: preview);
     } catch (error) {
       if (answersRecorded) {
         try {
@@ -505,19 +505,18 @@ Future<String?> submitProxyBallot(
     container.read(proxyAllocationDraftProvider(key).notifier).clear();
     container.invalidate(proxyAllocationStatusProvider(key));
     container.invalidate(proxyAvailabilityProvider(key));
-    final jobs = container.read(votingSubmissionJobsProvider.notifier);
-    if (answers.isNotEmpty) {
-      await jobs.start(roundId, accountUuid: key.accountUuid);
-      return null;
+    if (answers.isEmpty) {
+      try {
+        await container.read(votingDraftProvider(key).notifier).clearAll();
+      } catch (error) {
+        debugPrint(
+          '[zcash] Voting: delegated ballot draft cleanup failed: $error',
+        );
+      }
     }
-    try {
-      await container.read(votingDraftProvider(key).notifier).clearAll();
-    } catch (error) {
-      debugPrint(
-        '[zcash] Voting: delegated ballot draft cleanup failed: $error',
-      );
-    }
-    await jobs.startProxy(roundId, accountUuid: key.accountUuid);
+    await container
+        .read(votingSubmissionJobsProvider.notifier)
+        .start(roundId, accountUuid: key.accountUuid);
     return null;
   } finally {
     for (final subscription in held) {

@@ -10,15 +10,7 @@ import 'proxy_delegation.dart';
 
 // These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `new`, `page`, `parse_cache`, `pinned_key`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-
-/// The URL list of one dynamic config document, or `None` when it has no
-/// `extensions.proxy_delegation_v1` (zcash_voting `proxy_service_urls`).
-Future<ApiProxyServiceUrls?> proxyServiceUrls({
-  required List<int> dynamicConfigBytes,
-}) => RustLib.instance.api.crateApiProxyRegistryProxyServiceUrls(
-  dynamicConfigBytes: dynamicConfigBytes,
-);
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The REST path of the registry page after `start_after`.
 String proxyRegistryPagePath({required int startAfter}) => RustLib.instance.api
@@ -255,27 +247,6 @@ class ApiProxyRegistryView {
           registryCache == other.registryCache &&
           walletList == other.walletList &&
           firstNewIndex == other.firstNewIndex;
-}
-
-/// The unsigned URL list of `extensions.proxy_delegation_v1` (§12.1).
-class ApiProxyServiceUrls {
-  /// RPC hosts that serve the participation reader's proofs.
-  final List<String> proofRpcUrls;
-
-  const ApiProxyServiceUrls({required this.proofRpcUrls});
-
-  static Future<ApiProxyServiceUrls> default_() =>
-      RustLib.instance.api.crateApiProxyRegistryApiProxyServiceUrlsDefault();
-
-  @override
-  int get hashCode => proofRpcUrls.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ApiProxyServiceUrls &&
-          runtimeType == other.runtimeType &&
-          proofRpcUrls == other.proofRpcUrls;
 }
 
 /// One fetched registry page.

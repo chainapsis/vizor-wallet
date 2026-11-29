@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/l10n.dart';
-import '../../../../core/layout/app_desktop_shell.dart';
 import '../../../../core/layout/app_form_factor.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -15,11 +14,10 @@ import '../../../../core/widgets/app_tooltip.dart';
 import '../../../address_scan/domain/address_scan_payload.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
-import '../../widgets/voting_pane_scroll_area.dart';
 import '../delegate_picture.dart';
 import '../proxy_delegation_copy.dart';
 import '../proxy_delegation_presentation.dart';
-import '../proxy_delegation_repository.dart';
+import '../proxy_delegation_models.dart';
 
 /// Accepts any non-empty scan for a proxy field, after the same payload
 /// cleanup an address scan gets. The field's own lookup validates what was
@@ -29,145 +27,6 @@ Future<MobileScanOutcome> proxyScanResolver(String raw) async {
   return text == null || text.isEmpty
       ? const MobileScanOutcome.rejected(null)
       : MobileScanOutcome.accepted(text);
-}
-
-/// The largest share of a [ProxyPaneLayout]'s height its pinned action
-/// may take, so the body keeps some room. An action that can outgrow it
-/// scrolls a part of itself, as the review's finality footer does.
-const kProxyPinnedActionMaxShare = 0.8;
-
-/// Shared frame for the delegator panes: the desktop toolbar and title, a
-/// scrolling body capped at 560 px, and an optional pinned action of at
-/// most [kProxyPinnedActionMaxShare] of the pane's height.
-class ProxyPaneLayout extends StatelessWidget {
-  /// Creates the frame.
-  const ProxyPaneLayout({
-    required this.showDesktopToolbar,
-    required this.title,
-    required this.child,
-    this.action,
-    this.toolbarLeading,
-    super.key,
-  });
-
-  /// Desktop shows the toolbar and title; mobile gets both from its nav bar.
-  final bool showDesktopToolbar;
-
-  /// Pane title, shown on desktop only; null when [child] has its own.
-  final String? title;
-
-  /// Scrolling body.
-  final Widget child;
-
-  /// Pinned action below the body.
-  final Widget? action;
-
-  /// Replaces the toolbar's route-derived back link on desktop.
-  final Widget? toolbarLeading;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final action = this.action;
-        return _layout(
-          context,
-          action == null
-              ? null
-              : ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight.isFinite
-                        ? constraints.maxHeight * kProxyPinnedActionMaxShare
-                        : double.infinity,
-                  ),
-                  child: action,
-                ),
-        );
-      },
-    );
-  }
-
-  /// The frame around [action], already capped in height.
-  Widget _layout(BuildContext context, Widget? action) {
-    if (!showDesktopToolbar) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: VotingPaneScrollView(
-              maxWidth: 560,
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.sm,
-                AppSpacing.s,
-                AppSpacing.sm,
-                0,
-              ),
-              scrollPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: child,
-            ),
-          ),
-          if (action != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.sm,
-                AppSpacing.xs,
-                AppSpacing.sm,
-                AppSpacing.md,
-              ),
-              child: action,
-            ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppPaneToolbar(leading: toolbarLeading, backLinkMinWidth: 60),
-        Expanded(
-          child: VotingPaneScrollView(
-            maxWidth: 560,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            scrollPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (title case final title?) ...[
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.displaySmall.copyWith(
-                      color: context.colors.text.accent,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                ],
-                child,
-              ],
-            ),
-          ),
-        ),
-        if (action != null)
-          Padding(
-            padding: const EdgeInsets.only(
-              top: AppSpacing.xs,
-              bottom: AppSpacing.md,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                  ),
-                  child: action,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
 }
 
 /// Bordered surface used for every delegator card.

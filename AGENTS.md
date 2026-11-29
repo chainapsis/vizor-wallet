@@ -176,15 +176,15 @@ commits the delegation and starts the job (`submitProxyBallot`). A
 delegation that keeps a share needs that share's answers: they are recorded
 as ballot intents before the commit, which zcash_voting refuses without
 them, and the vote job sends the 0x09 delegation before the casts. One that
-delegates everything needs no answers and starts the proxy job. The vote
-status screen draws the delegation's rows, and the round's voted view shows
-each delegate's ballot per question. A hardware
+delegates everything needs no answers, and its vote job only sends the
+delegation. The vote status screen draws the delegation's rows, and the
+round's voted view shows each delegate's ballot per question. A hardware
 account signs once per submit: the batch's signing round also signs the kept
 bundles whose first cast signs their delegation
 (`keptBundlesSigningFirstCast`), and the casts use those stored signatures
-once the batch lands. After a restart the job restorer reads the round's
-plan: recorded answers not yet confirmed (`roundPlanOwesBallotCasts`) get
-the vote job, so the casts go out in the background once the batch lands.
+once the batch lands. After a restart the job restorer starts the vote job
+of every open round whose delegation still owes work, so the batch, the
+shares and any recorded answers' casts go out in the background.
 
 zcash_voting keeps its own switch off as well, so a flag-on build still reads
 every round as unsupported. To develop against a gate-open chain, a debug

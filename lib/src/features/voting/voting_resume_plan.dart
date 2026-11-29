@@ -122,16 +122,6 @@ bool isProxyNextStep(rust_wire.NextStepView step) => switch (step.kind) {
 bool roundPlanHasProxyWork(rust_wire.RoundPlanView? roundPlan) =>
     roundPlan?.nextSteps.any(isProxyNextStep) ?? false;
 
-/// Whether the ballot's answers are recorded, so no proposal is open, yet
-/// not every one is confirmed in every bundle that votes. The casts are
-/// still owed, including while an unlanded proxy batch withholds them and
-/// the plan lists none.
-bool roundPlanOwesBallotCasts(rust_wire.RoundPlanView? roundPlan) =>
-    roundPlan != null &&
-    !roundPlan.nothingLeftToVote &&
-    roundPlan.openProposals.isEmpty &&
-    !roundPlan.allDecided;
-
 /// Whether a proxy batch has not landed yet: it is still proved
 /// (`ProxyDelegate`) or still signed, sent and tracked (`AdvanceProxyBatch`),
 /// including while the chain refuses it. Its bundle casts nothing until the

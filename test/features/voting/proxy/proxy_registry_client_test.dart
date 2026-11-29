@@ -3,12 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_fetcher.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_proof_client.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_store.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_service_sources.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
@@ -17,7 +13,6 @@ import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
 import 'package:zcash_wallet/src/services/voting/voting_http.dart';
 
 import 'support/proxy_registry_fakes.dart';
-import 'support/proxy_registry_proof_fakes.dart';
 import 'support/proxy_rust_fake.dart';
 
 /// The device time.
@@ -67,20 +62,18 @@ class _Mirrors implements VotingHttpClient {
 void main() {
   useProxyRustFake();
   late Directory root;
-  late ProxyRegistryStore store;
+  late VotingFileCache cache;
   late FakeProxyRegistryRust bridge;
   late VotingShareTrackingRegistry drain;
-  late ProxyServiceSources sources;
   late _Mirrors mirrors;
-  late FakeProofHosts proofHosts;
-  late FakeRegistryProofRust proofBridge;
+  late FakeRegistryProofs proofs;
   late Map<int, VotingChainAnswer> pages;
   late List<String> chainPaths;
   late DateTime now;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('proxy-registry-client-');
-    store = ProxyRegistryStore(VotingFileCache(directory: () async => root));
+    cache = VotingFileCache(directory: () async => root);
     bridge = proxyRust.registry = FakeProxyRegistryRust()
       ..listings.addAll({
         17: FakeListing(17, 'alice', name: 'Alice'),
@@ -93,22 +86,12 @@ void main() {
         ),
       });
     drain = VotingShareTrackingRegistry();
-    sources = ProxyServiceSources();
-    await sources.ingest(
-      fakeConfigFetch([
-        fakeDynamicConfig(
-          proofRpcUrls: ['https://rpc-a.example', 'https://rpc-b.example'],
-        ),
-      ]),
-      network: 'main',
-    );
     mirrors = _Mirrors()
       ..answers.addAll({
         _listA: fakeWalletList(2, rows: [17, 18], signed: false),
         _listB: fakeWalletList(1, rows: [17, 18]),
       });
-    proofHosts = FakeProofHosts();
-    proofBridge = proxyRust.proofs = FakeRegistryProofRust();
+    proofs = FakeRegistryProofs();
     pages = {
       0: VotingChainAnswer(200, fakeRegistryPage([17, 18], next: 18)),
       18: VotingChainAnswer(200, fakeRegistryPage([19, 21])),
@@ -120,22 +103,20 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  /// The client under test on [network], with [builtInProofHost] as Vizor's
-  /// own host.
+  /// What the client stored as [name] on mainnet.
+  Future<String?> stored(String name) =>
+      cache.read('$kProxyRegistryCacheFolder/main/$name');
+
+  /// The client under test on [network].
   ProxyRegistryClient client({
-    Uri? builtInProofHost,
     String network = 'main',
+    List<String> walletListUrls = const [_listA, _listB],
     ({String keyId, String publicKey})? regtestKey,
   }) => ProxyRegistryClient(
     network: network,
-    sources: sources,
-    store: store,
-    fetcher: ProxyRegistryFetcher(mirrors),
-    proofs: ProxyRegistryProofClient(
-      proofHosts,
-      clock: () => now,
-      delay: (_) async {},
-    ),
+    cache: cache,
+    http: mirrors,
+    participation: proofs,
     chainGet: (path) async {
       chainPaths.add(path);
       final startAfter = int.parse(
@@ -145,8 +126,7 @@ void main() {
     },
     firstNewIndex: (_) async => 18,
     beginWork: drain.beginBackgroundWork,
-    builtInProofHost: builtInProofHost,
-    walletListUrls: const [_listA, _listB],
+    walletListUrls: walletListUrls,
     regtestWalletListKey: regtestKey,
     clock: () => now,
   );
@@ -166,8 +146,11 @@ void main() {
         _listA,
         _listB,
       ], reason: 'an unsigned list is passed over like a down mirror');
-      expect(await store.readWalletList('main'), mirrors.answers[_listB]);
-      expect(jsonDecode((await store.readRegistryCache('main'))!)['entries'], [
+      expect(
+        base64Decode((await stored('wallet-list.json'))!),
+        mirrors.answers[_listB],
+      );
+      expect(jsonDecode((await stored('registry-cache.json'))!)['entries'], [
         17,
         18,
         19,
@@ -227,7 +210,7 @@ void main() {
       final browse = await registry.browse(kRegistryTestRoundId);
       expect(browse.listed.map((entry) => entry.index), [17, 18]);
 
-      await store.clear();
+      await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
         client().browse(kRegistryTestRoundId),
         throwsA(isA<ProxyDelegationError>()),
@@ -251,13 +234,24 @@ void main() {
     });
   });
 
+  test('a wallet list mirror must be HTTPS, without credentials', () async {
+    final public = Uri.parse(_listA);
+    await client(
+      walletListUrls: [
+        public.replace(scheme: 'http').toString(),
+        public.replace(userInfo: 'user:secret').toString(),
+        'not a url',
+      ],
+    ).browse(kRegistryTestRoundId);
+    expect(mirrors.requests, isEmpty);
+  });
+
   group('paste or scan', () {
     test('finds an entry in the cache without a proof', () async {
       final found = await client().lookup(kRegistryTestRoundId, '#19');
       expect(found.kind, ApiDelegateLookupKind.found);
       expect((found.listing!.index, found.listing!.handle), (19, 'carol'));
-      expect(proofBridge.verified, isEmpty);
-      expect(proofHosts.requests, isEmpty);
+      expect(proofs.proved, isEmpty);
     });
   });
 
@@ -282,7 +276,7 @@ void main() {
         carol,
       ]);
 
-      expect(proofBridge.verified.single.delegateIndices, [17, 19]);
+      expect(proofs.proved.single, [17, 19]);
       expect(
         [for (final delegate in confirmed) delegate.check],
         [DelegateCheck.ok, DelegateCheck.ok],
@@ -300,22 +294,8 @@ void main() {
       );
     });
 
-    test("proves entries on the proof hosts, then Vizor's own", () async {
-      final own = Uri.parse('https://vizor-rpc.example');
-      proofHosts = FakeProofHosts(
-        failing: {
-          'rpc-a.example': const SocketException('down'),
-          'rpc-b.example': const SocketException('down'),
-        },
-      );
-      await client(builtInProofHost: own).check(kRegistryTestRoundId, [alice]);
-      expect(proofBridge.verified.single.delegateIndices, [17]);
-      expect(proofBridge.verifiedHosts, [own.host]);
-      expect(proofHosts.requests.last.host, own.host);
-    });
-
-    test('no proof host that verifies means it cannot verify', () async {
-      proofBridge.rejectedHosts.addAll(['rpc-a.example', 'rpc-b.example']);
+    test('a proof that does not verify means it cannot verify', () async {
+      proofs.rejects = true;
       await expectLater(
         client().check(kRegistryTestRoundId, [alice, carol]),
         throwsA(
@@ -350,13 +330,6 @@ void main() {
         9,
       );
       expect(proxyNextDelegateIndexAtCreation(const {}), isNull);
-      expect(
-        proxyRoundEnabled({
-          'proxy_delegation': {'enabled': true},
-        }),
-        isTrue,
-      );
-      expect(proxyRoundEnabled(const {}), isFalse);
     });
   });
 
@@ -370,7 +343,7 @@ void main() {
     await draining;
     expect(mirrors.requests, isEmpty);
     expect(chainPaths, isEmpty);
-    expect(await store.readRegistryCache('main'), isNull);
+    expect(await stored('registry-cache.json'), isNull);
     drain.resume(accountUuid: 'account-1');
   });
 }

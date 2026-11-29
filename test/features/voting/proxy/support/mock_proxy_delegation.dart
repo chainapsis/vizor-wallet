@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_repository.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'proxy_values.dart';
 
-/// Mutable inputs for [MockProxyDelegationRepository]. Tests change fields
-/// between steps to move the mock through every state.
+/// Mutable inputs for [MockProxyDelegation]. Tests change fields between
+/// steps to move the mock through every state.
 class ProxyMockScenario {
   /// Creates a scenario.
   ProxyMockScenario({
@@ -33,7 +37,6 @@ class ProxyMockScenario {
     ];
     return ProxyMockScenario(
       round: ProxyRoundContext(
-        roundId: 'mock-proxy-round',
         title: 'Mock proxy delegation round',
         proposals: _developmentProposals,
         voteEndTime: now.add(const Duration(days: 3)),
@@ -57,7 +60,7 @@ class ProxyMockScenario {
   /// The indices Vizor's wallet list has a row for.
   Set<int> listed;
 
-  /// Result of [MockProxyDelegationRepository.availability].
+  /// Result of [MockProxyDelegation.availability].
   ApiProxyAvailability availability;
 
   /// Makes availability fail as a trust-anchor verification failure.
@@ -77,10 +80,11 @@ class ProxyMockScenario {
   bool checkCannotVerify = false;
 }
 
-/// The delegator screens' test double.
-class MockProxyDelegationRepository implements ProxyDelegationRepository {
+/// The delegator screens' test double for both of their clients: the
+/// delegator calls and the registry.
+class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   /// Creates a mock over [scenario].
-  MockProxyDelegationRepository(this.scenario);
+  MockProxyDelegation(this.scenario);
 
   /// Inputs; tests may change them between steps.
   final ProxyMockScenario scenario;
@@ -95,19 +99,10 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
   int checkCalls = 0;
 
   @override
-  Future<ProxyRoundContext> roundContext(String roundId) async {
-    final round = scenario.round;
-    return ProxyRoundContext(
-      roundId: roundId,
-      title: round.title,
-      proposals: round.proposals,
-      voteEndTime: round.voteEndTime,
-      eligibleBallots: round.eligibleBallots,
-    );
-  }
+  Future<ProxyRoundContext> roundContext() async => scenario.round;
 
   @override
-  Future<ApiProxyAvailability> availability(String roundId) async {
+  Future<ApiProxyAvailability> availability() async {
     availabilityCalls++;
     if (scenario.availabilityCannotVerify) {
       throw const ProxyDelegationError(
@@ -172,7 +167,7 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
   );
 
   @override
-  Future<List<ApiConfirmedDelegate>> checkDelegates(
+  Future<List<ApiConfirmedDelegate>> check(
     String roundId,
     List<ProxyDelegateChoice> choices,
   ) async {
@@ -200,7 +195,7 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
   }) async {
-    final checked = await checkDelegates(request.roundId, request.choices);
+    final checked = await check(request.roundId, request.choices);
     if (checked.any((delegate) => delegate.check != DelegateCheck.ok)) {
       throw const ProxyReviewChangedException();
     }
@@ -223,9 +218,18 @@ class MockProxyDelegationRepository implements ProxyDelegationRepository {
   }
 
   @override
-  Future<ApiProxyAllocationStatus?> allocationStatus(String roundId) async =>
-      scenario.status;
+  Future<ApiProxyAllocationStatus?> status() async => scenario.status;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// Overrides the screens' delegator calls, for every round and account,
+/// and their registry with [mock].
+List<Override> mockProxyClients(MockProxyDelegation mock) => [
+  proxyDelegatorClientProvider.overrideWith((_, _) => mock),
+  proxyRegistryClientProvider.overrideWithValue(mock),
+];
 
 /// Stand-in for zcash_voting's planner (plan section 4.4, Rounding):
 /// Hamilton largest remainder over the delegates and the kept share; then

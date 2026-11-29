@@ -338,7 +338,7 @@ class VotingHomeCacheNotifier extends Notifier<int> {
     // completedForDisplay may cover only some proposals. Open proposals and
     // blocking recovery must remain discoverable from Home. A round whose
     // weight went entirely to delegates has nothing to vote: its pending DC
-    // shares are the proxy job's, not a vote to resume.
+    // shares are the vote job's proxy work, not a vote to resume.
     final progress = plan == null
         ? VotingHomeProgress.unknown
         : plan.nothingLeftToVote
