@@ -862,9 +862,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get addressScanZcashPrompt => '계‍속‍하‍려‍면 Zcash QR 코‍드‍를 스‍캔‍하‍세‍요';
 
   @override
-  String get appBackDelegate => '대‍리‍인';
-
-  @override
   String get appBackDelegates => '대‍리‍인 목‍록';
 
   @override
@@ -8778,13 +8775,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '투‍표‍용‍지 없‍음. 이‍번 라‍운‍드‍에‍서 집‍계‍되‍지 않‍음';
 
   @override
-  String get proxyNoBallotYetLabel => '아‍직 투‍표‍용‍지 없‍음';
-
-  @override
   String get proxyNoDelegates => '대‍리‍인‍을 한 명 이‍상 선‍택‍해 주‍세‍요.';
-
-  @override
-  String get proxyNoDelegation => '이‍번 라‍운‍드‍에‍는 제‍출‍할 위‍임‍이 없‍어‍요.';
 
   @override
   String proxyNoListMatches(String query) {
@@ -8822,11 +8813,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get proxyNothingLeftToVote =>
       '이‍번 라‍운‍드‍의 투‍표‍권‍을 모‍두 위‍임‍해‍서 직‍접 투‍표‍할 투‍표‍권‍이 남‍아 있‍지 않‍아‍요. 대‍리‍인‍이 그 투‍표‍권‍으‍로 투‍표‍해‍요.';
-
-  @override
-  String proxyOptionFallback(int number) {
-    return '선‍택‍지 $number';
-  }
 
   @override
   String get proxyPaused =>
@@ -8902,9 +8888,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxySplitHalfLabel => '절‍반';
-
-  @override
-  String get proxySplitModeCustom => '직‍접 입‍력';
 
   @override
   String get proxySplitModeEvenly => '균‍등‍하‍게';

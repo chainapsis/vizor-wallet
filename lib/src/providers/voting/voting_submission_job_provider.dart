@@ -1199,7 +1199,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         key: key,
         generation: generation,
         message: progress == null
-            ? const VotingNotice(VotingNoticeKind.proxyNoDelegation)
+            ? const VotingNotice(VotingNoticeKind.statusGeneric)
             : const VotingNotice(VotingNoticeKind.roundEndTimeUnavailable),
       );
       return;

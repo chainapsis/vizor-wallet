@@ -829,9 +829,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addressScanZcashPrompt => '请扫描 Zcash 二维码以继续';
 
   @override
-  String get appBackDelegate => '代理人';
-
-  @override
   String get appBackDelegates => '代理人列表';
 
   @override
@@ -8244,13 +8241,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyNoBallotNotCountedLabel => '无选票，本轮未计入';
 
   @override
-  String get proxyNoBallotYetLabel => '尚无选票';
-
-  @override
   String get proxyNoDelegates => '请至少选择一位代理人。';
-
-  @override
-  String get proxyNoDelegation => '本轮没有需要提交的委托。';
 
   @override
   String proxyNoListMatches(String query) {
@@ -8284,11 +8275,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxyNothingLeftToVote => '你已在本轮委托了全部投票权，因此没有剩余可投的部分。由你的代理人代为投票。';
-
-  @override
-  String proxyOptionFallback(int number) {
-    return '选项 $number';
-  }
 
   @override
   String get proxyPaused => '本轮委托已暂停。已完成的委托不受影响，你仍然可以投票。';
@@ -8359,9 +8345,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get proxySplitHalfLabel => '一半';
-
-  @override
-  String get proxySplitModeCustom => '自定义';
 
   @override
   String get proxySplitModeEvenly => '平均';

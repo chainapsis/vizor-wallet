@@ -1599,12 +1599,6 @@ abstract class AppLocalizations {
   /// **'Scan a Zcash QR code to continue'**
   String get addressScanZcashPrompt;
 
-  /// Back-link name of a delegate's profile screen.
-  ///
-  /// In en, this message translates to:
-  /// **'Delegate'**
-  String get appBackDelegate;
-
   /// Back-link name of the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
@@ -14510,23 +14504,11 @@ abstract class AppLocalizations {
   /// **'No ballot. Not counted this round.'**
   String get proxyNoBallotNotCountedLabel;
 
-  /// Label or button on the delegator's status, progress and error text.
-  ///
-  /// In en, this message translates to:
-  /// **'No ballot yet'**
-  String get proxyNoBallotYetLabel;
-
   /// Message on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
   /// **'Choose at least one delegate.'**
   String get proxyNoDelegates;
-
-  /// Vote status message from the voting job. A Submit retried on a round with no delegation to send.
-  ///
-  /// In en, this message translates to:
-  /// **'This round has no delegation to submit.'**
-  String get proxyNoDelegation;
 
   /// Shown in place of the list when a search on the choose-delegates screen matches nobody. {query} is what the user typed.
   ///
@@ -14581,12 +14563,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.'**
   String get proxyNothingLeftToVote;
-
-  /// A delegate's chosen answer when the round lists no label for it. {number} counts options from 1.
-  ///
-  /// In en, this message translates to:
-  /// **'Option {number}'**
-  String proxyOptionFallback(int number);
 
   /// Message on the delegator's status, progress and error text and the round screen's delegation section.
   ///
@@ -14707,12 +14683,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Half'**
   String get proxySplitHalfLabel;
-
-  /// Choice on the split screen: the user sets each delegate's amount.
-  ///
-  /// In en, this message translates to:
-  /// **'Custom'**
-  String get proxySplitModeCustom;
 
   /// Choice on the split screen: the amount is split evenly between the delegates.
   ///

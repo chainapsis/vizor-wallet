@@ -355,7 +355,7 @@ class ProxyAllocationContent extends StatelessWidget {
                 AppSegment(
                   key: const ValueKey('proxy_split_mode_custom'),
                   value: true,
-                  label: l10n.proxySplitModeCustom,
+                  label: l10n.swapSlippageCustom,
                 ),
               ],
             ),

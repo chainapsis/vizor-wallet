@@ -256,15 +256,11 @@ String proxyListingName(ProxyDelegateListing listing) =>
     proxyDelegateName(listing.handle);
 
 /// The label of option [index], or a numbered fallback.
-String _optionLabel(
-  AppLocalizations l10n,
-  VotingProposalView proposal,
-  int index,
-) {
+String _optionLabel(VotingProposalView proposal, int index) {
   for (final option in proposal.options) {
     if (option.index == index) return option.label;
   }
-  return l10n.proxyOptionFallback(index + 1);
+  return 'Option ${index + 1}'; // l10n-ignore: fallback for missing server data
 }
 
 /// Formats ballots as ZEC, for example `12.5 ZEC`.
@@ -793,7 +789,7 @@ List<ProxyQuestionLine> proxyQuestionLines(
       (
         who: l10n.proxyYouLabel,
         amount: formatProxyBallots(status.keptBallots),
-        answer: _optionLabel(l10n, proposal, ownChoice),
+        answer: _optionLabel(proposal, ownChoice),
       ),
     for (final view in status.delegations)
       (
@@ -813,28 +809,28 @@ String _delegateAnswer(
   if (view.stage == ProxyDelegationStage.notCounted) {
     return l10n.proxyNotCountedLabel;
   }
-  final options = view.ballot.options;
   return switch (view.ballot.kind) {
     DelegateBallotKind.noBallotYet => l10n.proxyHasNotVotedYet(
       proxyViewName(view),
     ),
     DelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
-    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, options),
+    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, view),
     DelegateBallotKind.counted =>
-      '${_ballotOption(l10n, proposal, options)} · ${l10n.proxyCountedLabel}',
+      '${_ballotOption(l10n, proposal, view)} · ${l10n.proxyCountedLabel}',
   };
 }
 
-/// The label [options] pick on [proposal], or "no ballot yet" when the
-/// ballot does not cover it.
+/// The label [view]'s ballot picks on [proposal], or "hasn't voted yet"
+/// when the ballot does not cover it.
 String _ballotOption(
   AppLocalizations l10n,
   VotingProposalView proposal,
-  List<int> options,
+  ProxyDelegationView view,
 ) {
+  final options = view.ballot.options;
   final position = proposal.id - 1;
   if (position < 0 || position >= options.length) {
-    return l10n.proxyNoBallotYetLabel;
+    return l10n.proxyHasNotVotedYet(proxyViewName(view));
   }
-  return _optionLabel(l10n, proposal, options[position]);
+  return _optionLabel(proposal, options[position]);
 }
