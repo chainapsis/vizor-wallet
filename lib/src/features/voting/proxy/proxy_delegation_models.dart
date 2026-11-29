@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../rust/third_party/zcash_voting/wire.dart';
 
+export '../../../rust/api/proxy_delegator.dart' show ApiProxyAllocation;
 export '../../../rust/third_party/zcash_voting/wire.dart'
     show
         ConfirmedDelegate,
@@ -19,14 +20,12 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         DelegateEntryStatus,
         ProxyAllocationPreview,
         ProxyAllocationRequest,
-        ProxyAllocationStatus,
         ProxyAvailability,
         ProxyAvailabilityKind,
         ProxyDelegateChoice,
         ProxyDelegateListing,
         ProxyDelegationError,
         ProxyDelegationErrorKind,
-        ProxyDelegationProgress,
         ProxyDelegationStage,
         ProxyDelegationView,
         ProxyPreviewDelegation;

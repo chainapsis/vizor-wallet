@@ -86,7 +86,7 @@ final proxyRoundContextProvider = FutureProvider.autoDispose
 
 /// The round's committed allocation, or null before delegating.
 final proxyAllocationStatusProvider = FutureProvider.autoDispose
-    .family<ProxyAllocationStatus?, VotingSessionKey>((ref, key) {
+    .family<ApiProxyAllocation?, VotingSessionKey>((ref, key) {
       return ref.watch(proxyDelegatorClientProvider(key)).status();
     }, retry: proxyNoRetry);
 

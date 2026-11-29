@@ -15,8 +15,7 @@ use zcash_voting::proxy::{self, DelegateBallotList, ProxyAvailabilityInputs};
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
     DelegateCheck, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
-    ProxyAllocationStatus, ProxyAvailability, ProxyDelegationError, ProxyDelegationProgress,
-    ProxyRoundPhase,
+    ProxyAvailability, ProxyDelegationError, ProxyDelegationView, ProxyRoundPhase,
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
@@ -115,8 +114,26 @@ pub fn commit_proxy_allocation(
     )
 }
 
-/// The account's committed allocation in `round_id` as the delegator sees
-/// it, or `None` before it commits one (`proxy::status`). `ballots` is the
+/// A committed allocation as the delegator's screens and the vote job read
+/// it: zcash_voting's `proxy::status` with the share 0 and refusal flags of
+/// `proxy::progress`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiProxyAllocation {
+    /// One view per chosen delegate, in request order.
+    pub delegations: Vec<ProxyDelegationView>,
+    /// The ballots the wallet votes itself.
+    pub kept_ballots: u64,
+    /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
+    /// job completes only on its confirmed reveal.
+    pub planned_immediate: bool,
+    /// `planned_immediate`, and every such share 0's reveal is confirmed.
+    pub immediate_reveal_confirmed: bool,
+    /// The chain refused a sent batch's last attempt.
+    pub refused_by_chain: bool,
+}
+
+/// The account's committed allocation in `round_id`, or `None` before it
+/// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
 /// body of the round's whole delegate ballot list
 /// (`proxy::delegate_ballots_path`), and `round_closed` says the round is
 /// tallying or finalized.
@@ -126,25 +143,23 @@ pub fn proxy_allocation_status(
     round_id: String,
     ballots: Vec<u8>,
     round_closed: bool,
-) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
+) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
     let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
     let db = open(&db_path, &account_uuid)?;
-    proxy::status(&db, &round_id, &ballots, phase(round_closed))
-}
-
-/// The delegation job's view of the account's committed allocation in
-/// `round_id`, or `None` before it commits one (`proxy::progress`). Takes
-/// what [`proxy_allocation_status`] takes.
-pub fn proxy_delegation_progress(
-    db_path: String,
-    account_uuid: String,
-    round_id: String,
-    ballots: Vec<u8>,
-    round_closed: bool,
-) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
-    let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
-    let db = open(&db_path, &account_uuid)?;
-    proxy::progress(&db, &round_id, &ballots, phase(round_closed))
+    let phase = phase(round_closed);
+    let (Some(status), Some(progress)) = (
+        proxy::status(&db, &round_id, &ballots, phase)?,
+        proxy::progress(&db, &round_id, &ballots, phase)?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(ApiProxyAllocation {
+        delegations: status.delegations,
+        kept_ballots: status.kept_ballots,
+        planned_immediate: progress.planned_immediate,
+        immediate_reveal_confirmed: progress.immediate_reveal_confirmed,
+        refused_by_chain: progress.refused_by_chain,
+    }))
 }
 
 /// The rounds of `account_uuids` whose committed proxy allocation still

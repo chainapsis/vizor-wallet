@@ -132,7 +132,7 @@ void main() {
     /// The PD-6 outcome of [progress] at [now], by default one minute
     /// before the end.
     ProxyProgressOutcome outcome(
-      ProxyDelegationProgress progress, {
+      ApiProxyAllocation progress, {
       DateTime? now,
     }) => proxyProgressOutcome(progress, now: now ?? before, voteEnd: voteEnd);
 
@@ -250,7 +250,7 @@ void main() {
             testL10n,
             proposal: proposal,
             ownChoice: 1,
-            status: ProxyAllocationStatus(
+            status: ApiProxyAllocation(
               delegations: [
                 proxyView(
                   delegateIndex: 1,
@@ -261,6 +261,9 @@ void main() {
                 ),
               ],
               keptBallots: BigInt.from(8),
+              plannedImmediate: false,
+              immediateRevealConfirmed: false,
+              refusedByChain: false,
             ),
           );
       expect(lines(proxyBallot(DelegateBallotKind.noBallotYet)), [

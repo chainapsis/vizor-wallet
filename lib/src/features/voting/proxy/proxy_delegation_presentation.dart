@@ -38,7 +38,7 @@ enum ProxyEntryKind {
 /// A committed allocation always shows, whatever availability says, because
 /// gates only control new allocations (LIV-12).
 ProxyEntryKind proxyEntryKindFor({
-  required ProxyAllocationStatus? status,
+  required ApiProxyAllocation? status,
   required ProxyAvailability availability,
 }) {
   if (status != null) return ProxyEntryKind.locked;
@@ -193,7 +193,7 @@ final class ProxyProgressNotCounted extends ProxyProgressOutcome {
 /// Maps a progress snapshot to its outcome, in precedence order: complete,
 /// not counted, expired at `vote_end`, refused by the chain, running.
 ProxyProgressOutcome proxyProgressOutcome(
-  ProxyDelegationProgress progress, {
+  ApiProxyAllocation progress, {
   required DateTime now,
   required DateTime voteEnd,
 }) {
@@ -492,7 +492,7 @@ class ProxyBallotDelegation {
 /// the round screen's [draft] and its planner [preview]. Null when neither
 /// names a delegate.
 ProxyBallotDelegation? proxyBallotDelegationFor({
-  required ProxyAllocationStatus? status,
+  required ApiProxyAllocation? status,
   required ProxyAllocationDraft draft,
   required ProxyAllocationPreview? preview,
 }) {
@@ -601,23 +601,24 @@ String? proxyDelegationSplitText(
   );
 }
 
-/// Where a delegation stands for the progress screen: zcash_voting's live
-/// [progress], each delegation advanced to the furthest stage [status] has
-/// seen, since the two are read at different times.
-ProxyDelegationProgress mergedProxyProgress({
-  required ProxyAllocationStatus status,
-  ProxyDelegationProgress? progress,
+/// Where a delegation stands for the progress screen: the round's [status],
+/// each delegation advanced to the furthest stage the job's live [progress]
+/// has seen, since the two are read at different times. The flags are the
+/// job's.
+ApiProxyAllocation mergedProxyProgress({
+  required ApiProxyAllocation status,
+  ApiProxyAllocation? progress,
 }) {
   final byIndex = {
     for (final view in progress?.delegations ?? const <ProxyDelegationView>[])
       view.delegateIndex: view,
   };
-  return ProxyDelegationProgress(
+  return ApiProxyAllocation(
     delegations: [
       for (final view in status.delegations)
         _furtherView(view, byIndex[view.delegateIndex]),
     ],
-    broadcastStarted: progress?.broadcastStarted ?? false,
+    keptBallots: status.keptBallots,
     plannedImmediate: progress?.plannedImmediate ?? false,
     immediateRevealConfirmed: progress?.immediateRevealConfirmed ?? false,
     refusedByChain: progress?.refusedByChain ?? false,
@@ -688,7 +689,7 @@ class ProxyBallotProgress {
 /// done; both are absent without a casting row. [jobComplete] ends every
 /// row.
 ProxyBallotProgress proxyBallotProgress({
-  required ProxyDelegationProgress delegation,
+  required ApiProxyAllocation delegation,
   required bool castsVotes,
   required int? ballotStep,
   required bool ballotComplete,
@@ -782,7 +783,7 @@ List<ProxyQuestionLine> proxyQuestionLines(
   AppLocalizations l10n, {
   required VotingProposalView proposal,
   required int? ownChoice,
-  required ProxyAllocationStatus status,
+  required ApiProxyAllocation status,
 }) {
   return [
     if (ownChoice != null && status.keptBallots > BigInt.zero)

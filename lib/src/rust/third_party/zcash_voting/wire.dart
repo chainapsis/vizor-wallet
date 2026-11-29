@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyDelegateBrowse`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`, `WalletListUpdate`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyDelegationProgress`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`, `WalletListUpdate`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 /// How a confirmation was established.
@@ -654,31 +654,6 @@ class ProxyAllocationRequest {
           choices == other.choices;
 }
 
-/// The round's committed allocation.
-class ProxyAllocationStatus {
-  /// One view per chosen delegate, in request order.
-  final List<ProxyDelegationView> delegations;
-
-  /// The ballots the wallet votes itself.
-  final BigInt keptBallots;
-
-  const ProxyAllocationStatus({
-    required this.delegations,
-    required this.keptBallots,
-  });
-
-  @override
-  int get hashCode => delegations.hashCode ^ keptBallots.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyAllocationStatus &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          keptBallots == other.keptBallots;
-}
-
 /// Whether the wallet may preview and commit a new allocation in a round.
 class ProxyAvailability {
   /// The result.
@@ -900,53 +875,6 @@ enum ProxyDelegationErrorKind {
 
   /// Any other failure.
   other,
-}
-
-/// The delegation job's view of a committed allocation.
-class ProxyDelegationProgress {
-  /// One view per chosen delegate, in request order.
-  final List<ProxyDelegationView> delegations;
-
-  /// A batch may have reached the network, so the job can't be cancelled.
-  final bool broadcastStarted;
-
-  /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-  /// job completes only on its confirmed reveal.
-  final bool plannedImmediate;
-
-  /// `planned_immediate`, and every such share 0's reveal is confirmed.
-  final bool immediateRevealConfirmed;
-
-  /// The chain refused a sent batch's last attempt. The job keeps sending
-  /// it until it lands or voting ends.
-  final bool refusedByChain;
-
-  const ProxyDelegationProgress({
-    required this.delegations,
-    required this.broadcastStarted,
-    required this.plannedImmediate,
-    required this.immediateRevealConfirmed,
-    required this.refusedByChain,
-  });
-
-  @override
-  int get hashCode =>
-      delegations.hashCode ^
-      broadcastStarted.hashCode ^
-      plannedImmediate.hashCode ^
-      immediateRevealConfirmed.hashCode ^
-      refusedByChain.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyDelegationProgress &&
-          runtimeType == other.runtimeType &&
-          delegations == other.delegations &&
-          broadcastStarted == other.broadcastStarted &&
-          plannedImmediate == other.plannedImmediate &&
-          immediateRevealConfirmed == other.immediateRevealConfirmed &&
-          refusedByChain == other.refusedByChain;
 }
 
 /// Where one delegation stands. The DC share rules behind these stages are

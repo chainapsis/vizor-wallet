@@ -243,7 +243,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   /// The rows of a submission whose ballot carries the round's committed
   /// delegation [allocation]; null without one.
   ProxyBallotProgress? _delegationProgress({
-    required ProxyAllocationStatus? allocation,
+    required ApiProxyAllocation? allocation,
     required VotingSubmissionJobState? job,
     required VotingSessionState session,
     required VotingSubmissionProgressStep ballotStep,

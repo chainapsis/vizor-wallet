@@ -14,8 +14,7 @@ import 'proxy_delegation_models.dart';
 import 'proxy_delegation_providers.dart';
 
 /// zcash_voting's delegator calls (contracts-v1 §15.1) for one round and
-/// account: round facts, availability, preview, commit, status and
-/// progress. Each reads the round as [key]'s submission session
+/// account: round facts, availability, preview, commit and status. Each reads the round as [key]'s submission session
 /// authenticated it, and the vote chain through the configured vote
 /// servers.
 class ProxyDelegatorClient {
@@ -27,8 +26,8 @@ class ProxyDelegatorClient {
   /// The round and account the calls read.
   final VotingSessionKey key;
 
-  /// How long a fetched delegate ballot list serves status and progress
-  /// reads before the next read fetches it again.
+  /// How long a fetched delegate ballot list serves status reads before the
+  /// next read fetches it again.
   static const ballotListMaxAge = Duration(seconds: 15);
 
   /// Keeps the session loaded from the first call for as long as the
@@ -111,6 +110,7 @@ class ProxyDelegatorClient {
         voteEndTimeSeconds: timing.voteEnd,
       );
     }
+
     try {
       return await evaluate(null);
     } on ProxyDelegationError catch (error) {
@@ -206,23 +206,11 @@ class ProxyDelegatorClient {
     _ballots = null;
   }
 
-  /// The committed allocation, or null before the account delegates.
-  Future<ProxyAllocationStatus?> status() async {
+  /// The committed allocation as the screens and the vote job read it, or
+  /// null before the account delegates.
+  Future<ApiProxyAllocation?> status() async {
     final access = await _session.proxyRoundAccess();
     return rust.proxyAllocationStatus(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      roundId: key.roundId,
-      ballots: await _ballotList(),
-      roundClosed: proxyRoundClosed(access.round.status),
-    );
-  }
-
-  /// The delegation job's view of the committed allocation, or null before
-  /// the account delegates.
-  Future<ProxyDelegationProgress?> progress() async {
-    final access = await _session.proxyRoundAccess();
-    return rust.proxyDelegationProgress(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
       roundId: key.roundId,

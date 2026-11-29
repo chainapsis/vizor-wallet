@@ -32,15 +32,16 @@ ProxyDelegationView proxyView({
   ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
 );
 
-/// The delegation job's snapshot, with every flag off unless set.
-ProxyDelegationProgress proxyProgress({
+/// The delegation job's snapshot, keeping nothing and with every flag off
+/// unless set.
+ApiProxyAllocation proxyProgress({
   required List<ProxyDelegationView> delegations,
   bool plannedImmediate = false,
   bool immediateRevealConfirmed = false,
   bool refusedByChain = false,
-}) => ProxyDelegationProgress(
+}) => ApiProxyAllocation(
   delegations: delegations,
-  broadcastStarted: true,
+  keptBallots: BigInt.zero,
   plannedImmediate: plannedImmediate,
   immediateRevealConfirmed: immediateRevealConfirmed,
   refusedByChain: refusedByChain,

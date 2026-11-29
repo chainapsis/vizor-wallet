@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'voting.dart';
 
 // These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`, `phase`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
 /// `round_id` (`proxy::availability`, contracts-v1 §11.4).
@@ -99,35 +100,18 @@ Future<void> commitProxyAllocation({
   hotkeySecret: hotkeySecret,
 );
 
-/// The account's committed allocation in `round_id` as the delegator sees
-/// it, or `None` before it commits one (`proxy::status`). `ballots` is the
+/// The account's committed allocation in `round_id`, or `None` before it
+/// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
 /// body of the round's whole delegate ballot list
 /// (`proxy::delegate_ballots_path`), and `round_closed` says the round is
 /// tallying or finalized.
-Future<ProxyAllocationStatus?> proxyAllocationStatus({
+Future<ApiProxyAllocation?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
   required List<int> ballots,
   required bool roundClosed,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
-  dbPath: dbPath,
-  accountUuid: accountUuid,
-  roundId: roundId,
-  ballots: ballots,
-  roundClosed: roundClosed,
-);
-
-/// The delegation job's view of the account's committed allocation in
-/// `round_id`, or `None` before it commits one (`proxy::progress`). Takes
-/// what [`proxy_allocation_status`] takes.
-Future<ProxyDelegationProgress?> proxyDelegationProgress({
-  required String dbPath,
-  required String accountUuid,
-  required String roundId,
-  required List<int> ballots,
-  required bool roundClosed,
-}) => RustLib.instance.api.crateApiProxyDelegatorProxyDelegationProgress(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
@@ -152,3 +136,51 @@ Future<List<ApiPendingShareRound>> listPendingProxyRounds({
   dbPath: dbPath,
   accountUuids: accountUuids,
 );
+
+/// A committed allocation as the delegator's screens and the vote job read
+/// it: zcash_voting's `proxy::status` with the share 0 and refusal flags of
+/// `proxy::progress`.
+class ApiProxyAllocation {
+  /// One view per chosen delegate, in request order.
+  final List<ProxyDelegationView> delegations;
+
+  /// The ballots the wallet votes itself.
+  final BigInt keptBallots;
+
+  /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
+  /// job completes only on its confirmed reveal.
+  final bool plannedImmediate;
+
+  /// `planned_immediate`, and every such share 0's reveal is confirmed.
+  final bool immediateRevealConfirmed;
+
+  /// The chain refused a sent batch's last attempt.
+  final bool refusedByChain;
+
+  const ApiProxyAllocation({
+    required this.delegations,
+    required this.keptBallots,
+    required this.plannedImmediate,
+    required this.immediateRevealConfirmed,
+    required this.refusedByChain,
+  });
+
+  @override
+  int get hashCode =>
+      delegations.hashCode ^
+      keptBallots.hashCode ^
+      plannedImmediate.hashCode ^
+      immediateRevealConfirmed.hashCode ^
+      refusedByChain.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiProxyAllocation &&
+          runtimeType == other.runtimeType &&
+          delegations == other.delegations &&
+          keptBallots == other.keptBallots &&
+          plannedImmediate == other.plannedImmediate &&
+          immediateRevealConfirmed == other.immediateRevealConfirmed &&
+          refusedByChain == other.refusedByChain;
+}

@@ -34,7 +34,7 @@ ProxyDelegateListing proxyEntry(ProxyMockScenario scenario, String handle) =>
     scenario.delegates.firstWhere((entry) => entry.handle == handle);
 
 /// A committed allocation to [handles] with every delegation at [stage].
-ProxyAllocationStatus proxyStatus(
+ApiProxyAllocation proxyStatus(
   ProxyMockScenario scenario,
   List<String> handles, {
   ProxyDelegationStage stage = ProxyDelegationStage.handedOff,
@@ -42,7 +42,7 @@ ProxyAllocationStatus proxyStatus(
   int ballotsEach = 100,
   int keptBallots = 100,
 }) {
-  return ProxyAllocationStatus(
+  return ApiProxyAllocation(
     delegations: [
       for (final handle in handles)
         ProxyDelegationView(
@@ -54,5 +54,8 @@ ProxyAllocationStatus proxyStatus(
         ),
     ],
     keptBallots: BigInt.from(keptBallots),
+    plannedImmediate: false,
+    immediateRevealConfirmed: false,
+    refusedByChain: false,
   );
 }

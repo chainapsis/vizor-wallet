@@ -163,24 +163,13 @@ impl Sidecar {
         &self,
         ballots: &[u8],
         round_closed: bool,
-    ) -> Result<Option<ProxyAllocationStatus>, ProxyDelegationError> {
+    ) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
         proxy_allocation_status(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
             ballots.to_vec(),
             round_closed,
-        )
-    }
-
-    /// [`proxy_delegation_progress`] from an empty ballot list.
-    fn progress(&self) -> Result<Option<ProxyDelegationProgress>, ProxyDelegationError> {
-        proxy_delegation_progress(
-            self.db_path.clone(),
-            ACCOUNT.to_owned(),
-            ROUND_ID.to_owned(),
-            b"{}".to_vec(),
-            false,
         )
     }
 }
@@ -275,8 +264,7 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
             (4, "delegate4", 38, ProxyDelegationStage::Preparing),
         ]
     );
-    let progress = sidecar.progress().unwrap().unwrap();
-    assert_eq!(progress.delegations, status.delegations);
+    assert!(!status.planned_immediate && !status.refused_by_chain);
 }
 
 #[test]
@@ -323,7 +311,7 @@ fn each_delegate_s_ballot_reads_from_the_whole_round_list() {
     let preview = sidecar.preview().unwrap();
     sidecar.commit(&preview, allowed()).unwrap();
     let list = ballot_list(&[(1, &[0, 1]), (3, &[1, 2]), (9, &[0, 0])]);
-    let ballots = |status: ProxyAllocationStatus| -> Vec<_> {
+    let ballots = |status: ApiProxyAllocation| -> Vec<_> {
         status
             .delegations
             .into_iter()

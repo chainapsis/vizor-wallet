@@ -77,7 +77,7 @@ class ProxyMockScenario {
   Map<int, DelegateCheck> checks;
 
   /// The committed allocation, or null before delegating.
-  ProxyAllocationStatus? status;
+  ApiProxyAllocation? status;
 
   /// Makes the pre-proving check fail as it does when no proof host serves
   /// evidence the reader verifies.
@@ -192,7 +192,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
     }
     final preview = await this.preview(request);
     commits.add(request);
-    final status = ProxyAllocationStatus(
+    final status = ApiProxyAllocation(
       delegations: [
         for (final (i, choice) in request.choices.indexed)
           ProxyDelegationView(
@@ -204,12 +204,15 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
           ),
       ],
       keptBallots: preview.keptBallots,
+      plannedImmediate: false,
+      immediateRevealConfirmed: false,
+      refusedByChain: false,
     );
     scenario.status = status;
   }
 
   @override
-  Future<ProxyAllocationStatus?> status() async => scenario.status;
+  Future<ApiProxyAllocation?> status() async => scenario.status;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
