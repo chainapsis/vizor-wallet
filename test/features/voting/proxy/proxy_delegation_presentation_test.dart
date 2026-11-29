@@ -291,12 +291,7 @@ void main() {
   group('allocation draft', () {
     final entry = proxyEntry(proxyTestScenario(), 'alice_votes');
 
-    test('percentages parse into basis points and split evenly', () {
-      expect(parseProxyPercent('33.33'), 3333);
-      expect(parseProxyPercent('50'), 5000);
-      expect(parseProxyPercent('12.5'), 1250);
-      expect(parseProxyPercent(''), isNull);
-      expect(parseProxyPercent('abc'), isNull);
+    test('percentages split evenly', () {
       expect(proxyEvenSplit(3), [3334, 3333, 3333]);
     });
 

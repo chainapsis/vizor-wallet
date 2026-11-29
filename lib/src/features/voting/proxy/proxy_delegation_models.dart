@@ -53,10 +53,6 @@ BigInt proxyBallotsToZatoshi(BigInt ballots) =>
 BigInt proxyUnixSeconds(DateTime time) =>
     BigInt.from(time.millisecondsSinceEpoch ~/ 1000);
 
-/// Unix [seconds] as a local time.
-DateTime proxyTimeFromSeconds(BigInt seconds) =>
-    DateTime.fromMillisecondsSinceEpoch(seconds.toInt() * 1000);
-
 /// [error] for a log line: a registry error's description from
 /// zcash_voting, which names no account data, or the error's type
 /// otherwise.

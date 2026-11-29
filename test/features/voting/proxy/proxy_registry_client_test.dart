@@ -350,13 +350,6 @@ void main() {
         9,
       );
       expect(proxyNextDelegateIndexAtCreation(const {}), isNull);
-      expect(
-        proxyRoundEnabled({
-          'proxy_delegation': {'enabled': true},
-        }),
-        isTrue,
-      );
-      expect(proxyRoundEnabled(const {}), isFalse);
     });
   });
 

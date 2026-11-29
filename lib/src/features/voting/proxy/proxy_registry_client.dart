@@ -341,11 +341,6 @@ int? proxyNextDelegateIndexAtCreation(Map<String, dynamic> roundJson) {
   };
 }
 
-/// Whether the chain's round JSON says the round offers proxy delegation;
-/// availability decides for real.
-bool proxyRoundEnabled(Map<String, dynamic> roundJson) =>
-    _proxyState(roundJson)?['enabled'] == true;
-
 /// The round JSON's `proxy_delegation` object, at the top level or under
 /// `round`.
 Map<dynamic, dynamic>? _proxyState(Map<String, dynamic> roundJson) {
