@@ -371,8 +371,8 @@ PY
   done
 
   # The static config, which trusts a throwaway key made here, and the
-  # dynamic config, whose vote server, PIR and proof hosts are the
-  # gateway's logical hosts. create_round signs the rounds' entries in.
+  # dynamic config, whose vote server and PIR hosts are the gateway's
+  # logical hosts. create_round signs the rounds' entries in.
   mkdir -p "$CONFIG_DIR"
   key="$("$VOTING_CONFIG" keygen --signer-id "$SIGNER_ID" --out "$SIGNER_SEED" --force)" ||
     die "voting-config keygen failed"
@@ -388,10 +388,7 @@ PY
     pir_endpoints: [{url: "https://pir.vizor-vote.invalid", label: "regtest PIR"}],
     pir_layout: {pir_depth: 19, tier0_layers: 12, tier1_layers: 7, poly_len: 4096},
     supported_versions: {pir: ["v0"], vote_protocol: "v0", tally: "v0", vote_server: "v1"},
-    rounds: {},
-    extensions: {proxy_delegation_v1: {proof_rpc_urls: [
-      "https://proof-a.vizor-vote.invalid", "https://proof-b.vizor-vote.invalid"
-    ]}}
+    rounds: {}
   }' >"$CONFIG_DIR/dynamic-voting-config.json"
   record STATIC_CONFIG_SOURCE "$CONFIG_HOST/static-voting-config.json?checksum=sha256:$(
     shasum -a 256 "$CONFIG_DIR/static-voting-config.json" | cut -d' ' -f1)"
@@ -409,7 +406,6 @@ PY
       chain_id: $chain,
       version: $now,
       issued_at: $now,
-      reserved_names: [],
       delegates: [.delegates[]? | {index, handle, address, name: ("Regtest " + .handle)}]
     }' >"$draft"
   "$VOTING_CONFIG" wallet-list sign --list "$draft" \
@@ -426,9 +422,9 @@ PY
   record WALLET_LIST_KEY "$SIGNER_ID:$SIGNER_PUBLIC_KEY"
   log "signed the wallet list with $(jq '.delegates | length' "$CONFIG_DIR/wallet-list.json") delegates"
 
-  # The gateway, on loopback: the configs, the list, the logical vote, PIR
-  # and proof hosts, the participation RPC, discovery and the delegates'
-  # ballot trigger.
+  # The gateway, on loopback: the configs, the list, the logical vote and
+  # PIR hosts, the participation RPC that also serves the registry
+  # evidence, discovery and the delegates' ballot trigger.
   start_bg gateway python3 "$ROOT_DIR/scripts/e2e/voting-regtest-gateway.py" \
     --port "$GATEWAY_PORT" --config-dir "$CONFIG_DIR" \
     --pir-target "http://127.0.0.1:$PIR_PORT" \

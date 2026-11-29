@@ -351,7 +351,7 @@ void main() {
       );
 
       // One review: the pre-proving check proves both registry entries
-      // from the proof hosts, then one submit commits the delegation and
+      // from the participation RPC, then one submit commits the delegation and
       // starts the vote job, which sends it before the kept share's casts.
       await pumpUntil(
         tester,
