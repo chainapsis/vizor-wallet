@@ -349,6 +349,9 @@ class ProxyReviewDelegateRow extends StatelessWidget {
           ProxyDelegateSummary(
             entry: entry,
             identiconSize: 32,
+            // Nobody vetted an unreviewed delegate, so the fingerprint the
+            // user matches against its post stays in view.
+            showKey: !entry.reviewed,
             trailing: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
