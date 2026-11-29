@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
-import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 
 import '../../../support/test_l10n.dart';
@@ -196,12 +195,7 @@ void main() {
           refusedByChain: true,
         ),
       ]) {
-        final result = outcome(progress, now: voteEnd);
-        expect(result, isA<ProxyProgressExpired>());
-        expect(
-          (result as ProxyProgressExpired).message,
-          const VotingNotice(VotingNoticeKind.immediateShareExpired),
-        );
+        expect(outcome(progress, now: voteEnd), isA<ProxyProgressExpired>());
       }
     });
 

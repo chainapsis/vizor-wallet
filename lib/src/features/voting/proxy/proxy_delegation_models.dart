@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart';
 
 import '../../../rust/api/proxy_registry.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart';
-import '../voting_flow_models.dart';
 
 export '../../../rust/third_party/zcash_voting/wire.dart'
     show
@@ -93,17 +92,9 @@ class ProxyReviewChangedException implements Exception {
 class ProxyRoundContext {
   /// Creates the context.
   const ProxyRoundContext({
-    required this.title,
-    required this.proposals,
     required this.voteEndTime,
     required this.eligibleBallots,
   });
-
-  /// Round title.
-  final String title;
-
-  /// Proposals in id order; a delegation covers all of them.
-  final List<VotingProposalView> proposals;
 
   /// The round's `vote_end_time` as the vote server reports it.
   final DateTime voteEndTime;
@@ -126,18 +117,4 @@ extension ProxyDelegateListingChoice on ProxyDelegateListing {
     handle: handle,
     address: address,
   );
-}
-
-/// What the screens derive from a preview.
-extension ProxyAllocationPreviewTotals on ProxyAllocationPreview {
-  /// Ballots delegated across all delegates.
-  BigInt get delegatedBallots =>
-      delegations.fold(BigInt.zero, (sum, entry) => sum + entry.ballots);
-}
-
-/// What the screens derive from a committed allocation.
-extension ProxyAllocationStatusTotals on ProxyAllocationStatus {
-  /// Ballots delegated across all delegates.
-  BigInt get delegatedBallots =>
-      delegations.fold(BigInt.zero, (sum, view) => sum + view.ballots);
 }

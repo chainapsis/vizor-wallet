@@ -15,7 +15,6 @@ import '../../../address_scan/domain/address_scan_payload.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
 import '../delegate_picture.dart';
-import '../proxy_delegation_copy.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_models.dart';
 

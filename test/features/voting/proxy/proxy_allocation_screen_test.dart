@@ -550,7 +550,7 @@ void main() {
         answers: const [
           VotingDraftVote(proposalId: 1, choice: 0, numOptions: 2),
         ],
-        proposalIds: [for (final p in scenario.round.proposals) p.id],
+        proposalIds: [for (final p in scenario.proposals) p.id],
       ),
       isNull,
     );

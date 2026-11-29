@@ -37,8 +37,6 @@ class ProxyMockScenario {
     ];
     return ProxyMockScenario(
       round: ProxyRoundContext(
-        title: 'Mock proxy delegation round',
-        proposals: _developmentProposals,
         voteEndTime: now.add(const Duration(days: 3)),
         eligibleBallots: BigInt.from(400),
       ),
@@ -52,6 +50,12 @@ class ProxyMockScenario {
 
   /// Round facts; the mock answers every round id with these.
   ProxyRoundContext round;
+
+  /// The round's title, as its session shows it.
+  final String title = 'Mock proxy delegation round';
+
+  /// The round's proposals in id order, as its session shows them.
+  final List<VotingProposalView> proposals = _developmentProposals;
 
   /// Every registered delegate the mock knows. Browse shows the ones in
   /// [listed], in order; search and paste find any of them.

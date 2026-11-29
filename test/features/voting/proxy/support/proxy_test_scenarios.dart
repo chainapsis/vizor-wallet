@@ -20,12 +20,9 @@ ProxyMockScenario proxyTestScenario({
   BigInt? eligibleBallots,
 }) {
   final scenario = ProxyMockScenario.development(now: kProxyTestNow);
-  final round = scenario.round;
   scenario
     ..availability = availability
     ..round = ProxyRoundContext(
-      title: round.title,
-      proposals: round.proposals,
       voteEndTime: voteEnd ?? kProxyTestNow.add(const Duration(days: 3)),
       eligibleBallots: eligibleBallots ?? BigInt.from(400),
     );

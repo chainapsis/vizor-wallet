@@ -230,7 +230,7 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
     eligibleWeightZatoshi: BigInt.from(5000000000),
     round: VotingRoundDetails(
       roundId: kProxyTestRoundId,
-      title: round.title,
+      title: scenario.title,
       status: 'SESSION_STATUS_ACTIVE',
       snapshotHeight: 100,
       eaPk: Uint8List(32),
@@ -239,7 +239,7 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
       rawJson: {
         'vote_end_time': round.voteEndTime.millisecondsSinceEpoch ~/ 1000,
         'proposals': [
-          for (final proposal in round.proposals)
+          for (final proposal in scenario.proposals)
             {
               'id': proposal.id,
               'title': proposal.title,

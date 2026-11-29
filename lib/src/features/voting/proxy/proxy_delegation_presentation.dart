@@ -9,11 +9,9 @@ import 'package:flutter/foundation.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart' show AppLocalizations;
-import '../voting_message.dart';
 import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_progress_presentation.dart';
-import 'proxy_delegation_copy.dart';
 import 'proxy_delegation_models.dart';
 
 /// What the round screen's delegation line shows.
@@ -133,6 +131,17 @@ String proxyTimeLeftCopy(
   return l10n.proxyTimeLeftMinutes(math.max(1, left.inMinutes));
 }
 
+/// How a delegate is named in a sentence: `@handle`.
+String proxyDelegateName(String handle) => '@$handle';
+
+/// Why a suspended or retired delegate [name] can't be chosen.
+String proxyBlockedCopy(
+  AppLocalizations l10n,
+  String name, {
+  required bool retired,
+}) =>
+    retired ? l10n.proxyBlockedRetired(name) : l10n.proxyBlockedSuspended(name);
+
 /// The vote end time as the timing notice prints it.
 String formatProxyVoteEnd(AppLocalizations l10n, DateTime voteEnd) =>
     formatDayMonthTime(voteEnd, l10n.localeName);
@@ -166,10 +175,6 @@ final class ProxyProgressComplete extends ProxyProgressOutcome {
 final class ProxyProgressExpired extends ProxyProgressOutcome {
   /// Creates the outcome.
   const ProxyProgressExpired();
-
-  /// The vote path's expired-share message.
-  VotingMessage get message =>
-      const VotingNotice(VotingNoticeKind.immediateShareExpired);
 }
 
 /// The chain refused a sent batch; the job keeps sending it until it lands
@@ -677,9 +682,6 @@ class ProxyBallotProgress {
 
   /// The delegates the delegation goes to, from [proxyDelegateName].
   final List<String> names;
-
-  /// Whether every row is done.
-  bool get complete => current >= steps.length;
 }
 
 /// The rows and position of a submission carrying [delegation].

@@ -119,7 +119,11 @@ void main() {
         'done',
         'active',
       ]);
-      expect(_rows(_progress(ProxyDelegationStage.handedOff)).complete, isTrue);
+      expect(_marks(_rows(_progress(ProxyDelegationStage.handedOff))), [
+        'done',
+        'done',
+        'done',
+      ]);
     });
 
     test('with the wallet\'s own answers the delegation goes first, then '

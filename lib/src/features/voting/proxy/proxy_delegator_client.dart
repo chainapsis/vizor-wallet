@@ -50,7 +50,7 @@ class ProxyDelegatorClient {
   /// [key]'s round id as the vote chain's paths name it.
   String get _roundPath => normalizeVotingRoundId(key.roundId);
 
-  /// The round's title, proposals, vote end and the account's voting power.
+  /// The round's vote end and the account's voting power.
   ///
   /// Throws [ProxyDelegationError] when the vote server reports no vote
   /// end.
@@ -65,8 +65,6 @@ class ProxyDelegatorClient {
     }
     final weight = await _session.refreshEligibleWeight();
     return ProxyRoundContext(
-      title: round.title,
-      proposals: proposalsFromRound(round),
       voteEndTime: voteEnd,
       eligibleBallots: (weight ?? BigInt.zero) ~/ kProxyZatoshiPerBallot,
     );

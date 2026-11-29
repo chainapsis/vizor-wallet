@@ -177,7 +177,6 @@ class VotingPaneLayout extends StatelessWidget {
     required this.title,
     required this.child,
     this.action,
-    this.toolbarLeading,
     super.key,
   });
 
@@ -192,9 +191,6 @@ class VotingPaneLayout extends StatelessWidget {
 
   /// Pinned action below the body.
   final Widget? action;
-
-  /// Replaces the toolbar's route-derived back link on desktop.
-  final Widget? toolbarLeading;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +249,7 @@ class VotingPaneLayout extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppPaneToolbar(leading: toolbarLeading, backLinkMinWidth: 60),
+        const AppPaneToolbar(backLinkMinWidth: 60),
         Expanded(
           child: VotingPaneScrollView(
             maxWidth: 560,
