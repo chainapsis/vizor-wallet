@@ -5890,25 +5890,6 @@ void main() {
       );
     });
 
-    test('is restarted when a cast adds shares', () async {
-      rust.scriptedRoundRuns.add([
-        roundRunReport(
-          plan: apiRoundPlan(
-            roundId: kRoundId,
-            pendingRecovery: false,
-            nextSteps: const [],
-            openProposals: Uint32List(0),
-            allDecided: true,
-          ),
-        ),
-      ]);
-
-      await notifier.castVotes(draftVotes: _singleProposalDrafts());
-      await _waitForShareTrackingSessionCount(rust, 2);
-
-      expect(rust.shareTrackingSessions.first.isCancelled, isTrue);
-    });
-
     test('is restarted by a proxy drive only once it hands off a DC', () async {
       const deliver = rust_wire.NextStepView(
         kind: rust_wire.NextStepKind.submitShares,

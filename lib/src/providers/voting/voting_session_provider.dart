@@ -1897,7 +1897,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         ),
       );
       if (_ownsAutomaticShareTracking) {
-        unawaited(_startAutomaticShareTracking(context, sharesAdded: true));
+        unawaited(_startAutomaticShareTracking(context));
       }
     }, cleanupProcessStateOnError: false);
     return operation;
@@ -2742,9 +2742,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   // Automatic callers consume the error after startup schedules recovery.
   // Explicit callers still receive it so a waiting submission cannot hang.
   //
-  // [sharesAdded] says the caller just persisted shares. A live run sleeps
-  // until the earliest check time its last pass saw, so it is cancelled, and
-  // the restart this start records begins a run that reads the new rows.
+  // [sharesAdded] says a proxy drive just handed off DC shares. A live run
+  // sleeps until the earliest check time its last pass saw, so it is
+  // cancelled, and the restart this start records begins a run that reads
+  // the new rows. A cast only records the restart, as on main.
   Future<void> _startAutomaticShareTracking(
     _VotingSessionContext context, {
     bool sharesAdded = false,
