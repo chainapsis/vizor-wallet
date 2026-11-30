@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -554,6 +555,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          swapFeatureEnabledProvider.overrideWithValue(true),
           accountProvider.overrideWith(_Accounts.new),
           swapActivityRecordsProvider(
             'a',
@@ -567,6 +569,28 @@ void main() {
         container.read(activityEtaExcludedTxidsProvider),
         contains(activityTxidKey(id)),
       );
+    },
+  );
+
+  test(
+    'while swaps are off no swap is read and every row keeps its ETA',
+    () async {
+      var reads = 0;
+      final container = ProviderContainer(
+        overrides: [
+          swapFeatureEnabledProvider.overrideWithValue(false),
+          accountProvider.overrideWith(_Accounts.new),
+          swapActivityRecordsProvider('a').overrideWith((ref) async {
+            reads++;
+            return const <SwapIntentRecord>[];
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+
+      expect(container.read(activityEtaExcludedTxidsProvider), isEmpty);
+      expect(reads, 0);
     },
   );
 
@@ -587,6 +611,7 @@ void main() {
           giftCardActivityIndexProvider(
             'a',
           ).overrideWith((ref) async => GiftCardActivityIndex.empty),
+          swapFeatureEnabledProvider.overrideWithValue(true),
           swapActivityRecordsProvider('a').overrideWith((ref) async => []),
           syncProvider.overrideWith(() => sync),
           activityEtaClockProvider.overrideWithValue(() => started),
