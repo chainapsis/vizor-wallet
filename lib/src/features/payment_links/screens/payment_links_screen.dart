@@ -10,6 +10,7 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../../../main.dart' show log;
 import '../../../core/config/swap_feature_config.dart';
+import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../core/feedback/app_haptics.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
@@ -409,12 +410,14 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       if (page == PaymentLinksLocalPage.review &&
           _page != PaymentLinksLocalPage.review) {
         _reviewShowsBack = false;
-        // Best effort prefetch; actual creation still requires a fresh proof.
-        unawaited(
-          ref
-              .read(giftCardFundingBirthdayGetterProvider)()
-              .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
-        );
+        // Custom retains its on-demand single-server read at actual creation.
+        if (!isCustomRpcEndpointConfig(ref.read(rpcEndpointProvider))) {
+          unawaited(
+            ref
+                .read(giftCardFundingBirthdayGetterProvider)()
+                .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+          );
+        }
       }
       if (_outcomeLink != null) {
         _outcomeLink = null;

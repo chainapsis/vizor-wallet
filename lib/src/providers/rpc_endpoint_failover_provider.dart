@@ -397,11 +397,11 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     _requireAutomaticEligibility();
   }
 
-  /// Prefer independent agreement before issuing a durable Gift Card. Explicit
-  /// regional fallback improves availability without allowing a singleton.
-  /// Manual/custom contact policy remains unchanged.
+  /// Public presets prefer agreement, with explicit regional fallback. Custom
+  /// is a separate trust policy: read only its pinned URL, without public probes,
+  /// fallback, agreement caching, or birthday lookback.
   Future<BigInt> getGiftCardBirthdayHeight({
-    required BigInt activationHeight,
+    BigInt? activationHeight,
     BigInt? scannedHeight,
   }) async {
     _trackAutomaticLifecycle();
@@ -424,8 +424,26 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     }
 
     requireCurrent();
+    if (isCustomRpcEndpointConfig(primary)) {
+      // Bypass the normal readiness/failover wrappers as well as public proof
+      // reuse. A settings change cannot retarget or retry this accepted read.
+      final height = await Future.any([
+        ref.read(rpcEndpointFailoverLatestBlockHeightGetterProvider)(
+          primary.normalizedLightwalletdUrl,
+          primary.networkName,
+        ),
+        cancelled.future.then<BigInt>(
+          (_) => throw _automaticSelectionStopped(),
+        ),
+      ]);
+      requireCurrent();
+      if (!isValidAutomaticRpcEndpointHeight(height)) {
+        throw StateError('Invalid Gift Card birthday height.');
+      }
+      return height;
+    }
     final settings = ref.read(automaticRpcEndpointSettingsProvider);
-    if (activationHeight <= BigInt.zero) {
+    if (activationHeight == null || activationHeight <= BigInt.zero) {
       throw StateError('Gift Card Ironwood activation is unavailable.');
     }
     final scannedFloor =

@@ -483,9 +483,10 @@ rules here when it lands.
 
 ### Gift Card Birthday Verification
 
-New mainnet Gift Cards use `getGiftCardBirthdayHeight`, not ordinary
-`getLatestBlockHeight` or best-effort account-creation birthday. Prefer fresh
-agreement within two blocks from distinct operators. Only when independent
+New mainnet Gift Cards use `getGiftCardBirthdayHeight`. Automatic and public
+presets require agreement rather than ordinary `getLatestBlockHeight` or
+best-effort account-creation birthday. Prefer fresh agreement within two blocks
+from distinct operators. Only when independent
 operators are unavailable may two explicit regions of one operator agree;
 global aliases and duplicate URLs do not count as different regions. Positive
 operator conflicts cannot be bypassed by regional fallback, even after aging.
@@ -496,10 +497,15 @@ exclude tips more than ten blocks behind actual wallet scanning. Review may
 prefetch a one-minute route-scoped proof; individual observations stay within
 five seconds when compared. Proofs retain their independent/regional evidence.
 All funding signers and batch creation enforce the boundary before saving
-secrets or funding. Never fall back to a singleton or expand custom endpoint
-contact policy. The explicitly enabled regtest lane retains its controlled
-single-node behavior. See `docs/automatic-rpc-endpoints.md` for lifecycle,
-budgets, region metadata and cache rules.
+secrets or funding. Public presets never fall back to a singleton.
+Custom is a separate user-trust policy (including a preset URL entered as
+Custom): at actual creation, read only the pinned configured URL and use its
+raw positive-u32 tip. Do not prefetch, reuse public agreement, subtract lookback,
+apply activation/scanned-height floors, probe peers, retry another URL or change
+endpoints on failure. Keep Tor routing and lifecycle revocation. The explicitly
+enabled regtest lane retains its controlled single-node behavior. See
+`docs/automatic-rpc-endpoints.md` for lifecycle, budgets, region metadata and
+cache rules.
 
 ### Mobile Screen Privacy
 

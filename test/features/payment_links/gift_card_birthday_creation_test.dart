@@ -11,6 +11,8 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_re
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_service.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
@@ -90,6 +92,81 @@ void main() {
   );
 
   test(
+    'Custom raw tip is preserved by the real getter/draft/store/v3 path',
+    () async {
+      final reads = <(String, String)>[];
+      final h = Harness(
+        null,
+        config: customEndpoint,
+        readHeight: (url, network) async {
+          reads.add((url, network));
+          return BigInt.from(908431);
+        },
+      );
+      final link = await h.container
+          .read(h.provider)
+          .createFundingDraft(
+            amountZatoshi: BigInt.from(1000000),
+            sourceAccountUuid: 'source',
+          );
+      final saved = (await h.store.load()).single;
+      expect(link.birthdayHeight, 908431);
+      expect(saved.link.birthdayHeight, 908431);
+      expect(
+        VizorPaymentLink.parse(
+          saved.link.toShareUri().toString(),
+        ).birthdayHeight,
+        908431,
+      );
+      expect(reads, [(customEndpoint.normalizedLightwalletdUrl, 'main')]);
+      expect(api.generated, 1);
+    },
+  );
+
+  for (final path in ['software', 'hardware draft', 'batch']) {
+    test(
+      '$path stops before secrets or persistence when Custom is unavailable',
+      () async {
+        final reads = <(String, String)>[];
+        final h = Harness(
+          null,
+          config: customEndpoint,
+          readHeight: (url, network) async {
+            reads.add((url, network));
+            throw TimeoutException('custom unavailable');
+          },
+        );
+        await h.container.read(accountProvider.future);
+        final service = h.container.read(h.provider);
+        final Future<Object?> operation;
+        switch (path) {
+          case 'software':
+            operation = service.createFundedLink(
+              amountZatoshi: BigInt.from(1000000),
+              sourceAccountUuid: 'source',
+            );
+          case 'hardware draft':
+            operation = service.createFundingDraft(
+              amountZatoshi: BigInt.from(1000000),
+              sourceAccountUuid: 'source',
+            );
+          default:
+            operation = service.prepareBatch(
+              count: 2,
+              amountZatoshi: BigInt.from(1000000),
+              sourceAccountUuid: 'source',
+              presentation: const PaymentLinkPresentation(),
+            );
+        }
+        await expectLater(operation, throwsA(isA<TimeoutException>()));
+        expect(reads, [(customEndpoint.normalizedLightwalletdUrl, 'main')]);
+        expect(api.generated, 0);
+        expect(h.memory.value, isNull);
+      },
+    );
+  }
+
+  test(
     'revocation during native account generation prevents persistence',
     () async {
       final h = Harness(() async => 3620244);
@@ -113,7 +190,12 @@ void main() {
 }
 
 class Harness {
-  Harness(Future<int> Function() birthday) {
+  Harness(
+    Future<int> Function()? birthday, {
+    RpcEndpointConfig config = endpoint,
+    RpcEndpointLatestBlockHeightGetter? readHeight,
+  }) {
+    failover = Failover();
     store = PaymentLinkRecoveryStore(memory);
     final received = PaymentLinkReceivedStore(Memory());
     final reconciler = PaymentLinkRecoveryReconciler(
@@ -130,10 +212,17 @@ class Harness {
     );
     container = ProviderContainer(
       overrides: [
-        rpcEndpointProvider.overrideWith(Endpoint.new),
+        rpcEndpointProvider.overrideWith(() => Endpoint(config)),
+        networkPrivacyProvider.overrideWith(Privacy.new),
+        appSecurityProvider.overrideWith(Security.new),
+        if (readHeight != null)
+          rpcEndpointFailoverLatestBlockHeightGetterProvider.overrideWithValue(
+            readHeight,
+          ),
         rpcEndpointFailoverProvider.overrideWith(() => failover),
         accountProvider.overrideWith(Accounts.new),
-        giftCardFundingBirthdayGetterProvider.overrideWithValue(birthday),
+        if (birthday != null)
+          giftCardFundingBirthdayGetterProvider.overrideWithValue(birthday),
         giftCardTrackingServiceProvider.overrideWith(
           (ref) => throw StateError('observer disabled'),
         ),
@@ -142,7 +231,7 @@ class Harness {
     addTearDown(container.dispose);
   }
   final memory = Memory();
-  final failover = Failover();
+  late final Failover failover;
   late final PaymentLinkRecoveryStore store;
   late final Provider<PaymentLinkService> provider;
   late final ProviderContainer container;
@@ -174,19 +263,32 @@ const endpoint = RpcEndpointConfig(
   lightwalletdUrl: 'https://synthetic.invalid:443',
 );
 
+const customEndpoint = RpcEndpointConfig(
+  networkName: 'main',
+  lightwalletdUrl: 'https://private.invalid:443',
+  presetId: kCustomRpcEndpointPresetId,
+);
+
 class Endpoint extends RpcEndpointNotifier {
+  Endpoint(this.config);
+  final RpcEndpointConfig config;
   @override
-  RpcEndpointConfig build() => endpoint;
+  RpcEndpointConfig build() => config;
+}
+
+class Privacy extends NetworkPrivacyNotifier {
+  @override
+  NetworkPrivacyState build() => const NetworkPrivacyState.off();
+}
+
+class Security extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: false, isUnlocked: false);
 }
 
 class Failover extends RpcEndpointFailoverNotifier {
   int epoch = 0;
-  @override
-  RpcEndpointFailoverState build() => const RpcEndpointFailoverState(
-    primary: endpoint,
-    current: endpoint,
-    fallbackCandidates: [],
-  );
   @override
   int get giftCardBirthdayEpoch => epoch;
   @override

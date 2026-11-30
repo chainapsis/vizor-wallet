@@ -179,8 +179,9 @@ this birthday and probe-cache boundary.
 ## Gift Card birthdays
 
 Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
-saved or funding is submitted, `getGiftCardBirthdayHeight` prefers fresh mainnet
-tips from two distinct operators within two blocks. When other operators cannot
+saved or funding is submitted, Automatic and public presets use
+`getGiftCardBirthdayHeight` to prefer fresh mainnet tips from two distinct
+operators within two blocks. When other operators cannot
 supply usable replies, two explicit regions of one operator may agree instead.
 A single endpoint never suffices. This policy is separate from latency-oriented
 selection and best-effort ordinary-account birthday comparison.
@@ -192,10 +193,10 @@ rotate between attempts rather than pinning two fixed regions. All eligible
 regions can be tried within the budget. Every operator gets a first opportunity
 before regional retries, and independent collection keeps at most one pending
 request per operator. Explicit presets use only already allowed fallbacks;
-isolated custom URLs cannot silently acquire public peers and cannot issue a
-card with a singleton. The explicitly enabled regtest lane remains the sole
-controlled single-node exception. Candidates receive only public chain metadata,
-never an address, TXID, seed or wallet-derived height.
+Custom has a separate single-server trust policy described below. The explicitly
+enabled regtest lane retains its controlled single-node behavior. Public
+candidates receive only public chain metadata, never an address, TXID, seed or
+wallet-derived height.
 
 The six-second direct / fifteen-second Tor wall budget starts after route
 readiness. Half is reserved for independent-operator collection, with the rest
@@ -222,12 +223,23 @@ wallet's actual scanned height are excluded; the in-memory RPC tip is not that
 floor. Agreement is a server health check, not header-chain consensus validation.
 Regional fallback trades operator independence for availability explicitly.
 
-Review may prefetch; concurrent callers and batch cards share one proof. Proofs
-record `independentOperators` or `regionalFallback` for diagnostics. The oldest
+For Automatic and public presets, Review may prefetch; concurrent callers and
+batch cards share one proof. Proofs record `independentOperators` or `regionalFallback` for diagnostics. The oldest
 actual receipt timestamp dates a proof; either kind can be reused for one minute
 on the same network/preference/route generation while it meets the scan floor.
 Reuse does not renew its timestamp. Individual observations must still be within
 five seconds when forming agreement; ordinary RPC reuse remains unchanged.
+
+Custom trusts the server selected by the user, even if its URL also appears in
+the preset catalog. Review does not prefetch. Actual creation reads the latest
+height once from the pinned Custom URL, using the configured Tor/direct route,
+and preserves that raw positive-u32 height. It does not consult activation or
+scanned-height floors, subtract ten blocks, or use a public agreement cache.
+Batch cards share that creation-time height. A failed or timed-out read fails
+creation without peer probes, fallback, another URL, or automatic reselection.
+Lock, background, reset and route/preference changes revoke pending creation;
+a late reply cannot save a card or retarget the accepted read.
+
 Proofs are not persisted. Lock, mobile background, reset, shutdown, disposal and
 route/preference changes revoke collection, cache and route-scoped failure hints.
 A captured epoch prevents late native account generation or batch preparation
