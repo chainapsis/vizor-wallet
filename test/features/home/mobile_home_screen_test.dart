@@ -3995,6 +3995,73 @@ void main() {
     expect(find.text('activity tx route $receiveWalletOrder'), findsOneWidget);
   });
 
+  testWidgets('recent activity folds a swap\'s unused ZEC into its row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    const depositDisplayOrder =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const refundDisplayOrder =
+        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    final refundWalletOrder = swapChainTxidToWalletTxidHex(refundDisplayOrder)!;
+
+    await tester.pumpWidget(
+      _app(
+        _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+          recentTransactions: [
+            _receivedZecTx(
+              txidHex: refundWalletOrder,
+              zatoshi: BigInt.from(1990000),
+            ),
+          ],
+        ),
+        swapEnabled: true,
+        swapActivityStore: _FakeSwapActivityStore([
+          SwapIntentRecord(
+            id: 'swap-home-unused',
+            providerLabel: 'NEAR Intents',
+            pairText: 'ZEC -> USDC',
+            sellAmountText: '1.00 ZEC',
+            receiveEstimateText: '70 USDC',
+            status: SwapIntentStatus.complete,
+            nextAction: 'Swap complete',
+            direction: SwapDirection.zecToExternal,
+            externalAsset: SwapAsset.usdc,
+            depositAddress: 't1home-unused',
+            depositTxHash: depositDisplayOrder,
+            providerQuoteId: 'quote-swap-home-unused',
+            originChainTxHashes: const [depositDisplayOrder],
+            destinationChainTxHashes: const ['0xdelivery', refundDisplayOrder],
+            providerRefundInfo: const SwapProviderRefundInfo(
+              depositedAmountText: '1.02 ZEC',
+              refundedAmountText: '0.0199 ZEC',
+            ),
+            accountUuid: 'account-1',
+            createdAt: DateTime.utc(2026, 7, 20, 10),
+            updatedAt: DateTime.utc(2026, 7, 20, 10),
+            completedAt: DateTime.utc(2026, 7, 20, 10, 5),
+          ),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Swapped'), findsOneWidget);
+    expect(find.text('1.02 ZEC'), findsOneWidget);
+    expect(find.text('Unused ZEC'), findsOneWidget);
+    expect(find.text('+0.0199 ZEC'), findsOneWidget);
+    expect(find.text('Received'), findsNothing);
+
+    await tester.tap(find.text('Unused ZEC'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('activity tx route $refundWalletOrder'), findsOneWidget);
+  });
+
   testWidgets('home checks payouts only for the swaps it shows', (
     tester,
   ) async {
