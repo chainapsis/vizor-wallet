@@ -26,6 +26,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::{Mutex, OnceLock};
 
 use prost::Message;
 use zcash_client_backend::{
@@ -34,18 +35,38 @@ use zcash_client_backend::{
 };
 use zcash_protocol::consensus::BlockHeight;
 
-/// Holds a single batch of compact blocks in memory for one
-/// `scan_cached_blocks` call, each as its protobuf encoding. A block is
-/// decoded every time it is read; `scan_cached_blocks` reads each twice.
+/// Holds a single batch of compact blocks in memory.
+///
+/// Queued prefetch batches stay compactly encoded as protobuf bytes so the
+/// prefetch queue does not inflate mobile RSS. On the first scan read
+/// (`with_blocks` or `transaction_hashes`), the batch decodes once into
+/// `decoded`, drops its encoded bytes, and lends `&CompactBlock` to both
+/// `decrypt_cached_blocks` and `scan_decrypted_blocks` without re-decoding or
+/// cloning.
 pub(super) struct MemoryBlockSource {
-    blocks: Vec<EncodedBlock>,
-    /// Every block's transaction ids, for the enhancement queue.
-    txids: Vec<Vec<u8>>,
+    encoded: Mutex<Vec<EncodedBlock>>,
+    decoded: OnceLock<Vec<CompactBlock>>,
+    first_height: Option<u64>,
+    last_height: Option<u64>,
+    block_count: usize,
+    encoded_bytes: usize,
+    first_prev_hash: Option<Vec<u8>>,
+    first_block_meta: Option<FirstBlockMeta>,
+    orchard_checkpoint_heights: BTreeSet<u32>,
+}
+
+#[derive(Clone, Copy)]
+struct FirstBlockMeta {
+    sapling_outputs: u64,
+    orchard_actions: u64,
+    ironwood_actions: u64,
+    sapling_tree_size: u32,
+    orchard_tree_size: u32,
+    ironwood_tree_size: u32,
 }
 
 struct EncodedBlock {
     height: u64,
-    has_orchard_actions: bool,
     bytes: Vec<u8>,
 }
 
@@ -57,11 +78,37 @@ impl EncodedBlock {
 }
 
 impl MemoryBlockSource {
+    fn ensure_decoded(&self) -> Result<&[CompactBlock], MemoryBlockSourceError> {
+        if let Some(blocks) = self.decoded.get() {
+            return Ok(blocks.as_slice());
+        }
+        let mut guard = self.encoded.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(blocks) = self.decoded.get() {
+            return Ok(blocks.as_slice());
+        }
+        let mut decoded = Vec::with_capacity(guard.len());
+        for enc in guard.iter() {
+            decoded.push(enc.decode()?);
+        }
+        let _ = self.decoded.set(decoded);
+        guard.clear();
+        guard.shrink_to_fit();
+        Ok(self.decoded.get().expect("just initialized").as_slice())
+    }
+
     pub(super) fn block_at(&self, height: BlockHeight) -> Option<CompactBlock> {
-        self.blocks
+        let target = u64::from(u32::from(height));
+        if let Some(blocks) = self.decoded.get() {
+            return blocks.iter().find(|b| b.height == target).cloned();
+        }
+        let guard = self.encoded.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(blocks) = self.decoded.get() {
+            return blocks.iter().find(|b| b.height == target).cloned();
+        }
+        guard
             .iter()
-            .find(|block| block.height == u64::from(u32::from(height)))
-            .and_then(|block| block.decode().ok())
+            .find(|b| b.height == target)
+            .and_then(|b| b.decode().ok())
     }
 
     #[cfg(test)]
@@ -75,88 +122,137 @@ impl MemoryBlockSource {
 
     pub(super) fn with_capacity(blocks: usize) -> Self {
         Self {
-            blocks: Vec::with_capacity(blocks),
-            txids: Vec::new(),
+            encoded: Mutex::new(Vec::with_capacity(blocks)),
+            decoded: OnceLock::new(),
+            first_height: None,
+            last_height: None,
+            block_count: 0,
+            encoded_bytes: 0,
+            first_prev_hash: None,
+            first_block_meta: None,
+            orchard_checkpoint_heights: BTreeSet::new(),
         }
     }
 
-    /// Appends `block`, keeping only its encoding and what the accessors
-    /// below read without decoding.
+    /// Appends `block`, keeping it encoded while queued and capturing the tiny
+    /// header metadata needed before scanning begins.
     pub(super) fn push(&mut self, block: CompactBlock) {
-        self.txids
-            .extend(block.vtx.iter().map(|tx| tx.txid.clone()));
-        self.blocks.push(EncodedBlock {
-            height: block.height,
-            has_orchard_actions: block.vtx.iter().any(|tx| !tx.actions.is_empty()),
-            bytes: block.encode_to_vec(),
-        });
-    }
-
-    fn first_block(&self) -> Option<CompactBlock> {
-        self.blocks.first().and_then(|block| block.decode().ok())
+        assert!(
+            self.decoded.get().is_none(),
+            "cannot push blocks into MemoryBlockSource after decoding"
+        );
+        if self.first_height.is_none() {
+            self.first_height = Some(block.height);
+            self.first_prev_hash = Some(block.prev_hash.clone());
+            let metadata = block.chain_metadata.unwrap_or_default();
+            let sapling_outputs: u64 = block.vtx.iter().map(|tx| tx.outputs.len() as u64).sum();
+            let orchard_actions: u64 = block.vtx.iter().map(|tx| tx.actions.len() as u64).sum();
+            let ironwood_actions: u64 = block
+                .vtx
+                .iter()
+                .map(|tx| tx.ironwood_actions.len() as u64)
+                .sum();
+            self.first_block_meta = Some(FirstBlockMeta {
+                sapling_outputs,
+                orchard_actions,
+                ironwood_actions,
+                sapling_tree_size: metadata.sapling_commitment_tree_size,
+                orchard_tree_size: metadata.orchard_commitment_tree_size,
+                ironwood_tree_size: metadata.ironwood_commitment_tree_size,
+            });
+        }
+        self.last_height = Some(block.height);
+        self.block_count += 1;
+        if block.vtx.iter().any(|tx| !tx.actions.is_empty()) {
+            if let Ok(h) = u32::try_from(block.height) {
+                self.orchard_checkpoint_heights.insert(h);
+            }
+        }
+        let bytes = block.encode_to_vec();
+        self.encoded_bytes += bytes.len();
+        self.encoded
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(EncodedBlock {
+                height: block.height,
+                bytes,
+            });
     }
 
     pub(super) fn height_range(&self) -> Option<std::ops::RangeInclusive<u64>> {
-        Some(self.blocks.first()?.height..=self.blocks.last()?.height)
+        Some(self.first_height?..=self.last_height?)
     }
 
     /// The encoded size of the blocks, as downloaded.
     pub(super) fn encoded_bytes(&self) -> usize {
-        self.blocks.iter().map(|block| block.bytes.len()).sum()
+        self.encoded_bytes
     }
 
-    pub(super) fn transaction_hashes(&self) -> impl Iterator<Item = &[u8]> {
-        self.txids.iter().map(Vec::as_slice)
+    pub(super) fn transaction_hashes(&self) -> Result<Vec<Vec<u8>>, MemoryBlockSourceError> {
+        self.ensure_decoded().map(|blocks| {
+            blocks
+                .iter()
+                .flat_map(|b| b.vtx.iter().map(|tx| tx.txid.clone()))
+                .collect()
+        })
     }
 
     /// Returns whether this source contains exactly the requested half-open
     /// range in ascending, contiguous order.
     pub(super) fn contains_exact_range(&self, start: u32, end: u32) -> bool {
         let expected_len = end.saturating_sub(start) as usize;
-        self.blocks.len() == expected_len
-            && self
-                .blocks
+        if self.block_count != expected_len {
+            return false;
+        }
+        if expected_len == 0 {
+            return true;
+        }
+        if let Some(blocks) = self.decoded.get() {
+            return blocks
                 .iter()
                 .enumerate()
-                .all(|(offset, block)| block.height == u64::from(start) + offset as u64)
+                .all(|(offset, block)| block.height == u64::from(start) + offset as u64);
+        }
+        let guard = self.encoded.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(blocks) = self.decoded.get() {
+            return blocks
+                .iter()
+                .enumerate()
+                .all(|(offset, block)| block.height == u64::from(start) + offset as u64);
+        }
+        guard
+            .iter()
+            .enumerate()
+            .all(|(offset, block)| block.height == u64::from(start) + offset as u64)
     }
 
     pub(super) fn first_block_prev_hash(&self) -> Option<Vec<u8>> {
-        self.first_block().map(|block| block.prev_hash)
+        self.first_prev_hash.clone()
     }
 
     /// Whether the preceding tree state and first compact block have matching
     /// identities and satisfy the commitment-count invariant that `put_blocks`
     /// enforces. The zero hash identifies the synthetic pre-activation state.
     pub(super) fn starts_after(&self, from_state: &chain::ChainState) -> bool {
-        self.first_block().is_some_and(|block| {
-            let metadata = block.chain_metadata.unwrap_or_default();
-            let sapling_commitments: usize = block.vtx.iter().map(|tx| tx.outputs.len()).sum();
-            let orchard_commitments: usize = block.vtx.iter().map(|tx| tx.actions.len()).sum();
-            let ironwood_commitments: usize =
-                block.vtx.iter().map(|tx| tx.ironwood_actions.len()).sum();
-            let from_hash = from_state.block_hash().0;
-            let predecessor_matches =
-                from_hash == [0u8; 32] || block.prev_hash.as_slice() == from_hash;
+        let (Some(prev_hash), Some(meta)) = (&self.first_prev_hash, self.first_block_meta) else {
+            return false;
+        };
+        let from_hash = from_state.block_hash().0;
+        let predecessor_matches = from_hash == [0u8; 32] || prev_hash.as_slice() == from_hash;
 
-            predecessor_matches
-                && from_state.final_sapling_tree().tree_size() + sapling_commitments as u64
-                    == metadata.sapling_commitment_tree_size as u64
-                && from_state.final_orchard_tree().tree_size() + orchard_commitments as u64
-                    == metadata.orchard_commitment_tree_size as u64
-                && from_state.final_ironwood_tree().tree_size() + ironwood_commitments as u64
-                    == metadata.ironwood_commitment_tree_size as u64
-        })
+        predecessor_matches
+            && from_state.final_sapling_tree().tree_size() + meta.sapling_outputs
+                == u64::from(meta.sapling_tree_size)
+            && from_state.final_orchard_tree().tree_size() + meta.orchard_actions
+                == u64::from(meta.orchard_tree_size)
+            && from_state.final_ironwood_tree().tree_size() + meta.ironwood_actions
+                == u64::from(meta.ironwood_tree_size)
     }
 
     /// Returns the block heights that scanning will add as Orchard subtree
     /// checkpoints before Orchard checkpoint pruning runs.
     pub(super) fn orchard_checkpoint_heights(&self) -> BTreeSet<u32> {
-        self.blocks
-            .iter()
-            .filter(|block| block.has_orchard_actions)
-            .filter_map(|block| u32::try_from(block.height).ok())
-            .collect()
+        self.orchard_checkpoint_heights.clone()
     }
 }
 
@@ -187,11 +283,12 @@ impl chain::BlockSource for MemoryBlockSource {
         mut with_block: F,
     ) -> Result<(), ChainError<WalletErrT, Self::Error>>
     where
-        F: FnMut(CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
+        F: FnMut(&CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
     {
         let start = from_height.map(u32::from).unwrap_or(0);
         let mut count = 0usize;
-        for block in &self.blocks {
+        let blocks = self.ensure_decoded().map_err(ChainError::BlockSource)?;
+        for block in blocks {
             if (block.height as u32) < start {
                 continue;
             }
@@ -200,7 +297,7 @@ impl chain::BlockSource for MemoryBlockSource {
                     break;
                 }
             }
-            with_block(block.decode().map_err(ChainError::BlockSource)?)?;
+            with_block(block)?;
             count += 1;
         }
         Ok(())
@@ -233,21 +330,33 @@ mod tests {
             .collect();
         let source = MemoryBlockSource::new(blocks.clone());
 
+        // Encoded path before any scan read decodes the batch.
+        assert!(source.decoded.get().is_none());
+        assert_eq!(
+            source.block_at(BlockHeight::from_u32(11)),
+            Some(blocks[1].clone())
+        );
+        assert_eq!(source.block_at(BlockHeight::from_u32(13)), None);
+        assert!(source.decoded.get().is_none());
+
         let mut read = Vec::new();
         chain::BlockSource::with_blocks::<_, ()>(&source, None, None, |block| {
-            read.push(block);
+            read.push(block.clone());
             Ok(())
         })
         .unwrap();
         assert_eq!(read, blocks);
+
+        // Decoded path after `with_blocks`.
+        assert!(source.decoded.get().is_some());
         assert_eq!(
             source.block_at(BlockHeight::from_u32(11)),
             Some(blocks[1].clone())
         );
         assert_eq!(source.block_at(BlockHeight::from_u32(13)), None);
         assert_eq!(
-            source.transaction_hashes().collect::<Vec<_>>(),
-            vec![&[110u8; 32][..], &[111u8; 32][..], &[112u8; 32][..]],
+            source.transaction_hashes().unwrap(),
+            vec![vec![110u8; 32], vec![111u8; 32], vec![112u8; 32]],
         );
         assert_eq!(source.first_block_prev_hash(), Some(vec![10u8; 32]));
     }
@@ -295,11 +404,35 @@ mod tests {
                     .collect(),
             )
         };
+        let decode = |source: &MemoryBlockSource| {
+            chain::BlockSource::with_blocks::<_, ()>(source, None, None, |_| Ok(())).unwrap();
+            assert!(source.decoded.get().is_some());
+        };
 
-        assert!(blocks(&[10, 11, 12]).contains_exact_range(10, 13));
-        assert!(!blocks(&[10, 12]).contains_exact_range(10, 13));
-        assert!(!blocks(&[10, 11, 12, 13]).contains_exact_range(10, 13));
-        assert!(!blocks(&[11, 10, 12]).contains_exact_range(10, 13));
+        let contiguous = blocks(&[10, 11, 12]);
+        assert!(contiguous.contains_exact_range(10, 13));
+        decode(&contiguous);
+        assert!(contiguous.contains_exact_range(10, 13));
+
+        let gapped = blocks(&[10, 12]);
+        assert!(!gapped.contains_exact_range(10, 13));
+        decode(&gapped);
+        assert!(!gapped.contains_exact_range(10, 13));
+
+        let extra = blocks(&[10, 11, 12, 13]);
+        assert!(!extra.contains_exact_range(10, 13));
+        decode(&extra);
+        assert!(!extra.contains_exact_range(10, 13));
+
+        let out_of_order = blocks(&[11, 10, 12]);
+        assert!(!out_of_order.contains_exact_range(10, 13));
+        decode(&out_of_order);
+        assert!(!out_of_order.contains_exact_range(10, 13));
+
+        let same_len_gap = blocks(&[10, 12, 13]);
+        assert!(!same_len_gap.contains_exact_range(10, 13));
+        decode(&same_len_gap);
+        assert!(!same_len_gap.contains_exact_range(10, 13));
     }
 
     #[test]
@@ -337,5 +470,200 @@ mod tests {
             .orchard_commitment_tree_size = 0;
         assert!(!MemoryBlockSource::new(vec![block]).starts_after(&from_state));
         assert!(!MemoryBlockSource::new(vec![]).starts_after(&from_state));
+    }
+
+    #[test]
+    fn decodes_lazily_once_and_drops_encoded_bytes() {
+        let source = MemoryBlockSource::new(vec![
+            CompactBlock {
+                height: 100,
+                vtx: vec![CompactTx {
+                    txid: vec![0xaa; 32],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            CompactBlock {
+                height: 101,
+                ..Default::default()
+            },
+        ]);
+        // Still encoded while queued in prefetch
+        let initial_encoded_bytes = source.encoded_bytes();
+        assert!(initial_encoded_bytes > 0);
+        assert!(source.decoded.get().is_none());
+        assert!(!source.encoded.lock().unwrap().is_empty());
+
+        let mut seen_first = Vec::new();
+        chain::BlockSource::with_blocks::<_, ()>(&source, None, None, |b| {
+            seen_first.push(b.height);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen_first, vec![100, 101]);
+        // Decoded once and encoded buffer freed while reported size stays unchanged
+        assert!(source.decoded.get().is_some());
+        assert!(source.encoded.lock().unwrap().is_empty());
+        assert_eq!(source.encoded_bytes(), initial_encoded_bytes);
+
+        // Second pass reuses decoded blocks without re-decoding
+        let mut seen_second = Vec::new();
+        chain::BlockSource::with_blocks::<_, ()>(
+            &source,
+            Some(BlockHeight::from_u32(101)),
+            None,
+            |b| {
+                seen_second.push(b.height);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(seen_second, vec![101]);
+        assert_eq!(source.transaction_hashes().unwrap(), vec![vec![0xaa; 32]]);
+    }
+
+    #[test]
+    fn transaction_hashes_as_first_read_decodes_lazily_and_drops_encoded_bytes() {
+        let source = MemoryBlockSource::new(vec![
+            CompactBlock {
+                height: 200,
+                vtx: vec![CompactTx {
+                    txid: vec![0x11; 32],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            CompactBlock {
+                height: 201,
+                vtx: vec![CompactTx {
+                    txid: vec![0x22; 32],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ]);
+        let initial_encoded_bytes = source.encoded_bytes();
+        assert!(source.decoded.get().is_none());
+        assert_eq!(source.encoded.lock().unwrap().len(), 2);
+
+        let hashes = source.transaction_hashes().unwrap();
+        assert_eq!(hashes, vec![vec![0x11; 32], vec![0x22; 32]]);
+        assert!(source.decoded.get().is_some());
+        assert!(source.encoded.lock().unwrap().is_empty());
+        assert_eq!(source.encoded_bytes(), initial_encoded_bytes);
+    }
+
+    #[test]
+    fn decode_failure_returns_err_and_leaves_encoded_intact() {
+        let source = MemoryBlockSource::new(vec![
+            CompactBlock {
+                height: 300,
+                ..Default::default()
+            },
+            CompactBlock {
+                height: 301,
+                ..Default::default()
+            },
+        ]);
+        // Corrupt the second block's protobuf bytes with a truncated varint.
+        let corrupt_bytes = vec![0x08, 0x80];
+        source.encoded.lock().unwrap()[1].bytes = corrupt_bytes.clone();
+
+        assert!(source.ensure_decoded().is_err());
+        assert!(source.decoded.get().is_none());
+        assert_eq!(source.encoded.lock().unwrap().len(), 2);
+        assert_eq!(source.encoded.lock().unwrap()[1].bytes, corrupt_bytes);
+
+        let with_blocks_err =
+            chain::BlockSource::with_blocks::<_, ()>(&source, None, None, |_| Ok(()));
+        assert!(matches!(with_blocks_err, Err(ChainError::BlockSource(_))));
+        assert!(source.decoded.get().is_none());
+        assert_eq!(source.encoded.lock().unwrap().len(), 2);
+
+        assert!(source.transaction_hashes().is_err());
+        assert!(source.decoded.get().is_none());
+        assert_eq!(source.encoded.lock().unwrap().len(), 2);
+        assert_eq!(source.encoded.lock().unwrap()[1].bytes, corrupt_bytes);
+    }
+
+    #[test]
+    fn concurrent_with_blocks_block_at_and_contains_exact_range_do_not_race() {
+        use std::sync::Barrier;
+
+        for _ in 0..64 {
+            let contiguous = MemoryBlockSource::new(
+                (100..120)
+                    .map(|height| CompactBlock {
+                        height,
+                        vtx: vec![CompactTx {
+                            txid: vec![height as u8; 32],
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .collect(),
+            );
+            let out_of_order = MemoryBlockSource::new(vec![
+                CompactBlock {
+                    height: 101,
+                    ..Default::default()
+                },
+                CompactBlock {
+                    height: 100,
+                    ..Default::default()
+                },
+                CompactBlock {
+                    height: 102,
+                    ..Default::default()
+                },
+            ]);
+            let barrier = Barrier::new(5);
+
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    barrier.wait();
+                    chain::BlockSource::with_blocks::<_, ()>(&contiguous, None, None, |_| Ok(()))
+                        .unwrap();
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    for h in 100..120 {
+                        let block = contiguous.block_at(BlockHeight::from_u32(h));
+                        assert_eq!(block.map(|b| b.height), Some(u64::from(h)));
+                    }
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    for _ in 0..32 {
+                        assert!(contiguous.contains_exact_range(100, 120));
+                    }
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    chain::BlockSource::with_blocks::<_, ()>(&out_of_order, None, None, |_| Ok(()))
+                        .unwrap();
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    for _ in 0..32 {
+                        assert!(!out_of_order.contains_exact_range(100, 103));
+                    }
+                });
+            });
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot push blocks into MemoryBlockSource after decoding")]
+    fn push_after_decode_panics() {
+        let mut source = MemoryBlockSource::new(vec![CompactBlock {
+            height: 400,
+            ..Default::default()
+        }]);
+        chain::BlockSource::with_blocks::<_, ()>(&source, None, None, |_| Ok(())).unwrap();
+        source.push(CompactBlock {
+            height: 401,
+            ..Default::default()
+        });
     }
 }
