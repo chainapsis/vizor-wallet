@@ -483,18 +483,23 @@ rules here when it lands.
 
 ### Gift Card Birthday Verification
 
-New mainnet Gift Cards use `getGiftCardBirthdayHeight`, not the ordinary
-`getLatestBlockHeight` or best-effort account-creation birthday. Before saving
-secrets or submitting funding, two distinct public operators must report fresh
-heights within two blocks. Use the lower height minus ten blocks, clamped to
-Rust's Ironwood activation; exclude tips more than ten blocks behind the
-wallet's actual scanned height. Review may prefetch a one-minute route-scoped
-proof; individual observations must still be within five seconds when compared.
-All funding signers and batch creation still enforce the boundary.
-Failures cannot fall back to a singleton. Custom endpoint isolation is preserved:
-no permitted independent peers means issuance is blocked before funding.
-The explicitly enabled regtest lane keeps its controlled single-node behavior.
-See `docs/automatic-rpc-endpoints.md` for budgets, cancellation and cache rules.
+New mainnet Gift Cards use `getGiftCardBirthdayHeight`, not ordinary
+`getLatestBlockHeight` or best-effort account-creation birthday. Prefer fresh
+agreement within two blocks from distinct operators. Only when independent
+operators are unavailable may two explicit regions of one operator agree;
+global aliases and duplicate URLs do not count as different regions. Positive
+operator conflicts cannot be bypassed by regional fallback, even after aging.
+Candidate order uses recent health/current server plus rotation, with fair
+per-request scheduling and half the wall budget reserved for fallback.
+Use the lower tip minus ten blocks, clamped to Rust's Ironwood activation, and
+exclude tips more than ten blocks behind actual wallet scanning. Review may
+prefetch a one-minute route-scoped proof; individual observations stay within
+five seconds when compared. Proofs retain their independent/regional evidence.
+All funding signers and batch creation enforce the boundary before saving
+secrets or funding. Never fall back to a singleton or expand custom endpoint
+contact policy. The explicitly enabled regtest lane retains its controlled
+single-node behavior. See `docs/automatic-rpc-endpoints.md` for lifecycle,
+budgets, region metadata and cache rules.
 
 ### Mobile Screen Privacy
 

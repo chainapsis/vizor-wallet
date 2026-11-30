@@ -179,44 +179,59 @@ this birthday and probe-cache boundary.
 ## Gift Card birthdays
 
 Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
-saved or its funding transaction is submitted, `getGiftCardBirthdayHeight`
-requires fresh mainnet tips from **two distinct operators** within two blocks.
-This is separate from both latency-oriented selection and the best-effort
-ordinary-account birthday method above. A fast singleton, missing peers, or
-conflicting peers never authorize a new Gift Card.
+saved or funding is submitted, `getGiftCardBirthdayHeight` prefers fresh mainnet
+tips from two distinct operators within two blocks. When other operators cannot
+supply usable replies, two explicit regions of one operator may agree instead.
+A single endpoint never suffices. This policy is separate from latency-oriented
+selection and best-effort ordinary-account birthday comparison.
 
-Automatic uses the existing public pool, grouped into Stardust, Zec Rocks and
-Zcash Labs. One host per operator is tried concurrently (at most two on Tor),
-with one regional retry per operator on failure. Explicit public presets use
-only their already permitted fallback list. An isolated custom URL has no
-independent peers, so issuance fails before secret persistence or funding rather
-than silently contacting public servers. Regtest is the sole exception: the
-explicit `VIZOR_PAYMENT_LINK_REGTEST_ENABLED` lane retains its controlled
-single-node height. No mainnet address, transaction ID, seed or wallet-derived
-height is sent to verification candidates.
+Automatic uses the existing pool of Stardust, Zec Rocks and Zcash Labs servers.
+Within each operator, recent success/latency and the current server guide order;
+recent transport failures rank later. Unknown candidates and operator order
+rotate between attempts rather than pinning two fixed regions. All eligible
+regions can be tried within the budget. Every operator gets a first opportunity
+before regional retries, and independent collection keeps at most one pending
+request per operator. Explicit presets use only already allowed fallbacks;
+isolated custom URLs cannot silently acquire public peers and cannot issue a
+card with a singleton. The explicitly enabled regtest lane remains the sole
+controlled single-node exception. Candidates receive only public chain metadata,
+never an address, TXID, seed or wallet-derived height.
 
-Each host uses the existing full-response native probe with one URL. Thus the
-ordinary first-success 250 ms comparison window cannot cancel a slower
-independent response. Collection stops on agreement or within the existing
-six-second direct / fifteen-second Tor budget after route readiness. Remaining
-native probes are cancelled. The lower agreeing tip, minus ten blocks, is used
-as the birthday, clamped to Rust's local Ironwood activation height. Tips below
-activation or more than ten blocks below the wallet's actually scanned height
-are excluded; the in-memory RPC chain tip is not that floor. This tolerates
-small reorgs while refusing grossly obsolete observations. Agreement remains a
-public-server health check, not independent header-chain consensus validation.
+The six-second direct / fifteen-second Tor wall budget starts after route
+readiness. Half is reserved for independent-operator collection, with the rest
+available for regional fallback and refreshed comparisons. Each request releases
+its slot; a retry does not own it. At most three requests run concurrently direct
+and two on Tor. Request deadlines reserve time for queued operators on Tor and
+another regional wave. A native full-response probe is used for each URL, so the
+ordinary first-success 250 ms cutoff does not terminate slower peers. Collection
+ends immediately on independent agreement; regional agreement is considered only
+after the independent phase. Outstanding native requests are cancelled.
 
-Concurrent callers and batch cards share one proof. Review starts an optional
-prefetch; actual creation must still succeed at this boundary. The oldest of
-the two actual receipt timestamps dates the proof. Completed agreement can be
-reused for one minute on the same network/preference/route generation, provided
-it still meets the scanned-height floor. Reuse does not renew that timestamp.
-Individual observations must still be no more than five seconds old when
-forming new agreement; the ordinary RPC tip-reuse policy is unchanged. Proofs
-are not persisted. Lock, mobile background, reset, shutdown, disposal and
-route/preference changes revoke outstanding collection and cached proof. A captured epoch also
-prevents late native account generation or batch preparation from persisting a
-card after revocation. Existing issued links, observer records and claim caches
+Regional fallback requires distinct explicit deployment regions, not merely
+different URLs or UI region categories. Global aliases are not regions because
+they can route to a regional deployment. North and South America remain distinct
+even though Settings groups them together. Valid replies from multiple operators
+that fail to agree cannot be overridden by a regional pair. This evidence is
+retained through the whole check even if a reply ages beyond the comparison
+window; expiration must not disguise disagreement as an unavailable operator.
+Fresh independent agreement can still resolve an outlying reply.
+
+The lower agreeing tip minus ten blocks is the birthday, clamped to Rust's local
+Ironwood activation. Tips below activation or more than ten blocks behind the
+wallet's actual scanned height are excluded; the in-memory RPC tip is not that
+floor. Agreement is a server health check, not header-chain consensus validation.
+Regional fallback trades operator independence for availability explicitly.
+
+Review may prefetch; concurrent callers and batch cards share one proof. Proofs
+record `independentOperators` or `regionalFallback` for diagnostics. The oldest
+actual receipt timestamp dates a proof; either kind can be reused for one minute
+on the same network/preference/route generation while it meets the scan floor.
+Reuse does not renew its timestamp. Individual observations must still be within
+five seconds when forming agreement; ordinary RPC reuse remains unchanged.
+Proofs are not persisted. Lock, mobile background, reset, shutdown, disposal and
+route/preference changes revoke collection, cache and route-scoped failure hints.
+A captured epoch prevents late native account generation or batch preparation
+from persisting a card after revocation. Issued links, observers and claim caches
 are never rewritten by this change.
 
 ## Rechecks and failures

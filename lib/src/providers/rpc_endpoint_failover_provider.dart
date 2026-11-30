@@ -290,6 +290,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   Completer<void>? _giftBirthdayCancelled;
   GiftCardBirthdayProof? _giftBirthdayProof;
   final Set<String> _giftBirthdaySelections = {};
+  final Map<String, DateTime> _giftBirthdayFailures = {};
   Completer<void>? _creationCancelled;
   String? _creationSelectionId;
   final Map<String, _CreationTipObservation> _creationTips = {};
@@ -396,9 +397,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     _requireAutomaticEligibility();
   }
 
-  /// A durable Gift Card needs independent agreement before its link is issued.
-  /// Manual presets use only their existing allowed fallbacks; isolated custom
-  /// endpoints cannot silently acquire public peers.
+  /// Prefer independent agreement before issuing a durable Gift Card. Explicit
+  /// regional fallback improves availability without allowing a singleton.
+  /// Manual/custom contact policy remains unchanged.
   Future<BigInt> getGiftCardBirthdayHeight({
     required BigInt activationHeight,
     BigInt? scannedHeight,
@@ -452,10 +453,36 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           : [primary, ...state.fallbackCandidates];
       final cancel = ref.read(rpcEndpointSelectionCancelProvider);
       _cancelProbe = cancel;
+      final giftSequence = _selectionSequence++;
       flight = verifyGiftCardBirthday(
         candidates: candidates,
         observations: _creationTips.values.map((o) => o.sample).toList(),
         minimumTip: minimum,
+        preferredUrl:
+            state.automaticReady || !isAutomaticRpcEndpointConfig(primary)
+            ? state.current.normalizedLightwalletdUrl
+            : null,
+        rotation: giftSequence,
+        recentFailures: {
+          for (final entry in {..._cooldowns, ..._giftBirthdayFailures}.entries)
+            if (entry.value.isAfter(
+              ref.read(rpcEndpointFailoverClockProvider)(),
+            ))
+              entry.key,
+        },
+        onObservation: (sample) {
+          requireCurrent();
+          _giftBirthdayFailures.remove(sample.url);
+          _rememberCreationTips([sample], sample.observedAt!);
+        },
+        onFailure: (url, error) {
+          requireCurrent();
+          if (shouldFallbackFromLightwalletdError(error)) {
+            _giftBirthdayFailures[url] = ref
+                .read(rpcEndpointFailoverClockProvider)()
+                .add(settings.failureCooldown);
+          }
+        },
         network: primary.networkName,
         tor: tor,
         budget: tor ? settings.torBudget : settings.directBudget,
@@ -490,7 +517,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         cancelled: cancelled.future,
         requireCurrent: requireCurrent,
         selectionPrefix:
-            '${DateTime.now().microsecondsSinceEpoch}-${_selectionSequence++}',
+            '${DateTime.now().microsecondsSinceEpoch}-$giftSequence',
       );
       _giftBirthdayFlight = flight;
     }
@@ -501,6 +528,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         throw StateError('Gift Card birthday is behind the scanned wallet.');
       }
       _giftBirthdayProof = proof;
+      log('Gift Card birthday verified: ${proof.evidence.name}');
       return proof.birthday(activationHeight);
     } finally {
       if (identical(_giftBirthdayFlight, flight)) _giftBirthdayFlight = null;
@@ -1145,6 +1173,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     _giftBirthdayCancelled = null;
     _giftBirthdayFlight = null;
     _giftBirthdayProof = null;
+    _giftBirthdayFailures.clear();
     for (final giftId in _giftBirthdaySelections.toList()) {
       _cancelProbe?.call(giftId);
     }

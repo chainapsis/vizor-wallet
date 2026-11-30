@@ -7,6 +7,10 @@ import 'package:zcash_wallet/src/providers/gift_card_birthday_verifier.dart';
 
 const stardust = 'https://us.zec.stardust.rest:443';
 const stardustEu = 'https://eu.zec.stardust.rest:443';
+const stardustKr = 'https://kr.zec.stardust.rest:443';
+const rocksNa = 'https://na.zec.rocks:443';
+const rocksSa = 'https://sa.zec.rocks:443';
+const rocksGlobal = 'https://zec.rocks:443';
 const rocks = 'https://eu.zec.rocks:443';
 const fastz = 'https://rpc.fastz.cash:443';
 final activation = BigInt.from(3428143);
@@ -20,11 +24,146 @@ void main() {
     expect(proof.birthday(activation), BigInt.from(3620244));
   });
 
-  test('same-operator regional responses cannot form a quorum', () async {
-    final h = Harness()..urls = [stardust, stardustEu];
+  test(
+    'allows explicit distinct regions when independent peers are unavailable',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, rocks, fastz];
+      h.failures.addAll([rocks, fastz]);
+      final proof = await h.verify();
+      expect(proof.evidence, GiftCardBirthdayEvidence.regionalFallback);
+      expect(proof.tip, BigInt.from(3620254));
+      expect(h.requests, containsAll([rocks, fastz, stardust, stardustEu]));
+    },
+  );
+
+  test(
+    'a permitted pool with only one operator can use two explicit regions',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu];
+      expect(
+        (await h.verify()).evidence,
+        GiftCardBirthdayEvidence.regionalFallback,
+      );
+    },
+  );
+
+  test(
+    'North and South America are distinct despite the shared UI group',
+    () async {
+      final h = Harness()..urls = [rocksNa, rocksSa];
+      expect(
+        (await h.verify()).evidence,
+        GiftCardBirthdayEvidence.regionalFallback,
+      );
+    },
+  );
+
+  test('global aliases cannot count as distinct regions', () async {
+    final h = Harness()..urls = [rocksGlobal, rocks];
     await expectLater(h.verify(), throwsStateError);
-    expect(h.requests, isEmpty);
   });
+
+  test(
+    'prefers slower independent agreement over fast regional agreement',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, rocks, fastz];
+      h.respond = (url) async {
+        if (url == rocks || url == fastz) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        return [h.sample(url)];
+      };
+      expect(
+        (await h.verify()).evidence,
+        GiftCardBirthdayEvidence.independentOperators,
+      );
+    },
+  );
+
+  test(
+    'conflicting independent replies prohibit same-operator fallback',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, rocks];
+      h.heights[rocks] = 3500000;
+      await expectLater(h.verify(), throwsStateError);
+    },
+  );
+
+  test(
+    'expiring conflict evidence cannot authorize regional fallback',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, rocks];
+      h.heights[rocks] = 3500000;
+      final seeds = [h.sample(stardust), h.sample(rocks)];
+      h.failures.add(rocks);
+      final later = h.now.add(const Duration(seconds: 6));
+      h.respond = (url) async {
+        h.now = later;
+        return [h.sample(url)];
+      };
+      await expectLater(h.verify(observations: seeds), throwsStateError);
+    },
+  );
+
+  test(
+    'healthy third regions are not excluded by a fixed two-host cap',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, stardustKr, rocks];
+      h.failures.addAll([stardust, stardustEu]);
+      expect(
+        (await h.verify()).evidence,
+        GiftCardBirthdayEvidence.independentOperators,
+      );
+      expect(h.requests, contains(stardustKr));
+    },
+  );
+
+  test(
+    'unknown regional order rotates between verification attempts',
+    () async {
+      final first = Harness()..urls = [stardust, stardustEu, stardustKr, rocks];
+      final second = Harness()
+        ..urls = [stardust, stardustEu, stardustKr, rocks];
+      await first.verify(rotation: 0);
+      await second.verify(rotation: 1);
+      String initialStardust(Harness h) => h.requests.firstWhere(
+        (url) => automaticRpcEndpointOperatorForUrl(url) == 'stardust',
+      );
+      expect(initialStardust(first), isNot(initialStardust(second)));
+    },
+  );
+
+  test('recently failed regions rank behind healthy alternatives', () async {
+    final h = Harness()..urls = [stardust, stardustEu, rocks];
+    await h.verify(preferredUrl: stardust, recentFailures: {stardust});
+    expect(
+      h.requests.firstWhere(
+        (url) => automaticRpcEndpointOperatorForUrl(url) == 'stardust',
+      ),
+      stardustEu,
+    );
+  });
+
+  test(
+    'recent success latency orders regional candidates without trusting old tips',
+    () async {
+      final h = Harness()..urls = [stardust, stardustEu, rocks];
+      final sample = RpcEndpointCandidateSample(
+        url: stardustEu,
+        height: BigInt.from(3620254),
+        observedAt: h.now.subtract(const Duration(seconds: 6)),
+        latency: const Duration(milliseconds: 10),
+      );
+      await h.verify(observations: [sample]);
+      expect(
+        h.requests.firstWhere(
+          (url) => automaticRpcEndpointOperatorForUrl(url) == 'stardust',
+        ),
+        stardustEu,
+      );
+      expect(h.requests, contains(rocks));
+    },
+  );
 
   test('a singleton and unavailable peers never become success', () async {
     final h = Harness();
@@ -162,6 +301,67 @@ void main() {
     },
   );
 
+  test(
+    'Tor gives the third operator a turn before a retry and reserves fallback time',
+    () async {
+      final h = Harness()..urls = [rocks, fastz, stardust, stardustEu];
+      final waiting = <String, Completer<List<RpcEndpointCandidateSample>>>{};
+      h.respond = (url) {
+        if (url == rocks || url == fastz) {
+          return (waiting[url] = Completer<List<RpcEndpointCandidateSample>>())
+              .future;
+        }
+        return Future.value([h.sample(url)]);
+      };
+      final proof = await h.verify(
+        tor: true,
+        budget: const Duration(milliseconds: 160),
+      );
+      expect(proof.evidence, GiftCardBirthdayEvidence.regionalFallback);
+      expect(h.requests.take(3).toList(), [rocks, fastz, stardust]);
+      expect(h.requests, contains(stardustEu));
+      for (final gate in waiting.values) {
+        if (!gate.isCompleted) gate.complete([]);
+      }
+    },
+  );
+
+  test('conflict recovery spreads fallback slots across operators', () async {
+    final h = Harness()
+      ..urls = [stardust, stardustEu, stardustKr, rocks, rocksNa, fastz];
+    h.heights[stardust] = 3500000;
+    h.heights[rocksNa] = 3500000;
+    final seeds = [h.sample(stardust), h.sample(rocks)];
+    h.failures.add(fastz);
+    final gates = <Completer<List<RpcEndpointCandidateSample>>>[];
+    h.respond = (url) {
+      if (automaticRpcEndpointOperatorForUrl(url) == 'stardust') {
+        final gate = Completer<List<RpcEndpointCandidateSample>>();
+        gates.add(gate);
+        return gate.future;
+      }
+      return Future.value([h.sample(url)]);
+    };
+    try {
+      final proof = await h.verify(
+        observations: seeds,
+        budget: const Duration(milliseconds: 300),
+      );
+      expect(proof.evidence, GiftCardBirthdayEvidence.independentOperators);
+      // The first independent phase only requests the unobserved Fastz host.
+      final fallbackOperators = h.requests
+          .skip(1)
+          .take(3)
+          .map(automaticRpcEndpointOperatorForUrl)
+          .toSet();
+      expect(fallbackOperators, containsAll(['stardust', 'zec-rocks']));
+    } finally {
+      for (final gate in gates) {
+        gate.complete([]);
+      }
+    }
+  });
+
   test('cancellation revokes outstanding probes', () async {
     final h = Harness();
     final gates = <Completer<List<RpcEndpointCandidateSample>>>[];
@@ -193,6 +393,10 @@ class Harness {
   final heights = {
     stardust: 3620254,
     stardustEu: 3620254,
+    stardustKr: 3620254,
+    rocksNa: 3620254,
+    rocksSa: 3620254,
+    rocksGlobal: 3620254,
     rocks: 3620255,
     fastz: 3620254,
   };
@@ -217,12 +421,18 @@ class Harness {
     BigInt? minimum,
     bool tor = false,
     Duration budget = const Duration(seconds: 1),
+    int rotation = 0,
+    String? preferredUrl,
+    Set<String> recentFailures = const {},
   }) => verifyGiftCardBirthday(
     candidates: [
       for (final url in urls)
         RpcEndpointConfig(networkName: 'main', lightwalletdUrl: url),
     ],
     observations: observations,
+    rotation: rotation,
+    preferredUrl: preferredUrl,
+    recentFailures: recentFailures,
     minimumTip: minimum ?? activation,
     network: 'main',
     tor: tor,

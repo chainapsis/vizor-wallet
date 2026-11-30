@@ -120,6 +120,38 @@ void main() {
       },
     );
 
+    test(
+      'regional fallback is cached when other operators are unavailable',
+      () async {
+        final h = giftHarness();
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            if (automaticRpcEndpointOperatorForUrl(url) == 'stardust')
+              RpcEndpointCandidateSample(
+                url: url,
+                height: BigInt.from(3620254),
+                latency: Duration.zero,
+                observedAt: h.now,
+              ),
+        ];
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        final calls = h.fullCalls.length;
+        h.now = h.now.add(const Duration(seconds: 30));
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        expect(h.fullCalls.length, calls);
+      },
+    );
+
     test('a higher wallet scan floor cannot reuse an older proof', () async {
       final h = giftHarness();
       await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);

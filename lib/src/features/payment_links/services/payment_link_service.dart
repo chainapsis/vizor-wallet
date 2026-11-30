@@ -51,7 +51,7 @@ final paymentLinkServiceProvider = Provider<PaymentLinkService>((ref) {
 });
 
 /// Shared by Review prefetch and every real funding path. The RPC owner caches
-/// only a fresh, route-scoped two-operator proof, never an unverified height.
+/// only a fresh, route-scoped agreement proof, never an unverified height.
 final giftCardFundingBirthdayGetterProvider = Provider<Future<int> Function()>((
   ref,
 ) {
