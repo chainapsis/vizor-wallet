@@ -233,9 +233,13 @@ class ProxyDelegatorClient {
   }
 
   /// The committed allocation with its delegates' ballots, as the screens
-  /// read it, or null before the account delegates.
-  Future<ApiProxyAllocation?> status() async =>
-      readProxyAllocation(_session, key, ballots: await _ballotList());
+  /// read it, or null before the account delegates. The ballot list is
+  /// fetched only once local state holds an allocation, which most rounds
+  /// lack.
+  Future<ApiProxyAllocation?> status() async {
+    if (await readProxyAllocation(_session, key) == null) return null;
+    return readProxyAllocation(_session, key, ballots: await _ballotList());
+  }
 
   /// The body of the round's whole delegate ballot list (contract §8
   /// `DelegateBallots`), in one response, fetched again once older than

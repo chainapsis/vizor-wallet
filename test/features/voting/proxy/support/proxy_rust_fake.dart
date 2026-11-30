@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
+    show ApiProxyAllocation;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/api/voting_session.dart'
     show ApiBallotIntent, ApiProposalRosterEntry;
@@ -47,6 +49,12 @@ class ProxyRustFake implements RustLibApi {
   })?
   committed;
 
+  /// The allocation every status read finds, or null before one.
+  ApiProxyAllocation? allocation;
+
+  /// Whether each status read was given a ballot list.
+  final statusReads = <bool>[];
+
   /// The chain each network's documents name.
   static const chains = {'main': 'zvote-1', 'test': 'svote-1'};
 
@@ -60,6 +68,8 @@ class ProxyRustFake implements RustLibApi {
     );
     availabilityCalls.clear();
     committed = null;
+    allocation = null;
+    statusReads.clear();
   }
 
   @override
@@ -182,6 +192,18 @@ class ProxyRustFake implements RustLibApi {
     keptAnswers: keptAnswers,
     hotkeySecret: hotkeySecret,
   );
+
+  @override
+  Future<ApiProxyAllocation?> crateApiProxyDelegatorProxyAllocationStatus({
+    required String dbPath,
+    required String accountUuid,
+    required String roundId,
+    Uint8List? ballots,
+    required bool roundClosed,
+  }) async {
+    statusReads.add(ballots != null);
+    return allocation;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

@@ -23,6 +23,7 @@ import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 
 import 'support/proxy_rust_fake.dart';
+import 'support/proxy_values.dart';
 
 const _key = VotingSessionKey(
   roundId: '0101010101010101010101010101010101010101010101010101010101010101',
@@ -282,6 +283,18 @@ void main() {
       const ApiBallotIntent(proposalId: 1, skipped: false, choice: 0),
     ]);
     expect(bridge.committed!.hotkeySecret, [7, 7]);
+  });
+
+  test('status fetches the ballot list only once local state holds an '
+      'allocation', () async {
+    expect(await client.status(), isNull);
+    expect(chain.reads, isEmpty);
+    expect(bridge.statusReads, [false]);
+
+    bridge.allocation = proxyProgress(delegations: const []);
+    expect(await client.status(), isNotNull);
+    expect(chain.reads, ['delegate-ballots']);
+    expect(bridge.statusReads, [false, false, true]);
   });
 
   test('a round reads as active or closed from its status', () {
