@@ -12137,6 +12137,7 @@ const _: fn() = || {
             None::<zcash_voting::wire::ShareTrackingPassReportView>.unwrap();
         let _: Option<u32> = ShareTrackingPassReportView.unconfirmed_at_entry;
         let _: Vec<zcash_voting::wire::ShareKeyView> = ShareTrackingPassReportView.confirmed;
+        let _: Vec<zcash_voting::wire::ShareKeyView> = ShareTrackingPassReportView.handed_off;
         let _: Vec<zcash_voting::wire::ResubmittedShareView> =
             ShareTrackingPassReportView.resubmitted;
         let _: Vec<zcash_voting::wire::ResubmittedShareView> =
@@ -17336,6 +17337,7 @@ impl SseDecode for zcash_voting::wire::ShareTrackingPassReportView {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_unconfirmedAtEntry = <Option<u32>>::sse_decode(deserializer);
         let mut var_confirmed = <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
+        let mut var_handedOff = <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
         let mut var_resubmitted =
             <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_decode(deserializer);
         let mut var_ambiguous =
@@ -17347,6 +17349,7 @@ impl SseDecode for zcash_voting::wire::ShareTrackingPassReportView {
         return zcash_voting::wire::ShareTrackingPassReportView {
             unconfirmed_at_entry: var_unconfirmedAtEntry,
             confirmed: var_confirmed,
+            handed_off: var_handedOff,
             resubmitted: var_resubmitted,
             ambiguous: var_ambiguous,
             unrecoverable: var_unrecoverable,
@@ -23349,6 +23352,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ShareTrack
         [
             self.0.unconfirmed_at_entry.into_into_dart().into_dart(),
             self.0.confirmed.into_into_dart().into_dart(),
+            self.0.handed_off.into_into_dart().into_dart(),
             self.0.resubmitted.into_into_dart().into_dart(),
             self.0.ambiguous.into_into_dart().into_dart(),
             self.0.unrecoverable.into_into_dart().into_dart(),
@@ -28593,6 +28597,7 @@ impl SseEncode for zcash_voting::wire::ShareTrackingPassReportView {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<u32>>::sse_encode(self.unconfirmed_at_entry, serializer);
         <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.confirmed, serializer);
+        <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.handed_off, serializer);
         <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_encode(self.resubmitted, serializer);
         <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_encode(self.ambiguous, serializer);
         <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.unrecoverable, serializer);

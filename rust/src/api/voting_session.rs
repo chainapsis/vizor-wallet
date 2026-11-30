@@ -568,15 +568,12 @@ impl VotingRoundSession {
                 // delayed schedule.
                 .with_round_hotkey_seed(self.hotkey_secret.clone())
                 .with_last_moment_buffer_seconds(
-                    match (
-                        self.binding.ceremony_start_seconds,
-                        self.binding.vote_end_time_seconds,
-                    ) {
-                        (Some(start), Some(end)) => {
+                    self.binding
+                        .ceremony_start_seconds
+                        .zip(self.binding.vote_end_time_seconds)
+                        .and_then(|(start, end)| {
                             zcash_voting::share::policy::last_moment_buffer_seconds(start, end)
-                        }
-                        _ => None,
-                    },
+                        }),
                 )
                 .run_with_report(
                     &host_source,

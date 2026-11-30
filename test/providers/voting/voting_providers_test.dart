@@ -16428,6 +16428,7 @@ class FakeVotingRustApi
     if (recovery == null || transport == null) {
       return rust_wire.ShareTrackingPassReportView(
         confirmed: const [],
+        handedOff: const [],
         resubmitted: const [],
         ambiguous: const [],
         unrecoverable: const [],
@@ -16571,6 +16572,7 @@ class FakeVotingRustApi
 
     return rust_wire.ShareTrackingPassReportView(
       confirmed: durablyConfirmed,
+      handedOff: const [],
       resubmitted: resubmitted,
       ambiguous: const [],
       unrecoverable: const [],

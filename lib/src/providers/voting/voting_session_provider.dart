@@ -3180,17 +3180,21 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     ),
   );
 
-  /// Refreshes the plan after a pass so the UI reflects newly confirmed shares.
+  /// Refreshes the plan after a pass so the UI reflects newly confirmed shares
+  /// and handed-off DC shares.
   Future<void> _applyShareTrackingEvent(
     rust_wire.ShareTrackingEventView event,
     _VotingSessionContext context,
   ) async {
     if (event.kind != rust_wire.ShareTrackingEventKind.passFinished) return;
     final pass = event.report;
-    // Only a durable confirmation changes what the UI shows mid-run. A
-    // resubmission leaves the share pending and looks identical, so it does
-    // not pay for a plan read.
-    if (pass == null || pass.confirmed.isEmpty) return;
+    // Only a durable confirmation or hand-off changes what the UI shows
+    // mid-run: the last DC hand-off clears the plan's proxy work, which
+    // completes the job. A resubmission leaves the share pending and looks
+    // identical, so it does not pay for a plan read.
+    if (pass == null || (pass.confirmed.isEmpty && pass.handedOff.isEmpty)) {
+      return;
+    }
     if (!_isCurrentContext(context)) return;
     // No state to update yet means a rebuild is in flight and will publish its
     // own. Awaiting it here would stall the run's event stream — and with it
