@@ -66,7 +66,8 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
     cache: ref.watch(votingFileCacheProvider),
     http: ref.watch(votingHttpClientProvider),
     participation: ref.watch(votingParticipationClientProvider),
-    chainGet: (path) async => (await voteServers()).getChainAnswer(path),
+    chainGet: (path, query) async =>
+        (await voteServers()).getChainAnswer(path, query: query),
     beginWork: () =>
         ref.read(votingShareTrackingRegistryProvider).beginBackgroundWork(),
     clock: ref.watch(proxyClockProvider),

@@ -30,9 +30,6 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         ProxyDelegationView,
         ProxyPreviewDelegation;
 
-/// The vote chain's REST prefix under a vote server.
-const kProxyChainPath = '/shielded-vote/v1';
-
 /// The `limit` the wallet reads the registry and a round's delegate ballots
 /// with: zcash_voting's `REGISTRY_LIMIT`, so one answer holds the whole
 /// list. zcash_voting refuses an answer that continues.

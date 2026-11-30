@@ -119,8 +119,10 @@ void main() {
     cache: cache,
     http: mirrors,
     participation: evidence,
-    chainGet: (path) async {
-      chainPaths.add(path);
+    chainGet: (path, query) async {
+      chainPaths.add(
+        Uri(pathSegments: path, queryParameters: query).toString(),
+      );
       return registryAnswer;
     },
     beginWork: drain.beginBackgroundWork,
@@ -133,7 +135,7 @@ void main() {
         'signed list, and shows its rows in list order', () async {
       final browse = await client().browse();
 
-      expect(chainPaths, ['$kProxyChainPath/delegates?limit=$kProxyListLimit']);
+      expect(chainPaths, ['delegates?limit=$kProxyListLimit']);
       expect(browse!.map((entry) => entry.index), [17, 18]);
       expect(mirrors.requests, [
         _listA,

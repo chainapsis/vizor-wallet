@@ -87,16 +87,13 @@ class ProxyDelegatorClient {
   Future<ProxyAvailability> availability({bool fresh = false}) async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
-    final protocolCapabilities = (await api.getChainBody(
-      '$kProxyChainPath/protocol-capabilities',
-    ))!;
-    final voteRound = (await api.getChainBody(
-      '$kProxyChainPath/round/$_roundPath',
-    ))!;
-    final proxyDelegationParams = await api.getChainBody(
-      '$kProxyChainPath/proxy-delegation-params',
-      allowNotFound: true,
-    );
+    final protocolCapabilities = (await api.getChainBody([
+      'protocol-capabilities',
+    ]))!;
+    final voteRound = (await api.getChainBody(['round', _roundPath]))!;
+    final proxyDelegationParams = await api.getChainBody([
+      'proxy-delegation-params',
+    ], allowNotFound: true);
     final access = await _session.proxyRoundAccess();
     Future<ProxyAvailability> evaluate(bool? govNullifierSpent) {
       final timing = _timing(access.round);
@@ -243,7 +240,8 @@ class ProxyDelegatorClient {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final body = (await api.getChainBody(
-      '$kProxyChainPath/delegate-ballots/$_roundPath?limit=$kProxyListLimit',
+      ['delegate-ballots', _roundPath],
+      query: {'limit': '$kProxyListLimit'},
     ))!;
     _ballots = (at: now, body: body);
     return body;

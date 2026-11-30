@@ -161,21 +161,26 @@ class VotingApiClient {
     return tally;
   }
 
-  /// The vote chain's answer to `GET` [path], a path under a vote server's
-  /// base URL that zcash_voting names, such as
-  /// `/shielded-vote/v1/delegates?start_after=0&limit=1000`, with its query.
-  /// It asks for the codespace ([kVotingCodespaceHeaders]).
+  /// The vote chain's answer to `GET` [pathSegments] under
+  /// `/shielded-vote/v1`, such as `delegates` with a `limit` [query]. It
+  /// asks for the codespace ([kVotingCodespaceHeaders]).
   ///
   /// Every answer below HTTP 500 other than 429 is returned unread, so a
   /// 404 reaches zcash_voting, which reads it. A transport failure or a
   /// transient status is retried, then the next vote server is tried; the
   /// last failure is thrown.
-  Future<VotingChainAnswer> getChainAnswer(String path) async {
-    final target = Uri.parse(path);
+  Future<VotingChainAnswer> getChainAnswer(
+    List<String> pathSegments, {
+    Map<String, String>? query,
+  }) async {
     final response = await _withVoteServerFailover(
       policy: _readRetryPolicy,
       operation: (baseUrl) {
-        final uri = _endpointForPath(target, baseUrl);
+        final uri = _endpoint(
+          pathSegments,
+          queryParameters: query,
+          baseUrl: baseUrl,
+        );
         return _runRequestWithRetry(
           retryPolicy: _readRetryPolicy,
           operation: () async {
@@ -195,39 +200,24 @@ class VotingApiClient {
     return VotingChainAnswer(response.statusCode, response.bodyBytes);
   }
 
-  /// The body of the vote chain's 2xx answer to `GET` [path] (see
+  /// The body of the vote chain's 2xx answer to `GET` [pathSegments] (see
   /// [getChainAnswer]), unread: zcash_voting parses it. A 404 is null when
   /// [allowNotFound]; any other answer throws [VotingHttpException].
   Future<Uint8List?> getChainBody(
-    String path, {
+    List<String> pathSegments, {
+    Map<String, String>? query,
     bool allowNotFound = false,
   }) async {
-    final answer = await getChainAnswer(path);
+    final answer = await getChainAnswer(pathSegments, query: query);
     if (allowNotFound && answer.statusCode == 404) return null;
     if (answer.statusCode < 200 || answer.statusCode >= 300) {
       throw VotingHttpException(
-        uri: Uri.parse(path),
+        uri: _endpoint(pathSegments, queryParameters: query),
         statusCode: answer.statusCode,
         body: utf8.decode(answer.body, allowMalformed: true),
       );
     }
     return answer.body;
-  }
-
-  /// [target]'s path and query under [baseUrl], whose own path is kept.
-  Uri _endpointForPath(Uri target, Uri baseUrl) {
-    final baseSegments = baseUrl.pathSegments
-        .where((segment) => segment.isNotEmpty)
-        .toList();
-    return baseUrl.replace(
-      pathSegments: [
-        ...baseSegments,
-        ...target.pathSegments.where((segment) => segment.isNotEmpty),
-      ],
-      queryParameters: target.queryParameters.isEmpty
-          ? null
-          : target.queryParameters,
-    );
   }
 
   Uri _endpoint(

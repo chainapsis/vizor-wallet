@@ -31,7 +31,8 @@ const kProxyRegistryCacheFolder = 'proxy-registry';
 class ProxyRegistryClient {
   /// Creates the client for [network].
   ///
-  /// [chainGet] answers a `GET` under the vote servers. [beginWork] takes
+  /// [chainGet] answers a `GET` of path segments under the vote servers'
+  /// `/shielded-vote/v1`, with a query. [beginWork] takes
   /// the voting destructive-operation lease, or returns null while deletion
   /// holds the data. [participation] reads the evidence for registry
   /// entries from the vote chain RPC host its participation check reads.
@@ -40,7 +41,11 @@ class ProxyRegistryClient {
     required VotingFileCache cache,
     required VotingHttpClient http,
     required VotingParticipationClient participation,
-    required Future<VotingChainAnswer> Function(String path) chainGet,
+    required Future<VotingChainAnswer> Function(
+      List<String> path,
+      Map<String, String> query,
+    )
+    chainGet,
     required VoidCallback? Function() beginWork,
     List<String>? walletListUrls,
     DateTime Function()? clock,
@@ -68,7 +73,11 @@ class ProxyRegistryClient {
   final VotingFileCache _cache;
   final VotingHttpClient _http;
   final VotingParticipationClient _participation;
-  final Future<VotingChainAnswer> Function(String path) _chainGet;
+  final Future<VotingChainAnswer> Function(
+    List<String> path,
+    Map<String, String> query,
+  )
+  _chainGet;
   final VoidCallback? Function() _beginWork;
   final List<String> _walletListUrls;
   final DateTime Function() _clock;
@@ -178,7 +187,8 @@ class ProxyRegistryClient {
   /// cache.
   Future<String> _downloadRegistry() async {
     final answer = await _chainGet(
-      '$kProxyChainPath/delegates?limit=$kProxyListLimit',
+      ['delegates'],
+      {'limit': '$kProxyListLimit'},
     );
     return rust.buildProxyRegistryCache(
       network: network,

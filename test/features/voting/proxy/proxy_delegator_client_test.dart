@@ -33,10 +33,11 @@ class _Chain implements VotingApiClient {
 
   @override
   Future<Uint8List?> getChainBody(
-    String path, {
+    List<String> pathSegments, {
+    Map<String, String>? query,
     bool allowNotFound = false,
   }) async {
-    reads.add(path.split('/')[3]);
+    reads.add(pathSegments.first);
     return Uint8List.fromList(utf8.encode('{}'));
   }
 
