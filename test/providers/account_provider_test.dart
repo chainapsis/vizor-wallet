@@ -26,6 +26,7 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_guard_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -742,6 +743,79 @@ void main() {
     expect(container.read(enhancePirAvailableProvider), isFalse);
     expect(container.read(enhancePirProvider), isFalse);
   });
+
+  test(
+    'discarding a retained iOS wallet keeps language and resets the live endpoint',
+    () async {
+      _mockAccountRemovalPlatform();
+      FlutterSecureStorage.setMockInitialValues({
+        kWalletDbNameKey: 'retained.db',
+        kWalletAccountsKey: '[]',
+        kAppLanguageKey: 'ko',
+        kRpcEndpointPresetKey: kCustomRpcEndpointPresetId,
+        kRpcEndpointUrlKey: 'https://old.example:443',
+        'zcash_account_mnemonic_retained': 'retained secret',
+      });
+      SharedPreferences.setMockInitialValues({
+        kTorEnabledPreferenceKey: true,
+        kEnhancePirEnabledPreferenceKey: true,
+      });
+      final network = kZcashDefaultNetworkName;
+      final oldEndpoint = RpcEndpointConfig(
+        networkName: network,
+        lightwalletdUrl: 'https://old.example:443',
+        presetId: kCustomRpcEndpointPresetId,
+      );
+      final runtime = _ResetNetworkRuntime();
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(
+            AppBootstrapState(
+              initialLocation: '/previous-wallet',
+              initialAccountState: const AccountState(),
+              initialSyncSnapshot: AppSyncSnapshot.empty,
+              network: network,
+              rpcEndpointConfig: oldEndpoint,
+              themeMode: ThemeMode.system,
+              privacyModeEnabled: false,
+              isPasswordConfigured: true,
+              isUnlocked: false,
+              passwordRotationRecoveryFailed: false,
+              iosKeychainRecoveryPending: true,
+            ),
+          ),
+          networkPrivacyRuntimeProvider.overrideWithValue(runtime),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      expect(container.read(rpcEndpointProvider), same(oldEndpoint));
+
+      await container.read(accountProvider.notifier).discardIosKeychainWallet();
+
+      expect(
+        container.read(appSecurityProvider).iosKeychainRecoveryPending,
+        isFalse,
+      );
+      expect(
+        container.read(rpcEndpointProvider).lightwalletdUrl,
+        defaultRpcEndpointConfig(network).lightwalletdUrl,
+      );
+      final storage = AppSecureStore.instance;
+      expect(await storage.readPlain(kAppLanguageKey), 'ko');
+      expect(await storage.readPlain(kRpcEndpointUrlKey), isNull);
+      expect(await storage.readPlain(kRpcEndpointPresetKey), isNull);
+      expect(
+        await storage.readPlain('zcash_account_mnemonic_retained'),
+        isNull,
+      );
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getBool(kTorEnabledPreferenceKey), isNull);
+      expect(preferences.getBool(kEnhancePirEnabledPreferenceKey), isTrue);
+      expect(runtime.requested, [false]);
+      expect(container.read(networkPrivacyProvider).torEnabled, isFalse);
+    },
+  );
 
   test(
     'wallet link import rejects cross-network links before fresh wallet import',
@@ -2009,5 +2083,17 @@ class _ResetOptOutStore implements TransparentOptOutStore {
   Future<void> writePending(bool pending) async {
     if (!pending && failClear) throw StateError('marker clear failed');
     await _store.writePending(pending);
+  }
+}
+
+class _ResetNetworkRuntime extends RustNetworkPrivacyRuntime {
+  final requested = <bool>[];
+
+  @override
+  Future<NetworkPrivacyConnectionStatus> configure({
+    required bool enabled,
+  }) async {
+    requested.add(enabled);
+    return NetworkPrivacyConnectionStatus.off;
   }
 }

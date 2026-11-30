@@ -1171,6 +1171,8 @@ change. The subsections below this list carry the detailed rules.
 
 **Start from the shared pieces.** Don't rebuild a private copy of any of these:
 
+- First-run Welcome and the iOS previous-wallet screen share
+  `MobileWelcomeSettings` for the language and network controls.
 - Page route: `_mobilePage` in `mobile_routes.dart` (`MobilePage` plus
   `MobilePageViewport`).
 - Page header: `MobileTopNav.back`.

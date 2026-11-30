@@ -11,7 +11,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/ledger/services/ledger_operation_lifecycle.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart' show log;
 import '../core/input/app_password_input_source.dart';
@@ -2066,7 +2065,10 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         ),
       );
 
-  Future<void> _resetWallet({int? confirmedUnsharedGiftCardCount}) async {
+  Future<void> _resetWallet({
+    int? confirmedUnsharedGiftCardCount,
+    bool iosStartFresh = false,
+  }) async {
     ref.read(votingSubmissionGuardProvider.notifier).throwIfActive();
 
     final claimLifecycle = ref.read(paymentLinkClaimLifecycleRegistryProvider);
@@ -2093,7 +2095,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         for (final account in state.value?.accounts ?? const <AccountInfo>[])
           account.uuid,
       ], confirmedUnsharedGiftCardCount);
-      await _resetWalletWithShareTrackingStopped();
+      await _resetWalletWithShareTrackingStopped(iosStartFresh: iosStartFresh);
       resetCompleted = true;
       resumeClaimLifecycle = true;
     } catch (error) {
@@ -2114,7 +2116,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     }
   }
 
-  Future<void> _resetWalletWithShareTrackingStopped() async {
+  Future<void> _resetWalletWithShareTrackingStopped({
+    required bool iosStartFresh,
+  }) async {
     // Only an unlocked wallet refuses. A claim advances only while unlocked --
     // PaymentLinkClaimCoordinator pauses on `requiresUnlock` -- so on the
     // locked recovery path (`/lost-password`, the forgot-passcode sheet) a
@@ -2248,6 +2252,14 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     // retryable (deleteAll is idempotent and a regenerated DB name only
     // no-ops the next, already-satisfied DB delete).
     if (dbDeleted) {
+      Future<void> clearTorState() => resetNetworkPrivacyAfterWalletWipe(
+        runtime: ref.read(networkPrivacyRuntimeProvider),
+        directRequests: ref.read(networkPrivacyDirectRequestGateProvider),
+        onDirect: ref
+            .read(networkPrivacyProvider.notifier)
+            .markRouteDirectAfterReset,
+      );
+
       try {
         await rust_wallet.evictWalletSummaryCache(dbPath: dbPath);
       } catch (e, st) {
@@ -2308,36 +2320,31 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           log('resetWallet: failed to delete swap activity: $e\n$st');
         }
       }
-      try {
-        await ref
-            .read(hideBalanceOnUnlockProvider.notifier)
-            .clearForWalletReset(_storage.deleteAll);
-      } catch (e, st) {
-        recordError(
-          'secure storage wipe', // l10n-ignore: log label
-          e,
-          st,
-        ); // l10n-ignore: log label or persisted default name
+      if (!iosStartFresh || firstError == null) {
+        try {
+          final clearStorage = iosStartFresh
+              ? () => _storage.resetRetainedIosWallet(
+                  File(dbPath).uri.pathSegments.last,
+                  clearNetworkPrivacy: clearTorState,
+                )
+              : _storage.deleteAll;
+          await ref
+              .read(hideBalanceOnUnlockProvider.notifier)
+              .clearForWalletReset(clearStorage);
+        } catch (e, st) {
+          recordError(
+            'secure storage wipe', // l10n-ignore: log label
+            e,
+            st,
+          ); // l10n-ignore: log label or persisted default name
+        }
       }
       // The saved Private queries choice is install-scoped and survives this
       // wipe. After the reset succeeds, its runtime is reapplied below and the
       // deleted wallet's pending transition is cleared. The
-      // Tor route preference below is the opposite case — it is removed as
+      // Tor route preference is removed as
       // anti-forensics, because it is durable evidence of Tor use.
-      final privacyRuntime = ref.read(networkPrivacyRuntimeProvider);
-      final directRequests = ref.read(networkPrivacyDirectRequestGateProvider);
-      await clearTorPrivacyStateForReset(
-        switchRouteToDirect: () async {
-          await privacyRuntime.configure(enabled: false);
-          // Fail-closed routing blocks direct requests for the rest of the
-          // session, and the wallet this route belonged to no longer exists.
-          directRequests.allow();
-          // Onboarding can reach the network setting again, so the published
-          // route has to match the one Rust is now on. Going through
-          // setTorEnabled instead would restart sync in the middle of the wipe.
-          ref.read(networkPrivacyProvider.notifier).markRouteDirectAfterReset();
-        },
-      );
+      if (!iosStartFresh) await clearTorState();
     }
 
     final error = firstError;
@@ -2346,6 +2353,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         WalletResetException(cause: error, dbDeleted: dbDeleted),
         firstStackTrace ?? StackTrace.current,
       );
+    }
+    if (iosStartFresh) {
+      ref.read(rpcEndpointProvider.notifier).resetForFreshWallet();
     }
     try {
       await ref.read(enhancePirProvider.notifier).restoreAfterWalletReset();
@@ -2786,13 +2796,21 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   Future<void> discardIosKeychainWallet() =>
       ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
         _requireRetainedIosWallet();
+        if (await _storage.pendingIosWalletReset() != null) {
+          throw WalletResetException(
+            cause: StateError(
+              'The iOS wallet discard must finish on bootstrap.',
+            ),
+            dbDeleted: true,
+          );
+        }
         final directory = await getWalletSupportDirectory();
         final journal = await IosKeychainRecoveryJournal.read(_storage);
         if (journal != null) {
           await _deleteExistingDb(journal.dbPath(directory));
         }
         await iosWalletInstallMarker(directory).writeAsString('', flush: true);
-        await _resetWallet();
+        await _resetWallet(iosStartFresh: true);
       });
 
   void _requireRetainedIosWallet() {
@@ -2812,6 +2830,9 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required void Function() onDatabaseChanged,
   }) => ref.read(linuxKeyringCoordinatorProvider).runMutation(() async {
     _requireRetainedIosWallet();
+    if (await _storage.pendingIosWalletReset() != null) {
+      throw StateError('The iOS wallet discard must finish on bootstrap.');
+    }
     if (passcode == newPasscode) {
       throw PasswordPolicyViolation(PasswordPolicyIssue.mustDiffer);
     }
@@ -3470,41 +3491,6 @@ String? resolveNextActiveAccountUuidAfterRemoval({
       .clamp(0, remainingAccounts.length - 1)
       .toInt();
   return remainingAccounts[nextIndex].uuid;
-}
-
-/// Removes the Tor state a wallet reset leaves outside the wallet DB and
-/// secure storage: the arti data directory (persisted guard selection and
-/// directory cache) and the saved route preference. Neither holds key
-/// material, but both are durable evidence of Tor use on this machine.
-///
-/// [switchRouteToDirect] must leave Rust off the Tor client: arti keeps the
-/// files in its data directory open for as long as the client runs, so the
-/// directory is left alone when that step fails.
-///
-/// Best-effort by contract — a reset that already destroyed the wallet must
-/// not be reported as failed because this cleanup could not finish.
-@visibleForTesting
-Future<void> clearTorPrivacyStateForReset({
-  required Future<void> Function() switchRouteToDirect,
-  Future<String> Function() resolveTorDirectory = getTorDataDirectoryPath,
-  Future<SharedPreferences> Function() openPreferences =
-      SharedPreferences.getInstance,
-}) async {
-  try {
-    await switchRouteToDirect();
-    final directory = Directory(await resolveTorDirectory());
-    if (directory.existsSync()) {
-      directory.deleteSync(recursive: true);
-    }
-  } catch (e, st) {
-    log('resetWallet: tor data directory cleanup failed: $e\n$st');
-  }
-  try {
-    final preferences = await openPreferences();
-    await preferences.remove(kTorEnabledPreferenceKey);
-  } catch (e, st) {
-    log('resetWallet: tor route preference cleanup failed: $e\n$st');
-  }
 }
 
 /// Directories kept beside the wallet database at [dbPath], deleted with it:

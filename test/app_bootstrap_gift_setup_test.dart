@@ -7,14 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/ios_keychain_wallet_recovery.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/network_privacy.dart';
 
 const _verifierKey = 'zcash_password_verifier';
 const _verifierSaltKey = 'zcash_password_verifier_salt';
@@ -382,7 +385,10 @@ void main() {
       await saveRetained([linked]);
       backend.failNextDeleteFor = _verifierSaltKey;
       expect((await iosBootstrap()).hasBlockingFailure, isTrue);
-      expect(await storage.pendingIosWalletReset(), _dbName);
+      expect(await storage.pendingIosWalletReset(), (
+        dbName: _dbName,
+        startFresh: false,
+      ));
       expect(await storage.readPlain(_verifierSaltKey), 'password-salt');
 
       await expectCleared(await iosBootstrap());
@@ -408,6 +414,75 @@ void main() {
         expect(await storage.readPlain(kWalletDbNameKey), isNot(_dbName));
       },
     );
+
+    for (final key in [_verifierSaltKey, _iosWalletResetPendingKey]) {
+      test(
+        'an interrupted confirmed discard preserves language (delete $key)',
+        () async {
+          await saveRetained([local]);
+          expect(
+            (await iosBootstrap()).initialLocation,
+            kIosPreviousWalletPath,
+          );
+          await iosWalletInstallMarker(support).create();
+          await storage.writePlain(kAppLanguageKey, 'ko');
+          await storage.writePlain(
+            kRpcEndpointPresetKey,
+            kCustomRpcEndpointPresetId,
+          );
+          await storage.writePlain(
+            kRpcEndpointUrlKey,
+            'https://previous.example:443',
+          );
+          backend.failNextDeleteFor = key;
+          var cleanupCalls = 0;
+          await expectLater(
+            storage.resetRetainedIosWallet(
+              _dbName,
+              clearNetworkPrivacy: () async => cleanupCalls++,
+            ),
+            throwsStateError,
+          );
+          expect(cleanupCalls, key == _verifierSaltKey ? 0 : 1);
+          expect(await storage.pendingIosWalletReset(), (
+            dbName: _dbName,
+            startFresh: true,
+          ));
+          expect(await storage.readPlain(kAppLanguageKey), 'ko');
+          final preferences = await SharedPreferences.getInstance();
+          await preferences.setBool(kTorEnabledPreferenceKey, true);
+
+          final orphan = await File(
+            '${support.path}/zcash_wallet_orphan.db',
+          ).create();
+          await database.create();
+          expect((await iosBootstrap()).hasBlockingFailure, isTrue);
+          expect(await storage.pendingIosWalletReset(), (
+            dbName: _dbName,
+            startFresh: true,
+          ));
+          expect(rust.networkRouteRequests, isEmpty);
+          await database.delete();
+
+          final restarted = await iosBootstrap();
+          expect(restarted.initialLocation, '/welcome');
+          expect(restarted.appLanguage, AppLanguage.ko);
+          expect(
+            restarted.rpcEndpointConfig.lightwalletdUrl,
+            defaultRpcEndpointConfig(restarted.network).lightwalletdUrl,
+          );
+          expect(restarted.isPasswordConfigured, isFalse);
+          expect(
+            await storage.hasEncryptedAccountMnemonic(local.uuid),
+            isFalse,
+          );
+          expect(preferences.getBool(kTorEnabledPreferenceKey), isNull);
+          expect(rust.networkRouteRequests, [false]);
+          expect(await storage.pendingIosWalletReset(), isNull);
+          expect(await orphan.exists(), isTrue);
+        },
+      );
+    }
 
     test(
       'a restored DB stops an interrupted reset before deleting more keys',
@@ -809,6 +884,7 @@ class _BootstrapRustApi implements RustLibApi {
   int listCalls = 0;
   final addressAccounts = <String>[];
   final cacheAccounts = <String>[];
+  final networkRouteRequests = <bool>[];
 
   void reset() {
     accounts = [];
@@ -817,6 +893,16 @@ class _BootstrapRustApi implements RustLibApi {
     listCalls = 0;
     addressAccounts.clear();
     cacheAccounts.clear();
+    networkRouteRequests.clear();
+  }
+
+  @override
+  Future<NetworkPrivacyStatus> crateApiNetworkPrivacyConfigureNetworkPrivacy({
+    required bool enabled,
+    required String torDirectory,
+  }) async {
+    networkRouteRequests.add(enabled);
+    return NetworkPrivacyStatus.direct;
   }
 
   @override

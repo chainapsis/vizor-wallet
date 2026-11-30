@@ -22,6 +22,7 @@ import 'core/storage/wallet_paths.dart';
 import 'core/storage/wallet_balance_cache.dart';
 import 'core/storage/secure_storage_diagnostics.dart';
 import 'providers/account_models.dart';
+import 'providers/network_privacy_provider.dart';
 import 'rust/api/sync.dart' as rust_sync;
 import 'rust/api/wallet.dart' as rust_wallet;
 import 'services/biometric_unlock.dart';
@@ -291,9 +292,14 @@ Future<AppBootstrapState> loadAppBootstrap({
     await storage.encodeLegacyLinuxKeyringValues();
     final directory = await getWalletSupportDirectory();
     if (checkIosRecovery) {
-      final resetDbName = await storage.pendingIosWalletReset();
-      if (resetDbName != null) {
-        await _resetUnrecoverableIosWallet(storage, directory, resetDbName);
+      final pendingReset = await storage.pendingIosWalletReset();
+      if (pendingReset != null) {
+        await _resetIosWallet(
+          storage,
+          directory,
+          pendingReset.dbName,
+          startFresh: pendingReset.startFresh,
+        );
       }
       final journal = await IosKeychainRecoveryJournal.read(storage);
       if (journal?.passwordRotation != null) storage.clearSessionPassword();
@@ -489,7 +495,7 @@ Future<AppBootstrapState> loadAppBootstrap({
           );
           isPasswordConfigured = false;
         } else {
-          await _resetUnrecoverableIosWallet(storage, directory, dbName);
+          await _resetIosWallet(storage, directory, dbName);
           isPasswordConfigured = false;
           biometricUnlockEnabled = false;
           resetIosWallet = true;
@@ -675,19 +681,30 @@ Future<AppBootstrapState> loadAppBootstrap({
   }
 }
 
-Future<void> _resetUnrecoverableIosWallet(
+Future<void> _resetIosWallet(
   AppSecureStore storage,
   Directory directory,
-  String dbName,
-) async {
+  String dbName, {
+  bool startFresh = false,
+}) async {
   await requireIosWalletFilesAbsentForReset(
     directory,
     dbName,
-    requireReinstall: true,
+    requireReinstall: !startFresh,
+    allowOtherWalletFiles: startFresh,
   );
   final storedDbName = await storage.readPlain(kWalletDbNameKey);
   if (storedDbName != null && storedDbName != dbName) {
     throw StateError('The iOS wallet changed during reset.');
+  }
+  if (startFresh) {
+    // The user already confirmed the discard. Finish its Keychain and Tor
+    // cleanup before the app can open Welcome or resume the old route.
+    await storage.resetRetainedIosWallet(
+      dbName,
+      clearNetworkPrivacy: resetNetworkPrivacyAfterWalletWipe,
+    );
+    return;
   }
   final hasBiometricCredential =
       Platform.isIOS && await _readBiometricUnlockEnabled(storage);

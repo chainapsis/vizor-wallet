@@ -21,7 +21,7 @@ class WelcomeLanguageButton extends StatefulWidget {
   final double height;
   final Color background;
   final Color hoverBackground;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   State<WelcomeLanguageButton> createState() => _WelcomeLanguageButtonState();
@@ -38,18 +38,22 @@ class _WelcomeLanguageButtonState extends State<WelcomeLanguageButton> {
     const foreground = Color(0xffffffff);
     return Semantics(
       button: true,
+      enabled: widget.onTap != null,
       label: context.l10n.settingsLanguageLabel,
       value: language.nativeName,
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+        cursor: widget.onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            height: widget.height,
+            constraints: BoxConstraints(minHeight: widget.height),
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
             decoration: BoxDecoration(
               color: _hovered ? widget.hoverBackground : widget.background,
@@ -60,12 +64,18 @@ class _WelcomeLanguageButtonState extends State<WelcomeLanguageButton> {
               children: [
                 const AppIcon(AppIcons.language, size: 16, color: foreground),
                 const SizedBox(width: AppSpacing.xxs + 2),
-                Text(
-                  language.nativeName,
-                  locale: language.locale,
-                  style: AppTypography.labelMedium.copyWith(
-                    color: foreground,
-                    fontFamilyFallback: fontFamilyFallbackFor(language.locale),
+                Flexible(
+                  child: Text(
+                    language.nativeName,
+                    locale: language.locale,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.labelMedium.copyWith(
+                      color: foreground,
+                      fontFamilyFallback: fontFamilyFallbackFor(
+                        language.locale,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xxs),

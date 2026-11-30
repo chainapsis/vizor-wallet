@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app_bootstrap.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
@@ -30,6 +31,7 @@ import 'mobile_keychain_recovery_screen.dart';
 import 'mobile_network_settings_sheet.dart';
 import 'mobile_onboarding_progress_scope.dart';
 import 'mobile_welcome_backdrop.dart';
+import 'mobile_welcome_settings.dart';
 
 class MobilePreviousWalletScreen extends ConsumerStatefulWidget {
   const MobilePreviousWalletScreen({super.key});
@@ -45,16 +47,24 @@ class _MobilePreviousWalletScreenState
   String? _error;
 
   void _recover() {
+    if (_discarding || ref.read(welcomeNetworkSettingsPresentedProvider)) {
+      return;
+    }
     if (!welcomeNetworkReady(ref.read(networkPrivacyProvider))) {
       showMobileWelcomeNetworkSettings(context, ref);
       return;
     }
-    if (!ref.read(welcomeNetworkSettingsPresentedProvider)) {
-      context.startOnboarding(MobileKeychainRecoveryScreen.path);
-    }
+    context.startOnboarding(MobileKeychainRecoveryScreen.path);
   }
 
   Future<void> _discard() async {
+    if (_discarding || ref.read(welcomeNetworkSettingsPresentedProvider)) {
+      return;
+    }
+    if (ref.read(networkPrivacyProvider).isBusy) {
+      unawaited(showMobileWelcomeNetworkSettings(context, ref));
+      return;
+    }
     final lease = ref.read(externalActionGuardProvider.notifier).tryProtect();
     if (lease == null) return;
     try {
@@ -85,6 +95,10 @@ class _MobilePreviousWalletScreenState
             ? context.l10n.walletResetDeviceAuthRequired
             : context.l10n.walletResetDeviceAuthFailed;
       }
+    } on WalletResetException catch (error) {
+      if (!mounted) return;
+      _error = context.l10n.onboardingResetAppFailed;
+      if (error.dbDeleted) await ref.read(appBootstrapRetryProvider)();
     } catch (_) {
       if (mounted) _error = context.l10n.onboardingResetAppFailed;
     } finally {
@@ -126,86 +140,108 @@ class _MobilePreviousWalletScreenState
               ),
               SafeArea(
                 bottom: false,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      kMobilePageMargin,
-                      AppSpacing.lg,
-                      kMobilePageMargin,
-                      MediaQuery.paddingOf(context).bottom + kMobileFooterGap,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 360),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Center(
-                            child: VizorWordmark(
-                              width: 106,
-                              height: 40,
-                              color: foreground,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            l10n.onboardingKeychainPreviousWalletTitle,
-                            textAlign: TextAlign.center,
-                            style: AppTypography.displayLarge.copyWith(
-                              color: foreground,
-                            ),
-                          ),
-                          if (_error case final error?) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                error,
-                                textAlign: TextAlign.center,
-                                style: AppTypography.bodyMedium.copyWith(
-                                  color: foreground,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.md),
-                          WelcomeAccentButton(
-                            semanticKey: const ValueKey(
-                              'mobile_previous_wallet_recover',
-                            ),
-                            onPressed: _discarding ? null : _recover,
-                            label: l10n.onboardingKeychainRecover,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          AppButton(
-                            key: const ValueKey(
-                              'mobile_previous_wallet_start_fresh',
-                            ),
-                            expand: true,
-                            growWithContent: true,
-                            enabledBackgroundColor:
-                                WelcomeButtonTokens.secondaryBackground,
-                            pressedBackgroundColor: WelcomeButtonTokens
-                                .secondaryHighlightedBackground,
-                            enabledBorderColor: WelcomeButtonTokens.border,
-                            enabledLabelColor:
-                                WelcomeButtonTokens.secondaryLabel,
-                            pressedLabelColor:
-                                WelcomeButtonTokens.secondaryLabel,
-                            onPressed: _discarding
-                                ? null
-                                : () => unawaited(_discard()),
-                            child: Text(
-                              _discarding
-                                  ? l10n.accountsResetting
-                                  : l10n.onboardingKeychainStartFresh,
-                            ),
-                          ),
-                        ],
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        kMobilePageMargin,
+                        AppSpacing.xs,
+                        kMobilePageMargin,
+                        0,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: MobileWelcomeSettings(enabled: !_discarding),
                       ),
                     ),
-                  ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(
+                            kMobilePageMargin,
+                            AppSpacing.lg,
+                            kMobilePageMargin,
+                            MediaQuery.paddingOf(context).bottom +
+                                kMobileFooterGap,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 360),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Center(
+                                  child: VizorWordmark(
+                                    width: 106,
+                                    height: 40,
+                                    color: foreground,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                Text(
+                                  l10n.onboardingKeychainPreviousWalletTitle,
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.displayLarge.copyWith(
+                                    color: foreground,
+                                  ),
+                                ),
+                                if (_error case final error?) ...[
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      error,
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.bodyMedium.copyWith(
+                                        color: foreground,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.md),
+                                WelcomeAccentButton(
+                                  semanticKey: const ValueKey(
+                                    'mobile_previous_wallet_recover',
+                                  ),
+                                  onPressed: _discarding ? null : _recover,
+                                  label: l10n.onboardingKeychainRecover,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                AppButton(
+                                  key: const ValueKey(
+                                    'mobile_previous_wallet_start_fresh',
+                                  ),
+                                  expand: true,
+                                  constrainContent: true,
+                                  growWithContent: true,
+                                  enabledBackgroundColor:
+                                      WelcomeButtonTokens.secondaryBackground,
+                                  pressedBackgroundColor: WelcomeButtonTokens
+                                      .secondaryHighlightedBackground,
+                                  enabledBorderColor:
+                                      WelcomeButtonTokens.border,
+                                  enabledLabelColor:
+                                      WelcomeButtonTokens.secondaryLabel,
+                                  pressedLabelColor:
+                                      WelcomeButtonTokens.secondaryLabel,
+                                  onPressed: _discarding
+                                      ? null
+                                      : () => unawaited(_discard()),
+                                  child: Text(
+                                    _discarding
+                                        ? l10n.accountsResetting
+                                        : l10n.onboardingKeychainStartFresh,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

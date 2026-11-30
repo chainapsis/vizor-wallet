@@ -55,11 +55,13 @@ Future<bool> isIosWalletDbAbsent(String dbPath) async {
 }
 
 /// Check for a lost DB pointer or an interrupted database write before
-/// removing the Keychain data. A reinstall has no local wallet files.
+/// removing the Keychain data. Automatic cleanup checks for any wallet file.
+/// An explicit discard can already have selected a specific wallet to remove.
 Future<void> requireIosWalletFilesAbsentForReset(
   Directory directory,
   String dbName, {
   required bool requireReinstall,
+  bool allowOtherWalletFiles = false,
 }) async {
   if (!dbName.endsWith('.db') || dbName.contains(Platform.pathSeparator)) {
     throw StateError('Invalid iOS wallet database name.');
@@ -74,7 +76,8 @@ Future<void> requireIosWalletFilesAbsentForReset(
         path == '$dbPath-wal' ||
         path == '$dbPath-shm' ||
         path == '$dbPath-journal' ||
-        walletDbFile.hasMatch(path.split(Platform.pathSeparator).last);
+        (!allowOtherWalletFiles &&
+            walletDbFile.hasMatch(path.split(Platform.pathSeparator).last));
   });
   if (hasWalletFiles) {
     throw StateError('Cannot confirm the iOS wallet was removed.');

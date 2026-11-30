@@ -1,11 +1,12 @@
 import 'dart:async' show unawaited;
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../main.dart' show log;
 import '../core/l10n/l10n.dart';
 import '../core/layout/app_form_factor.dart';
 import '../core/layout/app_process_work_policy.dart';
@@ -577,6 +578,56 @@ Future<void> initializeNetworkPrivacyRuntime({
     nativeUpdates: nativeUpdates,
     directDrain: directDrain,
   );
+}
+
+/// Resets the process route and on-disk Tor state after the wallet was wiped.
+Future<void> resetNetworkPrivacyAfterWalletWipe({
+  NetworkPrivacyRuntime runtime = const RustNetworkPrivacyRuntime(),
+  NetworkPrivacyDirectRequestGate directRequests =
+      const AppNetworkPrivacyDirectRequestGate(),
+  VoidCallback? onDirect,
+}) => clearTorPrivacyStateForReset(
+  switchRouteToDirect: () async {
+    _startupActivationSuperseded = true;
+    await runtime.configure(enabled: false);
+    directRequests.allow();
+    _initialNetworkPrivacyState = const NetworkPrivacyState.off();
+    onDirect?.call();
+  },
+);
+
+/// Removes the Tor state a wallet reset leaves outside the wallet DB and
+/// secure storage: the arti data directory (persisted guard selection and
+/// directory cache) and the saved route preference. Neither holds key
+/// material, but both are durable evidence of Tor use on this machine.
+///
+/// [switchRouteToDirect] must leave Rust off the Tor client: arti keeps the
+/// files in its data directory open for as long as the client runs, so the
+/// directory is left alone when that step fails.
+///
+/// Best-effort by contract — a reset that already destroyed the wallet must
+/// not be reported as failed because this cleanup could not finish.
+Future<void> clearTorPrivacyStateForReset({
+  required Future<void> Function() switchRouteToDirect,
+  Future<String> Function() resolveTorDirectory = getTorDataDirectoryPath,
+  Future<SharedPreferences> Function() openPreferences =
+      SharedPreferences.getInstance,
+}) async {
+  try {
+    await switchRouteToDirect();
+    final directory = Directory(await resolveTorDirectory());
+    if (directory.existsSync()) {
+      directory.deleteSync(recursive: true);
+    }
+  } catch (e, st) {
+    log('resetWallet: tor data directory cleanup failed: $e\n$st');
+  }
+  try {
+    final preferences = await openPreferences();
+    await preferences.remove(kTorEnabledPreferenceKey);
+  } catch (e, st) {
+    log('resetWallet: tor route preference cleanup failed: $e\n$st');
+  }
 }
 
 Future<NetworkPrivacyState?> _activateTorForStartup({

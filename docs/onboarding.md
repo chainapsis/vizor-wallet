@@ -53,6 +53,7 @@ validated in the desktop test lane. Mobile builds, tests, and captures use
 
 When the wallet database is missing and at least one software account can be
 recovered from Keychain, the app shows a previous-wallet screen before Welcome.
+It offers the same language and network controls as the first-run Welcome.
 Recoverable accounts have an encrypted mnemonic and a known ZIP32 index.
 Existing local accounts with no stored index use index zero. The app backfills
 missing indices when the original DB is readable. Hardware wallets and older
@@ -66,7 +67,8 @@ Bootstrap finishes an interrupted commit while locked. Recovered wallets then
 offer biometric unlock for the new passcode. If the app closes before the
 choice is complete, the next unlock resumes that choice.
 Starting fresh from the previous-wallet screen requires confirmation and the
-existing device-owner check. On a confirmed reinstall with no recoverable
+existing device-owner check. It keeps the selected language and Private queries,
+and resets Tor and the server setting. On a confirmed reinstall with no recoverable
 accounts, startup clears the leftover wallet records and credentials before
 opening Welcome. Device preferences such as language and theme stay in place.
 A normal app update opens the existing database as usual.

@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../providers/network_privacy_provider.dart';
 
-/// Only Welcome uses this hold. Incoming Gift links keep their existing intake
-/// while the network editor is on top, even when its transport is ready.
+/// Holds first-run actions and incoming Gift links while an entry settings
+/// sheet is open, even when the network transport is ready.
 class WelcomeNetworkSettingsNotifier extends Notifier<bool> {
   @override
   bool build() => false;

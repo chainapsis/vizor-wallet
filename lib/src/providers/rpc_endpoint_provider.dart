@@ -22,6 +22,11 @@ class RpcEndpointNotifier extends Notifier<RpcEndpointConfig> {
   RpcEndpointConfig build() =>
       ref.watch(appBootstrapProvider).rpcEndpointConfig;
 
+  /// Updates the live config after the confirmed iOS discard wipes storage.
+  void resetForFreshWallet() {
+    state = defaultRpcEndpointConfig(kZcashDefaultNetworkName);
+  }
+
   Future<void> setPreset(RpcEndpointPreset preset) async {
     if (preset.isAutomatic) {
       await setAutomatic();

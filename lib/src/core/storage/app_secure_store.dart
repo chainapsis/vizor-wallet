@@ -50,6 +50,7 @@ const kGiftClaimImportHandoffStorageKey = 'zcash_gift_card_import_handoff_v1';
 const kPendingAccountMnemonicStorageKey = 'zcash_pending_account_mnemonic_v1';
 const kRetainedIosSetupPrefix = 'zcash_ios_retained_setup_';
 const _iosWalletResetPendingKey = 'zcash_ios_wallet_reset_pending_v1';
+const _iosStartFreshResetPrefix = 'start-fresh:';
 
 /// Locked-readable setup marker written before preparing a Gift wallet password.
 /// Contains no recovery material or credentials.
@@ -603,38 +604,74 @@ class AppSecureStore {
     });
   }
 
-  Future<String?> pendingIosWalletReset() =>
-      readPlain(_iosWalletResetPendingKey);
+  Future<({String dbName, bool startFresh})?> pendingIosWalletReset() async {
+    final value = await readPlain(_iosWalletResetPendingKey);
+    if (value == null) return null;
+    if (value.startsWith(_iosStartFreshResetPrefix)) {
+      return (
+        dbName: value.substring(_iosStartFreshResetPrefix.length),
+        startFresh: true,
+      );
+    }
+    return (dbName: value, startFresh: false);
+  }
+
+  Future<void> resetRetainedIosWallet(
+    String dbName, {
+    required Future<void> Function() clearNetworkPrivacy,
+  }) =>
+      _resetIosWallet(dbName, startFresh: true, afterWipe: clearNetworkPrivacy);
+
+  Future<void> resetUnrecoverableIosWallet(
+    String dbName, {
+    Future<void> Function()? clearBiometricCredential,
+  }) => _resetIosWallet(
+    dbName,
+    startFresh: false,
+    clearBiometricCredential: clearBiometricCredential,
+  );
 
   // Both iOS stores use the same device-only Keychain service. Keep the DB
   // name in the journal until all deletes finish so bootstrap can safely retry
   // after the account records or the original DB name have been removed.
-  Future<void> resetUnrecoverableIosWallet(
+  Future<void> _resetIosWallet(
     String dbName, {
+    required bool startFresh,
     Future<void> Function()? clearBiometricCredential,
+    Future<void> Function()? afterWipe,
   }) => _secretMutationLock.run(() async {
     clearSessionPassword();
     final values = await _runStorageOperation(
       'read iOS wallet reset items', // l10n-ignore: storage diagnostic label
       () => _readAllValues(_storage),
     );
-    for (final entry in values.entries) {
-      if (entry.key.startsWith(_accountMnemonicKeyPrefix) &&
-          !_isEncryptedPayload(entry.value)) {
-        throw const FormatException('Unrecognized iOS wallet mnemonic format.');
+    if (!startFresh) {
+      for (final entry in values.entries) {
+        if (entry.key.startsWith(_accountMnemonicKeyPrefix) &&
+            !_isEncryptedPayload(entry.value)) {
+          throw const FormatException(
+            'Unrecognized iOS wallet mnemonic format.',
+          );
+        }
       }
     }
-    await writePlain(_iosWalletResetPendingKey, dbName);
+    await writePlain(
+      _iosWalletResetPendingKey,
+      startFresh ? '$_iosStartFreshResetPrefix$dbName' : dbName,
+    );
     await clearBiometricCredential?.call();
+    final preservedKeys = startFresh
+        ? const {kAppLanguageKey}
+        : _iosRetainedDevicePreferences;
     for (final key in values.keys.toList(growable: false)) {
-      if (key != _iosWalletResetPendingKey &&
-          !_iosRetainedDevicePreferences.contains(key)) {
+      if (key != _iosWalletResetPendingKey && !preservedKeys.contains(key)) {
         await _runStorageOperation(
           'clear iOS wallet item', // l10n-ignore: storage diagnostic label
           () => _storage.delete(key: key),
         );
       }
     }
+    await afterWipe?.call();
     await delete(_iosWalletResetPendingKey);
   });
 

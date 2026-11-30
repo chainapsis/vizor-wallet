@@ -12,11 +12,7 @@ import '../shared/create_account_submission.dart';
 import '../shared/onboarding_error_messages.dart';
 
 import '../../../core/l10n/l10n.dart';
-import '../../../core/widgets/app_toast.dart';
-import '../../../providers/app_language_provider.dart';
 import '../../../providers/network_privacy_provider.dart';
-import '../../settings/widgets/language_picker.dart';
-import '../shared/welcome_language_button.dart';
 import '../providers/welcome_network_settings_provider.dart';
 import 'mobile_network_settings_sheet.dart';
 
@@ -30,6 +26,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../shared/onboarding_welcome_art.dart' show VizorWordmark;
 import 'mobile_welcome_backdrop.dart';
+import 'mobile_welcome_settings.dart';
 import '../shared/welcome_accent_button.dart';
 import '../shared/welcome_button_tokens.dart';
 import '../shared/welcome_gift_card_button.dart';
@@ -108,34 +105,6 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
     });
   }
 
-  // Holds incoming Gift links like the network sheet does.
-  Future<void> _openLanguageSheet() async {
-    if (_creationBlocksNavigation ||
-        ref.read(welcomeNetworkSettingsPresentedProvider)) {
-      return;
-    }
-    final presentation = ref.read(
-      welcomeNetworkSettingsPresentedProvider.notifier,
-    );
-    final current = ref.read(appLanguageProvider);
-    presentation.setPresented(true);
-    try {
-      final choice = await showMobileLanguageSheet(
-        context,
-        current: current,
-        available: ref.read(availableAppLanguagesProvider),
-      );
-      if (choice == null || choice == current) return;
-      await ref.read(appLanguageProvider.notifier).set(choice);
-    } catch (_) {
-      if (mounted) {
-        showAppToast(context, context.l10n.settingsLanguageUpdateFailed);
-      }
-    } finally {
-      presentation.setPresented(false);
-    }
-  }
-
   void _enter(VoidCallback navigate) {
     if (_creationBlocksNavigation) return;
     if (!widget.showBackButton &&
@@ -154,9 +123,6 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
       }
     });
     final windowPolicy = MobileWindowPolicyScope.of(context);
-    final showLanguage =
-        !widget.showBackButton &&
-        ref.watch(availableAppLanguagesProvider).length > 1;
     final bottom = MediaQuery.paddingOf(context).bottom + kMobileFooterGap;
     return PopScope<void>(
       canPop: !_creationBlocksNavigation,
@@ -290,52 +256,13 @@ class _MobileWelcomeScreenState extends ConsumerState<MobileWelcomeScreen> {
                   if (!widget.showBackButton)
                     Positioned(
                       top: MediaQuery.paddingOf(context).top + AppSpacing.xs,
+                      left: insets.left + kMobilePageMargin,
                       right: (landscape ? insets.right : 0) + kMobilePageMargin,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (showLanguage) ...[
-                            WelcomeLanguageButton(
-                              key: const ValueKey('mobile_welcome_language'),
-                              height: 44,
-                              background: const Color(0x66000000),
-                              hoverBackground: const Color(0x66000000),
-                              onTap: () => unawaited(_openLanguageSheet()),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                          ],
-                          Semantics(
-                            label: context.l10n.networkSettingsTitle,
-                            button: true,
-                            child: GestureDetector(
-                              key: const ValueKey(
-                                'mobile_welcome_network_settings',
-                              ),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _creationBlocksNavigation
-                                  ? null
-                                  : () => showMobileWelcomeNetworkSettings(
-                                      context,
-                                      ref,
-                                    ),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: const BoxDecoration(
-                                  color: Color(0x66000000),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Center(
-                                  child: AppIcon(
-                                    AppIcons.cog,
-                                    size: 24,
-                                    color: Color(0xffffffff),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: MobileWelcomeSettings(
+                          enabled: !_creationBlocksNavigation,
+                        ),
                       ),
                     ),
                   if (widget.showBackButton)

@@ -1,35 +1,52 @@
 @Tags(['mobile'])
 library;
 
+import 'dart:async';
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/navigation/app_route_predicates.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_biometrics_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_birthday_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_keychain_recovery_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_network_settings_sheet.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_previous_wallet_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_welcome_screen.dart';
+import 'package:zcash_wallet/src/features/onboarding/shared/welcome_accent_button.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_language_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
 import 'package:zcash_wallet/src/providers/device_owner_auth_provider.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/services/device_owner_auth.dart';
 import 'package:zcash_wallet/src/services/biometric_unlock.dart';
+
+import '../../fakes/fake_app_language_notifier.dart';
+import '../../support/app_test_fonts.dart';
 
 final _recover = find.byKey(const ValueKey('mobile_previous_wallet_recover'));
 final _startFresh = find.byKey(
   const ValueKey('mobile_previous_wallet_start_fresh'),
 );
+final _language = find.byKey(const ValueKey('mobile_welcome_language'));
+final _settings = find.byKey(const ValueKey('mobile_welcome_network_settings'));
 
 void main() {
+  setUpAll(loadAppTestFonts);
+
   Future<void> enter(WidgetTester tester, String passcode) async {
     for (final digit in passcode.split('')) {
       await tester.tap(find.bySemanticsLabel('Digit $digit'));
@@ -43,6 +60,13 @@ void main() {
     _RecoverySecurity? security,
     _DeviceAuth? auth,
     _Account? account,
+    _Network? network,
+    _Endpoint? endpoint,
+    AppBootstrapRetry? reload,
+    List<AppLanguage>? savedLanguages,
+    Size size = const Size(393, 852),
+    FakeViewPadding padding = const FakeViewPadding(),
+    double textScale = 1,
   }) async {
     final router = GoRouter(
       initialLocation: kIosPreviousWalletPath,
@@ -50,9 +74,11 @@ void main() {
     );
     addTearDown(router.dispose);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(393, 852);
+    tester.view.physicalSize = size;
+    tester.view.padding = padding;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -60,23 +86,159 @@ void main() {
           appSecurityProvider.overrideWith(
             () => security ?? _RecoverySecurity(),
           ),
-          networkPrivacyProvider.overrideWith(_Network.new),
+          networkPrivacyProvider.overrideWith(() => network ?? _Network()),
+          if (endpoint != null)
+            rpcEndpointProvider.overrideWith(() => endpoint),
+          if (reload != null)
+            appBootstrapRetryProvider.overrideWithValue(reload),
+          if (savedLanguages != null)
+            ...languagePreviewOverrides(savedLanguages),
           if (auth != null) deviceOwnerAuthProvider.overrideWithValue(auth),
           if (account != null) accountProvider.overrideWith(() => account),
           syncProvider.overrideWith(_Sync.new),
           biometricUnlockProvider.overrideWith(_Biometric.new),
         ],
-        child: MaterialApp.router(
-          localizationsDelegates: appLocalizationsDelegates,
-          routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: AppTheme(data: AppThemeData.light, child: child!),
+        child: Consumer(
+          builder: (context, ref, _) => MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: appSupportedLocales(),
+            locale: ref.watch(appLanguageProvider).locale,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: true,
+                textScaler: TextScaler.linear(textScale),
+              ),
+              child: AppTheme(data: AppThemeData.light, child: child!),
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'language applies immediately and follows Start fresh to Welcome',
+    (tester) async {
+      final saved = <AppLanguage>[];
+      await open(
+        tester,
+        account: _Account(),
+        auth: _DeviceAuth(allow: true),
+        savedLanguages: saved,
+      );
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        final language = tester.getSemantics(_language);
+        expect(
+          language.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+        language.owner!.performAction(language.id, SemanticsAction.tap);
+      } finally {
+        semantics.dispose();
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_language_option_ko')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('mobile_language_update')));
+      await tester.pumpAndSettle();
+
+      final previous = tester.element(find.byType(MobilePreviousWalletScreen));
+      expect(Localizations.localeOf(previous), AppLanguage.ko.locale);
+      expect(
+        find.text(previous.l10n.onboardingKeychainPreviousWalletTitle),
+        findsOne,
+      );
+      expect(saved, [AppLanguage.ko]);
+
+      await tester.tap(_startFresh);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(previous.l10n.onboardingKeychainDiscard));
+      await tester.pumpAndSettle();
+      final welcome = tester.element(find.byType(MobileWelcomeScreen));
+      expect(Localizations.localeOf(welcome), AppLanguage.ko.locale);
+      expect(_settings, findsOne);
+    },
+  );
+
+  testWidgets('network settings open before recovery and hold both actions', (
+    tester,
+  ) async {
+    final account = _Account();
+    final network = _Network();
+    final endpoint = _Endpoint();
+    await open(tester, account: account, network: network, endpoint: endpoint);
+    await tester.tap(_settings);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileNetworkSettingsSheet), findsOne);
+    final field = find.byKey(const ValueKey('welcome_endpoint_input'));
+    await tester.enterText(field, 'recovery.example:443');
+    await tester.pumpAndSettle();
+    final screen = tester.element(find.byType(MobilePreviousWalletScreen));
+    final update = find.byKey(const ValueKey('welcome_endpoint_update'));
+    await tester.ensureVisible(update);
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+
+    expect(endpoint.pending, isNotNull);
+    tester.widget<AppButton>(_startFresh).onPressed!();
+    tester
+        .widget<WelcomeAccentButton>(
+          find.ancestor(
+            of: _recover,
+            matching: find.byType(WelcomeAccentButton),
+          ),
+        )
+        .onPressed!();
+    await tester.pumpAndSettle();
+    expect(find.text(screen.l10n.onboardingKeychainDiscardTitle), findsNothing);
+    expect(find.byType(MobileKeychainRecoveryScreen), findsNothing);
+
+    endpoint.finishUpdate();
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileNetworkSettingsSheet), findsNothing);
+    expect(endpoint.current.hostPort, 'recovery.example:443');
+    await tester.tap(_recover);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileKeychainRecoveryScreen), findsOne);
+    expect(_settings, findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  for (final (size, padding) in [
+    (const Size(320, 568), const FakeViewPadding(top: 44, bottom: 20)),
+    (
+      const Size(568, 320),
+      const FakeViewPadding(left: 44, right: 44, bottom: 21),
+    ),
+  ]) {
+    testWidgets(
+      'controls and actions are reachable at ${size.width}x${size.height}',
+      (tester) async {
+        await open(tester, size: size, padding: padding, textScale: 2);
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getRect(_settings).right,
+          lessThanOrEqualTo(size.width - padding.right),
+        );
+        final settingsBottom = tester.getRect(_settings).bottom;
+        expect(
+          tester.getRect(_language).top,
+          greaterThanOrEqualTo(padding.top),
+        );
+        await tester.ensureVisible(_recover);
+        expect(
+          tester.getRect(_recover).top,
+          greaterThanOrEqualTo(settingsBottom),
+        );
+        await tester.ensureVisible(_startFresh);
+        expect(_startFresh.hitTestable(), findsOne);
+        expect(_settings.hitTestable(), findsOne);
+      },
+    );
   }
 
   testWidgets('recovery verifies the old passcode before asking for birthday', (
@@ -176,6 +338,34 @@ void main() {
   });
 
   testWidgets(
+    'interrupted discard reloads bootstrap before unlocking actions',
+    (tester) async {
+      final account = _Account()..interrupted = true;
+      final pending = Completer<void>();
+      var reloads = 0;
+      await open(
+        tester,
+        account: account,
+        auth: _DeviceAuth(allow: true),
+        reload: () async {
+          reloads++;
+          await pending.future;
+        },
+      );
+      await tester.tap(_startFresh);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete and continue'));
+      await tester.pumpAndSettle();
+
+      expect(reloads, 1);
+      expect(tester.widget<GestureDetector>(_settings).onTap, isNull);
+      expect(tester.widget<AppButton>(_startFresh).onPressed, isNull);
+      pending.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'discard failure can retry and successful discard enters Welcome',
     (tester) async {
       final account = _Account()..fail = true;
@@ -239,6 +429,7 @@ class _DeviceAuth extends DeviceOwnerAuth {
 
 class _Account extends AccountNotifier {
   bool fail = false;
+  bool interrupted = false;
   int discards = 0;
   (String, String, int)? recoveryInput;
 
@@ -259,6 +450,12 @@ class _Account extends AccountNotifier {
   @override
   Future<void> discardIosKeychainWallet() async {
     discards++;
+    if (interrupted) {
+      throw const WalletResetException(
+        cause: 'fixture interrupted discard',
+        dbDeleted: true,
+      );
+    }
     if (fail) throw StateError('fixture discard failure');
     ref.read(appSecurityProvider.notifier).reset();
   }
@@ -293,4 +490,21 @@ class _Biometric extends BiometricUnlockNotifier {
 class _Network extends NetworkPrivacyNotifier {
   @override
   NetworkPrivacyState build() => const NetworkPrivacyState.off();
+}
+
+class _Endpoint extends RpcEndpointNotifier {
+  Completer<void>? pending;
+  RpcEndpointConfig get current => state;
+
+  @override
+  Future<void> setCustom(String input) async {
+    pending = Completer<void>();
+    await pending!.future;
+    state = state.copyWith(
+      lightwalletdUrl: normalizeRpcEndpointUrl(input, allowDefaultPort: true),
+      presetId: kCustomRpcEndpointPresetId,
+    );
+  }
+
+  void finishUpdate() => pending!.complete();
 }
