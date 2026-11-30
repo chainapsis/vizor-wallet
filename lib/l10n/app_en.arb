@@ -14112,10 +14112,6 @@
       }
     }
   },
-  "swapActivityUnusedPendingTooltip": "This ZEC is on its way back to your wallet.",
-  "@swapActivityUnusedPendingTooltip": {
-    "description": "Tooltip on the time icon beside a completed swap's or payment's unused ZEC while the wallet has not received it yet."
-  },
   "swapActivityUnusedTooltip": "Vizor sends a little extra ZEC so the full amount arrives even if the price moves. The unused part comes back to your wallet.",
   "@swapActivityUnusedTooltip": {
     "description": "Tooltip on the help icon beside a completed swap's or payment's unused ZEC, explaining why some ZEC came back."

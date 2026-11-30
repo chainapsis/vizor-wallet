@@ -29,51 +29,39 @@ bool swapAwaitsRefundFollowUp(SwapIntent intent, DateTime now) {
       now.toUtc().difference(completedAt.toUtc()) < swapRefundFollowUpWindow;
 }
 
-/// The excess refund a completed ZEC→external swap reported, as its record
-/// shows it.
+/// The excess refund of a completed ZEC→external swap, as its record shows it.
 class SwapExcessRefund {
   const SwapExcessRefund({
     required this.amountText,
     required this.returnTxHash,
-    required this.returning,
   });
 
   /// The refunded amount 1Click reported, such as `14.67033711 ZEC`.
   final String amountText;
 
-  /// The 1Click hash of the wallet transaction that brought the refund in, or
-  /// null until the wallet holds one of the swap's hashes.
-  final String? returnTxHash;
-
-  /// Whether the refund may still be on its way: the wallet does not hold it
-  /// yet and the follow-up window is still open. Past the window an unmatched
-  /// refund is shown as reported, not as pending.
-  final bool returning;
+  /// The 1Click hash of the wallet transaction that brought the refund in.
+  final String returnTxHash;
 }
 
-/// The excess refund to show on a completed swap that sent ZEC, or null when
-/// it reported none. [returnTxHash] is the 1Click hash the wallet was found to
-/// hold (see [swapRefundChainTxHashes]).
+/// The excess refund to show on a completed swap that sent ZEC: only once the
+/// wallet holds it, as the transaction [returnTxHash] names (see
+/// [swapRefundChainTxHashes]). A refund 1Click reports but the wallet has not
+/// received shows nothing, as in Activity.
 SwapExcessRefund? swapExcessRefundOf(
   SwapIntent intent, {
   required String? returnTxHash,
-  required DateTime now,
 }) {
   final refund = intent.providerRefundInfo;
-  if (intent.status != SwapIntentStatus.complete ||
+  if (returnTxHash == null ||
+      intent.status != SwapIntentStatus.complete ||
       intent.direction != SwapDirection.zecToExternal ||
       refund == null ||
       !refund.hasRecordedRefund) {
     return null;
   }
-  final completedAt = intent.completedAt;
   return SwapExcessRefund(
     amountText: refund.refundedAmountText!,
     returnTxHash: returnTxHash,
-    returning:
-        returnTxHash == null &&
-        completedAt != null &&
-        now.toUtc().difference(completedAt.toUtc()) < swapRefundFollowUpWindow,
   );
 }
 

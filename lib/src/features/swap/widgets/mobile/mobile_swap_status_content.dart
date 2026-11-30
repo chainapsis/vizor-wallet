@@ -573,10 +573,7 @@ class _MobilePaymentDetails extends StatelessWidget {
                 kind: SwapStatusDetailKind.refundedAmount,
                 value: payStatus!.unusedAmountText!,
                 help: true,
-                helpTooltip: payStatus.unusedReturning
-                    ? context.l10n.swapActivityUnusedPendingTooltip
-                    : context.l10n.swapActivityUnusedTooltip,
-                helpIconName: payStatus.unusedReturning ? AppIcons.time : null,
+                helpTooltip: context.l10n.swapActivityUnusedTooltip,
               ),
               paymentMode: true,
               actionIconSize: 20,
@@ -804,7 +801,7 @@ class _MobileFinalDetailRow extends StatelessWidget {
                                     ? AppIcons.arrowTopRight
                                     : row.copyable
                                     ? AppIcons.copy
-                                    : row.helpIconName ?? AppIcons.help),
+                                    : AppIcons.help),
                             size: actionIconSize,
                             color: actionIconColor,
                             tooltipMessage: row.help

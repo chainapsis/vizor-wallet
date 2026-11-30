@@ -1040,7 +1040,7 @@ class _DetailRow extends StatelessWidget {
       return ReviewListRow(
         label: row.label,
         value: row.value,
-        trailingIconName: row.helpIconName ?? AppIcons.help,
+        trailingIconName: AppIcons.help,
         trailingIconColor: colors.icon.muted,
         trailingIconTooltip:
             row.helpTooltip ?? row.kind.helpTooltipFor(context.l10n),

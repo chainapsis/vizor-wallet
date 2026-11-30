@@ -18078,12 +18078,6 @@ abstract class AppLocalizations {
   /// **'Unused {symbol}'**
   String swapActivityUnusedAsset(String symbol);
 
-  /// Tooltip on the time icon beside a completed swap's or payment's unused ZEC while the wallet has not received it yet.
-  ///
-  /// In en, this message translates to:
-  /// **'This ZEC is on its way back to your wallet.'**
-  String get swapActivityUnusedPendingTooltip;
-
   /// Tooltip on the help icon beside a completed swap's or payment's unused ZEC, explaining why some ZEC came back.
   ///
   /// In en, this message translates to:

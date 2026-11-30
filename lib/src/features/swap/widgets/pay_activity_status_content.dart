@@ -287,13 +287,9 @@ class PayActivityStatusContent extends StatelessWidget {
                       SwapAsset.zec.symbol,
                     ),
                     value: status.unusedAmountText!,
-                    trailingIconName: status.unusedReturning
-                        ? AppIcons.time
-                        : AppIcons.help,
+                    trailingIconName: AppIcons.help,
                     trailingIconColor: colors.text.secondary,
-                    trailingIconTooltip: status.unusedReturning
-                        ? context.l10n.swapActivityUnusedPendingTooltip
-                        : context.l10n.swapActivityUnusedTooltip,
+                    trailingIconTooltip: context.l10n.swapActivityUnusedTooltip,
                   ),
                 ReviewListRow(
                   label: context.l10n.txFeeInfoTitle,

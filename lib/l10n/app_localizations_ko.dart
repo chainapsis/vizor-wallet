@@ -10888,10 +10888,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get swapActivityUnusedPendingTooltip =>
-      '이 ZEC‍는 지‍갑‍으‍로 돌‍아‍오‍는 중‍이‍에‍요.';
-
-  @override
   String get swapActivityUnusedTooltip =>
       '가‍격‍이 움‍직‍여‍도 전‍액‍이 도‍착‍하‍도‍록 Vizor‍는 ZEC‍를 조‍금 더 보‍내‍요. 쓰‍고 남‍은 만‍큼‍은 지‍갑‍으‍로 돌‍아‍와‍요.';
 

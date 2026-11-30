@@ -10207,9 +10207,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get swapActivityUnusedPendingTooltip => '这部分 ZEC 正在退回你的钱包。';
-
-  @override
   String get swapActivityUnusedTooltip =>
       '为了在价格变动时也能全额到账，Vizor 会多发送一点 ZEC。未用完的部分会退回你的钱包。';
 

@@ -11056,10 +11056,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get swapActivityUnusedPendingTooltip =>
-      'This ZEC is on its way back to your wallet.';
-
-  @override
   String get swapActivityUnusedTooltip =>
       'Vizor sends a little extra ZEC so the full amount arrives even if the price moves. The unused part comes back to your wallet.';
 

@@ -4,7 +4,6 @@ import '../../../core/formatting/address_line.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/layout/app_form_factor.dart';
-import '../../../core/widgets/app_icon.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../domain/near_intents_explorer.dart';
 import 'swap_address_book_helpers.dart';
@@ -55,7 +54,6 @@ class PayActivityStatusPresentation {
     this.refundedAmountText,
     this.refundFeeText,
     this.unusedAmountText,
-    this.unusedReturning = false,
     this.txIdUri,
     this.txIdCopyText,
   });
@@ -73,12 +71,9 @@ class PayActivityStatusPresentation {
   final String? refundedAmountText;
   final String? refundFeeText;
 
-  /// The ZEC a completed payment did not use, which 1Click returned (see
-  /// [SwapExcessRefund]), or null when it reported none.
+  /// The ZEC a completed payment did not use, once the wallet holds what
+  /// 1Click returned (see [SwapExcessRefund]).
   final String? unusedAmountText;
-
-  /// Whether [unusedAmountText] may still be on its way to the wallet.
-  final bool unusedReturning;
 
   String title(AppLocalizations l10n) => switch (phase) {
     PayActivityStatusPhase.inProgress => l10n.swapActivityPayInProgressTitle,
@@ -194,12 +189,10 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
   bool findingPayout = false,
   bool privacyModeEnabled = false,
   String? refundReturnTxHash,
-  DateTime? now,
 }) {
   final excessRefund = swapExcessRefundOf(
     intent,
     returnTxHash: refundReturnTxHash,
-    now: now ?? DateTime.now().toUtc(),
   );
   final sellAsset = swapActivitySellAsset(intent) ?? SwapAsset.zec;
   final receiveAsset = swapActivityReceiveAsset(intent) ?? SwapAsset.usdc;
@@ -433,7 +426,6 @@ PayActivityStatusPresentation? _payActivityStatusPresentation(
     unusedAmountText: excessRefund == null
         ? null
         : amount(excessRefund.amountText),
-    unusedReturning: excessRefund?.returning ?? false,
   );
 }
 
@@ -1038,7 +1030,7 @@ List<SwapStatusDetailRowData> _swapActivityPayDetails(
 }
 
 /// The row of a completed swap's unused ZEC: the amount 1Click returned, with
-/// the help mark, or the time icon while the wallet has not received it.
+/// the help mark.
 SwapStatusDetailRowData _swapUnusedRow(
   AppLocalizations l10n,
   SwapExcessRefund refund, {
@@ -1049,10 +1041,7 @@ SwapStatusDetailRowData _swapUnusedRow(
   kind: SwapStatusDetailKind.refundedAmount,
   value: amount(refund.amountText),
   help: true,
-  helpTooltip: refund.returning
-      ? l10n.swapActivityUnusedPendingTooltip
-      : l10n.swapActivityUnusedTooltip,
-  helpIconName: refund.returning ? AppIcons.time : null,
+  helpTooltip: l10n.swapActivityUnusedTooltip,
 );
 
 String? _recordedRefundFeeText(SwapProviderRefundInfo? info) {

@@ -2984,7 +2984,6 @@
   "swapActivityTooltipPriceProtection": "滑点容忍度所保护的接收金额范围。若汇率变动超出此范围，兑换将被退款。",
   "swapActivityTooltipStatusDetail": "详情基于最新的兑换记录和服务商状态。",
   "swapActivityUnusedAsset": "未用完的 {symbol}",
-  "swapActivityUnusedPendingTooltip": "这部分 ZEC 正在退回你的钱包。",
   "swapActivityUnusedTooltip": "为了在价格变动时也能全额到账，Vizor 会多发送一点 ZEC。未用完的部分会退回你的钱包。",
   "swapActivityYouPaid": "已支付金额",
   "swapActivityYouReceived": "已收到金额",
