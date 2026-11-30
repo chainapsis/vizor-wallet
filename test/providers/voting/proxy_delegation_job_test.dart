@@ -980,7 +980,7 @@ void main() {
         ended.errorMessage,
         const VotingNotice(VotingNoticeKind.proxyNotCounted),
       );
-      expect(ended.retryable, isFalse);
+      expect(ended.retryable, isTrue, reason: 'as after an expiry on main');
     });
 
     test('vote_end fails an unfinished job like an unconfirmed immediate '

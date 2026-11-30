@@ -1198,15 +1198,10 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           key: key,
           generation: generation,
           message: const VotingNotice(VotingNoticeKind.proxyNotCounted),
-          retryable: false,
         );
       case ProxyProgressExpired():
         _cancelProxyCycle();
-        _startExpiryConfirmationCheck(
-          key: key,
-          generation: generation,
-          retryable: false,
-        );
+        _startExpiryConfirmationCheck(key: key, generation: generation);
       case ProxyProgressRefused():
         _scheduleProxyCycle(
           key: key,
@@ -2030,7 +2025,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   void _startExpiryConfirmationCheck({
     required VotingSessionKey key,
     required int generation,
-    bool retryable = true,
   }) {
     if (_expiryConfirmationCheck != null ||
         _immediateConfirmationCheck != null) {
@@ -2042,7 +2036,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         _refreshImmediateShareBeforeExpiryFailure(
           key: key,
           generation: generation,
-          retryable: retryable,
         ).whenComplete(() {
           if (identical(_expiryConfirmationCheck, check)) {
             _expiryConfirmationCheck = null;
@@ -2056,12 +2049,10 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   /// unconfirmed or the round's proxy work unsettled: the immediate share,
   /// and each at-once DC share 0, are confirmed if the helpers revealed
   /// them, then the job completes, or fails as not counted when the round
-  /// closed before a delegation was handed off, or as expired, offering a
-  /// retry when [retryable].
+  /// closed before a delegation was handed off, or as expired.
   Future<void> _refreshImmediateShareBeforeExpiryFailure({
     required VotingSessionKey key,
     required int generation,
-    required bool retryable,
   }) async {
     final sessionNotifier = ref.read(
       votingSubmissionSessionProvider(key).notifier,
@@ -2110,15 +2101,10 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         key: key,
         generation: generation,
         message: const VotingNotice(VotingNoticeKind.proxyNotCounted),
-        retryable: false,
       );
       return;
     }
-    _failForExpiredImmediateShare(
-      key: key,
-      generation: generation,
-      retryable: retryable,
-    );
+    _failForExpiredImmediateShare(key: key, generation: generation);
   }
 
   void _cancelCompletionPoll() {
@@ -2171,13 +2157,11 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   void _failForExpiredImmediateShare({
     required VotingSessionKey key,
     required int generation,
-    required bool retryable,
   }) {
     _failJob(
       key: key,
       generation: generation,
       message: const VotingNotice(VotingNoticeKind.immediateShareExpired),
-      retryable: retryable,
     );
   }
 
