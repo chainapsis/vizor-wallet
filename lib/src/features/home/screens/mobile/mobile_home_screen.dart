@@ -1203,7 +1203,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               watchSwapFindingPayout(
                 ref,
                 accountUuid: uuid,
-                awaitingTxid: item.payoutAwaitingDiscovery,
+                awaitingTxids: item.payoutAwaitingDiscovery,
               ),
         );
     ActivityEntry transactionEntry(

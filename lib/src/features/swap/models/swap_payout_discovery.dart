@@ -1,21 +1,32 @@
 import '../../../core/l10n/l10n.dart';
 import 'swap_models.dart';
 
-/// The wallet txid of a payout NEAR reports sent to a one-time address, which
-/// only receiver recovery can find, or null for any other swap. Its age says
-/// nothing about receipt, so only the wallet finding it settles it.
-String? swapPayoutAwaitingDiscovery({
+/// The wallet txids that may be a swap's ZEC payout: every destination-chain
+/// hash 1Click reported, since a refund can share that list in any order. A
+/// record saved before the list was kept has only the first hash.
+List<String> swapPayoutWalletTxids({
+  required List<String>? destinationChainTxHashes,
+  required String? destinationChainTxHash,
+}) => swapChainTxidsToWalletTxidHexes(
+  destinationChainTxHashes ?? [destinationChainTxHash],
+);
+
+/// The wallet txids that may be a payout NEAR reports sent to a one-time
+/// address, which only receiver recovery can find, or null for any other swap.
+/// Finding any of them settles it; its age says nothing about receipt.
+List<String>? swapPayoutAwaitingDiscovery({
   required bool privateAddress,
   required SwapDirection? direction,
   required SwapIntentStatus status,
-  required String? walletTxid,
+  required List<String> walletTxids,
 }) {
   if (!privateAddress ||
       direction != SwapDirection.externalToZec ||
-      status != SwapIntentStatus.complete) {
+      status != SwapIntentStatus.complete ||
+      walletTxids.isEmpty) {
     return null;
   }
-  return walletTxid;
+  return walletTxids;
 }
 
 /// The update notice for a swap whose one-time payout or refund the wallet

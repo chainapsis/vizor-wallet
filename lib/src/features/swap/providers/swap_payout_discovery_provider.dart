@@ -89,16 +89,20 @@ final swapPayoutFoundProvider = FutureProvider.autoDispose
 bool watchSwapFindingPayout(
   WidgetRef ref, {
   required String? accountUuid,
-  required String? awaitingTxid,
+  required List<String>? awaitingTxids,
 }) {
-  if (accountUuid == null || awaitingTxid == null) return false;
-  final found = ref.watch(
-    swapPayoutFoundProvider((
-      accountUuid: accountUuid,
-      walletTxid: awaitingTxid,
-    )),
-  );
-  return found.value != true;
+  if (accountUuid == null || awaitingTxids == null || awaitingTxids.isEmpty) {
+    return false;
+  }
+  var found = false;
+  // Watches every candidate, so the checks stay the same from build to build.
+  for (final txid in awaitingTxids) {
+    final check = ref.watch(
+      swapPayoutFoundProvider((accountUuid: accountUuid, walletTxid: txid)),
+    );
+    if (check.value == true) found = true;
+  }
+  return !found;
 }
 
 /// [watchSwapFindingPayout] for [intent].
@@ -106,10 +110,13 @@ bool watchIntentFindingPayout(WidgetRef ref, SwapIntent intent) =>
     watchSwapFindingPayout(
       ref,
       accountUuid: intent.accountUuid?.trim(),
-      awaitingTxid: swapPayoutAwaitingDiscovery(
+      awaitingTxids: swapPayoutAwaitingDiscovery(
         privateAddress: intent.privateAddress,
         direction: intent.direction,
         status: intent.status,
-        walletTxid: swapChainTxidToWalletTxidHex(intent.destinationChainTxHash),
+        walletTxids: swapPayoutWalletTxids(
+          destinationChainTxHashes: intent.destinationChainTxHashes,
+          destinationChainTxHash: intent.destinationChainTxHash,
+        ),
       ),
     );

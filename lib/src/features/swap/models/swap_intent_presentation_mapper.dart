@@ -36,6 +36,9 @@ SwapIntent _swapIntentFromRecord(SwapIntentRecord record, {DateTime? now}) {
     nearIntentHash: record.nearIntentHash,
     originChainTxHash: record.originChainTxHash,
     destinationChainTxHash: record.destinationChainTxHash,
+    originChainTxHashes: record.originChainTxHashes,
+    destinationChainTxHashes: record.destinationChainTxHashes,
+    providerSwapType: record.providerSwapType,
     providerRefundInfo: record.providerRefundInfo,
     fiatValueBasis: record.fiatValueBasis,
     lastStatusCheckedAt: record.lastStatusCheckedAt,
@@ -149,6 +152,9 @@ SwapIntent swapIntentFromSnapshot({
     nearIntentHash: snapshot.nearIntentHash,
     originChainTxHash: snapshot.originChainTxHash,
     destinationChainTxHash: snapshot.destinationChainTxHash,
+    originChainTxHashes: snapshot.originChainTxHashes,
+    destinationChainTxHashes: snapshot.destinationChainTxHashes,
+    providerSwapType: snapshot.providerSwapType ?? quote.mode.oneClickSwapType,
     providerRefundInfo: refundInfo,
     fiatValueBasis: snapshot.fiatValueBasis ?? quote.fiatValueBasis,
     oneClickRecipient: addressPlan.oneClickRecipient,
@@ -243,6 +249,14 @@ SwapIntent updateSwapIntentFromSnapshot(
   final providerRefundInfo =
       intent.providerRefundInfo?.merge(snapshot.providerRefundInfo) ??
       snapshot.providerRefundInfo;
+  final originChainTxHashes = _mergedChainTxHashes(
+    intent.originChainTxHashes,
+    snapshot.originChainTxHashes,
+  );
+  final destinationChainTxHashes = _mergedChainTxHashes(
+    intent.destinationChainTxHashes,
+    snapshot.destinationChainTxHashes,
+  );
   final depositDeadline =
       snapshot.depositInstruction.deadline ?? intent.depositDeadline;
   final status = _resolveRecordedRefundStatus(
@@ -305,6 +319,9 @@ SwapIntent updateSwapIntentFromSnapshot(
     nearIntentHash: snapshot.nearIntentHash,
     originChainTxHash: snapshot.originChainTxHash,
     destinationChainTxHash: snapshot.destinationChainTxHash,
+    originChainTxHashes: originChainTxHashes,
+    destinationChainTxHashes: destinationChainTxHashes,
+    providerSwapType: snapshot.providerSwapType,
     providerRefundInfo: providerRefundInfo,
     fiatValueBasis: intent.fiatValueBasis ?? snapshot.fiatValueBasis,
     lastStatusCheckedAt: lastStatusCheckedAt,
@@ -382,6 +399,20 @@ String _nextActionForRestoredStatus(
 }
 
 bool _hasText(String? value) => value?.trim().isNotEmpty ?? false;
+
+/// The hashes already recorded, then any new ones the provider reports, each
+/// once. A status that lists fewer keeps what an earlier one reported.
+List<String> _mergedChainTxHashes(
+  List<String>? recorded,
+  List<String> reported,
+) {
+  final seen = <String>{};
+  return [
+    for (final hash in [...?recorded, ...reported])
+      if (hash.trim().isNotEmpty && seen.add(hash.trim().toLowerCase()))
+        hash.trim(),
+  ];
+}
 
 bool _recordHasDepositEvidence(SwapIntentRecord record) {
   return swapHasProviderObservedDepositEvidence(

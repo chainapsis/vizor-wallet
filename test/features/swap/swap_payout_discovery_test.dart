@@ -20,6 +20,7 @@ import 'package:zcash_wallet/src/features/activity/swap_activity_row_mapper.dart
 import 'package:zcash_wallet/src/features/swap/models/swap_activity_status_mapper.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_status_presentation.dart';
+import 'package:zcash_wallet/src/features/swap/providers/swap_activity_store.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_payout_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -121,7 +122,7 @@ class _Paths extends Fake
   Future<String?> getApplicationSupportPath() async => root;
 }
 
-String? _awaiting({
+List<String>? _awaiting({
   bool privateAddress = true,
   SwapDirection direction = SwapDirection.externalToZec,
   SwapIntentStatus status = SwapIntentStatus.complete,
@@ -129,12 +130,95 @@ String? _awaiting({
   privateAddress: privateAddress,
   direction: direction,
   status: status,
-  walletTxid: _txid,
+  walletTxids: const [_txid],
 );
 
 void main() {
+  test('every destination hash may be the payout', () {
+    const payout =
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    const otherChain =
+        '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    expect(
+      swapPayoutWalletTxids(
+        destinationChainTxHashes: const [otherChain, payout],
+        destinationChainTxHash: otherChain,
+      ),
+      [
+        swapChainTxidToWalletTxidHex(otherChain),
+        swapChainTxidToWalletTxidHex(payout),
+      ],
+    );
+    // A record saved before the list was kept has only its first hash.
+    expect(
+      swapPayoutWalletTxids(
+        destinationChainTxHashes: null,
+        destinationChainTxHash: payout,
+      ),
+      [swapChainTxidToWalletTxidHex(payout)],
+    );
+    expect(_awaiting(), isNotNull);
+    expect(
+      swapPayoutAwaitingDiscovery(
+        privateAddress: true,
+        direction: SwapDirection.externalToZec,
+        status: SwapIntentStatus.complete,
+        walletTxids: const [],
+      ),
+      isNull,
+    );
+  });
+
+  test(
+    'a payout blocks account removal until any candidate is found',
+    () async {
+      const otherChain =
+          '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const payoutDisplay =
+          'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+      final payoutTxid = swapChainTxidToWalletTxidHex(payoutDisplay)!;
+      var rows = <rust_sync.TransactionInfo>[];
+      final container = ProviderContainer(
+        overrides: [
+          syncProvider.overrideWith(() => _Sync(const [])),
+          swapActivityRecordsProvider.overrideWith(
+            (ref, account) async => const [
+              SwapIntentRecord(
+                id: 'swap',
+                providerLabel: 'NEAR Intents',
+                pairText: 'USDC -> ZEC',
+                sellAmountText: '100 USDC',
+                receiveEstimateText: '2 ZEC',
+                status: SwapIntentStatus.complete,
+                nextAction: 'Swap complete',
+                direction: SwapDirection.externalToZec,
+                privateAddress: true,
+                destinationChainTxHash: otherChain,
+                destinationChainTxHashes: [otherChain, payoutDisplay],
+              ),
+            ],
+          ),
+          swapPayoutRowsLoaderProvider.overrideWithValue((_, _) async => rows),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(syncProvider.future);
+
+      expect(
+        await container.read(swapPendingIntentCountProvider('account').future),
+        1,
+      );
+      rows = [_tx(payoutTxid)];
+      container.invalidate(swapPendingIntentCountProvider);
+      expect(
+        await container.read(swapPendingIntentCountProvider('account').future),
+        0,
+      );
+    },
+  );
+
   test('only a one-time payout NEAR sent awaits discovery', () {
-    expect(_awaiting(), _txid);
+    expect(_awaiting(), [_txid]);
     expect(_awaiting(privateAddress: false), isNull);
     expect(_awaiting(direction: SwapDirection.zecToExternal), isNull);
     expect(_awaiting(status: SwapIntentStatus.processing), isNull);
@@ -266,8 +350,9 @@ void main() {
   group('watchSwapFindingPayout', () {
     Future<ProviderContainer> pump(
       WidgetTester tester,
-      SwapPayoutRowsLoader loader,
-    ) async {
+      SwapPayoutRowsLoader loader, {
+      List<String> awaitingTxids = const [_txid],
+    }) async {
       final container = ProviderContainer(
         overrides: [
           syncProvider.overrideWith(() => _Sync(const [])),
@@ -286,7 +371,7 @@ void main() {
                 watchSwapFindingPayout(
                       ref,
                       accountUuid: 'account',
-                      awaitingTxid: _txid,
+                      awaitingTxids: awaitingTxids,
                     )
                     ? 'finding'
                     : 'found',
@@ -316,6 +401,25 @@ void main() {
       read.complete([_tx(_txid)]);
       await tester.pumpAndSettle();
       expect(find.text('found'), findsOneWidget);
+    });
+
+    const other =
+        '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+
+    testWidgets('finding any candidate the provider listed ends it', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        (_, _) async => [_tx(_txid)],
+        awaitingTxids: const [other, _txid],
+      );
+      expect(find.text('found'), findsOneWidget);
+    });
+
+    testWidgets('no candidate found keeps finding', (tester) async {
+      await pump(tester, (_, _) async => [], awaitingTxids: const [other]);
+      expect(find.text('finding'), findsOneWidget);
     });
 
     testWidgets('a later failed read keeps the payout found', (tester) async {
