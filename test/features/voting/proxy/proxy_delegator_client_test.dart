@@ -49,7 +49,13 @@ class _Chain implements VotingApiClient {
 
 /// The session's authenticated round: one proposal and a vote end.
 class _Session extends VotingSubmissionSessionNotifier {
-  _Session() : super(_key);
+  _Session(this._onSetup) : super(_key);
+
+  /// Called for each delegation setup run.
+  final void Function() _onSetup;
+
+  @override
+  Future<void> ensureProxyBundleSetup() async => _onSetup();
 
   @override
   Future<VotingSessionState> build() async =>
@@ -171,14 +177,18 @@ void main() {
   late _Participation participation;
   late _Registry registry;
   late ProxyDelegatorClient client;
+  late int setups;
   setUp(() {
+    setups = 0;
     bridge = proxyRust;
     chain = _Chain();
     participation = _Participation();
     registry = _Registry();
     final container = ProviderContainer(
       overrides: [
-        votingSubmissionSessionProvider(_key).overrideWith(_Session.new),
+        votingSubmissionSessionProvider(
+          _key,
+        ).overrideWith(() => _Session(() => setups++)),
         votingConfigProvider.overrideWith(_Config.new),
         votingApiClientProvider.overrideWith((_, _) => chain),
         votingParticipationClientProvider.overrideWithValue(participation),
@@ -255,12 +265,15 @@ void main() {
       expect(bridge.committed, isNull);
     }
 
+    expect(setups, 0, reason: 'a refused check sets nothing up');
+
     registry.verdicts = const [DelegateCheck.ok];
     await client.commit(
       request,
       confirmed: confirmed,
       answers: const [VotingDraftVote(proposalId: 1, choice: 0, numOptions: 1)],
     );
+    expect(setups, 1, reason: 'the commit sets up delegation first');
     expect(bridge.committed!.checks, [DelegateCheck.ok]);
     expect(bridge.committed!.roster, [
       const ApiProposalRosterEntry(proposalId: 1, numOptions: 1),

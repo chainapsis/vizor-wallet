@@ -153,8 +153,9 @@ class ProxyDelegatorClient {
     }
   }
 
-  /// The planner's exact split of [request], after persisting the round's
-  /// bundle plan when the account has none yet. Nothing is recorded.
+  /// The planner's exact split of [request], after setting up the round's
+  /// bundles for delegation (see `ensureProxyBundleSetup`). Nothing else is
+  /// recorded.
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
@@ -200,6 +201,7 @@ class ProxyDelegatorClient {
     if (checks.any((check) => check != DelegateCheck.ok)) {
       throw const ProxyReviewChangedException();
     }
+    await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
     final timing = _timing(access.round);
     final proposals = proposalsFromRound(access.round);

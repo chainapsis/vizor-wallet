@@ -222,6 +222,22 @@ pub async fn setup_delegation_bundles(inputs: RoundInputs) -> Result<BundleLayou
     .await
 }
 
+/// Sets up every bundle of the round for delegation, as a proxy preview and
+/// commit need (zcash_voting `DelegationPipeline::ensure_delegation_setups`):
+/// persists the bundle plan if there is none, then sets up each bundle still
+/// without a setup, with no PIR and no proving. The delegation later reuses
+/// the setup, which `hotkey` targets.
+pub async fn ensure_delegation_setups(
+    inputs: RoundInputs,
+    hotkey: VotingHotkey,
+) -> Result<(), VotingError> {
+    let pipeline = open_pipeline(&inputs, Some(hotkey)).await?;
+    blocking("delegation setup", move || {
+        pipeline.ensure_delegation_setups()
+    })
+    .await
+}
+
 /// Select notes and check whether a wallet can vote without persisting bundles.
 ///
 /// Eligibility failures carry the snapshot height so the app can say which

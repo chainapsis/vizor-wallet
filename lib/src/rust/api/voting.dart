@@ -146,6 +146,18 @@ Future<ApiBundleLayout> setupDelegationBundles({
   required ApiVotingRoundContext ctx,
 }) => RustLib.instance.api.crateApiVotingSetupDelegationBundles(ctx: ctx);
 
+/// Sets up every bundle of the round for delegation without PIR or proving,
+/// so a proxy preview and commit can run (see
+/// `delegation::ensure_delegation_setups`). `stored_hotkey_secret` is the
+/// round hotkey's stored secret. Idempotent.
+Future<void> ensureProxyDelegationSetups({
+  required ApiVotingRoundContext ctx,
+  required List<int> storedHotkeySecret,
+}) => RustLib.instance.api.crateApiVotingEnsureProxyDelegationSetups(
+  ctx: ctx,
+  storedHotkeySecret: storedHotkeySecret,
+);
+
 /// Check whether the account has enough selected notes to vote in this round.
 ///
 /// This selects notes at the round snapshot height and returns the smart-bundle

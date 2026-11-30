@@ -360,6 +360,13 @@ abstract interface class VotingRustApi {
     required rust_api.ApiVotingRoundContext ctx,
   });
 
+  /// Sets up every bundle of the round for delegation, with no PIR or
+  /// proving, so a proxy preview and commit can run. Idempotent.
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
+  });
+
   Future<rust_api.ApiVotingEligibility> checkVotingEligibility({
     required rust_api.ApiVotingRoundContext ctx,
   });
@@ -677,6 +684,19 @@ class FrbVotingRustApi implements VotingRustApi {
     required rust_api.ApiVotingRoundContext ctx,
   }) {
     return _typed(() => rust_api.setupDelegationBundles(ctx: ctx));
+  }
+
+  @override
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
+  }) {
+    return _typed(
+      () => rust_api.ensureProxyDelegationSetups(
+        ctx: ctx,
+        storedHotkeySecret: storedHotkeySecret,
+      ),
+    );
   }
 
   @override

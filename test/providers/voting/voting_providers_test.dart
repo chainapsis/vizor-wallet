@@ -15502,6 +15502,12 @@ class FakeVotingRustApi
   }
 
   @override
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
+  }) => throw UnimplementedError('these tests set up no proxy delegation');
+
+  @override
   Future<rust_api.ApiBundleLayout> setupDelegationBundles({
     required rust_api.ApiVotingRoundContext ctx,
   }) async {

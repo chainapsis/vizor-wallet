@@ -667,25 +667,37 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     return secret ?? (throw StateError('The voting session changed.'));
   }
 
-  /// Persists the round's bundle plan when the account has none yet, so the
-  /// proxy planner has bundles to pack. Idempotent, as for
-  /// [recordBallotIntents].
+  /// Sets up every bundle of the round for delegation, persisting the bundle
+  /// plan first when the account has none, so the proxy planner can preview
+  /// and commit. The setup binds the round hotkey, made here if the round has
+  /// none yet, and needs no PIR or proving. It runs once per session: a
+  /// later call reuses the first, unless that one failed.
   Future<void> ensureProxyBundleSetup() {
-    return _enqueue(() async {
+    return _proxyBundleSetup ??= _enqueue(() async {
       final context = await _loadContext(_roundId);
-      if (roundPlanBundleCount(context.roundPlan) > 0) return;
       await _waitUntilWalletReadyForVoting(context);
+      final hotkey = await _ensureHotkey(context);
+      _throwIfContextStale(context, 'proxy-bundle-setup-hotkey');
       await ref
           .read(votingRustApiProvider)
-          .setupDelegationBundles(ctx: _apiRoundContext(context));
+          .ensureProxyDelegationSetups(
+            ctx: _apiRoundContext(context),
+            storedHotkeySecret: hotkey,
+          );
       _throwIfContextStale(context, 'proxy-bundle-setup');
       final roundPlan = await _loadRoundPlan(context);
       _setStateForContext(
         context,
         (state.value ?? await future).copyWith(roundPlan: roundPlan),
       );
-    }, propagateError: true);
+    }, propagateError: true).catchError((Object error) {
+      _proxyBundleSetup = null;
+      throw error;
+    });
   }
+
+  /// The round's one delegation setup run for a proxy preview and commit.
+  Future<void>? _proxyBundleSetup;
 
   /// Drives the round's proxy delegation work once to quiescence: proving
   /// and submitting each bundle's proxy batch, then delivering every landed
