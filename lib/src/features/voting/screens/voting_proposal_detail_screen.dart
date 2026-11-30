@@ -251,10 +251,11 @@ class _VotingProposalDetailViewState
         // question. Null with the dormant flag off.
         final delegationStatus = watchProxyRoundStatus(ref, roundId);
         // Delegates took every bundle's weight, so there is no ballot to
-        // offer: while the delegation is on its way the round resumes its
+        // offer: while a batch has not landed the round resumes its
         // progress, as an unfinished vote does, and then shows its status.
+        // Share tracking hands the landed shares off in the background.
         if (roundPlanNothingLeftToVote(state.roundPlan)) {
-          if ((state.roundPlan?.hasProxyWork ?? false) &&
+          if ((state.roundPlan?.hasUnlandedProxyBatch ?? false) &&
               votingPollListStatus(round.status) ==
                   VotingPollListStatus.active) {
             return _unfinishedVoteNotice(
