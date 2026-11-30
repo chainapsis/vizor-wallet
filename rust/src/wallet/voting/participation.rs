@@ -8,7 +8,9 @@ mod evidence;
 use evidence::*;
 use zcash_client_backend::data_api::{Account, WalletRead};
 use zcash_voting::{
-    governance, proxy::registry::RegistryProofRequest, selection::select_snapshot_note_infos,
+    governance,
+    proxy::{registry::RegistryProofRequest, MAX_PROXY_DELEGATES},
+    selection::select_snapshot_note_infos,
     types::NoteInfo,
 };
 
@@ -51,10 +53,6 @@ pub fn configure_regtest_trust(chain: String, validator_hash: String) -> Result<
 
 const MAX_NOTES: usize = 1024;
 const MAX_JSON: usize = 8 * 1024 * 1024;
-
-/// Most registry entries one evidence answer proves: the delegates one
-/// allocation may name (contracts-v1 §11.6).
-const MAX_REGISTRY_ENTRIES: usize = 8;
 
 /// A kind of `vote` store key the reader proves. Any kind may be proven
 /// absent; the kind sets which value a membership proof may claim
@@ -393,7 +391,7 @@ fn verify_evidence(
 }
 
 /// The registry entry keys of delegates `indices`, in order (contracts-v1
-/// §11.6). A check names 1 to [`MAX_REGISTRY_ENTRIES`] distinct indices,
+/// §11.6). A check names 1 to [`MAX_PROXY_DELEGATES`] distinct indices,
 /// never 0, which the chain never assigns.
 fn registry_keys(indices: &[u32]) -> Result<Vec<ProvenKey>, String> {
     let distinct = indices
@@ -401,12 +399,12 @@ fn registry_keys(indices: &[u32]) -> Result<Vec<ProvenKey>, String> {
         .collect::<std::collections::HashSet<_>>()
         .len();
     if indices.is_empty()
-        || indices.len() > MAX_REGISTRY_ENTRIES
+        || indices.len() > MAX_PROXY_DELEGATES
         || distinct != indices.len()
         || indices.contains(&0)
     {
         return Err(format!(
-            "A registry check names 1 to {MAX_REGISTRY_ENTRIES} distinct nonzero delegate indices"
+            "A registry check names 1 to {MAX_PROXY_DELEGATES} distinct nonzero delegate indices"
         ));
     }
     Ok(indices.iter().copied().map(ProvenKey::registry).collect())
