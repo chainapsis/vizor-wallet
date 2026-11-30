@@ -7,26 +7,59 @@ import '../domain/swap_contract.dart';
 const swapRefundFollowUpInterval = Duration(minutes: 5);
 const swapRefundFollowUpWindow = Duration(hours: 1);
 
-/// Whether a completed swap that sent ZEC is polled again for what its excess
-/// refund adds: the refunded amount and the transactions that name it. An
-/// exact-output quote is funded with its slippage buffer, and 1Click returns
-/// the unused part after the swap completes. A reported zero refund or the
-/// window ends it, so an unanswered refund never polls forever.
-bool swapAwaitsRefundFollowUp(SwapIntent intent, DateTime now) {
+/// Whether 1Click may still add an excess refund to a completed swap that sent
+/// ZEC: the refunded amount and the transactions that name it. An exact-output
+/// quote is funded with its slippage buffer, and 1Click returns the unused
+/// part after the swap completes. A reported zero refund ends it. A record no
+/// status filled in since Vizor kept 1Click's hash lists may be any swap type,
+/// so it counts until one does.
+bool swapRefundMayChange(SwapIntent intent) {
   if (intent.status != SwapIntentStatus.complete ||
       intent.direction != SwapDirection.zecToExternal) {
     return false;
+  }
+  if (intent.originChainTxHashes == null &&
+      intent.destinationChainTxHashes == null) {
+    return true;
   }
   if (intent.providerSwapType != SwapQuoteMode.exactOutput.oneClickSwapType) {
     return false;
   }
   final refund = intent.providerRefundInfo;
-  if (refund?.refundedAmountText != null && !refund!.hasRecordedRefund) {
-    return false;
-  }
+  return refund?.refundedAmountText == null || refund!.hasRecordedRefund;
+}
+
+/// Whether a completed swap's refund is polled now: for
+/// [swapRefundFollowUpWindow] after it completed, so an unanswered refund
+/// never polls forever (see [swapRefundMayChange]).
+bool swapAwaitsRefundFollowUp(SwapIntent intent, DateTime now) {
   final completedAt = intent.completedAt;
-  return completedAt != null &&
+  return swapRefundMayChange(intent) &&
+      completedAt != null &&
       now.toUtc().difference(completedAt.toUtc()) < swapRefundFollowUpWindow;
+}
+
+/// Whether a refund check is due, at most every [swapRefundFollowUpInterval]
+/// however often a screen asks.
+bool swapRefundCheckDue(SwapIntent intent, DateTime now) {
+  final checkedAt = intent.lastStatusCheckedAt;
+  return checkedAt == null ||
+      now.toUtc().difference(checkedAt.toUtc()) >= swapRefundFollowUpInterval;
+}
+
+/// Whether opening a swap's record checks its status once, since nothing
+/// polls it: an expired swap, which 1Click may still have seen paid, or a
+/// completed one whose refund may still change past the follow-up window.
+/// [refundReceived] says the wallet already holds that refund.
+bool swapRechecksOnOpen(
+  SwapIntent intent, {
+  required bool refundReceived,
+  required DateTime now,
+}) {
+  if (intent.status == SwapIntentStatus.expired) return true;
+  return !refundReceived &&
+      swapRefundMayChange(intent) &&
+      swapRefundCheckDue(intent, now);
 }
 
 /// The excess refund of a completed ZEC→external swap, as its record shows it.

@@ -145,6 +145,16 @@ class _SwapActivityDetailSurfaceState
     setState(() => _supportOverlayVisible = true);
   }
 
+  /// Checks the opened swap once if nothing polls what it may still learn
+  /// (see [swapRechecksOnOpen]), even if the screen closes meanwhile.
+  Future<void> _recheckOnOpen(SwapIntent intent) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final refundReceived = await readSwapRefundReceived(container, intent);
+    await container
+        .read(swapStateProvider.notifier)
+        .recheckIntentOnOpen(intent.id, refundReceived: refundReceived);
+  }
+
   void _applyInitialIntent() {
     if (_initialIntentApplied) return;
     final intentId = widget.intentId.trim();
@@ -160,12 +170,8 @@ class _SwapActivityDetailSurfaceState
     final intent = persistedIntent ?? pendingIntent;
     if (intent == null) return;
     if (persistedIntent != null) {
-      final notifier = ref.read(swapStateProvider.notifier);
-      notifier.selectIntent(intentId);
-      // Nothing polls an expired swap, so opening one checks it once.
-      if (persistedIntent.status == SwapIntentStatus.expired) {
-        unawaited(notifier.recheckSelectedExpiredIntent());
-      }
+      ref.read(swapStateProvider.notifier).selectIntent(intentId);
+      unawaited(_recheckOnOpen(persistedIntent));
     }
     final needsAutoSign =
         widget.autoSignZecDeposit &&

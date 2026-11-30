@@ -6449,6 +6449,66 @@ void main() {
     }
   });
 
+  testWidgets('opening a completed swap asks once for its unused ZEC', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    Future<_FakeSwapProvider> open(SwapIntent saved) async {
+      final provider = _FakeSwapProvider()
+        ..statusSnapshots['t1unused-zec'] = _unusedZecRefundSnapshot();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _routerHarness(
+          GoRouter(
+            initialLocation: '/activity/swap/swap-unused-zec?from=activity',
+            routes: [_swapRoute(), _swapActivityRoute()],
+          ),
+          seedSwapActivityFixtures: false,
+          swapProvider: provider,
+          sessionStore: _FakeSwapPersistenceStore(initialIntents: [saved]),
+          recentTransactions: _unusedZecWalletTransactions(),
+        ),
+      );
+      await _pumpUntilPresent(
+        tester,
+        find.byKey(const ValueKey('swap_final_details')),
+      );
+      await tester.pumpAndSettle();
+      return provider;
+    }
+
+    Iterable<String> asked(_FakeSwapProvider provider) =>
+        provider.statusRequests.map((r) => r.depositAddress);
+    final card = find.byKey(const ValueKey('swap_unused_zec_card'));
+
+    // Long past the follow-up window, with the refund not reported yet.
+    var provider = await open(
+      _completedSwapWithUnusedZec(refundReported: false),
+    );
+    expect(asked(provider), ['t1unused-zec']);
+    expect(
+      find.descendant(of: card, matching: find.text('0.0199 ZEC')),
+      findsOneWidget,
+    );
+
+    // Asked a minute ago.
+    provider = await open(
+      _completedSwapWithUnusedZec(
+        refundReported: false,
+        lastStatusCheckedAt: DateTime.now().toUtc().subtract(
+          const Duration(minutes: 1),
+        ),
+      ),
+    );
+    expect(asked(provider), isEmpty);
+    expect(card, findsNothing);
+
+    // The wallet already holds the refund.
+    provider = await open(_completedSwapWithUnusedZec());
+    expect(asked(provider), isEmpty);
+    expect(card, findsOneWidget);
+  });
+
   testWidgets('refunded swap keeps the standalone Sent deposit row visible', (
     tester,
   ) async {
@@ -14127,7 +14187,10 @@ const _unusedZecRefundDisplayOrder =
 
 /// A completed ZEC→USDC swap whose 0.0199 unused ZEC came back in the
 /// transaction [_unusedZecRefundDisplayOrder] names.
-SwapIntent _completedSwapWithUnusedZec() => SwapIntent(
+SwapIntent _completedSwapWithUnusedZec({
+  bool refundReported = true,
+  DateTime? lastStatusCheckedAt,
+}) => SwapIntent(
   id: 'swap-unused-zec',
   pair: 'ZEC -> USDC',
   sellAmount: '1.00 ZEC',
@@ -14142,15 +14205,42 @@ SwapIntent _completedSwapWithUnusedZec() => SwapIntent(
   originChainTxHash: _unusedZecDepositDisplayOrder,
   originChainTxHashes: const [_unusedZecDepositDisplayOrder],
   // 1Click gives the hashes no role; the refund is listed second.
-  destinationChainTxHashes: const ['0xdelivery', _unusedZecRefundDisplayOrder],
+  destinationChainTxHashes: refundReported
+      ? const ['0xdelivery', _unusedZecRefundDisplayOrder]
+      : const ['0xdelivery'],
   destinationChainTxHash: '0xdelivery',
-  providerRefundInfo: const SwapProviderRefundInfo(
-    depositedAmountText: '1.02 ZEC',
-    refundedAmountText: '0.0199 ZEC',
-  ),
+  providerSwapType: 'EXACT_OUTPUT',
+  providerRefundInfo: refundReported ? _unusedZecRefundInfo : null,
+  lastStatusCheckedAt: lastStatusCheckedAt,
   accountUuid: 'account-1',
   createdAt: DateTime.utc(2026, 5, 7, 10),
   completedAt: DateTime.utc(2026, 5, 7, 10, 5),
+);
+
+const _unusedZecRefundInfo = SwapProviderRefundInfo(
+  depositedAmountText: '1.02 ZEC',
+  refundedAmountText: '0.0199 ZEC',
+);
+
+/// What 1Click reports for [_completedSwapWithUnusedZec] once the refund is
+/// sent.
+SwapIntentSnapshot _unusedZecRefundSnapshot() => SwapIntentSnapshot(
+  id: 't1unused-zec',
+  providerLabel: 'NEAR Intents',
+  pairText: '',
+  sellAmountText: '',
+  receiveEstimateText: '',
+  status: SwapIntentStatus.complete,
+  nextAction: 'Swap complete',
+  depositInstruction: const SwapDepositInstruction(
+    asset: SwapAsset.zec,
+    address: 't1unused-zec',
+  ),
+  statusOnly: true,
+  providerSwapType: 'EXACT_OUTPUT',
+  originChainTxHashes: const [_unusedZecDepositDisplayOrder],
+  destinationChainTxHashes: const ['0xdelivery', _unusedZecRefundDisplayOrder],
+  providerRefundInfo: _unusedZecRefundInfo,
 );
 
 List<rust_sync.TransactionInfo> _unusedZecWalletTransactions() => [

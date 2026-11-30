@@ -624,14 +624,8 @@ class SwapActivityTracker {
     );
   }
 
-  /// A refund follow-up is due every [swapRefundFollowUpInterval], however
-  /// often a screen polls open swaps.
-  static bool _refundFollowUpDue(SwapIntent intent, DateTime now) {
-    if (!swapAwaitsRefundFollowUp(intent, now)) return false;
-    final checkedAt = intent.lastStatusCheckedAt;
-    return checkedAt == null ||
-        now.difference(checkedAt.toUtc()) >= swapRefundFollowUpInterval;
-  }
+  static bool _refundFollowUpDue(SwapIntent intent, DateTime now) =>
+      swapAwaitsRefundFollowUp(intent, now) && swapRefundCheckDue(intent, now);
 
   static String _providerDepositAddress(SwapIntent intent) {
     return intent.depositAddress ?? intent.id;
@@ -697,7 +691,11 @@ class SwapActivityTracker {
   }) {
     // Its wallet start may still be refused, so it has no status to track.
     if (intent.startPending) return false;
-    if (includeTerminal) return intent.status != SwapIntentStatus.complete;
+    // A completed swap is asked again only for its excess refund.
+    if (includeTerminal) {
+      return intent.status != SwapIntentStatus.complete ||
+          swapRefundMayChange(intent);
+    }
     return _shouldAutoRefreshIntent(intent, accountUuid: accountUuid);
   }
 

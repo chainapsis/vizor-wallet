@@ -1151,6 +1151,139 @@ void main() {
       );
     });
 
+    test('opening a record asks while its refund may change', () {
+      final longAgo = now.subtract(const Duration(days: 2));
+      bool rechecks(SwapIntent intent, {bool refundReceived = false}) =>
+          swapRechecksOnOpen(intent, refundReceived: refundReceived, now: now);
+      const refund = SwapProviderRefundInfo(
+        refundedAmountText: '14.67033711 ZEC',
+      );
+
+      // Past the follow-up window nothing polls it, so opening it asks.
+      expect(rechecks(completed(completedAt: longAgo)), isTrue);
+      expect(rechecks(completed(refund: refund, completedAt: longAgo)), isTrue);
+      // A record saved before the hash lists may be any swap type.
+      expect(
+        rechecks(completed(swapType: null, lists: null, completedAt: longAgo)),
+        isTrue,
+      );
+      expect(rechecks(completed(status: SwapIntentStatus.expired)), isTrue);
+      // At most every five minutes.
+      final checked = completed(completedAt: longAgo);
+      expect(
+        rechecks(
+          checked.copyWith(
+            lastStatusCheckedAt: now.subtract(const Duration(minutes: 2)),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        rechecks(
+          checked.copyWith(
+            lastStatusCheckedAt: now.subtract(swapRefundFollowUpInterval),
+          ),
+        ),
+        isTrue,
+      );
+      // Nothing is left to learn.
+      expect(
+        rechecks(
+          completed(refund: refund, completedAt: longAgo),
+          refundReceived: true,
+        ),
+        isFalse,
+      );
+      expect(
+        rechecks(
+          completed(
+            refund: const SwapProviderRefundInfo(refundedAmountText: '0 ZEC'),
+            completedAt: longAgo,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        rechecks(completed(swapType: 'EXACT_INPUT', completedAt: longAgo)),
+        isFalse,
+      );
+      expect(
+        rechecks(
+          completed(
+            direction: SwapDirection.externalToZec,
+            completedAt: longAgo,
+          ),
+        ),
+        isFalse,
+      );
+      expect(rechecks(completed(status: SwapIntentStatus.processing)), isFalse);
+    });
+
+    test('an opened record past the window is asked once', () async {
+      final completedAt = DateTime.now().toUtc().subtract(
+        const Duration(days: 2),
+      );
+      final store = _MemorySwapActivityStore();
+      final provider = _StatusSwapProvider({
+        'pay': _snapshot(
+          id: 'pay',
+          depositAddress: 'pay',
+          status: SwapIntentStatus.complete,
+          sellAmountText: '750.39380105 ZEC',
+          providerSwapType: 'EXACT_INPUT',
+          destinationChainTxHashes: const ['0xdelivery'],
+        ),
+      });
+      final tracker = SwapActivityTracker(
+        activityStore: store,
+        swapProvider: provider,
+      );
+      // Saved before Vizor kept 1Click's hash lists, so its type is unknown.
+      final pay =
+          _intent(
+            id: 'pay',
+            depositAddress: 'pay',
+            status: SwapIntentStatus.complete,
+            destinationChainTxHashes: null,
+          ).copyWith(
+            sellAmount: '735.72314394 ZEC',
+            completedAt: completedAt,
+            updatedAt: completedAt,
+          );
+      await tracker.saveIntents(accountUuid: 'account-1', intents: [pay]);
+
+      // The poll leaves it alone.
+      await tracker.refreshOpenIntents(
+        accountUuid: 'account-1',
+        currentIntents: [pay],
+      );
+      expect(provider.statusRequests, isEmpty);
+
+      final result = await tracker.refreshIntents(
+        accountUuid: 'account-1',
+        currentIntents: [pay],
+        intentIds: ['pay'],
+        includeTerminal: true,
+      );
+      final refreshed = result.intents.single;
+      expect(provider.statusRequests, ['pay']);
+      expect(refreshed.status, SwapIntentStatus.complete);
+      expect(refreshed.sellAmount, '735.72314394 ZEC');
+      expect(refreshed.completedAt, completedAt);
+      expect(refreshed.providerSwapType, 'EXACT_INPUT');
+      expect(refreshed.destinationChainTxHashes, ['0xdelivery']);
+
+      // An exact-input swap has no refund to wait for, so it is not asked
+      // again.
+      await tracker.refreshIntents(
+        accountUuid: 'account-1',
+        currentIntents: result.intents,
+        intentIds: ['pay'],
+        includeTerminal: true,
+      );
+      expect(provider.statusRequests, ['pay']);
+    });
+
     test('takes the refund and keeps the completed outcome', () async {
       final completedAt = DateTime.now().toUtc().subtract(
         const Duration(minutes: 10),
