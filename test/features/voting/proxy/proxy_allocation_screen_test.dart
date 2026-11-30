@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_ballot_revi
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_submission_guard_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
 import '../../../support/test_l10n.dart';
@@ -556,6 +557,11 @@ void main() {
     );
     addTearDown(preview.close);
     await container.read(proxyAllocationPreviewProvider(kProxyTestKey).future);
+    final guards = <int>[];
+    container.listen(
+      votingSubmissionGuardProvider,
+      (_, next) => guards.add(next.length),
+    );
 
     expect(
       await submitProxyBallot(
@@ -573,6 +579,7 @@ void main() {
     expect(repositories[kProxyTestAccount]!.committedAnswers, [
       {1: 0},
     ]);
+    expect(guards, [1, 0], reason: 'guarded from the start to the job');
     expect(
       (container.read(votingSubmissionJobsProvider.notifier)
               as RecordingSubmissionJobs)

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../providers/voting/voting_session_provider.dart';
+import '../../../../providers/voting/voting_submission_guard_provider.dart';
 import '../../../../providers/voting/voting_submission_job_provider.dart';
 import '../../voting_flow_models.dart';
 import '../proxy_delegation_presentation.dart';
@@ -448,7 +449,11 @@ Future<String?> submitProxyBallot(
   final request = container
       .read(proxyAllocationDraftProvider(key))
       .toRequest(roundId);
-  // Held until the job starts, as the review may close meanwhile.
+  // Held until the job starts, as the review may close meanwhile. The
+  // guard keeps account deletion and reset out of the commit's writes until
+  // the job holds its own.
+  final guards = container.read(votingSubmissionGuardProvider.notifier);
+  final guard = guards.acquire(accountUuid: key.accountUuid, roundId: roundId);
   final held = [
     container.listen(proxyDelegatorClientProvider(key), (_, _) {}),
     container.listen(votingSubmissionSessionProvider(key), (_, _) {}),
@@ -489,6 +494,7 @@ Future<String?> submitProxyBallot(
         .start(roundId, accountUuid: key.accountUuid);
     return null;
   } finally {
+    guards.release(guard);
     for (final subscription in held) {
       subscription.close();
     }
