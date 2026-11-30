@@ -273,6 +273,9 @@ class _Script {
   /// The plan the session reports once a check ran, when set.
   rust_wire.RoundPlanView? planAfterCheck;
 
+  /// The plan the session reports once a drive ran, when set.
+  rust_wire.RoundPlanView? planAfterDrive;
+
   /// The clock the job reads.
   DateTime now = _voteEnd.subtract(const Duration(days: 1));
 
@@ -311,6 +314,7 @@ class _ProxySession extends _FakeSession {
   }) async {
     script.drives.add((mnemonic: mnemonic, hardwareSigner: hardwareSigner));
     if (script.driveErrors.isNotEmpty) throw script.driveErrors.removeAt(0);
+    if (script.planAfterDrive case final plan?) script.plan = plan;
     publish();
     return script.outcomes.isEmpty
         ? const VotingProxyDriveOutcome()
@@ -902,10 +906,10 @@ void main() {
       // A refusal ends the run as a pending submission.
       script.outcomes.addAll(const [
         VotingProxyDriveOutcome(
-          chainPending: VotingChainPendingOutcome(null, null),
+          chainPending: VotingChainPendingOutcome(_advanceBatch, null),
         ),
         VotingProxyDriveOutcome(
-          chainPending: VotingChainPendingOutcome(null, null),
+          chainPending: VotingChainPendingOutcome(_advanceBatch, null),
         ),
       ]);
       final container = _container(
@@ -940,7 +944,7 @@ void main() {
       );
       script.outcomes.add(
         const VotingProxyDriveOutcome(
-          chainPending: VotingChainPendingOutcome(null, null),
+          chainPending: VotingChainPendingOutcome(_advanceBatch, null),
         ),
       );
       final container = _container(script);
@@ -955,6 +959,68 @@ void main() {
         const VotingNotice(VotingNoticeKind.chainRecoveryPending),
       );
       expect(failed.retryable, isTrue);
+    });
+
+    test('a kept cast that stalls in the drive fails the job with Retry, '
+        'before the ballot runs again', () async {
+      final script = _Script(
+        plan: _proxyPlan([_advanceBatch], nothingLeft: false),
+        progress: [_progress(ProxyDelegationStage.handedOff)],
+      )..planAfterDrive = _proxyPlan([], nothingLeft: false);
+      script.outcomes.add(
+        const VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(
+            rust_wire.NextStepView(
+              kind: rust_wire.NextStepKind.castVote,
+              bundleIndex: 0,
+              proposalId: 1,
+              choice: 0,
+              shareIndex: 0,
+            ),
+            null,
+          ),
+        ),
+      );
+      final container = _container(script);
+
+      await _start(container);
+      final failed = await _waitFor(
+        container,
+        (state) => state.status == VotingSubmissionJobStatus.error,
+      );
+      expect(
+        failed.errorMessage,
+        const VotingNotice(VotingNoticeKind.chainRecoveryPending),
+      );
+      expect(failed.retryable, isTrue);
+      expect(script.ballotCalls, 0);
+    });
+
+    test('a refused batch read just before vote_end ends as expired once the '
+        'round closed, not with another resend', () async {
+      final script = _Script(
+        plan: _proxyPlan([_advanceBatch]),
+        progress: [
+          _progress(ProxyDelegationStage.submitting, refusedByChain: true),
+        ],
+      )..now = _voteEnd.add(const Duration(seconds: 1));
+      // The reader's snapshot predates the deadline.
+      final container = _sessionContainer(
+        _ProxySession(_key, script),
+        progress: (_, _, _) async => script.nextProgress(),
+        clock: script.readClock,
+      );
+
+      await _start(container);
+      final ended = await _waitFor(
+        container,
+        (state) => state.status == VotingSubmissionJobStatus.error,
+      );
+      expect(
+        ended.errorMessage,
+        const VotingNotice(VotingNoticeKind.immediateShareExpired),
+      );
+      expect(ended.retryable, isTrue);
     });
 
     test('a round that closed before hand-off ends the job as not '

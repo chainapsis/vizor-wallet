@@ -1145,6 +1145,24 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       );
       return;
     }
+    // The drive runs the whole round, so a pending submission can be a kept
+    // cast's: that fails with Retry before the ballot or the delegation's
+    // outcome moves the job on, as a direct vote's does. Only a proxy batch's
+    // is left to the outcome below, which resends one the chain refused.
+    final pending = outcome.chainPending;
+    final batchPending = switch (pending?.step?.kind) {
+      rust_wire.NextStepKind.proxyDelegate ||
+      rust_wire.NextStepKind.advanceProxyBatch => true,
+      _ => false,
+    };
+    if (pending != null && !batchPending) {
+      _failJob(
+        key: key,
+        generation: generation,
+        message: _messageFromError(pending),
+      );
+      return;
+    }
     final plan = _sessionForJob(key)?.roundPlan;
     final voteEnd = _sessionForJob(key)?.round?.voteEndTime;
     final now = ref.read(proxyClockProvider)();
@@ -1178,7 +1196,15 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       );
       return;
     }
-    switch (progress.outcome) {
+    // A snapshot read just before `vote_end` can still read as refused or
+    // under way; once the round is closed it ends as an expired one does.
+    final settled = switch (progress.outcome) {
+      ProxyAllocationOutcome.complete ||
+      ProxyAllocationOutcome.notCounted => progress.outcome,
+      _ when closed => ProxyAllocationOutcome.expired,
+      final outcome => outcome,
+    };
+    switch (settled) {
       case ProxyAllocationOutcome.complete:
         _cancelProxyCycle();
         _completeJob(key: key, generation: generation);
