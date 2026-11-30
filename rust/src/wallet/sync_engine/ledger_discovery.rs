@@ -152,6 +152,7 @@ fn truncate_counting_pruned(
             if actual < requested {
                 invalidate_discovery_above(ext, actual)?;
             }
+            super::clear_witness_check_clean_marker(ext)?;
             Ok(actual)
         });
         match result {
@@ -1006,6 +1007,8 @@ mod tests {
                 } if height == expected
             ));
         }
+        let old_tip = u64::from(u32::from(start + 179));
+        super::super::mark_witness_check_clean(path, old_tip).unwrap();
         // Discovery at a skipped checkpoint must be re-done at the new tip.
         let account = chain.test_account().unwrap().id();
         ensure_table(path).unwrap();
@@ -1027,6 +1030,15 @@ mod tests {
             truncate_counting_pruned(path, &mut db, start + 33).unwrap();
         assert_eq!((actual, pruned_attempts), (start, 1));
         assert!(load(path, account, 0).unwrap().is_none());
+        // A replacement chain at the old tip must still check witnesses.
+        assert!(matches!(
+            super::super::witness_check_decision(
+                &mut crate::wallet::db::WalletDbReader::new(path),
+                old_tip,
+                false,
+            ),
+            super::super::WitnessCheckDecision::Run(_)
+        ));
         assert_eq!(
             db.block_max_scanned().unwrap().unwrap().block_height(),
             actual

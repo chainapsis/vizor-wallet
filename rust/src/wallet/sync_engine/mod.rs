@@ -1226,6 +1226,25 @@ fn mark_witness_check_clean(db_data_path: &str, current_tip_height: u64) -> Resu
         .map_err(|e| format!("commit sync metadata transaction: {e}"))
 }
 
+/// Deletes the clean marker inside a rewind's transaction. A replacement chain
+/// can reach the marked height, and its witnesses have not been checked.
+fn clear_witness_check_clean_marker(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+) -> Result<(), SqliteClientError> {
+    let exists: bool = ext.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [SYNC_META_TABLE],
+        |r| r.get(0),
+    )?;
+    if exists {
+        ext.execute(
+            "DELETE FROM ext_vizor_sync_meta WHERE key=?1",
+            [WITNESS_CHECK_LAST_CLEAN_HEIGHT_KEY],
+        )?;
+    }
+    Ok(())
+}
+
 fn initialize_sync_completion_policy(
     db_data_path: &str,
     legacy_completed_height: Option<u64>,
