@@ -702,8 +702,7 @@ String _delegateAnswer(
     DelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
     DelegateBallotKind.submitted => _ballotOption(l10n, proposal, view, ballot),
     DelegateBallotKind.counted =>
-      '${_ballotOption(l10n, proposal, view, ballot)} · '
-          '${l10n.proxyCountedLabel}',
+      '${_ballotOption(l10n, proposal, view, ballot)} · ${l10n.proxyCountedLabel}',
   };
 }
 
