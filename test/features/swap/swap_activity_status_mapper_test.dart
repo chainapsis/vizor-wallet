@@ -2,6 +2,7 @@ import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
+import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/swap/models/one_time_address_role.dart';
@@ -12,6 +13,109 @@ import 'package:zcash_wallet/src/features/swap/widgets/swap_status_page_content.
 import '../../support/test_l10n.dart';
 
 void main() {
+  group('unused ZEC of a completed swap that sent ZEC', () {
+    final now = DateTime.utc(2026, 11, 29, 10, 30);
+    const deposit =
+        'ddc976b4e29b5d69217d793f5b3a4df31b0d0f7c3f2ba8fa479055abdfcc0672';
+    const refund =
+        '51774b6cb53b40f48c4ea8b63b62809103734160bbb1d6c63eeea8adc00fe161';
+    const delivery =
+        '0xc92b81429b0cfa62bc134d82efa24e2eaa3637303697924d3b96f822618f47e4';
+
+    SwapIntent completed({
+      bool payMode = false,
+      String refunded = '14.67033711 ZEC',
+      SwapIntentStatus status = SwapIntentStatus.complete,
+      Duration since = const Duration(minutes: 10),
+    }) =>
+        _intent(
+          status: status,
+          direction: SwapDirection.zecToExternal,
+          externalAsset: SwapAsset.usdc,
+          depositTxHash: deposit,
+          providerRefundInfo: SwapProviderRefundInfo(
+            refundedAmountText: refunded,
+          ),
+        ).copyWith(
+          payMode: payMode,
+          completedAt: now.subtract(since),
+          originChainTxHashes: const [deposit],
+          destinationChainTxHashes: const [delivery, refund],
+        );
+
+    SwapActivityStatusPresentation present(
+      SwapIntent intent, {
+      String? returnTxHash,
+      bool privacyModeEnabled = false,
+    }) => swapActivityStatusPresentationForIntent(
+      testL10n,
+      _state(),
+      intent,
+      refundReturnTxHash: returnTxHash,
+      privacyModeEnabled: privacyModeEnabled,
+      now: now,
+    );
+
+    test('every hash but the deposit may name the refund', () {
+      expect(swapRefundChainTxHashes(completed()), [delivery, refund]);
+    });
+
+    test('shows the amount and the return tx once the wallet holds it', () {
+      final rows = present(completed(), returnTxHash: refund).details;
+      final unused = _detailRow(rows, 'Unused ZEC');
+      expect(unused.value, '14.67033711 ZEC');
+      expect(unused.kind, SwapStatusDetailKind.refundedAmount);
+      expect(unused.helpIconName, isNull);
+      expect(unused.helpTooltip, testL10n.swapActivityUnusedTooltip);
+      expect(_detailRow(rows, 'ZEC return tx').copyText, refund);
+      // The amounts group: unused ZEC, then the fees.
+      final labels = [for (final row in rows) row.label];
+      expect(
+        labels.indexOf('Unused ZEC'),
+        labels.indexOf(testL10n.swapActivityDetailTotalFees) - 1,
+      );
+    });
+
+    test('reads as returning until the wallet holds it, within the window', () {
+      final returning = _detailRow(present(completed()).details, 'Unused ZEC');
+      expect(returning.helpIconName, AppIcons.time);
+      expect(returning.helpTooltip, testL10n.swapActivityUnusedPendingTooltip);
+      expect(
+        present(completed()).details.any((row) => row.label == 'ZEC return tx'),
+        isFalse,
+      );
+
+      // Past the window an unmatched refund reads as reported.
+      final reported = _detailRow(
+        present(completed(since: swapRefundFollowUpWindow)).details,
+        'Unused ZEC',
+      );
+      expect(reported.helpIconName, isNull);
+    });
+
+    test('shows nothing for a zero refund or a swap that did not complete', () {
+      bool hasUnused(SwapIntent intent) =>
+          present(intent).details.any((row) => row.label == 'Unused ZEC');
+      expect(hasUnused(completed(refunded: '0 ZEC')), isFalse);
+      expect(hasUnused(completed(status: SwapIntentStatus.refunded)), isFalse);
+    });
+
+    test('a payment carries its unused ZEC, masked in privacy mode', () {
+      final payStatus = present(completed(payMode: true)).payStatus!;
+      expect(payStatus.unusedAmountText, '14.67033711 ZEC');
+      expect(payStatus.unusedReturning, isTrue);
+
+      _expectNoRawOrMixedAmounts(
+        present(completed(payMode: true), privacyModeEnabled: true),
+        const ['14.67033711'],
+      );
+      _expectNoRawOrMixedAmounts(
+        present(completed(), returnTxHash: refund, privacyModeEnabled: true),
+        const ['14.67033711'],
+      );
+    });
+  });
+
   for (final lookup in [
     (
       address: ' t1deposit ',
@@ -1811,6 +1915,7 @@ void _expectNoRawOrMixedAmounts(
       payStatus.transactionFeeText,
       ?payStatus.refundedAmountText,
       ?payStatus.refundFeeText,
+      ?payStatus.unusedAmountText,
     ],
   ];
   final mixed = RegExp(r'\b(ZEC|USDC) (ZEC|USDC)\b');

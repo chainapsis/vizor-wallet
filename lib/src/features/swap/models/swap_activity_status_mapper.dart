@@ -4,6 +4,7 @@ import '../../../core/formatting/address_line.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/widgets/app_icon.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../domain/near_intents_explorer.dart';
 import 'swap_address_book_helpers.dart';
@@ -53,6 +54,8 @@ class PayActivityStatusPresentation {
     this.refundAddress,
     this.refundedAmountText,
     this.refundFeeText,
+    this.unusedAmountText,
+    this.unusedReturning = false,
     this.txIdUri,
     this.txIdCopyText,
   });
@@ -69,6 +72,13 @@ class PayActivityStatusPresentation {
   final String? refundAddress;
   final String? refundedAmountText;
   final String? refundFeeText;
+
+  /// The ZEC a completed payment did not use, which 1Click returned (see
+  /// [SwapExcessRefund]), or null when it reported none.
+  final String? unusedAmountText;
+
+  /// Whether [unusedAmountText] may still be on its way to the wallet.
+  final bool unusedReturning;
 
   String title(AppLocalizations l10n) => switch (phase) {
     PayActivityStatusPhase.inProgress => l10n.swapActivityPayInProgressTitle,
@@ -183,7 +193,14 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
   BigInt? confirmedDepositFeeZatoshi,
   bool findingPayout = false,
   bool privacyModeEnabled = false,
+  String? refundReturnTxHash,
+  DateTime? now,
 }) {
+  final excessRefund = swapExcessRefundOf(
+    intent,
+    returnTxHash: refundReturnTxHash,
+    now: now ?? DateTime.now().toUtc(),
+  );
   final sellAsset = swapActivitySellAsset(intent) ?? SwapAsset.zec;
   final receiveAsset = swapActivityReceiveAsset(intent) ?? SwapAsset.usdc;
   final sendsZec = intent.direction != SwapDirection.externalToZec;
@@ -194,6 +211,7 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
           intent,
           confirmedDepositFeeZatoshi: confirmedDepositFeeZatoshi,
           privacyModeEnabled: privacyModeEnabled,
+          excessRefund: excessRefund,
         )
       : null;
   final recipientAddress = intent.oneClickRecipient?.trim();
@@ -329,6 +347,7 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
       intent,
       addressBookContacts: addressBookContacts,
       privacyModeEnabled: privacyModeEnabled,
+      excessRefund: excessRefund,
     ),
     progressTabLabel: payMode
         ? l10n.commonPaymentProgress
@@ -359,6 +378,7 @@ PayActivityStatusPresentation? _payActivityStatusPresentation(
   SwapIntent intent, {
   BigInt? confirmedDepositFeeZatoshi,
   required bool privacyModeEnabled,
+  SwapExcessRefund? excessRefund,
 }) {
   final phase = payActivityStatusPhaseFor(intent.status);
   if (phase == null) return null;
@@ -410,6 +430,10 @@ PayActivityStatusPresentation? _payActivityStatusPresentation(
         ? null
         : amount(refundedAmountText),
     refundFeeText: refundFeeText == null ? null : amount(refundFeeText),
+    unusedAmountText: excessRefund == null
+        ? null
+        : amount(excessRefund.amountText),
+    unusedReturning: excessRefund?.returning ?? false,
   );
 }
 
@@ -625,6 +649,7 @@ List<SwapStatusDetailRowData> _swapActivityStatusDetails(
   SwapIntent intent, {
   required Iterable<AddressBookContact> addressBookContacts,
   required bool privacyModeEnabled,
+  SwapExcessRefund? excessRefund,
 }) {
   String amount(String text) =>
       _activityAmountText(text, privacyModeEnabled: privacyModeEnabled);
@@ -708,6 +733,14 @@ List<SwapStatusDetailRowData> _swapActivityStatusDetails(
           copyable: true,
           copyText: depositTxHash,
         ),
+      if (excessRefund?.returnTxHash case final returnTxHash?)
+        SwapStatusDetailRowData(
+          label: l10n.swapActivityDetailReturnTx(sourceSymbol),
+          kind: SwapStatusDetailKind.sourceTx,
+          value: truncatedTxid(returnTxHash),
+          copyable: true,
+          copyText: returnTxHash,
+        ),
       // The explorer link on the Tx ID row shows the delivery; a confidential
       // swap has no link, so it keeps the hash.
       if (intent.confidential &&
@@ -748,6 +781,13 @@ List<SwapStatusDetailRowData> _swapActivityStatusDetails(
           label: l10n.commonRefundFee,
           kind: SwapStatusDetailKind.refundFee,
           value: amount(recordedRefundFee),
+        ),
+      if (excessRefund != null)
+        _swapUnusedRow(
+          l10n,
+          excessRefund,
+          symbol: sourceSymbol,
+          amount: amount,
         ),
       if (!failed)
         SwapStatusDetailRowData(
@@ -996,6 +1036,24 @@ List<SwapStatusDetailRowData> _swapActivityPayDetails(
       ),
   ];
 }
+
+/// The row of a completed swap's unused ZEC: the amount 1Click returned, with
+/// the help mark, or the time icon while the wallet has not received it.
+SwapStatusDetailRowData _swapUnusedRow(
+  AppLocalizations l10n,
+  SwapExcessRefund refund, {
+  required String symbol,
+  required String Function(String) amount,
+}) => SwapStatusDetailRowData(
+  label: l10n.swapActivityUnusedAsset(symbol),
+  kind: SwapStatusDetailKind.refundedAmount,
+  value: amount(refund.amountText),
+  help: true,
+  helpTooltip: refund.returning
+      ? l10n.swapActivityUnusedPendingTooltip
+      : l10n.swapActivityUnusedTooltip,
+  helpIconName: refund.returning ? AppIcons.time : null,
+);
 
 String? _recordedRefundFeeText(SwapProviderRefundInfo? info) {
   if (info?.hasRecordedRefund != true) return null;

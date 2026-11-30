@@ -911,7 +911,10 @@ class _SwapTerminalDetails extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         ..._detailRowsWithFeeDivider(
           rows,
-          dividerBeforeKind: badgeKind == SwapStatusBadgeKind.refunded
+          // A refund, or a completed swap's unused ZEC, starts the amounts.
+          dividerBeforeKind:
+              badgeKind == SwapStatusBadgeKind.refunded ||
+                  badgeKind == SwapStatusBadgeKind.completed
               ? SwapStatusDetailKind.refundedAmount
               : null,
         ),
@@ -1037,7 +1040,7 @@ class _DetailRow extends StatelessWidget {
       return ReviewListRow(
         label: row.label,
         value: row.value,
-        trailingIconName: AppIcons.help,
+        trailingIconName: row.helpIconName ?? AppIcons.help,
         trailingIconColor: colors.icon.muted,
         trailingIconTooltip:
             row.helpTooltip ?? row.kind.helpTooltipFor(context.l10n),

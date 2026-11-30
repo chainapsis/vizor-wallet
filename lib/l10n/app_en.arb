@@ -13675,6 +13675,15 @@
   "@swapActivityDetailRequiredDeposit": {
     "description": "Label of a status detail row with the deposit amount the swap requires."
   },
+  "swapActivityDetailReturnTx": "{symbol} return tx",
+  "@swapActivityDetailReturnTx": {
+    "description": "Label of a completed swap's status detail row holding the hash of the transaction that brought its unused ZEC back to the wallet.",
+    "placeholders": {
+      "symbol": {
+        "type": "String"
+      }
+    }
+  },
   "swapActivityDetailSourceTxShielded": "{symbol} tx (shielded)",
   "@swapActivityDetailSourceTxShielded": {
     "description": "Label of a status detail row holding the shielded transaction hash that spent the asset.",
@@ -14093,6 +14102,23 @@
   "swapActivityTooltipStatusDetail": "Details are based on the latest swap record and provider status.",
   "@swapActivityTooltipStatusDetail": {
     "description": "Tooltip of a status detail row without its own explanation."
+  },
+  "swapActivityUnusedAsset": "Unused {symbol}",
+  "@swapActivityUnusedAsset": {
+    "description": "Label of the amount a completed swap or payment did not use and returned to the wallet: a row on its record, and a sub-row under it in Activity.",
+    "placeholders": {
+      "symbol": {
+        "type": "String"
+      }
+    }
+  },
+  "swapActivityUnusedPendingTooltip": "This ZEC is on its way back to your wallet.",
+  "@swapActivityUnusedPendingTooltip": {
+    "description": "Tooltip on the time icon beside a completed swap's or payment's unused ZEC while the wallet has not received it yet."
+  },
+  "swapActivityUnusedTooltip": "Vizor sends a little extra ZEC so the full amount arrives even if the price moves. The unused part comes back to your wallet.",
+  "@swapActivityUnusedTooltip": {
+    "description": "Tooltip on the help icon beside a completed swap's or payment's unused ZEC, explaining why some ZEC came back."
   },
   "swapActivityYouPaid": "You paid",
   "@swapActivityYouPaid": {

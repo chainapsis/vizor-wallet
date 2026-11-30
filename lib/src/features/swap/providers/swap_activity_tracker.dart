@@ -15,33 +15,6 @@ import 'swap_receive_reservation_service.dart';
 
 const swapActivityStatusRefreshInterval = Duration(seconds: 30);
 
-/// How often, and for how long after it completed, a swap is polled again for
-/// its excess refund (see [swapAwaitsRefundFollowUp]).
-const swapRefundFollowUpInterval = Duration(minutes: 5);
-const swapRefundFollowUpWindow = Duration(hours: 1);
-
-/// Whether a completed swap that sent ZEC is polled again for what its excess
-/// refund adds: the refunded amount and the transactions that name it. An
-/// exact-output quote is funded with its slippage buffer, and 1Click returns
-/// the unused part after the swap completes. A reported zero refund or the
-/// window ends it, so an unanswered refund never polls forever.
-bool swapAwaitsRefundFollowUp(SwapIntent intent, DateTime now) {
-  if (intent.status != SwapIntentStatus.complete ||
-      intent.direction != SwapDirection.zecToExternal) {
-    return false;
-  }
-  if (intent.providerSwapType != SwapQuoteMode.exactOutput.oneClickSwapType) {
-    return false;
-  }
-  final refund = intent.providerRefundInfo;
-  if (refund?.refundedAmountText != null && !refund!.hasRecordedRefund) {
-    return false;
-  }
-  final completedAt = intent.completedAt;
-  return completedAt != null &&
-      now.toUtc().difference(completedAt.toUtc()) < swapRefundFollowUpWindow;
-}
-
 final swapActivityTrackerProvider = Provider<SwapActivityTracker>((ref) {
   // Swaps whose payout or refund already owed a recovery round this launch.
   final reported = <String>{};

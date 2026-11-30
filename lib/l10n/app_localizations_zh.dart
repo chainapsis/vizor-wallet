@@ -9930,6 +9930,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapActivityDetailRequiredDeposit => '所需存入金额';
 
   @override
+  String swapActivityDetailReturnTx(String symbol) {
+    return '$symbol 退回交易';
+  }
+
+  @override
   String swapActivityDetailSourceTxShielded(String symbol) {
     return '$symbol 交易（隐私）';
   }
@@ -10195,6 +10200,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapActivityTooltipStatusDetail => '详情基于最新的兑换记录和服务商状态。';
+
+  @override
+  String swapActivityUnusedAsset(String symbol) {
+    return '未用完的 $symbol';
+  }
+
+  @override
+  String get swapActivityUnusedPendingTooltip => '这部分 ZEC 正在退回你的钱包。';
+
+  @override
+  String get swapActivityUnusedTooltip =>
+      '为了在价格变动时也能全额到账，Vizor 会多发送一点 ZEC。未用完的部分会退回你的钱包。';
 
   @override
   String get swapActivityYouPaid => '已支付金额';

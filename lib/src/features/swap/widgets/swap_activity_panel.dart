@@ -1019,6 +1019,7 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
       state,
       intent,
       findingPayout: findingPayout,
+      refundReturnTxHash: watchSwapRefundReturnTxHash(ref, intent),
       accountDetail: accountInfo == null
           ? null
           : SwapActivityAccountDetail(

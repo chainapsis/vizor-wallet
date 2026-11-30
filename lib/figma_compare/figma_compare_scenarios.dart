@@ -71,6 +71,7 @@ import 'review_info_capture.dart';
 import 'slippage_ux_capture.dart';
 import 'swap_asset_icons_capture.dart';
 import 'swap_activity_capture.dart';
+import 'swap_unused_zec_capture.dart';
 
 typedef FigmaCompareScenarioBuilder = Widget Function(BuildContext context);
 
@@ -338,6 +339,20 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'activity-swap-expired',
     description: 'Expired Swap with deposit support guidance',
     builder: buildSwapActivityExpiredCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'activity-swap-unused-zec',
+    description: 'Completed exact-output Swap with its unused ZEC returned',
+    builder: buildSwapUnusedZecCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'activity-pay-unused-zec',
+    description: 'Completed Pay with its unused ZEC returned',
+    builder: buildPayUnusedZecCapture,
     mobile: true,
     allowPointer: true,
   ),

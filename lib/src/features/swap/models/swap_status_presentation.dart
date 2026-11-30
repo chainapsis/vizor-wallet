@@ -159,6 +159,7 @@ class SwapStatusDetailRowData {
     this.copyText,
     this.help = false,
     this.helpTooltip,
+    this.helpIconName,
     this.linkUri,
     this.accountProfilePictureId,
     this.addressBookLabel,
@@ -172,6 +173,10 @@ class SwapStatusDetailRowData {
   final String? copyText;
   final bool help;
   final String? helpTooltip;
+
+  /// The icon a help row shows in place of the help mark, such as the time
+  /// icon for an amount still on its way.
+  final String? helpIconName;
 
   /// Optional external URI opened from the row's trailing action, e.g. the
   /// completed swap's deposit tx row linking to the NEAR Intents explorer.

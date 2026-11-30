@@ -63,6 +63,7 @@ class PayActivityStatusContent extends StatelessWidget {
       status.refundAddress,
       status.refundFeeText,
     ].where((value) => value != null && value.isNotEmpty).length,
+    PayActivityStatusPhase.completed when status.unusedAmountText != null => 3,
     _ => 2,
   };
 
@@ -279,6 +280,21 @@ class PayActivityStatusContent extends StatelessWidget {
                   value: status.convertedFromText,
                   trailingIconName: AppIcons.shieldKeyhole,
                 ),
+                if (status.phase == PayActivityStatusPhase.completed &&
+                    status.unusedAmountText != null)
+                  ReviewListRow(
+                    label: context.l10n.swapActivityUnusedAsset(
+                      SwapAsset.zec.symbol,
+                    ),
+                    value: status.unusedAmountText!,
+                    trailingIconName: status.unusedReturning
+                        ? AppIcons.time
+                        : AppIcons.help,
+                    trailingIconColor: colors.text.secondary,
+                    trailingIconTooltip: status.unusedReturning
+                        ? context.l10n.swapActivityUnusedPendingTooltip
+                        : context.l10n.swapActivityUnusedTooltip,
+                  ),
                 ReviewListRow(
                   label: context.l10n.txFeeInfoTitle,
                   value: status.transactionFeeText,

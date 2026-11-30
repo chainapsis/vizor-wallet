@@ -563,6 +563,25 @@ class _MobilePaymentDetails extends StatelessWidget {
             actionIconSize: 20,
             actionIconColor: context.colors.icon.accent,
           ),
+          if (payStatus?.phase == PayActivityStatusPhase.completed &&
+              payStatus?.unusedAmountText != null)
+            _MobileFinalDetailRow(
+              row: SwapStatusDetailRowData(
+                label: context.l10n.swapActivityUnusedAsset(
+                  SwapAsset.zec.symbol,
+                ),
+                kind: SwapStatusDetailKind.refundedAmount,
+                value: payStatus!.unusedAmountText!,
+                help: true,
+                helpTooltip: payStatus.unusedReturning
+                    ? context.l10n.swapActivityUnusedPendingTooltip
+                    : context.l10n.swapActivityUnusedTooltip,
+                helpIconName: payStatus.unusedReturning ? AppIcons.time : null,
+              ),
+              paymentMode: true,
+              actionIconSize: 20,
+              actionIconColor: context.colors.icon.muted,
+            ),
           if (displayFee != null)
             _MobileFinalDetailRow(
               row: displayFee,
@@ -785,7 +804,7 @@ class _MobileFinalDetailRow extends StatelessWidget {
                                     ? AppIcons.arrowTopRight
                                     : row.copyable
                                     ? AppIcons.copy
-                                    : AppIcons.help),
+                                    : row.helpIconName ?? AppIcons.help),
                             size: actionIconSize,
                             color: actionIconColor,
                             tooltipMessage: row.help

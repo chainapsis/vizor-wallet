@@ -217,6 +217,81 @@ void main() {
     },
   );
 
+  group('watchSwapRefundReturnTxHash', () {
+    const deposit =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const refund =
+        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    const otherChain =
+        '0xabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef1234';
+    final intent = SwapIntent(
+      id: 'pay',
+      pair: 'ZEC -> USDT',
+      sellAmount: '710.96706127 ZEC',
+      receiveEstimate: '500000 USDT',
+      provider: 'NEAR Intents',
+      status: SwapIntentStatus.complete,
+      nextAction: 'Swap complete',
+      direction: SwapDirection.zecToExternal,
+      accountUuid: 'account',
+      depositTxHash: deposit,
+      providerRefundInfo: const SwapProviderRefundInfo(
+        refundedAmountText: '14.21902126 ZEC',
+      ),
+      originChainTxHashes: const [deposit],
+      destinationChainTxHashes: const [otherChain, refund],
+    );
+
+    Future<String?> found(WidgetTester tester, List<String> walletHas) async {
+      String? hash;
+      final container = ProviderContainer(
+        overrides: [
+          syncProvider.overrideWith(() => _Sync(const [])),
+          swapPayoutRowsLoaderProvider.overrideWithValue(
+            (_, txids) async => [
+              for (final txid in txids)
+                if (walletHas.contains(txid)) _tx(txid),
+            ],
+          ),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (_, ref, _) {
+              hash = watchSwapRefundReturnTxHash(ref, intent);
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return hash;
+    }
+
+    testWidgets('the deposit in the wallet is not the refund', (tester) async {
+      expect(
+        await found(tester, [swapChainTxidToWalletTxidHex(deposit)!]),
+        isNull,
+      );
+    });
+
+    testWidgets('any other hash the wallet holds is the refund', (
+      tester,
+    ) async {
+      expect(
+        await found(tester, [
+          swapChainTxidToWalletTxidHex(deposit)!,
+          swapChainTxidToWalletTxidHex(refund)!,
+        ]),
+        refund,
+      );
+    });
+  });
+
   test('only a one-time payout NEAR sent awaits discovery', () {
     expect(_awaiting(), [_txid]);
     expect(_awaiting(privateAddress: false), isNull);

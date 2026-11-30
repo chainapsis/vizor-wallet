@@ -120,3 +120,29 @@ bool watchIntentFindingPayout(WidgetRef ref, SwapIntent intent) =>
         ),
       ),
     );
+
+/// The 1Click hash of a completed ZEC→external swap's excess refund once the
+/// wallet holds that transaction, or null. Checks every hash that may name the
+/// refund (see [swapRefundChainTxHashes]) the way payout checks do, so a
+/// pending or failed check reads as not received yet.
+String? watchSwapRefundReturnTxHash(WidgetRef ref, SwapIntent intent) {
+  final accountUuid = intent.accountUuid?.trim();
+  if (accountUuid == null ||
+      accountUuid.isEmpty ||
+      intent.status != SwapIntentStatus.complete ||
+      intent.providerRefundInfo?.hasRecordedRefund != true) {
+    return null;
+  }
+  String? found;
+  // Watches every candidate, so the checks stay the same from build to build.
+  for (final hash in swapRefundChainTxHashes(intent)) {
+    final check = ref.watch(
+      swapPayoutFoundProvider((
+        accountUuid: accountUuid,
+        walletTxid: swapChainTxidToWalletTxidHex(hash)!,
+      )),
+    );
+    if (found == null && check.value == true) found = hash;
+  }
+  return found;
+}
