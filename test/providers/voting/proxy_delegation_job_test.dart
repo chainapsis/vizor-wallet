@@ -348,7 +348,7 @@ class _Sdk {
   /// The kept share's bundle, or null when the delegates took everything.
   final int? keptBundle;
 
-  /// Passes over a dispatched batch that report it still pending.
+  /// Passes over a dispatched batch that still track it.
   int pendingPasses;
 
   _Batch batch = _Batch.planned;
@@ -549,10 +549,7 @@ class _SdkSession extends _FakeSession {
         ? sdk.run(signer: mnemonic != null)
         : sdk.run(signer: hardwareSigner != null, hardware: true);
     publish();
-    return VotingProxyDriveOutcome(
-      quiescence: stopped,
-      chainPending: sdk.batch == _Batch.dispatched,
-    );
+    return VotingProxyDriveOutcome(quiescence: stopped);
   }
 
   @override
@@ -740,11 +737,10 @@ class _SoftwareAccount extends AccountNotifier {
   ) async => const SoftwareWalletSecret(mnemonic: 'test mnemonic');
 }
 
-/// Proxy cycles that work and retry at once, and wait an hour.
+/// Proxy cycles that work at once, and wait an hour.
 const _fastCycles = ProxyJobCycleDelays(
   working: Duration(milliseconds: 1),
   waiting: Duration(hours: 1),
-  retry: Duration(milliseconds: 1),
 );
 
 /// A container whose job for [_key] submits [draft] through [session],
@@ -884,7 +880,6 @@ void main() {
         delays: const ProxyJobCycleDelays(
           working: Duration(milliseconds: 100),
           waiting: Duration(hours: 1),
-          retry: Duration(hours: 1),
         ),
       );
 
@@ -910,12 +905,20 @@ void main() {
           _progress(ProxyDelegationStage.submitting, refusedByChain: true),
         ],
       );
+      // A refusal ends the run as a pending submission.
+      script.outcomes.addAll(const [
+        VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
+        ),
+        VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
+        ),
+      ]);
       final container = _container(
         script,
         delays: const ProxyJobCycleDelays(
           working: Duration(hours: 1),
           waiting: Duration(milliseconds: 20),
-          retry: Duration(hours: 1),
         ),
       );
 
@@ -935,34 +938,29 @@ void main() {
       );
     });
 
-    test('a pass no vote-chain replica can answer yet keeps the job '
-        'submitting and retrying, without an error', () async {
+    test('a pass no vote-chain replica can answer yet fails the job with '
+        'Retry, as a direct vote\'s does', () async {
       final script = _Script(
         plan: _proxyPlan([_advanceBatch]),
         progress: [_progress(ProxyDelegationStage.submitting)],
       );
-      script.outcomes.addAll(const [
-        VotingProxyDriveOutcome(chainPending: true),
-        VotingProxyDriveOutcome(chainPending: true),
-      ]);
-      final container = _container(
-        script,
-        delays: const ProxyJobCycleDelays(
-          working: Duration(hours: 1),
-          waiting: Duration(hours: 1),
-          retry: Duration(milliseconds: 1),
+      script.outcomes.add(
+        const VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
         ),
       );
+      final container = _container(script);
 
       await _start(container);
-      // Each pending drive is retried at once; the clean third one waits for
-      // the next working cycle.
-      await _eventually(() => script.drives.length == 3, reason: 'two retries');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(script.drives, hasLength(3));
-      final running = container.read(votingSubmissionJobProvider(_key));
-      expect(running.status, VotingSubmissionJobStatus.running);
-      expect(running.errorMessage, isNull);
+      final failed = await _waitFor(
+        container,
+        (state) => state.status == VotingSubmissionJobStatus.error,
+      );
+      expect(
+        failed.errorMessage,
+        const VotingNotice(VotingNoticeKind.chainRecoveryPending),
+      );
+      expect(failed.retryable, isTrue);
     });
 
     test('a round that closed before hand-off ends the job as not '
@@ -1083,36 +1081,27 @@ void main() {
       expect(failed.retryable, isTrue);
     });
 
-    test('that got no answer, or a progress read that failed, is retried on '
-        'the cycle cadence', () async {
-      final script = _Script(
-        plan: _proxyPlan([_advanceBatch]),
-        progress: [_progress(ProxyDelegationStage.handedOff)],
-      );
-      script.driveErrors.add(
-        TimeoutException('Network HTTP request timed out'),
-      );
-      script.failedProgressReads = 1;
-      final container = _container(script);
+    test('that got no answer, or a progress read that failed, fails the '
+        'job with Retry, as a direct vote\'s does', () async {
+      for (final fail in <void Function(_Script)>[
+        (script) => script.driveErrors.add(
+          TimeoutException('Network HTTP request timed out'),
+        ),
+        (script) => script.failedProgressReads = 1,
+      ]) {
+        final script = _Script(
+          plan: _proxyPlan([_advanceBatch]),
+          progress: [_progress(ProxyDelegationStage.handedOff)],
+        );
+        fail(script);
+        final container = _container(script);
 
-      await _start(container);
-      await _waitFor(
-        container,
-        (state) => state.status == VotingSubmissionJobStatus.complete,
-      );
-      expect(script.drives, hasLength(3));
-    });
-
-    test('classification keeps only what no later cycle overcomes', () {
-      for (final kind in rust_wire.RoundStepFailureKindView.values) {
-        final blocking = proxyJobBlockingFailure([failure(kind)]);
-        final retried = {
-          rust_wire.RoundStepFailureKindView.transport,
-          rust_wire.RoundStepFailureKindView.busy,
-          rust_wire.RoundStepFailureKindView.helperDeliveryIncomplete,
-          rust_wire.RoundStepFailureKindView.voteEnded,
-        }.contains(kind);
-        expect(blocking == null, retried, reason: kind.name);
+        await _start(container);
+        final failed = await _waitFor(
+          container,
+          (state) => state.status == VotingSubmissionJobStatus.error,
+        );
+        expect(failed.retryable, isTrue);
       }
     });
   });

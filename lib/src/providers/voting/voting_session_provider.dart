@@ -783,10 +783,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
                   VotingRoundStepFailure(step, record.failure),
             ],
           );
-        } on VotingChainTerminalOutcome {
-          outcome = const VotingProxyDriveOutcome(chainTerminal: true);
-        } on VotingChainPendingOutcome {
-          outcome = const VotingProxyDriveOutcome(chainPending: true);
+        } on VotingChainPendingOutcome catch (pending) {
+          // Also how a batch the chain refused ends the run, which the job
+          // resends (see `ProxyProgressRefused`).
+          outcome = VotingProxyDriveOutcome(chainPending: pending);
         } finally {
           _closeRoundSession(session);
         }
@@ -4913,8 +4913,7 @@ class VotingProxyDriveOutcome {
   const VotingProxyDriveOutcome({
     this.quiescence,
     this.failures = const [],
-    this.chainTerminal = false,
-    this.chainPending = false,
+    this.chainPending,
   });
 
   /// Why the run stopped, when it ran to a report.
@@ -4923,13 +4922,11 @@ class VotingProxyDriveOutcome {
   /// Steps the run isolated, in dispatch order.
   final List<VotingRoundStepFailure> failures;
 
-  /// The chain answered a submission as ended.
-  final bool chainTerminal;
-
-  /// A submission's outcome is not known yet: its recovery stalled, or no
-  /// vote-chain replica reached the height its pass needs, such as a proxy
-  /// batch's code 2 pass. Nothing ended; a later drive resumes it.
-  final bool chainPending;
+  /// A submission's outcome is not known yet: its recovery stalled, the
+  /// chain refused a proxy batch, or no vote-chain replica reached the
+  /// height its pass needs, such as a proxy batch's code 2 pass. Nothing
+  /// ended; a later drive resumes it.
+  final VotingChainPendingOutcome? chainPending;
 
   /// Whether the run stopped for hardware signatures it does not hold.
   bool get needsSignatures =>
