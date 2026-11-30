@@ -245,6 +245,11 @@ impl WorkModel {
         self.download_bytes(start.min(self.plan_end), end.min(self.plan_end))
     }
 
+    /// Exclusive upper height covered by the compiled mainnet density model.
+    pub(super) fn plan_end(&self) -> u64 {
+        self.plan_end
+    }
+
     /// Blocks in the batch starting at `start`: as many as fit
     /// [`BATCH_BYTE_BUDGET`], at most `max_blocks` and at least
     /// [`MIN_BATCH_BLOCKS`] (or `max_blocks` when smaller). Past `plan_end`

@@ -7,7 +7,7 @@ use rusqlite::{types::Value, vtab::array::Array};
 #[cfg(test)]
 use crate::wallet::db::{open_wallet_raw_conn_with_timeout, SYNC_DB_BUSY_TIMEOUT};
 
-use super::super::super::{block_source::MemoryBlockSource, SyncError};
+use super::super::super::{block_source::MemoryBlockSource, classify_rusqlite_error, SyncError};
 
 /// Requeues stored transactions encountered by the current compact-block batch
 /// using an already-open wallet connection.
@@ -26,7 +26,7 @@ pub(in crate::wallet::sync_engine) fn queue_stored_transactions_on_conn(
     let has_raw: bool = connection
         .prepare_cached("SELECT EXISTS(SELECT 1 FROM transactions WHERE raw IS NOT NULL)")
         .and_then(|mut stmt| stmt.query_row([], |row| row.get(0)))
-        .map_err(|error| SyncError::db(format!("check stored transactions: {error}")))?;
+        .map_err(|error| classify_rusqlite_error("check stored transactions", &error))?;
     if !has_raw {
         return Ok(());
     }
@@ -53,7 +53,7 @@ pub(in crate::wallet::sync_engine) fn queue_stored_transactions_on_conn(
                 heights.end()
             ])
         })
-        .map_err(|error| SyncError::db(format!("queue scanned stored transactions: {error}")))?;
+        .map_err(|error| classify_rusqlite_error("queue scanned stored transactions", &error))?;
     if queued_count > 0 {
         log::info!("sync: queued {queued_count} stored transaction(s) for scan-time enhancement");
     }

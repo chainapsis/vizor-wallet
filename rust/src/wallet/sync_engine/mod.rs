@@ -239,6 +239,26 @@ const BATCH_SIZE_BACKGROUND: u32 = 300;
 /// slower one. Queued batches stay encoded (`MemoryBlockSource`), so four
 /// ahead holds about two more batches of wire bytes, some 60 MB on desktop.
 const PREFETCH_DEPTH: usize = 4;
+
+/// Maximum number of ready contiguous scan slices grouped into a single SQLite
+/// write transaction during foreground bulk catch-up.
+///
+/// Total encoded compact-block bytes across the selected commit group plus
+/// queued/in-flight prefetches stay bounded by a single unified byte budget of
+/// `(PREFETCH_DEPTH + 1) * BATCH_BYTE_BUDGET` (matching the single-batch
+/// baseline ceiling on dense spam-window blocks while still allowing full
+/// 8-slice groups and pipelined prefetch on sparse history). Inside the commit
+/// loop each previous slice's `MemoryBlockSource` is dropped before starting
+/// decrypt-ahead for the next slice, keeping at most two slices (current +
+/// next) decoded in memory at once. Foreground UI writes and cancellation
+/// preempt the group at slice boundaries via `db::writers_waiting()` and
+/// `should_exit()`.
+const BULK_COMMIT_GROUP_SIZE: usize = 8;
+const BULK_PREFETCH_DEPTH: usize = if PREFETCH_DEPTH > BULK_COMMIT_GROUP_SIZE {
+    PREFETCH_DEPTH
+} else {
+    BULK_COMMIT_GROUP_SIZE
+};
 /// Pauses before retrying a queued batch whose download failed quickly with a
 /// network error, while the scan is still busy with earlier batches. Without
 /// a retry the batch is downloaded again inline when the scan reaches it, on
@@ -2930,6 +2950,323 @@ where
         }
         self.done.as_ref()?.as_ref().ok()?.as_ref().ok()
     }
+
+    /// Consumes a finished `Ok` download without awaiting.
+    fn take_finished(mut self) -> Option<T> {
+        if self.finished().is_none() {
+            return None;
+        }
+        self.done.take()?.ok()?.ok()
+    }
+
+    /// Re-wraps an already-downloaded batch so unconsumed slices can be
+    /// returned to the front of the prefetch queue without re-downloading.
+    fn ready(start: BlockHeight, end: BlockHeight, value: T) -> Self {
+        Self {
+            handle: None,
+            done: Some(Ok(Ok(value))),
+            start,
+            end,
+        }
+    }
+
+    /// Whether the download task has not completed yet.
+    fn is_in_flight(&mut self) -> bool {
+        let _ = self.finished();
+        self.done.is_none()
+    }
+}
+
+/// One validated scan slice selected into a bulk-scan commit group.
+struct BulkScanSlice {
+    start: BlockHeight,
+    end: BlockHeight,
+    block_source: block_source::MemoryBlockSource,
+    from_state: chain::ChainState,
+    encoded_bytes: u64,
+}
+
+/// Total encoded-byte budget shared across the selected commit group and
+/// queued/in-flight prefetches, matching the single-batch baseline ceiling of
+/// `1 + PREFETCH_DEPTH` full batches.
+const fn unified_encoded_byte_budget(batch_byte_budget: u64) -> u64 {
+    (PREFETCH_DEPTH as u64 + 1).saturating_mul(batch_byte_budget)
+}
+
+/// Maximum encoded bytes held by a single bulk commit group so at least one
+/// `batch_byte_budget` of headroom remains inside the unified budget for
+/// pipelined prefetching on dense blocks.
+const fn max_bulk_group_bytes(batch_byte_budget: u64) -> u64 {
+    (PREFETCH_DEPTH as u64).saturating_mul(batch_byte_budget)
+}
+
+/// Whether a slice ending at exclusive height `slice_end` lies strictly below
+/// the near-tip region (`current_tip_height - HISTORY_TIP_CHECK_DISTANCE`)
+/// where every batch performs a wallet-independent post-batch tip check.
+fn bulk_slice_below_near_tip(slice_end: BlockHeight, current_tip_height: u64) -> bool {
+    u64::from(u32::from(slice_end)) < current_tip_height.saturating_sub(HISTORY_TIP_CHECK_DISTANCE)
+}
+
+/// Maximum number of contiguous scan slices that may be grouped into one SQLite
+/// write transaction for the current batch.
+///
+/// Grouping is disabled (`1`) in background mode (so an OS hard-kill loses at
+/// most one short background batch), during `ScanPriority::Verify`, while
+/// migration anchor retention is active, when exit is requested, or once the
+/// batch enters the near-tip region within [`HISTORY_TIP_CHECK_DISTANCE`] of
+/// `current_tip_height`.
+fn max_bulk_group_size(
+    is_background_mode: bool,
+    is_verify_phase: bool,
+    migration_anchor_retention_required: bool,
+    exiting: bool,
+    primary_end: BlockHeight,
+    current_tip_height: u64,
+) -> usize {
+    if is_background_mode
+        || is_verify_phase
+        || migration_anchor_retention_required
+        || exiting
+        || !bulk_slice_below_near_tip(primary_end, current_tip_height)
+    {
+        1
+    } else {
+        BULK_COMMIT_GROUP_SIZE
+    }
+}
+
+/// Estimates encoded bytes for an in-flight download of `[start, end)`.
+///
+/// For ranges covered by the compiled mainnet `WorkModel` (`end <= plan_end`),
+/// scales `plan_bytes` by 2x to absorb estimate error between subtree knots and
+/// clamps to `[batch_byte_budget / BULK_COMMIT_GROUP_SIZE, batch_byte_budget]`:
+/// sparse slices reserve a small fraction so 8-slice groups and prefetch
+/// pipelining fit inside the unified budget, while dense spam-window slices
+/// reserve the full `batch_byte_budget`. Ranges past `plan_end` (or off
+/// mainnet) conservatively reserve `batch_byte_budget`.
+fn estimate_in_flight_slice_bytes(
+    work_model: &WorkModel,
+    start: BlockHeight,
+    end: BlockHeight,
+    batch_byte_budget: u64,
+) -> u64 {
+    let start_u64 = u64::from(u32::from(start));
+    let end_u64 = u64::from(u32::from(end));
+    if work_model.plan_end() > 0 && end_u64 <= work_model.plan_end() {
+        let floor = (batch_byte_budget / BULK_COMMIT_GROUP_SIZE as u64).max(1);
+        let planned = work_model.plan_bytes(start_u64, end_u64);
+        let scaled = (planned * 2.0).ceil();
+        let est = if scaled.is_finite() && scaled >= 0.0 {
+            scaled as u64
+        } else {
+            batch_byte_budget
+        };
+        est.clamp(floor, batch_byte_budget)
+    } else {
+        batch_byte_budget
+    }
+}
+
+/// Estimates encoded compact-block bytes currently held or reserved by
+/// `prefetch`: exact `encoded_bytes()` for finished `Ok` batches, `0` for
+/// finished errors, and `estimate_in_flight(start, end)` for in-flight tasks.
+fn prefetch_queue_bytes<F>(
+    prefetch: &mut VecDeque<Prefetch<ScanBatch>>,
+    mut estimate_in_flight: F,
+) -> u64
+where
+    F: FnMut(BlockHeight, BlockHeight) -> u64,
+{
+    let mut total: u64 = 0;
+    for entry in prefetch.iter_mut() {
+        let bytes = if let Some((source, _)) = entry.finished() {
+            source.encoded_bytes() as u64
+        } else if entry.is_in_flight() {
+            estimate_in_flight(entry.start, entry.end)
+        } else {
+            0
+        };
+        total = total.saturating_add(bytes);
+    }
+    total
+}
+
+/// Counts how many of `planned` prefetch ranges fit inside the unified
+/// encoded-byte budget and `max_prefetch_depth` given the bytes already held by
+/// the selected group and the existing `prefetch` queue.
+fn planned_prefetches_within_budget<F>(
+    selected_bytes: u64,
+    existing_prefetch_bytes: u64,
+    existing_prefetch_len: usize,
+    max_prefetch_depth: usize,
+    unified_byte_budget: u64,
+    planned: &[(BlockHeight, BlockHeight)],
+    mut estimate_slice_bytes: F,
+) -> usize
+where
+    F: FnMut(BlockHeight, BlockHeight) -> u64,
+{
+    let slot_cap = max_prefetch_depth.saturating_sub(existing_prefetch_len);
+    let mut used_bytes = selected_bytes.saturating_add(existing_prefetch_bytes);
+    let mut count = 0;
+    for &(p_start, p_end) in planned.iter().take(slot_cap) {
+        let est = estimate_slice_bytes(p_start, p_end);
+        if used_bytes.saturating_add(est) > unified_byte_budget {
+            break;
+        }
+        used_bytes = used_bytes.saturating_add(est);
+        count += 1;
+    }
+    count
+}
+
+/// Pops up to `max_group_slices - 1` ready, contiguous, validated slices from
+/// the front of `prefetch` into a bulk commit group, respecting the near-tip
+/// boundary and `max_group_bytes`.
+///
+/// Each candidate slice is validated before popping: if validation fails on a
+/// later slice, grouping stops cleanly so earlier valid slices still scan and
+/// commit, and the bad slice remains at the front of `prefetch` to be handled
+/// on its own iteration.
+fn collect_bulk_sub_batches(
+    prefetch: &mut VecDeque<Prefetch<ScanBatch>>,
+    primary_end: BlockHeight,
+    primary_bytes: u64,
+    range_end: BlockHeight,
+    current_tip_height: u64,
+    max_group_slices: usize,
+    max_group_bytes: u64,
+) -> (VecDeque<BulkScanSlice>, BlockHeight, u64) {
+    let mut extras = VecDeque::new();
+    let mut group_end = primary_end;
+    let mut group_bytes = primary_bytes;
+    if max_group_slices <= 1 || !bulk_slice_below_near_tip(primary_end, current_tip_height) {
+        return (extras, group_end, group_bytes);
+    }
+
+    while 1 + extras.len() < max_group_slices {
+        let can_take = prefetch.front_mut().is_some_and(|p| {
+            let next_start = p.start;
+            let next_end = p.end;
+            if next_start != group_end
+                || next_end > range_end
+                || !bulk_slice_below_near_tip(next_end, current_tip_height)
+            {
+                return false;
+            }
+            let Some((next_src, next_from)) = p.finished() else {
+                return false;
+            };
+            let next_bytes = next_src.encoded_bytes() as u64;
+            if group_bytes.saturating_add(next_bytes) > max_group_bytes {
+                return false;
+            }
+            validate_scan_batch(next_src, next_from, next_start, next_end).is_ok()
+        });
+        if !can_take {
+            break;
+        }
+        let popped = prefetch.pop_front().expect("checked front_mut above");
+        let (next_start, next_end) = (popped.start, popped.end);
+        let Some((next_src, next_from)) = popped.take_finished() else {
+            break;
+        };
+        let next_bytes = next_src.encoded_bytes() as u64;
+        group_end = next_end;
+        group_bytes = group_bytes.saturating_add(next_bytes);
+        extras.push_back(BulkScanSlice {
+            start: next_start,
+            end: next_end,
+            block_source: next_src,
+            from_state: next_from,
+            encoded_bytes: next_bytes,
+        });
+    }
+
+    (extras, group_end, group_bytes)
+}
+
+/// Returns unconsumed slices from a bulk scan group back to the front of
+/// `prefetch` in their original FIFO order, ahead of any later prefetches.
+fn requeue_unconsumed_slices(
+    prefetch: &mut VecDeque<Prefetch<ScanBatch>>,
+    remaining: &mut VecDeque<BulkScanSlice>,
+) {
+    while let Some(slice) = remaining.pop_back() {
+        prefetch.push_front(Prefetch::ready(
+            slice.start,
+            slice.end,
+            (slice.block_source, slice.from_state),
+        ));
+    }
+}
+
+/// Returns whether any wallet-owned Ironwood activity (received notes, spends,
+/// or enhancement/rediscovery queue rows) exists for transactions mined in
+/// `[start, end)`.
+///
+/// `ScanSummary` reports only Sapling and Orchard counts, so bulk scan grouping
+/// runs this indexed range check on `transactions(mined_height)` after each
+/// slice (when Sapling/Orchard counts are zero) so Ironwood-only activity breaks
+/// the commit group immediately and hands that slice's `MemoryBlockSource`
+/// directly to `enhancement.run_batch_checkpoint`.
+fn has_ironwood_activity_in_range(
+    conn: &rusqlite::Connection,
+    start: BlockHeight,
+    end: BlockHeight,
+) -> Result<bool, rusqlite::Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT EXISTS(
+             SELECT 1
+             FROM transactions t
+             WHERE t.mined_height >= ?1 AND t.mined_height < ?2
+               AND (
+                   EXISTS(SELECT 1 FROM ironwood_received_notes rn WHERE rn.transaction_id = t.id_tx)
+                   OR EXISTS(SELECT 1 FROM ironwood_received_note_spends sp WHERE sp.transaction_id = t.id_tx)
+                   OR EXISTS(SELECT 1 FROM ironwood_enhance_discovery_queue dq WHERE dq.transaction_id = t.id_tx)
+                   OR EXISTS(SELECT 1 FROM ironwood_enhance_metadata_queue mq WHERE mq.transaction_id = t.id_tx)
+                   OR EXISTS(SELECT 1 FROM ironwood_enhance_outgoing_queue oq WHERE oq.transaction_id = t.id_tx)
+               )
+         )",
+    )?;
+    stmt.query_row(rusqlite::params![u32::from(start), u32::from(end)], |row| {
+        row.get(0)
+    })
+}
+
+/// Records deferred voting snapshot invalidations after a bulk scan transaction
+/// has committed. Must be called only after `transactionally_for_bulk_scan`
+/// returns `Ok` and while still holding `db::write_lock`.
+fn record_deferred_voting_invalidations(db_data_path: &str, heights: &[u64]) {
+    for &height in heights {
+        crate::wallet::voting::snapshot_changes::record(db_data_path, height);
+    }
+}
+
+enum BulkScanError {
+    Sync(SyncError),
+    Sqlite(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for BulkScanError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+impl From<SyncError> for BulkScanError {
+    fn from(err: SyncError) -> Self {
+        Self::Sync(err)
+    }
+}
+
+impl BulkScanError {
+    fn into_sync_error(self) -> SyncError {
+        match self {
+            Self::Sync(se) => se,
+            Self::Sqlite(sq) => classify_rusqlite_error("bulk scan commit", &sq),
+        }
+    }
 }
 
 impl<T> Drop for Prefetch<T> {
@@ -3006,12 +3343,16 @@ fn decryption_still_next<D, T>(
 /// download has finished. Its work queues behind the current batch's on the
 /// rayon pool, so it overlaps the current batch's `put_blocks`. A failure here
 /// is left for that batch's own scan to report.
-fn start_next_decryption(
+fn start_next_decryption<D>(
     network: &WalletNetwork,
-    db: &WalletDatabase,
+    db: &D,
     prefetch: &mut VecDeque<Prefetch<ScanBatch>>,
     end: BlockHeight,
-) -> Option<NextDecryption> {
+) -> Option<NextDecryption>
+where
+    D: WalletRead<AccountId = <WalletDatabase as WalletRead>::AccountId>,
+    D::Error: std::fmt::Display,
+{
     let next = prefetch.front_mut().filter(|next| next.start == end)?;
     let (start, end) = (next.start, next.end);
     let (block_source, _) = next.finished()?;
@@ -3756,7 +4097,8 @@ async fn run_sync_impl(
     let mut migration_anchor_retention_required =
         crate::wallet::sync::migration_anchor_retention_required(db_data_path, network)
             .map_err(SyncError::db)?;
-    let default_batch_size = if running_mode == 2 {
+    let is_background_mode = running_mode == 2;
+    let default_batch_size = if is_background_mode {
         BATCH_SIZE_BACKGROUND
     } else {
         BATCH_SIZE_FOREGROUND
@@ -4976,25 +5318,75 @@ async fn run_sync_impl(
         validate_scan_batch(&block_source, &from_state, start, end)?;
 
         let batch_waited = download_started.elapsed();
-        let batch_bytes = block_source.encoded_bytes() as u64;
+        let primary_end = end;
+        let primary_bytes = block_source.encoded_bytes() as u64;
+        let batch_byte_budget = BATCH_BYTE_BUDGET as u64;
+        let unified_byte_budget = unified_encoded_byte_budget(batch_byte_budget);
+        let max_group_bytes = max_bulk_group_bytes(batch_byte_budget);
         let incoming_orchard_checkpoint_heights =
             migration_anchor_retention_required.then(|| block_source.orchard_checkpoint_heights());
 
-        // Start the next tuples before scanning this batch. Dropping `prefetch`
+        // Group already-downloaded contiguous scan slices below the near-tip
+        // boundary into one SQLite write transaction under the unified byte
+        // budget.
+        let max_group_slices = max_bulk_group_size(
+            is_background_mode,
+            is_verify_phase,
+            migration_anchor_retention_required,
+            should_exit(),
+            primary_end,
+            current_tip_height,
+        );
+        let (extra_sub_batches, mut end, mut batch_bytes) = collect_bulk_sub_batches(
+            &mut prefetch,
+            primary_end,
+            primary_bytes,
+            range_end,
+            current_tip_height,
+            max_group_slices,
+            max_group_bytes,
+        );
+        let mut batch_work = if extra_sub_batches.is_empty() {
+            batch_work
+        } else {
+            work_model.range_work(u64::from(u32::from(start)), u64::from(u32::from(end)))
+        };
+
+        // Start the next tuples before scanning this batch, bounded by both the
+        // slice-count ceiling and the unified encoded-byte budget shared across
+        // the selected group and queued/in-flight prefetches. Dropping `prefetch`
         // on any early return, error, or reorg aborts their network tasks.
         if let Some(next_start) = (!should_exit())
             .then(|| prefetch_continues_from(&mut prefetch, end, range_end))
             .flatten()
         {
-            let planned = prefetch_ranges(
+            let max_prefetch_depth = if max_group_slices > 1 {
+                BULK_PREFETCH_DEPTH
+            } else {
+                PREFETCH_DEPTH
+            };
+            let existing_prefetch_bytes = prefetch_queue_bytes(&mut prefetch, |s, e| {
+                estimate_in_flight_slice_bytes(&work_model, s, e, batch_byte_budget)
+            });
+            let candidate_planned = prefetch_ranges(
                 &work_model,
                 base_batch_size,
                 next_start,
                 range_end,
                 current_tip_height,
-                PREFETCH_DEPTH.saturating_sub(prefetch.len()),
+                max_prefetch_depth.saturating_sub(prefetch.len()),
             );
-            for &(prefetch_start, prefetch_end) in &planned {
+            let allowed = planned_prefetches_within_budget(
+                batch_bytes,
+                existing_prefetch_bytes,
+                prefetch.len(),
+                max_prefetch_depth,
+                unified_byte_budget,
+                &candidate_planned,
+                |s, e| estimate_in_flight_slice_bytes(&work_model, s, e, batch_byte_budget),
+            );
+            let planned = &candidate_planned[..allowed];
+            for &(prefetch_start, prefetch_end) in planned {
                 let prefetch_client = if batch_uses_direct_connection(
                     checking_cycle,
                     range.priority(),
@@ -5023,7 +5415,10 @@ async fn run_sync_impl(
                 ));
             }
             let next_start = planned.last().map_or(next_start, |r| r.1);
-            if prefetch.len() < PREFETCH_DEPTH && next_start < range_end {
+            if allowed == candidate_planned.len()
+                && prefetch.len() < max_prefetch_depth
+                && next_start < range_end
+            {
                 log::debug!(
                     "[{}] sync: skipping prefetch from {} past current tip {}",
                     elapsed(),
@@ -5070,128 +5465,279 @@ async fn run_sync_impl(
         // becomes `SyncError::Db` (Fatal). Everything else (non-scan,
         // non-wallet — e.g. block-source errors, unrecognised scan
         // variants) becomes `SyncError::Other` (retry-with-backoff).
+        let first_end = primary_end;
+        let first_bytes = primary_bytes;
+        let mut block_source_slot = Some(block_source);
+        let mut found_ironwood_activity = false;
         let scan_started = std::time::Instant::now();
         let scan_result = with_wallet_db_write_lock("sync_engine.retain_and_scan_blocks", || {
-            // Persist before scanning advances scan_queue: cancellation or a crash
-            // after the scan must not lose this account's recovery work.
-            enhancement::queue_stored_transactions_on_conn(db.conn(), &block_source)?;
-            if let Some(incoming_checkpoint_heights) = &incoming_orchard_checkpoint_heights {
-                let retained =
-                    crate::wallet::sync::retain_migration_anchor_checkpoints_before_scan(
-                        db_data_path,
-                        network,
-                        &mut db,
-                        frontier_height,
-                        u32::from(end),
-                        incoming_checkpoint_heights,
-                    )
-                    .map_err(|error| {
-                        SyncError::other(format!(
-                            "retain migration anchor checkpoints before scan: {error}"
-                        ))
-                    })?;
-                if retained > 0 {
-                    log::info!(
-                        "[{}] sync: ensured {retained} migration anchor checkpoint(s) retained",
-                        elapsed(),
-                    );
-                }
-            }
-            // One notification per contiguous scan range, not per batch.
-            if voting_scan_end != Some(start) {
-                crate::wallet::voting::snapshot_changes::record(
-                    db_data_path,
-                    u32::from(start) as u64,
-                );
-            }
-            voting_scan_end = Some(end);
-            let power = scan_power::current();
-            if last_scan_power != Some(power) {
-                log::info!("[{}] sync: scanning at {power:?} power", elapsed());
-                last_scan_power = Some(power);
-            }
-            // The next batch's decryption starts inside the same call, so it
-            // runs at this batch's scan power too.
-            scan_power::install(power, || {
-                // The decryption started while the previous batch was written, if
-                // it is this batch's.
-                match next_decryption.take_if(|next| next.start == start && next.end == end) {
-                    Some(next) => Ok(next.decryption),
-                    None => decrypt_cached_blocks(
-                        &network,
-                        &block_source,
-                        &db,
-                        start,
-                        batch_blocks as usize,
-                    ),
-                }
-                .and_then(|decryption| {
-                    // This batch's decryption was queued first, so the next
-                    // batch's runs after it, while this batch is written. One
-                    // already running for the queued batch is kept.
-                    next_decryption = decryption_still_next(next_decryption.take(), &prefetch)
-                        .or_else(|| start_next_decryption(&network, &db, &mut prefetch, end));
-                    scan_decrypted_blocks(
-                        &network,
-                        &block_source,
-                        &mut db,
-                        start,
-                        &from_state,
-                        batch_blocks as usize,
-                        decryption,
-                    )
-                })
-            })
-            .map_err(|e| match e {
-                ChainError::Scan(scan_err) if scan_err.is_continuity_error() => {
-                    let at_height = u32::from(scan_err.at_height()) as u64;
-                    SyncError::continuity(at_height, scan_err.to_string())
-                }
-                ChainError::Wallet(SqliteClientError::BlockConflict(at)) => {
-                    let at_height = u32::from(at) as u64;
-                    SyncError::continuity(
-                        at_height,
-                        format!("BlockConflict at {at_height}: wallet rewind required"),
-                    )
-                }
-                ChainError::Wallet(SqliteClientError::NonSequentialBlocks) => {
-                    inconsistent_scan_batch_error(start)
-                }
-                ChainError::Wallet(wallet_err) if is_commitment_tree_root_conflict(&wallet_err) => {
-                    let at_height = u32::from(start) as u64;
-                    SyncError::continuity(
-                        at_height,
-                        format!(
-                            "commitment tree root conflict while scanning from {at_height}: {wallet_err}"
-                        ),
-                    )
-                }
-                ChainError::Wallet(wallet_err) => {
-                    // Transient SQLite lock contention (e.g. another wallet
-                    // connection holds a write lock) must retry, not bail out.
-                    // Everything else is treated as genuine DB failure and
-                    // goes Fatal via the per-category retry policy.
-                    if is_sqlite_lock_contention(&wallet_err) {
-                        SyncError::other(format!("scan: SQLite lock contention: {wallet_err}"))
-                    } else {
-                        SyncError::db(format!("scan wallet: {wallet_err}"))
+            let map_chain_err =
+                |e: ChainError<SqliteClientError, block_source::MemoryBlockSourceError>,
+                 err_start: BlockHeight|
+                 -> SyncError {
+                    match e {
+                        ChainError::Scan(scan_err) if scan_err.is_continuity_error() => {
+                            let at_height = u32::from(scan_err.at_height()) as u64;
+                            SyncError::continuity(at_height, scan_err.to_string())
+                        }
+                        ChainError::Wallet(SqliteClientError::BlockConflict(at)) => {
+                            let at_height = u32::from(at) as u64;
+                            SyncError::continuity(
+                                at_height,
+                                format!("BlockConflict at {at_height}: wallet rewind required"),
+                            )
+                        }
+                        ChainError::Wallet(SqliteClientError::NonSequentialBlocks) => {
+                            inconsistent_scan_batch_error(err_start)
+                        }
+                        ChainError::Wallet(wallet_err)
+                            if is_commitment_tree_root_conflict(&wallet_err) =>
+                        {
+                            let at_height = u32::from(err_start) as u64;
+                            SyncError::continuity(
+                                at_height,
+                                format!(
+                                    "commitment tree root conflict while scanning from {at_height}: {wallet_err}"
+                                ),
+                            )
+                        }
+                        ChainError::Wallet(wallet_err) => {
+                            if is_sqlite_lock_contention(&wallet_err) {
+                                SyncError::other(format!("scan: SQLite lock contention: {wallet_err}"))
+                            } else {
+                                SyncError::db(format!("scan wallet: {wallet_err}"))
+                            }
+                        }
+                        other => SyncError::other(format!("scan: {other}")),
+                    }
+                };
+
+            if extra_sub_batches.is_empty() {
+                let block_source = block_source_slot.as_ref().expect("block_source present");
+                enhancement::queue_stored_transactions_on_conn(db.conn(), block_source)?;
+                if let Some(incoming_checkpoint_heights) = &incoming_orchard_checkpoint_heights {
+                    let retained =
+                        crate::wallet::sync::retain_migration_anchor_checkpoints_before_scan(
+                            db_data_path,
+                            network,
+                            &mut db,
+                            frontier_height,
+                            u32::from(end),
+                            incoming_checkpoint_heights,
+                        )
+                        .map_err(|error| {
+                            SyncError::other(format!(
+                                "retain migration anchor checkpoints before scan: {error}"
+                            ))
+                        })?;
+                    if retained > 0 {
+                        log::info!(
+                            "[{}] sync: ensured {retained} migration anchor checkpoint(s) retained",
+                            elapsed(),
+                        );
                     }
                 }
-                other => SyncError::other(format!("scan: {other}")),
-            })
-            .map(|summary| {
-                // A snapshot can be registered while a contiguous range is
-                // already scanning. Notify actual note changes as well, before
-                // releasing the wallet write lock, so that registration cannot
-                // miss a later mutation in that range.
-                if summary.received_orchard_note_count() > 0
-                    || summary.spent_orchard_note_count() > 0
-                {
-                    crate::wallet::voting::snapshot_changes::record(db_data_path, u32::from(start) as u64);
+                if voting_scan_end != Some(start) {
+                    crate::wallet::voting::snapshot_changes::record(
+                        db_data_path,
+                        u32::from(start) as u64,
+                    );
                 }
-                summary
-            })
+                voting_scan_end = Some(end);
+                let power = scan_power::current();
+                if last_scan_power != Some(power) {
+                    log::info!("[{}] sync: scanning at {power:?} power", elapsed());
+                    last_scan_power = Some(power);
+                }
+                scan_power::install(power, || {
+                    match next_decryption.take_if(|next| next.start == start && next.end == end) {
+                        Some(next) => Ok(next.decryption),
+                        None => decrypt_cached_blocks(
+                            &network,
+                            block_source,
+                            &db,
+                            start,
+                            batch_blocks as usize,
+                        ),
+                    }
+                    .and_then(|decryption| {
+                        next_decryption = decryption_still_next(next_decryption.take(), &prefetch)
+                            .or_else(|| start_next_decryption(&network, &db, &mut prefetch, end));
+                        scan_decrypted_blocks(
+                            &network,
+                            block_source,
+                            &mut db,
+                            start,
+                            &from_state,
+                            batch_blocks as usize,
+                            decryption,
+                        )
+                    })
+                })
+                .map_err(|e| map_chain_err(e, start))
+                .map(|summary| {
+                    if summary.received_orchard_note_count() > 0
+                        || summary.spent_orchard_note_count() > 0
+                    {
+                        crate::wallet::voting::snapshot_changes::record(
+                            db_data_path,
+                            u32::from(start) as u64,
+                        );
+                    }
+                    summary
+                })
+            } else {
+                let power = scan_power::current();
+                if last_scan_power != Some(power) {
+                    log::info!("[{}] sync: scanning at {power:?} power", elapsed());
+                    last_scan_power = Some(power);
+                }
+
+                let mut queue = extra_sub_batches;
+                let first_source = block_source_slot.take().expect("block_source present");
+                queue.push_front(BulkScanSlice {
+                    start,
+                    end: first_end,
+                    block_source: first_source,
+                    from_state,
+                    encoded_bytes: first_bytes,
+                });
+                let mut last_source: Option<block_source::MemoryBlockSource> = None;
+                let mut actual_end = first_end;
+                let mut actual_bytes: u64 = 0;
+                let mut found_ironwood_in_tx = false;
+                let mut pending_voting_invalidations: Vec<u64> = Vec::new();
+                if voting_scan_end != Some(start) {
+                    pending_voting_invalidations.push(u32::from(start) as u64);
+                }
+
+                let res = scan_power::install(power, || {
+                    db.transactionally_for_bulk_scan(|wdb| -> Result<_, BulkScanError> {
+                        let mut final_summary = None;
+                        while let Some(slice) = queue.pop_front() {
+                            let BulkScanSlice {
+                                start: s_start,
+                                end: s_end,
+                                block_source: s_src,
+                                from_state: s_from,
+                                encoded_bytes: s_bytes,
+                            } = slice;
+                            let s_blocks =
+                                u32::from(s_end).saturating_sub(u32::from(s_start)) as usize;
+                            enhancement::queue_stored_transactions_on_conn(wdb.conn(), &s_src)?;
+                            // Drop the previous slice's `MemoryBlockSource` before
+                            // decrypting the current slice or starting decrypt-ahead
+                            // for the next slice, so at most two slices (current +
+                            // next) ever hold decoded blocks in memory at once.
+                            last_source = None;
+                            let decryption = match next_decryption
+                                .take_if(|next| next.start == s_start && next.end == s_end)
+                            {
+                                Some(next) => next.decryption,
+                                None => decrypt_cached_blocks(
+                                    &network, &s_src, wdb, s_start, s_blocks,
+                                )
+                                .map_err(|e| map_chain_err(e, s_start))?,
+                            };
+                            if let Some(next_slice) = queue.front() {
+                                let n_blocks = u32::from(next_slice.end)
+                                    .saturating_sub(u32::from(next_slice.start))
+                                    as usize;
+                                next_decryption = decrypt_cached_blocks(
+                                    &network,
+                                    &next_slice.block_source,
+                                    wdb,
+                                    next_slice.start,
+                                    n_blocks,
+                                )
+                                .ok()
+                                .map(|dec| NextDecryption {
+                                    start: next_slice.start,
+                                    end: next_slice.end,
+                                    decryption: dec,
+                                });
+                            } else {
+                                next_decryption =
+                                    decryption_still_next(next_decryption.take(), &prefetch)
+                                        .or_else(|| {
+                                            start_next_decryption(
+                                                &network,
+                                                wdb,
+                                                &mut prefetch,
+                                                s_end,
+                                            )
+                                        });
+                            }
+                            let summary = scan_decrypted_blocks(
+                                &network, &s_src, wdb, s_start, &s_from, s_blocks, decryption,
+                            )
+                            .map_err(|e| map_chain_err(e, s_start))?;
+                            if summary.received_orchard_note_count() > 0
+                                || summary.spent_orchard_note_count() > 0
+                            {
+                                let height = u32::from(s_start) as u64;
+                                if pending_voting_invalidations.last().copied() != Some(height) {
+                                    pending_voting_invalidations.push(height);
+                                }
+                            }
+                            let found_sapling_or_orchard = summary.received_sapling_note_count() > 0
+                                || summary.spent_sapling_note_count() > 0
+                                || summary.received_orchard_note_count() > 0
+                                || summary.spent_orchard_note_count() > 0;
+                            let found_ironwood = if found_sapling_or_orchard {
+                                false
+                            } else {
+                                has_ironwood_activity_in_range(wdb.conn(), s_start, s_end)?
+                            };
+                            if found_ironwood {
+                                found_ironwood_in_tx = true;
+                            }
+                            let found_notes = found_sapling_or_orchard || found_ironwood;
+                            actual_end = s_end;
+                            actual_bytes += s_bytes;
+                            last_source = Some(s_src);
+                            final_summary = Some(summary);
+                            if found_notes
+                                || should_exit()
+                                || crate::wallet::db::writers_waiting()
+                            {
+                                break;
+                            }
+                        }
+                        // Returning only the last scanned slice's `ScanSummary`
+                        // preserves exact Sapling/Orchard counts for `has_new_tx`:
+                        // any slice with a non-zero Sapling or Orchard count sets
+                        // `found_notes = true` and breaks the group immediately, so
+                        // all earlier slices in the group had zero counts.
+                        Ok(final_summary.expect("non-empty bulk scan group"))
+                    })
+                });
+
+                if res.is_ok() {
+                    record_deferred_voting_invalidations(
+                        db_data_path,
+                        &pending_voting_invalidations,
+                    );
+                    voting_scan_end = Some(actual_end);
+                    found_ironwood_activity = found_ironwood_in_tx;
+                    requeue_unconsumed_slices(&mut prefetch, &mut queue);
+                    if actual_end != end {
+                        end = actual_end;
+                        batch_bytes = actual_bytes;
+                        batch_work = work_model.range_work(
+                            u64::from(u32::from(start)),
+                            u64::from(u32::from(end)),
+                        );
+                    }
+                    block_source_slot = last_source;
+                }
+
+                res.map_err(BulkScanError::into_sync_error)
+            }
         });
+        let scan_elapsed = scan_started.elapsed();
+        let block_source = block_source_slot
+            .unwrap_or_else(|| block_source::MemoryBlockSource::with_capacity(0));
 
         // A stored subtree root that disagrees with the scanned note commitments
         // fails nothing: the backend counts it and builds every shard from then
@@ -5217,24 +5763,6 @@ async fn run_sync_impl(
         // `MAX_REWINDS_PER_RUN`. A verify range that keeps flapping won't
         // exhaust the budget the main scan needs to handle an unrelated
         // later reorg.
-        timing.record(
-            batch_is_direct,
-            u64::from(u32::from(end) - u32::from(start)),
-            batch_bytes,
-            batch_waited,
-            scan_started.elapsed(),
-        );
-        if timing_since.elapsed() >= SYNC_TIMING_SUMMARY_EVERY {
-            if cfg!(debug_assertions) {
-                log::info!(
-                    "[{}] sync: {}",
-                    elapsed(),
-                    timing.line(timing_since.elapsed(), scan_power::current())
-                );
-            }
-            timing = SyncTimingSummary::default();
-            timing_since = std::time::Instant::now();
-        }
         let scan_summary = match scan_result {
             Ok(s) => s,
             Err(sync_err) => match sync_err.recovery_strategy() {
@@ -5398,6 +5926,24 @@ async fn run_sync_impl(
                 }
             },
         };
+        timing.record(
+            batch_is_direct,
+            u64::from(u32::from(end) - u32::from(start)),
+            batch_bytes,
+            batch_waited,
+            scan_elapsed,
+        );
+        if timing_since.elapsed() >= SYNC_TIMING_SUMMARY_EVERY {
+            if cfg!(debug_assertions) {
+                log::info!(
+                    "[{}] sync: {}",
+                    elapsed(),
+                    timing.line(timing_since.elapsed(), scan_power::current())
+                );
+            }
+            timing = SyncTimingSummary::default();
+            timing_since = std::time::Instant::now();
+        }
 
         if migration_anchor_retention_required {
             let retained = with_wallet_db_write_lock(
@@ -5688,7 +6234,8 @@ async fn run_sync_impl(
         }
 
         // Report progress
-        let has_new_tx = scan_summary.received_sapling_note_count() > 0
+        let has_new_tx = found_ironwood_activity
+            || scan_summary.received_sapling_note_count() > 0
             || scan_summary.spent_sapling_note_count() > 0
             || scan_summary.received_orchard_note_count() > 0
             || scan_summary.spent_orchard_note_count() > 0;
@@ -6230,15 +6777,30 @@ fn open_db(path: &str, network: WalletNetwork) -> Result<WalletDatabase, SyncErr
 /// `SQLITE_LOCKED_VTAB`) are all rolled up into the two primary codes
 /// by `rusqlite`, so matching on `ErrorCode::DatabaseBusy` /
 /// `DatabaseLocked` catches all of them.
-fn is_sqlite_lock_contention(err: &SqliteClientError) -> bool {
-    if let SqliteClientError::DbError(rusqlite::Error::SqliteFailure(inner, _)) = err {
-        matches!(
-            inner.code,
-            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked,
-        )
+fn is_rusqlite_lock_contention(err: &rusqlite::Error) -> bool {
+    matches!(
+        err,
+        rusqlite::Error::SqliteFailure(inner, _)
+            if matches!(
+                inner.code,
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked,
+            )
+    )
+}
+
+pub(in crate::wallet::sync_engine) fn classify_rusqlite_error(
+    context: &str,
+    err: &rusqlite::Error,
+) -> SyncError {
+    if is_rusqlite_lock_contention(err) {
+        SyncError::other(format!("{context}: SQLite lock contention: {err}"))
     } else {
-        false
+        SyncError::db(format!("{context}: {err}"))
     }
+}
+
+fn is_sqlite_lock_contention(err: &SqliteClientError) -> bool {
+    matches!(err, SqliteClientError::DbError(e) if is_rusqlite_lock_contention(e))
 }
 
 fn is_commitment_tree_root_conflict(err: &SqliteClientError) -> bool {
@@ -8884,6 +9446,630 @@ mod tests {
         assert_eq!(sapling_positions, vec![None, Some(4)]);
         assert_eq!(ironwood_positions, vec![None, Some(1)]);
         assert_eq!(clear_unmined_note_commitment_positions(db_path).unwrap(), 0);
+    }
+
+    fn valid_scan_batch(start: u32, end: u32, payload_pad_bytes: usize) -> ScanBatch {
+        let mut blocks: Vec<CompactBlock> = (start..end)
+            .map(|h| CompactBlock {
+                height: u64::from(h),
+                ..Default::default()
+            })
+            .collect();
+        if let Some(first) = blocks.first_mut() {
+            if payload_pad_bytes > 0 {
+                first.header = vec![0xAB; payload_pad_bytes];
+            }
+        }
+        let source = block_source::MemoryBlockSource::new(blocks);
+        let frontier =
+            chain::ChainState::empty(block_height(start.saturating_sub(1)), BlockHash([0u8; 32]));
+        (source, frontier)
+    }
+
+    #[tokio::test]
+    async fn prefetch_ready_and_take_finished_handle_ok_err_pending_and_drop() {
+        let h = BlockHeight::from_u32;
+
+        // Prefetch::ready holds a finished Ok value immediately and drops safely.
+        let mut ready = Prefetch::ready(h(100), h(200), 42u32);
+        assert!(!ready.is_in_flight());
+        assert_eq!(ready.finished(), Some(&42));
+        assert_eq!(ready.take_finished(), Some(42));
+        drop(Prefetch::ready(h(200), h(300), 99u32));
+
+        // Finished Ok spawned task is consumed without awaiting.
+        let mut spawned_ok = Prefetch::spawn(h(300), h(400), async { Ok::<_, SyncError>(77u32) });
+        while spawned_ok.is_in_flight() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(spawned_ok.take_finished(), Some(77));
+
+        // Finished Err returns None from take_finished and is not in-flight.
+        let mut spawned_err = Prefetch::spawn(h(400), h(500), async {
+            Err::<u32, SyncError>(SyncError::net("boom"))
+        });
+        while spawned_err.is_in_flight() {
+            tokio::task::yield_now().await;
+        }
+        assert!(spawned_err.finished().is_none());
+        assert_eq!(spawned_err.take_finished(), None);
+
+        // Pending task stays in-flight, take_finished returns None, and Drop aborts it.
+        let dropped = Arc::new(AtomicBool::new(false));
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let flag = DropFlag(dropped.clone());
+        let mut pending = Prefetch::spawn(h(500), h(600), async move {
+            let _flag = flag;
+            std::future::pending::<Result<u32, SyncError>>().await
+        });
+        tokio::task::yield_now().await;
+        assert!(pending.is_in_flight());
+        assert_eq!(pending.take_finished(), None);
+        wait_for_drop(&dropped).await;
+    }
+
+    #[tokio::test]
+    async fn bulk_group_formation_enforces_eligibility_contiguity_near_tip_and_validation() {
+        let h = BlockHeight::from_u32;
+        let tip: u64 = 100_000;
+        let near_tip_boundary = (tip - HISTORY_TIP_CHECK_DISTANCE) as u32; // 90_000
+
+        // Policy flags: background, verify, migration retention, exiting, near-tip all disable grouping.
+        assert_eq!(
+            max_bulk_group_size(false, false, false, false, h(10_000), tip),
+            BULK_COMMIT_GROUP_SIZE
+        );
+        assert_eq!(
+            max_bulk_group_size(true, false, false, false, h(10_000), tip),
+            1
+        );
+        assert_eq!(
+            max_bulk_group_size(false, true, false, false, h(10_000), tip),
+            1
+        );
+        assert_eq!(
+            max_bulk_group_size(false, false, true, false, h(10_000), tip),
+            1
+        );
+        assert_eq!(
+            max_bulk_group_size(false, false, false, true, h(10_000), tip),
+            1
+        );
+        assert_eq!(
+            max_bulk_group_size(false, false, false, false, h(near_tip_boundary), tip),
+            1
+        );
+        assert_eq!(
+            max_bulk_group_size(false, false, false, false, h(near_tip_boundary - 1), tip),
+            BULK_COMMIT_GROUP_SIZE
+        );
+
+        // Near-tip exclusion during group formation stops before crossing tip - HISTORY_TIP_CHECK_DISTANCE.
+        let mut prefetch = VecDeque::new();
+        prefetch.push_back(Prefetch::ready(
+            h(near_tip_boundary - 20),
+            h(near_tip_boundary - 10),
+            valid_scan_batch(near_tip_boundary - 20, near_tip_boundary - 10, 0),
+        ));
+        prefetch.push_back(Prefetch::ready(
+            h(near_tip_boundary - 10),
+            h(near_tip_boundary),
+            valid_scan_batch(near_tip_boundary - 10, near_tip_boundary, 0),
+        ));
+        let (extras, end, _) = collect_bulk_sub_batches(
+            &mut prefetch,
+            h(near_tip_boundary - 20),
+            100,
+            h(near_tip_boundary + 100),
+            tip,
+            BULK_COMMIT_GROUP_SIZE,
+            u64::MAX,
+        );
+        assert_eq!(extras.len(), 1);
+        assert_eq!(end, h(near_tip_boundary - 10));
+        assert_eq!(prefetch.len(), 1);
+        assert_eq!(prefetch.front().unwrap().end, h(near_tip_boundary));
+
+        // Non-contiguous entry stops group.
+        let mut prefetch = VecDeque::new();
+        prefetch.push_back(Prefetch::ready(
+            h(1_010),
+            h(1_020),
+            valid_scan_batch(1_010, 1_020, 0),
+        ));
+        prefetch.push_back(Prefetch::ready(
+            h(1_030),
+            h(1_040),
+            valid_scan_batch(1_030, 1_040, 0),
+        ));
+        let (extras, end, _) = collect_bulk_sub_batches(
+            &mut prefetch,
+            h(1_010),
+            100,
+            h(50_000),
+            tip,
+            BULK_COMMIT_GROUP_SIZE,
+            u64::MAX,
+        );
+        assert_eq!(extras.len(), 1);
+        assert_eq!(end, h(1_020));
+        assert_eq!(prefetch.front().unwrap().start, h(1_030));
+
+        // Unfinished in-flight entry stops group without popping it.
+        let mut prefetch = VecDeque::new();
+        prefetch.push_back(Prefetch::ready(
+            h(2_010),
+            h(2_020),
+            valid_scan_batch(2_010, 2_020, 0),
+        ));
+        prefetch.push_back(Prefetch::spawn(h(2_020), h(2_030), async {
+            std::future::pending::<Result<ScanBatch, SyncError>>().await
+        }));
+        let (extras, end, _) = collect_bulk_sub_batches(
+            &mut prefetch,
+            h(2_010),
+            100,
+            h(50_000),
+            tip,
+            BULK_COMMIT_GROUP_SIZE,
+            u64::MAX,
+        );
+        assert_eq!(extras.len(), 1);
+        assert_eq!(end, h(2_020));
+        assert_eq!(prefetch.len(), 1);
+        assert!(prefetch.front_mut().unwrap().is_in_flight());
+
+        // Bad later slice (fails validate_scan_batch) stops group cleanly,
+        // preserving earlier valid slices and leaving the bad slice at front of prefetch.
+        let mut prefetch = VecDeque::new();
+        prefetch.push_back(Prefetch::ready(
+            h(3_010),
+            h(3_020),
+            valid_scan_batch(3_010, 3_020, 0),
+        ));
+        let bad_frontier = chain::ChainState::empty(h(999), BlockHash([0u8; 32]));
+        let bad_blocks = block_source(&(3_020..3_030).collect::<Vec<_>>());
+        prefetch.push_back(Prefetch::ready(h(3_020), h(3_030), (bad_blocks, bad_frontier)));
+        prefetch.push_back(Prefetch::ready(
+            h(3_030),
+            h(3_040),
+            valid_scan_batch(3_030, 3_040, 0),
+        ));
+        let (extras, end, _) = collect_bulk_sub_batches(
+            &mut prefetch,
+            h(3_010),
+            100,
+            h(50_000),
+            tip,
+            BULK_COMMIT_GROUP_SIZE,
+            u64::MAX,
+        );
+        assert_eq!(extras.len(), 1);
+        assert_eq!(end, h(3_020));
+        assert_eq!(prefetch.len(), 2);
+        assert_eq!(prefetch.front().unwrap().start, h(3_020));
+        assert_eq!(prefetch.front().unwrap().end, h(3_030));
+    }
+
+    #[tokio::test]
+    async fn unified_byte_budget_allows_sparse_pipelining_and_caps_dense_batches() {
+        let h = BlockHeight::from_u32;
+        let mobile_budget = MOBILE_BATCH_BYTE_BUDGET as u64;
+        let unified = unified_encoded_byte_budget(mobile_budget);
+        let max_group = max_bulk_group_bytes(mobile_budget);
+        assert_eq!(unified, (PREFETCH_DEPTH as u64 + 1) * mobile_budget);
+        assert_eq!(max_group, PREFETCH_DEPTH as u64 * mobile_budget);
+
+        // Sparse mainnet history (cold500k): 8 slices group cleanly AND 8 prefetches stay pipelined.
+        let main = WorkModel::compiled(WalletNetwork::Main);
+        let sparse_planned: Vec<_> = (0..8u32)
+            .map(|i| (h(508_000 + i * 1_000), h(509_000 + i * 1_000)))
+            .collect();
+        let sparse_group_bytes = 8 * 500_000u64;
+        let sparse_allowed = planned_prefetches_within_budget(
+            sparse_group_bytes,
+            0,
+            0,
+            BULK_PREFETCH_DEPTH,
+            unified,
+            &sparse_planned,
+            |s, e| estimate_in_flight_slice_bytes(&main, s, e, mobile_budget),
+        );
+        assert_eq!(sparse_allowed, BULK_PREFETCH_DEPTH);
+
+        // Dense 2022 spam window (~11.3 MB/slice): group + prefetch strictly bounded at baseline
+        // ceiling (PREFETCH_DEPTH + 1) * batch_byte_budget (~5 slices total), including after
+        // early-break re-queue.
+        let scaled_budget: u64 = 10_000;
+        let scaled_unified = unified_encoded_byte_budget(scaled_budget); // 50_000 (5 slices)
+        let scaled_max_group = max_bulk_group_bytes(scaled_budget); // 40_000 (4 slices)
+        let mut prefetch: VecDeque<Prefetch<ScanBatch>> = VecDeque::new();
+        for i in 1..=6u32 {
+            let s = 10_000 + i * 10;
+            let e = s + 10;
+            prefetch.push_back(Prefetch::ready(
+                h(s),
+                h(e),
+                valid_scan_batch(s, e, scaled_budget as usize),
+            ));
+        }
+        let primary = valid_scan_batch(10_000, 10_010, scaled_budget as usize);
+        let primary_bytes = primary.0.encoded_bytes() as u64;
+        let (mut extras, group_end, group_bytes) = collect_bulk_sub_batches(
+            &mut prefetch,
+            h(10_010),
+            primary_bytes,
+            h(50_000),
+            200_000,
+            BULK_COMMIT_GROUP_SIZE,
+            scaled_max_group,
+        );
+        // Each padded slice is slightly > 10_000 bytes (protobuf overhead), so at most 3 slices fit
+        // in 40_000 max_group_bytes.
+        assert!(1 + extras.len() <= PREFETCH_DEPTH);
+        assert!(group_bytes <= scaled_max_group);
+
+        // Now simulate a realistic dense steady state: 4 dense slices in group (~40_000),
+        // 0 in prefetch, conservative in-flight estimate = scaled_budget (10_000):
+        let dense_planned: Vec<_> = (0..8u32)
+            .map(|i| {
+                let s = u32::from(group_end) + i * 10;
+                (h(s), h(s + 10))
+            })
+            .collect();
+        let dense_allowed = planned_prefetches_within_budget(
+            4 * scaled_budget,
+            0,
+            0,
+            BULK_PREFETCH_DEPTH,
+            scaled_unified,
+            &dense_planned,
+            |_, _| scaled_budget,
+        );
+        assert_eq!(dense_allowed, 1, "4 selected + 1 in-flight = 5 slices max");
+
+        // Early break after slice 0: re-queue the unconsumed slices ahead of the 1 in-flight slice.
+        let mut active_prefetch: VecDeque<Prefetch<ScanBatch>> = VecDeque::new();
+        active_prefetch.push_back(Prefetch::spawn(
+            dense_planned[0].0,
+            dense_planned[0].1,
+            async { std::future::pending::<Result<ScanBatch, SyncError>>().await },
+        ));
+        let unconsumed_count = extras.len();
+        requeue_unconsumed_slices(&mut active_prefetch, &mut extras);
+        assert_eq!(active_prefetch.len(), unconsumed_count + 1);
+
+        let queued_bytes = prefetch_queue_bytes(&mut active_prefetch, |_, _| scaled_budget);
+        // Next iteration pops 1 primary (~10_000) leaving `unconsumed_count` slices in prefetch:
+        // total selected + queued + new in-flight must stay <= scaled_unified.
+        let after_requeue_allowed = planned_prefetches_within_budget(
+            scaled_budget,
+            queued_bytes,
+            active_prefetch.len(),
+            BULK_PREFETCH_DEPTH,
+            scaled_unified,
+            &dense_planned[1..],
+            |_, _| scaled_budget,
+        );
+        assert!(
+            scaled_budget
+                + queued_bytes
+                + (after_requeue_allowed as u64) * scaled_budget
+                <= scaled_unified,
+            "total bytes after early-break re-queue must remain within unified ceiling",
+        );
+
+        // Unplanned (off mainnet) conservatively uses full batch_byte_budget.
+        let test = WorkModel::compiled(WalletNetwork::Test);
+        assert_eq!(
+            estimate_in_flight_slice_bytes(&test, h(1_000), h(2_000), mobile_budget),
+            mobile_budget
+        );
+    }
+
+    #[test]
+    fn requeue_unconsumed_slices_preserves_fifo_order_for_all_break_positions() {
+        let h = BlockHeight::from_u32;
+        let make_slice = |s: u32, e: u32| {
+            let (src, from) = valid_scan_batch(s, e, 0);
+            let bytes = src.encoded_bytes() as u64;
+            BulkScanSlice {
+                start: h(s),
+                end: h(e),
+                block_source: src,
+                from_state: from,
+                encoded_bytes: bytes,
+            }
+        };
+
+        for break_after in [1usize, 2, 4] {
+            let mut remaining = VecDeque::from([
+                make_slice(100, 110),
+                make_slice(110, 120),
+                make_slice(120, 130),
+                make_slice(130, 140),
+            ]);
+            for _ in 0..break_after {
+                let _ = remaining.pop_front();
+            }
+            let mut prefetch = VecDeque::from([
+                Prefetch::ready(h(140), h(150), valid_scan_batch(140, 150, 0)),
+                Prefetch::ready(h(150), h(160), valid_scan_batch(150, 160, 0)),
+            ]);
+            requeue_unconsumed_slices(&mut prefetch, &mut remaining);
+            assert!(remaining.is_empty());
+            let starts: Vec<u32> = prefetch.iter().map(|p| u32::from(p.start)).collect();
+            let expected: Vec<u32> = match break_after {
+                1 => vec![110, 120, 130, 140, 150],
+                2 => vec![120, 130, 140, 150],
+                4 => vec![140, 150],
+                _ => unreachable!(),
+            };
+            assert_eq!(starts, expected, "break_after={break_after}");
+        }
+    }
+
+    #[test]
+    fn bulk_scan_and_queue_sqlite_lock_contention_is_retryable() {
+        use rusqlite::ffi;
+
+        let busy = rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_BUSY),
+            Some("database is locked".into()),
+        );
+        let locked = rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_LOCKED),
+            Some("database table is locked".into()),
+        );
+        let corrupt = rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_CORRUPT), None);
+
+        // BulkScanError::Sqlite maps BUSY/LOCKED to retryable SyncError::Other and others to Fatal SyncError::Db.
+        let busy_sync = BulkScanError::from(busy).into_sync_error();
+        assert!(matches!(busy_sync, SyncError::Other(_)));
+        assert_eq!(
+            busy_sync.recovery_strategy(),
+            RecoveryStrategy::RetryWithBackoff
+        );
+
+        let locked_sync = BulkScanError::from(locked).into_sync_error();
+        assert!(matches!(locked_sync, SyncError::Other(_)));
+        assert_eq!(
+            locked_sync.recovery_strategy(),
+            RecoveryStrategy::RetryWithBackoff
+        );
+
+        let corrupt_sync = BulkScanError::from(corrupt).into_sync_error();
+        assert!(matches!(corrupt_sync, SyncError::Db(_)));
+        assert_eq!(corrupt_sync.recovery_strategy(), RecoveryStrategy::Fatal);
+
+        // Real SQLite write-lock contention on `queue_stored_transactions_on_conn` also maps to RetryWithBackoff.
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("lock_queue.db");
+        let conn1 = rusqlite::Connection::open(&db_path).unwrap();
+        rusqlite::vtab::array::load_module(&conn1).unwrap();
+        conn1
+            .execute_batch(
+                "CREATE TABLE transactions (
+                    id_tx INTEGER PRIMARY KEY,
+                    txid BLOB NOT NULL UNIQUE,
+                    mined_height INTEGER,
+                    raw BLOB
+                 );
+                 CREATE TABLE tx_retrieval_queue (
+                    txid BLOB NOT NULL,
+                    query_type INTEGER NOT NULL,
+                    dependent_transaction_id INTEGER,
+                    UNIQUE (txid, query_type)
+                 );
+                 INSERT INTO transactions (id_tx, txid, mined_height, raw)
+                 VALUES (1, X'01020304', 100, X'deadbeef');",
+            )
+            .unwrap();
+        let conn2 = rusqlite::Connection::open(&db_path).unwrap();
+        rusqlite::vtab::array::load_module(&conn2).unwrap();
+        conn2
+            .busy_timeout(std::time::Duration::from_millis(0))
+            .unwrap();
+        // Hold an exclusive transaction on conn1 so conn2 gets SQLITE_BUSY.
+        conn1.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let blocks = block_source(&[100]);
+        let err = enhancement::queue_stored_transactions_on_conn(&conn2, &blocks)
+            .expect_err("exclusive lock must trigger SQLITE_BUSY");
+        assert!(
+            matches!(err, SyncError::Other(_)),
+            "expected retryable SyncError::Other, got {err:?}"
+        );
+        assert_eq!(err.recovery_strategy(), RecoveryStrategy::RetryWithBackoff);
+        conn1.execute_batch("ROLLBACK").unwrap();
+    }
+
+    #[test]
+    fn bulk_scan_sqlite_commit_defers_voting_invalidation_rolls_back_on_error_and_detects_ironwood()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("bulk_integration.db");
+        let db_path_str = db_path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+
+        let mut db = open_db(db_path_str, network).unwrap();
+        zcash_client_sqlite::wallet::init::init_wallet_db(&mut db, None).unwrap();
+
+        // Register a voting snapshot at height 5_000 so snapshot_changes::record updates it
+        // whenever an invalidation with start_height <= 5_000 runs.
+        let snapshots_dir = std::path::PathBuf::from(format!("{db_path_str}.voting-cache/snapshots"));
+        std::fs::create_dir_all(&snapshots_dir).unwrap();
+        let snapshot_file = snapshots_dir.join("5000");
+        std::fs::write(&snapshot_file, "initial").unwrap();
+
+        // 1. Multi-slice commit: voting invalidation is deferred until AFTER commit.
+        let mut voting_scan_end: Option<BlockHeight> = None;
+        let mut pending_invalidations: Vec<u64> = Vec::new();
+        if voting_scan_end != Some(block_height(1_000)) {
+            pending_invalidations.push(1_000);
+        }
+        let commit_res: Result<(), BulkScanError> = db.transactionally_for_bulk_scan(|wdb| {
+            // Slice 1: insert a block row and record deferred invalidation height.
+            wdb.conn().execute(
+                "INSERT INTO blocks (height, hash, time, sapling_tree) VALUES (1000, zeroblob(32), 0, X'00')",
+                [],
+            )?;
+            // Inside the uncommitted transaction, voting snapshot MUST NOT have been invalidated yet.
+            assert_eq!(
+                std::fs::read_to_string(&snapshot_file).unwrap(),
+                "initial",
+                "voting snapshot must not be invalidated before SQLite commit"
+            );
+
+            // Slice 2: insert a second block row in the same transaction.
+            wdb.conn().execute(
+                "INSERT INTO blocks (height, hash, time, sapling_tree) VALUES (2000, zeroblob(32), 0, X'00')",
+                [],
+            )?;
+            Ok(())
+        });
+        assert!(commit_res.is_ok(), "commit_res failed: {:?}", commit_res.err().map(BulkScanError::into_sync_error));
+        record_deferred_voting_invalidations(db_path_str, &pending_invalidations);
+        voting_scan_end = Some(block_height(2_001));
+
+        let committed_rev = std::fs::read_to_string(&snapshot_file).unwrap();
+        assert_ne!(
+            committed_rev, "initial",
+            "voting snapshot must be invalidated after commit"
+        );
+        let block_count: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM blocks WHERE height IN (1000, 2000)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(block_count, 2);
+        assert_eq!(voting_scan_end, Some(block_height(2_001)));
+
+        // 2. Error on later slice rolls back earlier slice completely with zero voting invalidations.
+        let mut rollback_invalidations: Vec<u64> = Vec::new();
+        let rollback_res: Result<(), BulkScanError> = db.transactionally_for_bulk_scan(|wdb| {
+            wdb.conn().execute(
+                "INSERT INTO blocks (height, hash, time, sapling_tree) VALUES (3000, zeroblob(32), 0, X'00')",
+                [],
+            )?;
+            rollback_invalidations.push(3_000);
+            // Slice 2 fails mid-transaction.
+            Err(BulkScanError::Sync(SyncError::other("simulated slice 2 failure")))
+        });
+        assert!(rollback_res.is_err());
+        // On Err, we do NOT record deferred voting invalidations and do NOT advance voting_scan_end.
+        assert_eq!(
+            std::fs::read_to_string(&snapshot_file).unwrap(),
+            committed_rev,
+            "rolled-back bulk scan must not invalidate voting snapshot"
+        );
+        let rolled_back_count: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM blocks WHERE height = 3000", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rolled_back_count, 0, "slice 1 must roll back on slice 2 error");
+        assert_eq!(voting_scan_end, Some(block_height(2_001)));
+
+        // 3. Ironwood activity detector accurately distinguishes Ironwood activity vs empty/other slices.
+        // Empty slice -> false.
+        assert!(!has_ironwood_activity_in_range(db.conn(), block_height(1_000), block_height(1_100)).unwrap());
+
+        // Seed an account + blocks + transactions for Ironwood tables.
+        db.conn()
+            .execute_batch(
+                "INSERT INTO accounts (id, uuid, account_kind, hd_seed_fingerprint, hd_account_index, ufvk, uivk, birthday_height)
+                 VALUES (1, zeroblob(16), 0, zeroblob(32), 0, 'uview_test', 'uivk_test', 1000);
+                 INSERT INTO blocks (height, hash, time, sapling_tree) VALUES
+                    (1050, zeroblob(32), 0, X'00'),
+                    (1150, zeroblob(32), 0, X'00'),
+                    (1250, zeroblob(32), 0, X'00'),
+                    (1350, zeroblob(32), 0, X'00'),
+                    (1450, zeroblob(32), 0, X'00');
+                 INSERT INTO transactions (id_tx, txid, block, mined_height, min_observed_height) VALUES
+                    (10, X'1010101010101010101010101010101010101010101010101010101010101010', 1050, 1050, 1050),
+                    (11, X'1111111111111111111111111111111111111111111111111111111111111111', 1150, 1150, 1150),
+                    (12, X'1212121212121212121212121212121212121212121212121212121212121212', 1250, 1250, 1250),
+                    (13, X'1313131313131313131313131313131313131313131313131313131313131313', 1350, 1350, 1350),
+                    (14, X'1414141414141414141414141414141414141414141414141414141414141414', 1450, 1450, 1450);",
+            )
+            .unwrap();
+
+        // Plain transaction with no Ironwood rows -> false.
+        assert!(
+            !has_ironwood_activity_in_range(db.conn(), block_height(1_000), block_height(1_100))
+                .unwrap()
+        );
+
+        // Ironwood received note at 1150 -> true for [1100, 1200), false for [1000, 1150) and [1151, 1200).
+        db.conn()
+            .execute(
+                "INSERT INTO ironwood_received_notes
+                    (id, transaction_id, action_index, account_id, diversifier, value, rho, rseed, is_change, note_version)
+                 VALUES (1, 11, 0, 1, zeroblob(11), 1000, zeroblob(32), zeroblob(32), 0, 3)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            has_ironwood_activity_in_range(db.conn(), block_height(1_100), block_height(1_200))
+                .unwrap()
+        );
+        assert!(
+            !has_ironwood_activity_in_range(db.conn(), block_height(1_100), block_height(1_150))
+                .unwrap(),
+            "range end is exclusive"
+        );
+        assert!(
+            !has_ironwood_activity_in_range(db.conn(), block_height(1_151), block_height(1_200))
+                .unwrap()
+        );
+
+        // Ironwood received note spend at 1250 -> true for [1200, 1300).
+        db.conn()
+            .execute(
+                "INSERT INTO ironwood_received_note_spends (ironwood_received_note_id, transaction_id)
+                 VALUES (1, 12)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            has_ironwood_activity_in_range(db.conn(), block_height(1_200), block_height(1_300))
+                .unwrap()
+        );
+
+        // Ironwood enhance discovery queue at 1350 -> true for [1300, 1400).
+        db.conn()
+            .execute(
+                "INSERT INTO ironwood_enhance_discovery_queue (transaction_id, suspended)
+                 VALUES (13, 0)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            has_ironwood_activity_in_range(db.conn(), block_height(1_300), block_height(1_400))
+                .unwrap()
+        );
+
+        // Ironwood enhance metadata queue at 1450 -> true for [1400, 1500).
+        db.conn()
+            .execute(
+                "INSERT INTO ironwood_enhance_metadata_queue (transaction_id, commitment_tree_position, output_index, compact_bound)
+                 VALUES (14, NULL, NULL, 0)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            has_ironwood_activity_in_range(db.conn(), block_height(1_400), block_height(1_500))
+                .unwrap()
+        );
     }
 }
 
