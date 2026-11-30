@@ -2786,6 +2786,90 @@ fn rewind_for_confirmed_tip_reorg(
     Ok((actual_height, ranges, pending_blocks))
 }
 
+/// Rewinds below a scan error at `target` and returns the height reached with
+/// the scan ranges toward `current_tip_height`.
+fn rewind_for_scan_error(
+    db_data_path: &str,
+    db: &mut WalletDatabase,
+    target: BlockHeight,
+    requested_rewind_height: u64,
+    current_tip_height: u64,
+    phase_name: &str,
+) -> Result<(BlockHeight, Vec<ScanRange>), SyncError> {
+    invalidate_transparent_checks_before_rewind(db_data_path)?;
+    let actual_rewind_height = with_wallet_db_write_lock(
+        "sync_engine.truncate_to_height",
+        || -> Result<BlockHeight, SyncError> {
+            match ledger_discovery::truncate(db_data_path, db, target) {
+                Ok(h) => Ok(h),
+                Err(SqliteClientError::RequestedRewindInvalid {
+                    safe_rewind_height: Some(safe),
+                    requested_height,
+                }) => {
+                    log::warn!(
+                        "[{}] sync: {phase_name} rewind target {requested_height} \
+                         below earliest checkpoint; retrying at safe_rewind_height={safe}",
+                        elapsed(),
+                    );
+                    ledger_discovery::truncate(db_data_path, db, safe).map_err(|e| {
+                        if is_sqlite_lock_contention(&e) {
+                            SyncError::other(format!(
+                                "truncate_to_height({safe}) retry: SQLite lock contention: {e}"
+                            ))
+                        } else {
+                            SyncError::db(format!(
+                                "truncate_to_height({safe}) retry after RequestedRewindInvalid: {e}"
+                            ))
+                        }
+                    })
+                }
+                Err(SqliteClientError::RequestedRewindInvalid {
+                    safe_rewind_height: None,
+                    requested_height,
+                }) => {
+                    log::error!(
+                        "[{}] sync: {phase_name} rewind to {requested_height} \
+                         rejected and no safe_rewind_height is available; \
+                         cannot recover from this reorg in-place",
+                        elapsed(),
+                    );
+                    Err(SyncError::db(format!(
+                        "truncate_to_height({requested_height}): no safe rewind height"
+                    )))
+                }
+                Err(e) if is_sqlite_lock_contention(&e) => {
+                    // Transient lock contention on the rewind. The
+                    // outer retry wrapper will re-invoke run_sync_impl
+                    // after a backoff, which re-detects the continuity
+                    // error and triggers the rewind again. If the
+                    // lock has cleared by then, the retry succeeds.
+                    Err(SyncError::other(format!(
+                        "truncate_to_height({requested_rewind_height}): SQLite lock contention: {e}"
+                    )))
+                }
+                Err(e) => Err(SyncError::db(format!(
+                    "truncate_to_height({requested_rewind_height}): {e}"
+                ))),
+            }
+        },
+    )?;
+    let current_tip = block_height_from_u64(current_tip_height, "current lightwalletd chain tip")?;
+    reset_private_recovery_after_reorg(db_data_path, current_tip_height);
+    let post_rewind_ranges = with_wallet_db_write_lock(
+        "sync_engine.update_chain_tip.after_rewind",
+        || -> Result<Vec<ScanRange>, SyncError> {
+            db.update_chain_tip(current_tip).map_err(|e| {
+                SyncError::db(format!(
+                    "update_chain_tip({current_tip_height}) after rewind: {e}"
+                ))
+            })?;
+            db.suggest_scan_ranges()
+                .map_err(|e| SyncError::db(format!("suggest_scan_ranges after rewind: {e}")))
+        },
+    )?;
+    Ok((actual_rewind_height, post_rewind_ranges))
+}
+
 type ScanBatch = (block_source::MemoryBlockSource, chain::ChainState);
 
 async fn join_scan_batch_inputs<BlockSourceT, ChainStateT, BlockFuture, StateFuture>(
@@ -5277,80 +5361,13 @@ async fn run_sync_impl(
                     // failure as fatal.
                     let target =
                         block_height_from_u64(requested_rewind_height, "scan rewind target")?;
-                    invalidate_transparent_checks_before_rewind(db_data_path)?;
-                    let actual_rewind_height = with_wallet_db_write_lock(
-                        "sync_engine.truncate_to_height",
-                        || -> Result<BlockHeight, SyncError> {
-                            match ledger_discovery::truncate(db_data_path, &mut db, target) {
-                                Ok(h) => Ok(h),
-                                Err(SqliteClientError::RequestedRewindInvalid {
-                                    safe_rewind_height: Some(safe),
-                                    requested_height,
-                                }) => {
-                                    log::warn!(
-                                        "[{}] sync: {phase_name} rewind target {requested_height} \
-                                         below earliest checkpoint; retrying at safe_rewind_height={safe}",
-                                        elapsed(),
-                                    );
-                                    ledger_discovery::truncate(db_data_path, &mut db, safe).map_err(|e| {
-                                        if is_sqlite_lock_contention(&e) {
-                                            SyncError::other(format!(
-                                                "truncate_to_height({safe}) retry: SQLite lock contention: {e}"
-                                            ))
-                                        } else {
-                                            SyncError::db(format!(
-                                                "truncate_to_height({safe}) retry after RequestedRewindInvalid: {e}"
-                                            ))
-                                        }
-                                    })
-                                }
-                                Err(SqliteClientError::RequestedRewindInvalid {
-                                    safe_rewind_height: None,
-                                    requested_height,
-                                }) => {
-                                    log::error!(
-                                        "[{}] sync: {phase_name} rewind to {requested_height} \
-                                         rejected and no safe_rewind_height is available; \
-                                         cannot recover from this reorg in-place",
-                                        elapsed(),
-                                    );
-                                    Err(SyncError::db(format!(
-                                        "truncate_to_height({requested_height}): no safe rewind height"
-                                    )))
-                                }
-                                Err(e) if is_sqlite_lock_contention(&e) => {
-                                    // Transient lock contention on the rewind. The
-                                    // outer retry wrapper will re-invoke run_sync_impl
-                                    // after a backoff, which re-detects the continuity
-                                    // error and triggers the rewind again. If the
-                                    // lock has cleared by then, the retry succeeds.
-                                    Err(SyncError::other(format!(
-                                        "truncate_to_height({requested_rewind_height}): SQLite lock contention: {e}"
-                                    )))
-                                }
-                                Err(e) => Err(SyncError::db(format!(
-                                    "truncate_to_height({requested_rewind_height}): {e}"
-                                ))),
-                            }
-                        },
-                    )?;
-                    let current_tip = block_height_from_u64(
+                    let (actual_rewind_height, post_rewind_ranges) = rewind_for_scan_error(
+                        db_data_path,
+                        &mut db,
+                        target,
+                        requested_rewind_height,
                         current_tip_height,
-                        "current lightwalletd chain tip",
-                    )?;
-                    reset_private_recovery_after_reorg(db_data_path, current_tip_height);
-                    let post_rewind_ranges = with_wallet_db_write_lock(
-                        "sync_engine.update_chain_tip.after_rewind",
-                        || -> Result<Vec<ScanRange>, SyncError> {
-                            db.update_chain_tip(current_tip).map_err(|e| {
-                                SyncError::db(format!(
-                                    "update_chain_tip({current_tip_height}) after rewind: {e}"
-                                ))
-                            })?;
-                            db.suggest_scan_ranges().map_err(|e| {
-                                SyncError::db(format!("suggest_scan_ranges after rewind: {e}"))
-                            })
-                        },
+                        phase_name,
                     )?;
                     let post_rewind_pending = pending_scan_blocks(&post_rewind_ranges);
                     let first_pending = first_pending_scan_range(&post_rewind_ranges)
@@ -8917,6 +8934,151 @@ mod tests {
                 (75_000_000, None, None)
             ]
         );
+    }
+
+    #[test]
+    fn scan_rewind_past_pruned_checkpoints_rescans_to_completion() {
+        use std::num::NonZeroU32;
+        use zcash_client_backend::data_api::{
+            anchor_retention::AnchorRetentionInterval,
+            testing::{
+                orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, TestBuilder,
+            },
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_client_sqlite::wallet::commitment_tree::Error as TreeStoreError;
+        use zcash_protocol::value::Zatoshis;
+
+        let mut chain = TestBuilder::new()
+            .with_data_store_factory(TestDbFactory::default())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .with_anchor_retention_interval(AnchorRetentionInterval::custom(
+                NonZeroU32::new(16).unwrap(),
+            ))
+            .build();
+        let ours = OrchardPoolTester::test_account_fvk(&chain);
+        let other = OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(&[42; 32]));
+        let start = chain.sapling_activation_height();
+        // The chain of `ledger_discovery`'s pruned Ironwood checkpoint test,
+        // in Orchard because regtest activates NU7 only when configured. A
+        // wallet note sits between the two checkpoints that lose their leaves.
+        let mut states = std::collections::BTreeMap::new();
+        for offset in 0..180 {
+            if matches!(offset, 14 | 16 | 30 | 32) {
+                chain.generate_empty_block();
+            } else {
+                let to = if offset == 24 { &ours } else { &other };
+                chain.generate_next_block(
+                    to,
+                    AddressType::DefaultExternal,
+                    Zatoshis::const_from_u64(10_000),
+                );
+            }
+            let block = chain.latest_cached_block().unwrap();
+            states.insert(block.height(), block.chain_state().clone());
+        }
+        chain.scan_cached_blocks(start, 180);
+        let network = *chain.network();
+        let tip = start + 179;
+        let tip_height = u64::from(u32::from(tip));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        chain
+            .wallet()
+            .conn()
+            .execute("VACUUM INTO ?1", [path])
+            .unwrap();
+        let mut db = open_db(path, WalletNetwork::Regtest).unwrap();
+        // The backend leaves both checkpoint rows pointing at merged leaves.
+        for offset in [16, 32] {
+            assert!(matches!(
+                db.truncate_to_height(start + offset),
+                Err(SqliteClientError::TruncateCommitmentTree {
+                    pool: zcash_protocol::ShieldedPool::Orchard,
+                    error: ShardTreeError::Query(QueryError::CheckpointPruned),
+                    ..
+                })
+            ));
+        }
+        let orchard_root = |db: &mut WalletDatabase| {
+            db.with_orchard_tree_mut::<_, _, ShardTreeError<TreeStoreError>>(|tree| {
+                tree.root_at_checkpoint_id(&tip)
+            })
+            .unwrap()
+            .unwrap()
+        };
+        let note = |path: &str| -> (Option<u32>, Option<u64>) {
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .query_row(
+                    "SELECT t.mined_height, n.commitment_tree_position
+                     FROM orchard_received_notes n
+                     JOIN transactions t ON t.id_tx = n.transaction_id",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        };
+        let root_before = orchard_root(&mut db);
+        let note_before = note(path);
+        assert_eq!(note_before.0, Some(u32::from(start + 24)));
+        assert!(note_before.1.is_some());
+
+        // The block after the second pruned checkpoint no longer connects.
+        let error = SyncError::continuity(u64::from(u32::from(start + 43)), "test");
+        let requested = error.rewind_target_for_attempt(0).unwrap();
+        let target = block_height_from_u64(requested, "test rewind target").unwrap();
+        assert_eq!(target, start + 33);
+        let (actual, ranges) =
+            rewind_for_scan_error(path, &mut db, target, requested, tip_height, "main").unwrap();
+        assert_eq!(actual, start);
+        assert_eq!(
+            pending_scan_blocks(&ranges),
+            tip_height - u64::from(u32::from(start))
+        );
+        assert_eq!(note(path).0, None);
+
+        // Rescan in the engine's order, as each batch would.
+        let mut ranges = Some(ranges);
+        for _ in 0..16 {
+            let ranges = ranges
+                .take()
+                .unwrap_or_else(|| db.suggest_scan_ranges().unwrap());
+            let Some(range) = next_pending_scan_range(&ranges, tip_height) else {
+                break;
+            };
+            let from = range.block_range().start;
+            scan_cached_blocks(
+                &network,
+                chain.cache(),
+                &mut db,
+                from,
+                &states[&(from - 1)],
+                range.len(),
+            )
+            .unwrap();
+        }
+        assert_eq!(note(path), note_before);
+        assert!(db.check_witnesses().unwrap().is_empty());
+        // The engine forces the check after a scan rewind.
+        let mut passes = 0;
+        assert_eq!(
+            queue_witness_repairs_if_needed(
+                &mut WalletDbReader::new(path),
+                &mut db,
+                tip_height,
+                &mut passes,
+                true,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(passes, 0);
+        ensure_complete_scan_state(&mut db, tip_height).unwrap();
+        assert_eq!(orchard_root(&mut db), root_before);
     }
 
     #[test]
