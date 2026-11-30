@@ -65,6 +65,13 @@ rust_wire.RoundPlanView _proxyPlan(
   proxySigningBundles: signing,
   fullyDelegatedBundles: nothingLeft ? const [0] : const [],
   nothingLeftToVote: nothingLeft,
+  // The committed allocation's batch.
+  proxyBatches: const [
+    rust_wire.ProxyBatchStatusView(
+      bundleIndex: 0,
+      stage: rust_wire.ProxyBatchStageView.landed,
+    ),
+  ],
   immediateShareKey: revealConfirmed == null
       ? null
       : const rust_share_policy.ImmediateShareKey(
@@ -1191,6 +1198,31 @@ void main() {
       (state) => state.status == VotingSubmissionJobStatus.complete,
     );
     await _eventually(() => statusReads == 3, reason: 'the completion');
+  });
+
+  test('a job that never read progress still refreshes the round\'s '
+      'status of its committed delegation when it completes', () async {
+    final script = _Script(plan: _proxyPlan([]));
+    var statusReads = 0;
+    final container = _container(
+      script,
+      extra: [
+        proxyAllocationStatusProvider.overrideWith((_, _) async {
+          statusReads++;
+          return null;
+        }),
+      ],
+    );
+    container.listen(proxyAllocationStatusProvider(_key), (_, _) {});
+    await _eventually(() => statusReads == 1, reason: 'the first read');
+
+    await _start(container);
+    final done = await _waitFor(
+      container,
+      (state) => state.status == VotingSubmissionJobStatus.complete,
+    );
+    expect(done.proxyProgress, isNull);
+    await _eventually(() => statusReads == 2, reason: 'the completion');
   });
 
   test('a ballot job for a round without an allocation never reads proxy '

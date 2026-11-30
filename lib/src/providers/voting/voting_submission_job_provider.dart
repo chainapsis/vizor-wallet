@@ -1745,9 +1745,9 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     _releaseGuard();
     _releaseSessionSubscription();
     ref.invalidate(votingSessionProvider(key.roundId));
-    // Share tracking moved the delegation on since the job's last read, so
-    // the round's status reads it again.
-    if (state.proxyProgress != null) {
+    // Share tracking may have moved the round's committed delegation on
+    // since any read of it, so the round's status reads it again.
+    if (_sessionForJob(key)?.roundPlan?.proxyBatches.isNotEmpty ?? false) {
       ref.invalidate(proxyAllocationStatusProvider(key));
     }
     _keystoneSigningRound = null;
