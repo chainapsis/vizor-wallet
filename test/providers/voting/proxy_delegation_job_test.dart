@@ -1092,7 +1092,7 @@ void main() {
   });
 
   test('the job refreshes the round\'s status each time its progress '
-      'moves', () async {
+      'moves, and once more when it completes', () async {
     final script = _Script(
       plan: _proxyPlan([_advanceBatch]),
       progress: [_progress(ProxyDelegationStage.submitting)],
@@ -1118,14 +1118,13 @@ void main() {
     );
     expect(statusReads, 2, reason: 'an unchanged read refreshes nothing');
 
-    script
-      ..plan = _proxyPlan([])
-      ..progress[0] = _progress(ProxyDelegationStage.handedOff);
+    // Share tracking finishes the delegation where the job reads nothing.
+    script.plan = _proxyPlan([]);
     await _waitFor(
       container,
       (state) => state.status == VotingSubmissionJobStatus.complete,
     );
-    await _eventually(() => statusReads == 3, reason: 'the hand-off');
+    await _eventually(() => statusReads == 3, reason: 'the completion');
   });
 
   test('a ballot job for a round without an allocation never reads proxy '
