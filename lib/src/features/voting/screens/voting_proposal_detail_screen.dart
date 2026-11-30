@@ -28,7 +28,6 @@ import '../../../providers/voting/voting_pir_warmup_provider.dart';
 import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_tree_sync_provider.dart';
 import '../../../providers/voting/voting_state.dart';
-import '../../../providers/voting/voting_submission_job_provider.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
 import '../../accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../proxy/proxy_delegation_providers.dart';
@@ -324,27 +323,6 @@ class _VotingProposalDetailViewState
           );
         }
         if (pendingVote != null && hasConfirmedVotingEligibility) {
-          return _unfinishedVoteNotice(
-            round: round,
-            forumUri: forumUri,
-            accountUuid: accountUuid,
-          );
-        }
-        // Submitted answers waiting for their delegation to land are a vote
-        // in progress.
-        if (delegationStatus != null &&
-            delegationStatus.keptBallots > BigInt.zero &&
-            accountUuid != null &&
-            ref
-                .watch(
-                  votingSubmissionJobProvider(
-                    VotingSessionKey(
-                      roundId: roundId,
-                      accountUuid: accountUuid,
-                    ),
-                  ),
-                )
-                .isInFlight) {
           return _unfinishedVoteNotice(
             round: round,
             forumUri: forumUri,

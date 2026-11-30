@@ -17,7 +17,6 @@ import 'package:zcash_wallet/src/services/voting/voting_rust_exception.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
@@ -33,7 +32,6 @@ import 'package:zcash_wallet/src/features/voting/screens/voting_results_screen.d
 import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_submission_confirmation_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/mobile/mobile_voting_screens.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_recovery_api.dart';
 import 'package:zcash_wallet/src/features/voting/voting_recovery_service.dart';
@@ -77,14 +75,11 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 
 import 'fake_voting_round_session.dart';
-import 'proxy/support/mock_proxy_delegation.dart';
 import 'round_plan_test_utils.dart';
 import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
 import '../../services/voting/fake_voting_http.dart';
 import 'fake_round_recovery_state.dart';
-import 'proxy/support/proxy_test_harness.dart' show FixedSubmissionJob;
-import 'proxy/support/proxy_test_scenarios.dart';
 
 void main() {
   for (final review in [false, true]) {
@@ -2822,83 +2817,6 @@ void main() {
     expect(find.text('Selected'), findsOneWidget);
     expect(find.text('Choose'), findsNothing);
     expect(find.text('Review answers'), findsNothing);
-  });
-
-  group('proposal detail after a delegation that kept ZEC', () {
-    /// Pumps the round screen for a round whose delegation to Alice landed
-    /// with 100 ballots kept, before the kept share's casts, with the
-    /// account's vote job [job].
-    Future<void> pump(
-      WidgetTester tester, {
-      required VotingSubmissionJobState job,
-    }) async {
-      await tester.binding.setSurfaceSize(const Size(1152, 768));
-      addTearDown(() async {
-        await tester.binding.setSurfaceSize(null);
-      });
-      final round = _roundStatusJson()
-        ..['proposals'] = [
-          _proposalJson(1, 'First proposal', ['Yes', 'No']),
-        ];
-      final http = FakeVotingHttpClient(
-        responses: _votingHttpResponses()
-          ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
-      );
-      final recoveryApi = _MutableVotingRecoveryApi()
-        ..roundPlan = apiRoundPlan(
-          roundId: _roundId,
-          pendingRecovery: false,
-          nextSteps: const [],
-          openProposals: Uint32List.fromList(const [1]),
-          allDecided: false,
-          proxyBatches: const [
-            rust_wire.ProxyBatchStatusView(
-              bundleIndex: 0,
-              stage: rust_wire.ProxyBatchStageView.landed,
-            ),
-          ],
-        );
-      final scenario = proxyTestScenario();
-      scenario.status = proxyStatus(scenario, ['alice_votes']);
-      final container = _statusContainer(
-        http: http,
-        accountOverride: _MnemonicAccountNotifier.new,
-        recoveryApi: recoveryApi,
-        rust: _VotingStatusRustApi(recoveryApi),
-        overrides: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
-          proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-          ...mockProxyClients(MockProxyDelegation(scenario)),
-          votingSubmissionJobProvider(
-            _draftKey,
-          ).overrideWith(() => FixedSubmissionJob(_draftKey, job)),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: _proposalHarness(),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('reads as a vote in progress while its submitted answers '
-        'wait for the delegation', (tester) async {
-      await pump(
-        tester,
-        job: const VotingSubmissionJobState(
-          key: _draftKey,
-          status: VotingSubmissionJobStatus.running,
-        ),
-      );
-
-      expect(find.text('Vote in progress'), findsOneWidget);
-      expect(find.text('Continue voting'), findsOneWidget);
-      expect(find.byType(VotingProposalCard), findsNothing);
-    });
   });
 
   testWidgets('proposal detail offers no ballot once delegates took every '
