@@ -232,18 +232,10 @@ class ProxyDelegatorClient {
     _ballots = null;
   }
 
-  /// The committed allocation as the screens and the vote job read it, or
-  /// null before the account delegates.
-  Future<ApiProxyAllocation?> status() async {
-    final access = await _session.proxyRoundAccess();
-    return rust.proxyAllocationStatus(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      roundId: key.roundId,
-      ballots: await _ballotList(),
-      roundClosed: proxyRoundClosed(access.round.status),
-    );
-  }
+  /// The committed allocation with its delegates' ballots, as the screens
+  /// read it, or null before the account delegates.
+  Future<ApiProxyAllocation?> status() async =>
+      readProxyAllocation(_session, key, ballots: await _ballotList());
 
   /// The body of the round's whole delegate ballot list (contract §8
   /// `DelegateBallots`), in one response, fetched again once older than
@@ -277,6 +269,25 @@ class ProxyDelegatorClient {
       final end? => proxyUnixSeconds(end),
       null => null,
     },
+  );
+}
+
+/// [key]'s committed allocation from local state, read through [session],
+/// or null before the account delegates. Each delegate shows the ballot
+/// [ballots] (the round's whole delegate ballot list) holds for it, or none
+/// without a list.
+Future<ApiProxyAllocation?> readProxyAllocation(
+  VotingSessionNotifier session,
+  VotingSessionKey key, {
+  Uint8List? ballots,
+}) async {
+  final access = await session.proxyRoundAccess();
+  return rust.proxyAllocationStatus(
+    dbPath: access.apiContext.dbPath,
+    accountUuid: key.accountUuid,
+    roundId: key.roundId,
+    ballots: ballots,
+    roundClosed: proxyRoundClosed(access.round.status),
   );
 }
 

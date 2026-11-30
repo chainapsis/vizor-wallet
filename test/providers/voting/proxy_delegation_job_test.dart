@@ -762,7 +762,7 @@ ProviderContainer _sessionContainer(
       accountProvider.overrideWith(_SoftwareAccount.new),
       votingSubmissionSessionProvider(_key).overrideWith(() => session),
       proxyJobProgressReaderProvider.overrideWithValue(
-        progress ?? (_) async => null,
+        progress ?? (_, _) async => null,
       ),
       proxyJobCycleDelaysProvider.overrideWithValue(delays),
       proxyClockProvider.overrideWithValue(
@@ -779,16 +779,18 @@ ProviderContainer _sessionContainer(
 }
 
 /// A container whose job for [_key] runs on [script], pacing cycles by
-/// [delays].
+/// [delays], with [extra] overrides.
 ProviderContainer _container(
   _Script script, {
   ProxyJobCycleDelays delays = _fastCycles,
+  List<Override> extra = const [],
 }) => _sessionContainer(
   _ProxySession(_key, script),
   draft: script.draft,
-  progress: (_) async => script.nextProgress(),
+  progress: (_, _) async => script.nextProgress(),
   delays: delays,
   clock: script.readClock,
+  extra: extra,
 );
 
 /// Starts the vote job for [_key].
@@ -1138,6 +1140,43 @@ void main() {
     expect(script.drives, hasLength(after), reason: 'dismissing stops them');
   });
 
+  test('the job refreshes the round\'s status each time its progress '
+      'moves', () async {
+    final script = _Script(
+      plan: _proxyPlan([_advanceBatch]),
+      progress: [_progress(ProxyDelegationStage.submitting)],
+    );
+    var statusReads = 0;
+    final container = _container(
+      script,
+      extra: [
+        proxyAllocationStatusProvider.overrideWith((_, _) async {
+          statusReads++;
+          return null;
+        }),
+      ],
+    );
+    container.listen(proxyAllocationStatusProvider(_key), (_, _) {});
+
+    await _start(container);
+    await _eventually(() => statusReads == 2, reason: 'the first read');
+    final drives = script.drives.length;
+    await _eventually(
+      () => script.drives.length >= drives + 3,
+      reason: 'three more drives',
+    );
+    expect(statusReads, 2, reason: 'an unchanged read refreshes nothing');
+
+    script
+      ..plan = _proxyPlan([])
+      ..progress[0] = _progress(ProxyDelegationStage.handedOff);
+    await _waitFor(
+      container,
+      (state) => state.status == VotingSubmissionJobStatus.complete,
+    );
+    await _eventually(() => statusReads == 3, reason: 'the hand-off');
+  });
+
   test('a ballot job for a round without an allocation never reads proxy '
       'progress', () async {
     var reads = 0;
@@ -1149,7 +1188,7 @@ void main() {
             _Script(plan: _proxyPlan([], nothingLeft: false)),
           ),
         ),
-        proxyJobProgressReaderProvider.overrideWithValue((_) async {
+        proxyJobProgressReaderProvider.overrideWithValue((_, _) async {
           reads++;
           return null;
         }),
@@ -1185,7 +1224,7 @@ void main() {
       final container = _sessionContainer(
         session,
         draft: draft,
-        progress: (_) async => session.sdk.progress(),
+        progress: (_, _) async => session.sdk.progress(),
       );
       container.listen<VotingSubmissionJobState>(
         votingSubmissionJobProvider(_key),
@@ -1286,7 +1325,7 @@ void main() {
     Future<VotingSubmissionJobState> submit(_SdkSession session) async {
       final container = _sessionContainer(
         session,
-        progress: (_) async => session.sdk.progress(),
+        progress: (_, _) async => session.sdk.progress(),
         extra: [
           ledgerVotingPcztSignerProvider.overrideWithValue(
             (_, _) async => const [
@@ -1363,7 +1402,7 @@ void main() {
     final container = _sessionContainer(
       session,
       draft: const {},
-      progress: (_) async => sdk.progress(),
+      progress: (_, _) async => sdk.progress(),
     );
 
     await _start(container);

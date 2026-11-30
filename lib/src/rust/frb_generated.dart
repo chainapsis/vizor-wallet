@@ -1392,7 +1392,7 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
     required String accountUuid,
     required String roundId,
-    required List<int> ballots,
+    Uint8List? ballots,
     required bool roundClosed,
   });
 
@@ -10515,7 +10515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dbPath,
     required String accountUuid,
     required String roundId,
-    required List<int> ballots,
+    Uint8List? ballots,
     required bool roundClosed,
   }) {
     return handler.executeNormal(
@@ -10525,7 +10525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_String(accountUuid, serializer);
           sse_encode_String(roundId, serializer);
-          sse_encode_list_prim_u_8_loose(ballots, serializer);
+          sse_encode_opt_list_prim_u_8_strict(ballots, serializer);
           sse_encode_bool(roundClosed, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,

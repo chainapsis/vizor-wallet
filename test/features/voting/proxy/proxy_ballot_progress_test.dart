@@ -180,21 +180,6 @@ void main() {
       expect(rows.outcome, isA<ProxyProgressRefused>());
       expect(_marks(rows), ['done', 'todo', 'todo']);
     });
-
-    test('the live progress and the stored status merge to the further '
-        'stage', () {
-      final merged = mergedProxyProgress(
-        status: _progress(ProxyDelegationStage.included),
-        progress: _progress(
-          ProxyDelegationStage.submitting,
-          refusedByChain: true,
-        ),
-      );
-      expect(merged.delegations.map((view) => view.stage).toSet(), {
-        ProxyDelegationStage.included,
-      });
-      expect(merged.refusedByChain, isTrue);
-    });
   });
 
   group('the vote status rows', () {

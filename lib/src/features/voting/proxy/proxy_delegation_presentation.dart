@@ -601,39 +601,6 @@ String? proxyDelegationSplitText(
   );
 }
 
-/// Where a delegation stands for the progress screen: the round's [status],
-/// each delegation advanced to the furthest stage the job's live [progress]
-/// has seen, since the two are read at different times. The flags are the
-/// job's.
-ApiProxyAllocation mergedProxyProgress({
-  required ApiProxyAllocation status,
-  ApiProxyAllocation? progress,
-}) {
-  final byIndex = {
-    for (final view in progress?.delegations ?? const <ProxyDelegationView>[])
-      view.delegateIndex: view,
-  };
-  return ApiProxyAllocation(
-    delegations: [
-      for (final view in status.delegations)
-        _furtherView(view, byIndex[view.delegateIndex]),
-    ],
-    keptBallots: status.keptBallots,
-    plannedImmediate: progress?.plannedImmediate ?? false,
-    immediateRevealConfirmed: progress?.immediateRevealConfirmed ?? false,
-    refusedByChain: progress?.refusedByChain ?? false,
-  );
-}
-
-/// Whichever of [a] and [b] is further along; an end state wins.
-ProxyDelegationView _furtherView(
-  ProxyDelegationView a,
-  ProxyDelegationView? b,
-) {
-  if (b == null) return a;
-  return b.stage.index >= a.stage.index ? b : a;
-}
-
 /// One row of the progress screen when the ballot carries a delegation: the
 /// vote's own rows with the delegation's added after proving.
 enum ProxyBallotStep {

@@ -164,16 +164,19 @@ pub struct ApiProxyAllocation {
 /// The account's committed allocation in `round_id`, or `None` before it
 /// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
 /// body of the round's whole delegate ballot list, in one answer
-/// (contracts-v1 §15.1, Status), and `round_closed` says the round is
+/// (contracts-v1 §15.1, Status), or `None` for a read of local state only,
+/// where every delegate shows no ballot. `round_closed` says the round is
 /// tallying or finalized.
 pub fn proxy_allocation_status(
     db_path: String,
     account_uuid: String,
     round_id: String,
-    ballots: Vec<u8>,
+    ballots: Option<Vec<u8>>,
     round_closed: bool,
 ) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
-    let ballots = DelegateBallotList::from_response(&round_id, &ballots)?;
+    // An answer with no ballots, which the list reads as empty.
+    let ballots =
+        DelegateBallotList::from_response(&round_id, ballots.as_deref().unwrap_or(b"{}"))?;
     let db = open(&db_path, &account_uuid)?;
     let phase = phase(round_closed);
     let (Some(status), Some(progress)) = (

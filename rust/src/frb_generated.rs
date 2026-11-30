@@ -8455,7 +8455,7 @@ fn wire__crate__api__proxy_delegator__proxy_allocation_status_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
             let api_round_id = <String>::sse_decode(&mut deserializer);
-            let api_ballots = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_ballots = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_round_closed = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {

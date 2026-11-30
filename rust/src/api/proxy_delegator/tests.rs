@@ -168,7 +168,7 @@ impl Sidecar {
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
-            ballots.to_vec(),
+            Some(ballots.to_vec()),
             round_closed,
         )
     }

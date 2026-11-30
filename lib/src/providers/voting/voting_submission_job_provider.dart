@@ -61,16 +61,19 @@ final proxyJobCycleDelaysProvider = Provider<ProxyJobCycleDelays>(
   (_) => const ProxyJobCycleDelays(),
 );
 
-/// Reads zcash_voting's delegation progress for a job's round and account.
+/// Reads zcash_voting's delegation progress for a job's round and account
+/// through the session the job holds.
 typedef ProxyJobProgressReader =
-    Future<ApiProxyAllocation?> Function(VotingSessionKey key);
+    Future<ApiProxyAllocation?> Function(
+      VotingSessionNotifier session,
+      VotingSessionKey key,
+    );
 
-/// zcash_voting's progress for a job, through the delegator client bound to
-/// the job's pinned session.
-final proxyJobProgressReaderProvider = Provider<ProxyJobProgressReader>((ref) {
-  final clients = <VotingSessionKey, ProxyDelegatorClient>{};
-  return (key) => (clients[key] ??= ProxyDelegatorClient(ref, key)).status();
-});
+/// The job's progress read: local state only, so no delegate ballot list
+/// is fetched.
+final proxyJobProgressReaderProvider = Provider<ProxyJobProgressReader>(
+  (_) => readProxyAllocation,
+);
 
 /// Display metadata for requests included in the currently shown Keystone QR.
 @immutable
@@ -1249,8 +1252,10 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     _proxyCycleAgain = false;
   }
 
-  /// Reads zcash_voting's progress for [key] into the job state. A failed
-  /// read keeps the last snapshot, and throws only when [rethrowError].
+  /// Reads zcash_voting's progress for [key] into the job state, and
+  /// refreshes the round's status when it moved, so a screen still showing
+  /// it reads the same. A failed read keeps the last snapshot, and throws
+  /// only when [rethrowError].
   Future<void> _refreshProxyProgress({
     required VotingSessionKey key,
     required int generation,
@@ -1259,7 +1264,10 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     final read = ++_proxyProgressReads;
     final ApiProxyAllocation? progress;
     try {
-      progress = await ref.read(proxyJobProgressReaderProvider)(key);
+      progress = await ref.read(proxyJobProgressReaderProvider)(
+        ref.read(votingSubmissionSessionProvider(key).notifier),
+        key,
+      );
     } catch (error) {
       debugPrint(
         '[zcash] Voting: proxy progress read failed: '
@@ -1273,10 +1281,28 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         state.generation != generation) {
       return;
     }
+    final moved = !_sameProxyProgress(state.proxyProgress, progress);
     state = state.copyWith(
       proxyProgress: progress,
       clearProxyProgress: progress == null,
     );
+    if (moved) ref.invalidate(proxyAllocationStatusProvider(key));
+  }
+
+  /// Whether [a] and [b] show the same progress: the stages and the flags.
+  static bool _sameProxyProgress(
+    ApiProxyAllocation? a,
+    ApiProxyAllocation? b,
+  ) {
+    if (a == null || b == null) return a == b;
+    return a.keptBallots == b.keptBallots &&
+        a.plannedImmediate == b.plannedImmediate &&
+        a.immediateRevealConfirmed == b.immediateRevealConfirmed &&
+        a.refusedByChain == b.refusedByChain &&
+        listEquals(
+          [for (final view in a.delegations) view.stage],
+          [for (final view in b.delegations) view.stage],
+        );
   }
 
   /// Drives the round's outstanding proxy work while the job waits to

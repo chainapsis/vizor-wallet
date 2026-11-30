@@ -106,13 +106,14 @@ Future<void> commitProxyAllocation({
 /// The account's committed allocation in `round_id`, or `None` before it
 /// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
 /// body of the round's whole delegate ballot list, in one answer
-/// (contracts-v1 §15.1, Status), and `round_closed` says the round is
+/// (contracts-v1 §15.1, Status), or `None` for a read of local state only,
+/// where every delegate shows no ballot. `round_closed` says the round is
 /// tallying or finalized.
 Future<ApiProxyAllocation?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
-  required List<int> ballots,
+  Uint8List? ballots,
   required bool roundClosed,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
   dbPath: dbPath,
