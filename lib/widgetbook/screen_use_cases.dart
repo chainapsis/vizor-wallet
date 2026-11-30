@@ -4062,6 +4062,15 @@ class _ShieldMotionPreview extends StatelessWidget {
   );
 }
 
+/// Deterministic account/providers for full-screen signing captures.
+Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
+    _buildDesktopHomeUseCase(
+      previewChild: child,
+      accountState: _accountsDesignState,
+      syncState: _homeSyncedState(orchardBalance: BigInt.from(250000000)),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+    );
+
 Widget _buildDesktopHomeUseCase({
   Widget? previewChild,
   Map<String, ActivityEta>? etaLabels,
