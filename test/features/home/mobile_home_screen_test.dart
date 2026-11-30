@@ -3995,7 +3995,7 @@ void main() {
     expect(find.text('activity tx route $receiveWalletOrder'), findsOneWidget);
   });
 
-  testWidgets('recent activity folds a swap\'s unused ZEC into its row', (
+  testWidgets('recent activity folds a swap\'s returned ZEC into its row', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
@@ -4050,16 +4050,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // The returned ZEC has no row of its own; the record shows it.
     expect(find.text('Swapped'), findsOneWidget);
-    expect(find.text('1.02 ZEC'), findsOneWidget);
-    expect(find.text('Unused ZEC'), findsOneWidget);
-    expect(find.text('+0.0199 ZEC'), findsOneWidget);
+    expect(find.text('1.00 ZEC'), findsOneWidget);
+    expect(find.text('Unused ZEC'), findsNothing);
     expect(find.text('Received'), findsNothing);
-
-    await tester.tap(find.text('Unused ZEC'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('activity tx route $refundWalletOrder'), findsOneWidget);
   });
 
   testWidgets('home checks payouts only for the swaps it shows', (

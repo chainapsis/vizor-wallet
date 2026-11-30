@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../src/app_bootstrap.dart';
 import '../src/core/layout/app_desktop_shell.dart';
-import '../src/core/formatting/zec_amount.dart';
 import '../src/core/layout/app_form_factor.dart';
 import '../src/core/layout/mobile/mobile_top_nav.dart';
 import '../src/core/theme/app_theme.dart';
@@ -38,13 +37,10 @@ Widget buildSwapUnusedZecCapture(BuildContext context) =>
 Widget buildPayUnusedZecCapture(BuildContext context) =>
     _capture(context, payMode: true);
 
-/// The same Swap and Pay on the Activity feed, each with its unused ZEC
-/// folded in as a sub row.
+/// The same Swap and Pay on the Activity feed, their returned ZEC folded in
+/// without a row of its own.
 Widget buildSwapUnusedZecActivityCapture(BuildContext context) {
   const mobile = kAppFormFactor == AppFormFactor.mobile;
-  final returned = ZecAmount.fromZatoshi(
-    _refundTransaction.displayAmount,
-  ).signedActivity.toString();
   final rows = [
     for (final payMode in [true, false])
       buildSwapActivityRow(
@@ -53,8 +49,6 @@ Widget buildSwapUnusedZecActivityCapture(BuildContext context) {
           SwapIntentRecord.fromIntent(_intent(payMode: payMode)),
         ),
         onTap: () {},
-        returnedAmountText: returned,
-        onReturnedLegTap: () {},
       ),
   ];
   return ColoredBox(
@@ -167,24 +161,6 @@ Widget _capture(BuildContext context, {required bool payMode}) {
           ),
   );
 }
-
-final _refundTransaction = rust_sync.TransactionInfo(
-  txidHex: swapChainTxidToWalletTxidHex(_refund)!,
-  minedHeight: BigInt.from(3600010),
-  expiredUnmined: false,
-  accountBalanceDelta: 1421902126,
-  fee: BigInt.zero,
-  feeState: rust_sync.TransactionFeeState.notApplicable,
-  detailsComplete: true,
-  provisional: false,
-  amountIncludesFee: false,
-  blockTime: BigInt.from(1793680800),
-  createdTime: BigInt.zero,
-  isTransparent: false,
-  txKind: 'received',
-  displayAmount: BigInt.from(1421902126),
-  displayPool: 'shielded',
-);
 
 final _depositTransaction = rust_sync.TransactionInfo(
   txidHex: swapChainTxidToWalletTxidHex(_deposit)!,

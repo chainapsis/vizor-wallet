@@ -358,7 +358,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'activity-feed-unused-zec',
-    description: 'Completed Swap and Pay rows with their unused ZEC folded in',
+    description: 'Completed Swap and Pay rows whose unused ZEC came back',
     builder: buildSwapUnusedZecActivityCapture,
     mobile: true,
   ),

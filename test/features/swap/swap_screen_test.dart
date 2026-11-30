@@ -6327,27 +6327,10 @@ void main() {
     },
   );
 
-  testWidgets('activity tab folds a swap\'s unused ZEC into its group', (
+  testWidgets('activity tab folds a swap\'s returned ZEC into its row', (
     tester,
   ) async {
     await _setDesktopViewport(tester);
-
-    final refundWalletOrder = swapChainTxidToWalletTxidHex(
-      _unusedZecRefundDisplayOrder,
-    )!;
-
-    final previousPathProvider = PathProviderPlatform.instance;
-    PathProviderPlatform.instance = _FakePathProviderPlatform();
-    addTearDown(() {
-      PathProviderPlatform.instance = previousPathProvider;
-    });
-    final previousSecureStorage = FlutterSecureStoragePlatform.instance;
-    FlutterSecureStoragePlatform.instance = _FakeSecureStoragePlatform(const {
-      'zcash_wallet_db_name': 'zcash_wallet_test.db',
-    });
-    addTearDown(() {
-      FlutterSecureStoragePlatform.instance = previousSecureStorage;
-    });
 
     await tester.pumpWidget(
       _routerHarness(
@@ -6372,43 +6355,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 250));
 
-    // The swap shows what left the wallet and, under it, what came back.
+    // The returned ZEC has no row of its own; the record shows it.
     expect(find.text('Swapped'), findsOneWidget);
-    expect(find.text('-1.02 ZEC'), findsOneWidget);
-    expect(find.text('Unused ZEC'), findsOneWidget);
-    expect(find.text('+0.0199 ZEC'), findsOneWidget);
+    expect(find.text('-1.00 ZEC'), findsOneWidget);
+    expect(find.text('Unused ZEC'), findsNothing);
     expect(find.text('Received'), findsNothing);
     expect(find.text('Sent'), findsNothing);
-
-    await tester.tap(find.text('Unused ZEC'));
-    await tester.runAsync(() async {
-      for (var i = 0; i < 40; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        if (find
-            .byType(ActivityTransactionStatusScreen)
-            .evaluate()
-            .isNotEmpty) {
-          break;
-        }
-      }
-    });
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    final context = tester.element(
-      find.byType(ActivityTransactionStatusScreen).first,
-    );
-    expect(
-      GoRouterState.of(context).uri.path,
-      '/activity/tx/$refundWalletOrder',
-    );
-    // Same fixed-pane overflow as the payout test above.
-    Object? pending;
-    while ((pending = tester.takeException()) != null) {
-      final isOverflow =
-          pending is FlutterError && pending.message.contains('overflowed');
-      if (!isOverflow) throw pending!;
-    }
   });
 
   testWidgets('a completed swap record opens its unused ZEC receipt', (

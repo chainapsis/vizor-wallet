@@ -178,8 +178,6 @@ ActivityRowData buildSwapActivityRow({
   VoidCallback? onTap,
   String? receivedAmountText,
   VoidCallback? onReceivedLegTap,
-  String? returnedAmountText,
-  VoidCallback? onReturnedLegTap,
   bool findingPayout = false,
 }) {
   final colors = context.colors;
@@ -223,7 +221,6 @@ ActivityRowData buildSwapActivityRow({
               item,
               includeSign: !(returnsFunds || timedOut),
               privacyModeEnabled: privacyModeEnabled,
-              showsSentAmount: returnedAmountText != null,
             ),
     ),
     amountColor: outgoingAmountColor(colors),
@@ -269,8 +266,6 @@ ActivityRowData buildSwapActivityRow({
       privacyModeEnabled: privacyModeEnabled,
       receivedAmountText: receivedAmountText,
       onReceivedLegTap: onReceivedLegTap,
-      returnedAmountText: returnedAmountText,
-      onReturnedLegTap: onReturnedLegTap,
       dateOnlyTimestamp: dateOnlyTimestamp,
       findingPayout: findingPayout,
     ),
@@ -287,48 +282,21 @@ List<ActivityRowData> _swapActivityChildRows({
   required bool privacyModeEnabled,
   required String? receivedAmountText,
   required VoidCallback? onReceivedLegTap,
-  required String? returnedAmountText,
-  required VoidCallback? onReturnedLegTap,
   required bool dateOnlyTimestamp,
   required bool findingPayout,
 }) {
   final direction = item.direction;
   if (direction == null || receiveAsset == null) return const [];
-  final colors = context.colors;
-  final l10n = context.l10n;
-  // The unused ZEC a completed ZEC→external swap got back, once the wallet
-  // holds it (see [SwapActivityLegAbsorption.refundTxByIntent]).
-  final returnedRows = [
-    if (returnedAmountText != null &&
-        item.status == SwapIntentStatus.complete &&
-        direction == SwapDirection.zecToExternal)
-      ActivityRowData(
-        stableId: 'swap:${item.intentId}:returned',
-        title: l10n.swapActivityUnusedAsset(SwapAsset.zec.symbol),
-        leadingIconName: AppIcons.swapArrows,
-        leadingBackgroundColor: colors.background.neutralSubtleOpacity,
-        leadingIconColor: colors.icon.regular,
-        amountText: activityAmountTextForFormFactor(
-          _swapActivityAmountTextForPrivacy(
-            returnedAmountText,
-            privacyModeEnabled: privacyModeEnabled,
-          ),
-        ),
-        amountColor: outgoingAmountColor(colors),
-        statusText: '',
-        timestampText: dateOnlyTimestamp
-            ? _swapActivityChildTimestamp(l10n, item, dateOnly: true)
-            : '',
-        onTap: onReturnedLegTap,
-      ),
-  ];
   if (item.payMode && direction == SwapDirection.zecToExternal) {
-    return returnedRows;
+    return const [];
   }
   // A payout the wallet hasn't found yet isn't settled.
   if (item.status != SwapIntentStatus.complete || findingPayout) {
     return const [];
   }
+
+  final colors = context.colors;
+  final l10n = context.l10n;
 
   final receivesZec = direction == SwapDirection.externalToZec;
   // The absorbed on-chain receive carries the real settled amount; fall back
@@ -361,7 +329,6 @@ List<ActivityRowData> _swapActivityChildRows({
           : '',
       onTap: receivesZec ? onReceivedLegTap : null,
     ),
-    ...returnedRows,
   ];
 }
 
@@ -383,19 +350,13 @@ String _swapActivityAmountText(
   SwapActivityRowItem item, {
   required bool includeSign,
   required bool privacyModeEnabled,
-  bool showsSentAmount = false,
 }) {
-  // A refund row shows what came back once the provider records it. A row
-  // whose unused ZEC sits under it shows what left the wallet, so the two
-  // add up to what the swap used.
+  // A refund row shows what came back once the provider records it.
   final refundedAmount = item.refundedAmountText?.trim();
-  final depositedAmount = item.depositedAmountText?.trim();
   final amount =
       item.status == SwapIntentStatus.refunded &&
           _isPositiveSwapAmount(refundedAmount)
       ? refundedAmount!
-      : showsSentAmount && _isPositiveSwapAmount(depositedAmount)
-      ? depositedAmount!
       : item.sellAmountText;
   if (amount.trim().isEmpty) return '--';
   if (amount == kSwapNotReportedToken) return l10n.swapActivityNotReported;
@@ -586,7 +547,6 @@ class SwapActivityLegAbsorption {
   const SwapActivityLegAbsorption({
     required this.absorbedTxidHexes,
     required this.receiveTxByIntent,
-    this.refundTxByIntent = const {},
   });
 
   static const empty = SwapActivityLegAbsorption(
@@ -595,17 +555,13 @@ class SwapActivityLegAbsorption {
   );
 
   /// Wallet-order txid hexes whose standalone rows are duplicates of a swap
-  /// row (the matched payout or excess refund, or our own ZEC deposit
-  /// broadcast).
+  /// row (the matched payout, our own ZEC deposit broadcast, or the excess
+  /// refund, which the record shows as its unused ZEC).
   final Set<String> absorbedTxidHexes;
 
   /// Matched ZEC payout per intent id, feeding the tappable 'Received ZEC'
   /// sub row on the Activity screen.
   final Map<String, rust_sync.TransactionInfo> receiveTxByIntent;
-
-  /// The excess refund of each completed ZEC→external swap, by intent id,
-  /// feeding its tappable 'Unused ZEC' sub row.
-  final Map<String, rust_sync.TransactionInfo> refundTxByIntent;
 
   bool absorbs(rust_sync.TransactionInfo tx) =>
       absorbedTxidHexes.contains(tx.txidHex.toLowerCase());
@@ -644,17 +600,15 @@ SwapActivityLegAbsorption matchSwapActivityLegAbsorption({
       }
     }
   }
-  final refundTxByIntent = matchSwapRefundLegs(
+  for (final tx in matchSwapRefundLegs(
     swapItems: swapItems,
     transactions: transactions,
-  );
-  for (final tx in refundTxByIntent.values) {
+  ).values) {
     absorbedTxidHexes.add(tx.txidHex.toLowerCase());
   }
   return SwapActivityLegAbsorption(
     absorbedTxidHexes: absorbedTxidHexes,
     receiveTxByIntent: receiveTxByIntent,
-    refundTxByIntent: refundTxByIntent,
   );
 }
 

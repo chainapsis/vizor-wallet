@@ -413,14 +413,6 @@ class _MobileActivityScreenState extends ConsumerState<MobileActivityScreen> {
               null => null,
               final tx => () => _openLoadedTransactionStatus(context, tx),
             },
-            returnedAmountText: _absorbedReceiveAmountText(
-              absorption.refundTxByIntent[item.intentId],
-            ),
-            onReturnedLegTap:
-                switch (absorption.refundTxByIntent[item.intentId]) {
-                  null => null,
-                  final tx => () => _openLoadedTransactionStatus(context, tx),
-                },
             findingPayout:
                 swapReceiveTxByIntent[item.intentId] == null &&
                 watchSwapFindingPayout(
