@@ -96,13 +96,18 @@ class _Participation implements VotingParticipationClient {
   int used = 0;
   int checks = 0;
 
+  /// Whether each check read cached unspent notes again.
+  final requeried = <bool>[];
+
   @override
   Future<VotingParticipationResult> check(
     rust_api.ApiVotingRoundContext context,
     DateTime Function() clock,
-    bool Function() isCurrent,
-  ) async {
+    bool Function() isCurrent, {
+    bool requeryUnspent = false,
+  }) async {
     checks++;
+    requeried.add(requeryUnspent);
     return VotingParticipationResult(
       fingerprint: 'notes',
       usedCount: used,
@@ -204,8 +209,8 @@ void main() {
     expect(bridge.availabilityCalls, [null, false]);
 
     participation.used = 1;
-    expect((await client.availability()).usedElsewhere, isTrue);
-    expect(participation.checks, 2);
+    expect((await client.availability(fresh: true)).usedElsewhere, isTrue);
+    expect(participation.requeried, [false, true]);
 
     bridge.availabilityFor = (_) => const rust_wire.ProxyAvailability(
       kind: rust_wire.ProxyAvailabilityKind.unsupported,

@@ -137,11 +137,17 @@ class VotingParticipationClient {
     }
   }
 
+  /// Checks which of the account's snapshot notes are spent, querying the
+  /// vote chain only for notes the cache does not know. With
+  /// [requeryUnspent], a note cached as unspent is queried again, since the
+  /// same seed may have voted on another device since; a cached spend is
+  /// still reused, and a note whose new read fails stays unknown.
   Future<VotingParticipationResult> check(
     rust.ApiVotingRoundContext context,
     DateTime Function() clock,
-    bool Function() isCurrent,
-  ) async {
+    bool Function() isCurrent, {
+    bool requeryUnspent = false,
+  }) async {
     final endpoint = _endpoint(context.network);
     final deadline = clock().add(const Duration(minutes: 4));
     void guard() {
@@ -199,7 +205,10 @@ class VotingParticipationClient {
       known[key as String] = {'used': true, 'height': 0};
     }
     final allKeys = (candidates['keys'] as List).cast<String>();
-    final keys = allKeys.where((k) => !known.containsKey(k)).toList();
+    bool reused(String key) =>
+        known.containsKey(key) &&
+        (!requeryUnspent || (known[key] as Map)['used'] == true);
+    final keys = allKeys.where((k) => !reused(k)).toList();
     Future<VotingParticipationResult> finish(
       Map<String, dynamic> evidence,
     ) async {
@@ -209,7 +218,7 @@ class VotingParticipationClient {
           ...evidence,
           'cached': {
             for (final key in allKeys)
-              if (known.containsKey(key)) key: known[key],
+              if (reused(key)) key: known[key],
           },
         }),
       );

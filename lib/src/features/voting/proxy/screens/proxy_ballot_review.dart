@@ -463,7 +463,7 @@ Future<String?> submitProxyBallot(
     try {
       final block = proxyAvailabilityBlockCopy(
         l10n,
-        await delegator.availability(),
+        await delegator.availability(fresh: true),
       );
       if (block != null) return block;
       if (answers.isNotEmpty) {

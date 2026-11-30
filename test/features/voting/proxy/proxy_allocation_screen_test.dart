@@ -291,6 +291,11 @@ void main() {
         {1: 0},
       ]);
       expect(harness.mock.commits, hasLength(1));
+      expect(
+        harness.mock.freshAvailability.last,
+        isTrue,
+        reason: 'the commit reads cached unspent notes again',
+      );
       expect(harness.mock.commits.single.choices.map((c) => c.percentBps), [
         5000,
         2500,

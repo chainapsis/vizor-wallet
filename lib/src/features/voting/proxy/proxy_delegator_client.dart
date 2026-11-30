@@ -78,10 +78,13 @@ class ProxyDelegatorClient {
   /// reads only after every earlier gate passed and no local cast settled
   /// it.
   ///
+  /// With [fresh], the participation reader reads notes it cached as
+  /// unspent again, as a commit needs: the seed may have voted elsewhere.
+  ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
   /// cannot verify the chain against its bundled anchor.
-  Future<ProxyAvailability> availability() async {
+  Future<ProxyAvailability> availability({bool fresh = false}) async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final protocolCapabilities = (await api.getChainBody(
@@ -116,7 +119,7 @@ class ProxyDelegatorClient {
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
-    final spent = await _govNullifierSpent(access);
+    final spent = await _govNullifierSpent(access, fresh: fresh);
     if (spent == null) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
@@ -129,12 +132,21 @@ class ProxyDelegatorClient {
 
   /// The participation reader's check of the account's notes: any proven or
   /// locally confirmed use is spent (true); a check that could not finish,
-  /// or failed, proves nothing (null).
-  Future<bool?> _govNullifierSpent(VotingProxyRoundAccess access) async {
+  /// or failed, proves nothing (null). [fresh] reads cached unspent notes
+  /// again.
+  Future<bool?> _govNullifierSpent(
+    VotingProxyRoundAccess access, {
+    required bool fresh,
+  }) async {
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
-          .check(access.apiContext, _now, () => _ref.mounted);
+          .check(
+            access.apiContext,
+            _now,
+            () => _ref.mounted,
+            requeryUnspent: fresh,
+          );
       if (result.usedCount > 0) return true;
       return result.complete ? false : null;
     } catch (_) {

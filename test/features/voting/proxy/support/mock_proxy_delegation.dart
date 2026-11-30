@@ -105,9 +105,13 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   @override
   Future<ProxyRoundContext> roundContext() async => scenario.round;
 
+  /// Whether each availability call asked for a fresh read.
+  final freshAvailability = <bool>[];
+
   @override
-  Future<ProxyAvailability> availability() async {
+  Future<ProxyAvailability> availability({bool fresh = false}) async {
     availabilityCalls++;
+    freshAvailability.add(fresh);
     if (scenario.availabilityCannotVerify) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
