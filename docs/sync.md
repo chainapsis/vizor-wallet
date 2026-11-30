@@ -8,7 +8,7 @@ blocks, and the Dart provider that starts it and keeps the wallet current.
 The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A single call from Dart (`startFullSync()`) triggers the full pipeline:
 
 1. tonic gRPC → lightwalletd (TLS via `tls-ring`)
-2. Download subtree roots (sapling + orchard, incremental with start_index optimization). A first attempt on a fully scanned wallet within 1,000 blocks of the tip skips the download while every shard the wallet has completed already has its root and the newest root ends at least 100 blocks below the scanned tip (`stored_subtree_roots_settled`); the download's overlap could then return only the root it holds. The sync after a shard completes downloads as before, so the root's end height still reaches note stabilization
+2. Download subtree roots for Sapling, Orchard, and active Ironwood. Downloads overlap the second-to-last shard row and start earlier when any preceding row lacks a completion height. A first attempt on a fully scanned wallet within 1,000 blocks of the tip can skip this step when every completed shard has its root, including any older shard below the newest root, and each pool's newest root ends at least 100 blocks below the scanned tip. A failed eligibility check or a newly completed shard sends the sync through the download path. The downloaded completion heights are used for note stabilization.
 3. Download compact blocks into memory (in-memory `MemoryBlockSource`, no file I/O),
    four batches ahead of the scan (`PREFETCH_DEPTH`), each on its own request
    and planned with the same byte budget as the scan, so up to five batches'

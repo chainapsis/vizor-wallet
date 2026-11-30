@@ -9,16 +9,13 @@ use zcash_client_backend::{
 use zcash_protocol::consensus::{BlockHeight, NetworkUpgrade, Parameters};
 
 use super::{lwd, SyncError, WalletDatabase};
-use crate::wallet::{network::WalletNetwork, wallet_summary_cache::get_wallet_summary_cached};
+use crate::wallet::{
+    db::{open_readonly_conn_with_timeout, SYNC_DB_BUSY_TIMEOUT},
+    network::WalletNetwork,
+};
 
 fn ironwood_only(network: WalletNetwork, birthday: Option<BlockHeight>) -> bool {
     birthday.is_some_and(|height| network.is_nu_active(NetworkUpgrade::Nu6_3, height))
-}
-
-fn next_index(path: &str, network: WalletNetwork) -> Result<u64, SyncError> {
-    Ok(get_wallet_summary_cached(path, network)
-        .map_err(SyncError::db)?
-        .map_or(0, |s| s.next_ironwood_subtree_index()))
 }
 
 /// Current cards are funded into Ironwood. Older birthdays retain the full
@@ -35,9 +32,13 @@ pub(super) async fn prepare_roots(
         .get_wallet_birthday()
         .map_err(|e| SyncError::db(e.to_string()))?;
     if !ironwood_only(network, birthday) {
-        return lwd::download_subtree_roots(client, db, network, tip).await;
+        return lwd::download_subtree_roots(client, db_path, db, network, tip).await;
     }
-    let cursor = next_index(db_path, network)?;
+    let cursor = {
+        let conn = open_readonly_conn_with_timeout(db_path, Some(SYNC_DB_BUSY_TIMEOUT))
+            .map_err(SyncError::db)?;
+        lwd::next_subtree_index(&conn, "ironwood")?
+    };
     log::info!("PaymentLinkClaim: fetching Ironwood roots start_index={cursor}");
     lwd::download_ironwood_subtree_roots(client, db, cursor).await?;
     log::info!(
