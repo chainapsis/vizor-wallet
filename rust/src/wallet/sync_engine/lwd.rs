@@ -1020,12 +1020,10 @@ pub(super) async fn download_ironwood_subtree_roots(
 /// returning `Ok(None)`, not as an `Err` — the caller should not
 /// treat that case as a failure.
 ///
-/// Unlike the other stream helpers this applies no start timeout.
-/// Some servers (lightwalletd v0.6.1 observed) send the response
-/// headers only with the first mempool tx or when they end the stream
-/// at the next block, so an empty mempool keeps the start pending. The
-/// observer bounds that wait and treats the silence as a quiet
-/// reconnect, not an error.
+/// The observer owns the start timeout. lightwalletd v0.6.1 and v0.6.3
+/// can withhold response headers until they send the first mempool
+/// transaction or end the stream at the next block. The observer gives
+/// that wait three block spacings and counts timeouts as quiet retries.
 ///
 /// This helper stays a thin wrapper on `client.get_mempool_stream`
 /// so that error-to-`SyncError::Network` mapping lives in the

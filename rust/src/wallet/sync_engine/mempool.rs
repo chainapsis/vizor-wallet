@@ -44,18 +44,17 @@
 //!     pass the end on through `on_block_event` so Dart can check the
 //!     tip at once instead of at its next poll. Real
 //!     errors use a 1s / 30s backoff ladder (first failure: 1s,
-//!     subsequent consecutive failures: 30s). The counter resets
-//!     only on stream progress (a received tx or a clean EOF), not
-//!     when the stream is merely accepted, so a server that accepts
-//!     every stream and then errors it still climbs to 30s.
+//!     subsequent consecutive failures: 30s). A received tx, a clean
+//!     EOF, or a quiet start resets the counter. Accepting a stream
+//!     alone leaves it intact, so a server that accepts every stream
+//!     and then errors it still climbs to 30s.
 //!     Cancel is checked inside the sleep so we don't block
 //!     `stop_mempool_observer()` for 30s.
 //!
-//!   * **Silence is not an error.** Some servers (lightwalletd
-//!     v0.6.1 observed; v0.6.3 and Ztreamer answer at once) send the
-//!     stream's response only with its first transaction or at the
-//!     next block. A start or open stream that stays silent for three
-//!     block spacings reconnects after 1s with the ladder reset.
+//!   * **Allow time for response headers.** lightwalletd v0.6.1 and
+//!     v0.6.3 can withhold headers until the first transaction or the
+//!     next block. After three block spacings without headers, retry
+//!     after 1s with the error ladder reset.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -404,7 +403,7 @@ fn average_ms(total: Duration, count: u64) -> f64 {
 ///   2. Reads the tip, starts a `GetMempoolStream` RPC, and reads the
 ///      tip again once the server accepts it.
 ///   3. Consumes incoming [`RawTransaction`]s until the stream
-///      closes, errors out, or stays silent past the quiet bound.
+///      closes or errors out.
 ///   4. Sleeps according to the backoff ladder, then loops.
 ///
 /// Returns `Ok(())` when `cancel` is set. Returns `Err(_)` only
@@ -524,9 +523,8 @@ where
             on_block_event(MempoolBlockEvent::TipAdvanced(u32::from(chain_tip_height)));
         }
 
-        // Start the mempool stream — also cancel-aware. Some servers answer
-        // only with the first mempool tx or at the next block, so a quiet
-        // start is an empty mempool, not a failure.
+        // Both a healthy empty mempool and a stalled request can delay
+        // headers. Give the server time to reach a block boundary.
         let quiet = quiet_bound(chain_tip_height);
         let stream_result = tokio::select! {
             biased;
@@ -546,6 +544,7 @@ where
             Err(_) => {
                 log::debug!("mempool: quiet stream start, reconnecting");
                 stats.record_stream_quiet();
+                log_stats_if_due(&mut stats);
                 sleep_respecting_cancel(backoff.record_quiet(), &cancel).await;
                 continue;
             }
@@ -623,14 +622,7 @@ where
                     log::info!("mempool: observer cancelled mid-stream");
                     return Ok(());
                 }
-                // The channel has no keepalive, so a connection that died
-                // without an error shows only as silence.
-                msg = tokio::time::timeout(quiet, stream.message()) => {
-                    let Ok(msg) = msg else {
-                        log::debug!("mempool: quiet open stream, reconnecting");
-                        stats.record_stream_quiet();
-                        break StreamExit::Quiet;
-                    };
+                msg = stream.message() => {
                     match msg {
                         Ok(Some(raw_tx)) => {
                             backoff.record_progress();
@@ -698,7 +690,6 @@ where
         let reconnect_delay = match stream_exit {
             StreamExit::CleanEof => backoff.record_clean_eof(),
             StreamExit::Error => backoff.record_error(),
-            StreamExit::Quiet => backoff.record_quiet(),
         };
         log_stats_if_due(&mut stats);
         sleep_respecting_cancel(reconnect_delay, &cancel).await;
@@ -716,7 +707,6 @@ where
 enum StreamExit {
     CleanEof,
     Error,
-    Quiet,
 }
 
 /// The last tip this observer read. The first read belongs to the sync
@@ -732,10 +722,8 @@ impl ObservedTip {
     }
 }
 
-/// How long a stream may stay silent before the observer reconnects:
+/// How long the observer waits for mempool stream response headers:
 /// three block spacings at `tip`, 75 s from NU7 and 225 s before it.
-/// A healthy stream ends at the next block, so this only bounds how
-/// long a dead connection goes unnoticed.
 fn quiet_stream_bound(network: WalletNetwork, tip: BlockHeight) -> Duration {
     use crate::wallet::block_times::{NU7_BLOCK_SECONDS, PRE_NU7_BLOCK_SECONDS};
     use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
@@ -788,12 +776,11 @@ async fn refresh_observer_tip(
 /// failure, 30s after each later one. Matches the SDK's
 /// `LightWalletClientImpl.kt:313–327` reconnect ladder and applies
 /// uniformly to channel-open, tip-refresh, stream-start, and
-/// stream-read failures. A quiet stream is not a failure.
+/// stream-read failures.
 ///
-/// The failure count resets only on evidence that a stream is
-/// healthy: a received mempool tx or the server's clean EOF at a
-/// new block. Accepting the stream is not enough, since a server
-/// can accept every stream and then fail it immediately.
+/// A transaction, clean EOF, or quiet start resets the failure count.
+/// Accepting the stream alone leaves it intact so a server that
+/// accepts each stream and immediately errors still backs off.
 #[derive(Default)]
 struct ReconnectBackoff {
     consecutive_errors: u32,
@@ -826,9 +813,7 @@ impl ReconnectBackoff {
         Self::INITIAL
     }
 
-    /// Resets the ladder after a stream stayed silent for the quiet
-    /// bound. The channel and tip read succeeded, so the server is
-    /// reachable; an empty mempool is not a failure.
+    /// Resets the ladder after waiting for headers past the quiet bound.
     fn record_quiet(&mut self) -> Duration {
         self.consecutive_errors = 0;
         Self::INITIAL
@@ -1348,7 +1333,7 @@ mod tests {
 
     /// A lightwalletd that sends the stream's response only once released:
     /// before that, each `GetMempoolStream` stays pending with no headers,
-    /// as lightwalletd v0.6.1 does on an empty mempool. Released streams
+    /// as lightwalletd v0.6.1 and v0.6.3 can do. Released streams
     /// end at once, as at a new block.
     async fn lwd_withholding_stream_response(
         released: Arc<AtomicBool>,
@@ -1402,9 +1387,8 @@ mod tests {
         (url, server)
     }
 
-    /// A start that gets no response is an empty mempool: the observer
-    /// reconnects on the 1 s step instead of climbing to the 30 s retry,
-    /// and still reports the server's end of the stream once it answers.
+    /// A start that gets no response can be a healthy empty mempool.
+    /// The observer retries after 1 s and reports EOF once a stream answers.
     #[tokio::test]
     async fn a_silent_stream_start_reconnects_without_backing_off() {
         let _route = crate::network_privacy::test_route_policy::lock_route_policy();
