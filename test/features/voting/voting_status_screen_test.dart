@@ -2820,9 +2820,83 @@ void main() {
   });
 
   testWidgets('proposal detail offers no ballot once delegates took every '
-      "bundle's weight, and resumes the progress while DC shares are owed", (
+      "bundle's weight, and resumes the progress while a batch has not landed", (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proposals'] = [
+        _proposalJson(1, 'First proposal', ['Yes', 'No']),
+      ];
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: true,
+        blockingRecovery: true,
+        nextSteps: const [
+          rust_wire.NextStepView(
+            kind: rust_wire.NextStepKind.advanceProxyBatch,
+            bundleIndex: 0,
+            proposalId: 0,
+            choice: 0,
+            shareIndex: 0,
+          ),
+        ],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        fullyDelegatedBundles: const [0],
+        nothingLeftToVote: true,
+      );
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+    );
+    addTearDown(container.dispose);
+    container.read(votingDraftProvider(_draftKey).notifier).setChoice(1, 0);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_delegation_in_progress')),
+      findsOneWidget,
+    );
+    expect(find.text('Vote in progress'), findsOneWidget);
+    expect(find.text('Continue voting'), findsOneWidget);
+    expect(find.byType(VotingProposalCard), findsNothing);
+    expect(find.text('Review answers'), findsNothing);
+
+    // A review route reached anyway submits nothing.
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(initialLocation: votingReviewRoute(_roundId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final submit = tester.widget<AppButton>(
+      find.byKey(const ValueKey('voting_confirm_submit_button')),
+    );
+    expect(submit.onPressed, isNull);
+    expect(find.text(testL10n.proxyNothingLeftToVote), findsOneWidget);
+  });
+
+  testWidgets('proposal detail shows the round status, not Continue voting, '
+      'while share tracking hands a landed delegation off', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1152, 768));
     addTearDown(() async {
       await tester.binding.setSurfaceSize(null);
@@ -2873,27 +2947,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey('voting_delegation_in_progress')),
+      find.byKey(const ValueKey('voting_nothing_left_to_vote')),
       findsOneWidget,
     );
-    expect(find.text('Vote in progress'), findsOneWidget);
-    expect(find.text('Continue voting'), findsOneWidget);
-    expect(find.byType(VotingProposalCard), findsNothing);
-    expect(find.text('Review answers'), findsNothing);
-
-    // A review route reached anyway submits nothing.
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: _proposalHarness(initialLocation: votingReviewRoute(_roundId)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final submit = tester.widget<AppButton>(
-      find.byKey(const ValueKey('voting_confirm_submit_button')),
-    );
-    expect(submit.onPressed, isNull);
-    expect(find.text(testL10n.proxyNothingLeftToVote), findsOneWidget);
+    expect(find.text('Continue voting'), findsNothing);
   });
 
   testWidgets('proposal detail shows the round status once delegates that '
