@@ -58,60 +58,47 @@ void main() {
       expect(swapRefundChainTxHashes(completed()), [delivery, refund]);
     });
 
-    test('shows the amount and the return tx once the wallet holds it', () {
-      final rows = present(completed(), returnTxHash: refund).details;
-      final unused = _detailRow(rows, 'Unused ZEC');
-      expect(unused.value, '14.67033711 ZEC');
-      expect(unused.kind, SwapStatusDetailKind.refundedAmount);
-      expect(unused.helpTooltip, testL10n.swapActivityUnusedTooltip);
-      expect(_detailRow(rows, 'ZEC return tx').copyText, refund);
-      // The amounts group: unused ZEC, then the fees.
-      final labels = [for (final row in rows) row.label];
+    test('carries the amount and its receipt once the wallet holds it', () {
+      final presentation = present(completed(), returnTxHash: refund);
+      final unusedZec = presentation.unusedZec!;
+      expect(unusedZec.amountText, '14.67033711 ZEC');
+      expect(unusedZec.walletTxidHex, swapChainTxidToWalletTxidHex(refund));
+      // It sits under the details, not among them.
       expect(
-        labels.indexOf('Unused ZEC'),
-        labels.indexOf(testL10n.swapActivityDetailTotalFees) - 1,
+        presentation.details.map((row) => row.label),
+        isNot(contains('Unused ZEC')),
+      );
+      expect(
+        present(
+          completed(payMode: true),
+          returnTxHash: refund,
+        ).unusedZec?.amountText,
+        '14.67033711 ZEC',
       );
     });
 
     test('shows nothing until the wallet holds the refund', () {
       // 1Click reported the amount, but no wallet transaction matches yet.
-      final details = present(completed()).details;
-      expect(details.any((row) => row.label == 'Unused ZEC'), isFalse);
-      expect(details.any((row) => row.label == 'ZEC return tx'), isFalse);
-      expect(
-        present(completed(payMode: true)).payStatus!.unusedAmountText,
-        isNull,
-      );
+      expect(present(completed()).unusedZec, isNull);
+      expect(present(completed(payMode: true)).unusedZec, isNull);
     });
 
     test('shows nothing for a zero refund or a swap that did not complete', () {
-      bool hasUnused(SwapIntent intent) => present(
-        intent,
-        returnTxHash: refund,
-      ).details.any((row) => row.label == 'Unused ZEC');
-      expect(hasUnused(completed(refunded: '0 ZEC')), isFalse);
-      expect(hasUnused(completed(status: SwapIntentStatus.refunded)), isFalse);
+      SwapUnusedZecPresentation? unusedOf(SwapIntent intent) =>
+          present(intent, returnTxHash: refund).unusedZec;
+      expect(unusedOf(completed(refunded: '0 ZEC')), isNull);
+      expect(unusedOf(completed(status: SwapIntentStatus.refunded)), isNull);
     });
 
-    test('a payment carries its unused ZEC, masked in privacy mode', () {
-      final payStatus = present(
-        completed(payMode: true),
-        returnTxHash: refund,
-      ).payStatus!;
-      expect(payStatus.unusedAmountText, '14.67033711 ZEC');
-
-      _expectNoRawOrMixedAmounts(
-        present(
-          completed(payMode: true),
+    test('the unused amount is masked in privacy mode', () {
+      for (final payMode in [false, true]) {
+        final presentation = present(
+          completed(payMode: payMode),
           returnTxHash: refund,
           privacyModeEnabled: true,
-        ),
-        const ['14.67033711'],
-      );
-      _expectNoRawOrMixedAmounts(
-        present(completed(), returnTxHash: refund, privacyModeEnabled: true),
-        const ['14.67033711'],
-      );
+        );
+        _expectNoRawOrMixedAmounts(presentation, const ['14.67033711']);
+      }
     });
   });
 
@@ -1914,8 +1901,8 @@ void _expectNoRawOrMixedAmounts(
       payStatus.transactionFeeText,
       ?payStatus.refundedAmountText,
       ?payStatus.refundFeeText,
-      ?payStatus.unusedAmountText,
     ],
+    ?presentation.unusedZec?.amountText,
   ];
   final mixed = RegExp(r'\b(ZEC|USDC) (ZEC|USDC)\b');
   for (final text in texts) {

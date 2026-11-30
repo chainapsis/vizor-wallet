@@ -61,6 +61,7 @@ class SwapStatusPageContent extends StatefulWidget {
     this.explorerUri,
     this.confidential = false,
     this.flowConnector,
+    this.footer,
     super.key,
   });
 
@@ -116,6 +117,10 @@ class SwapStatusPageContent extends StatefulWidget {
 
   /// Optional replacement for the paying/receiving flow arrow row.
   final Widget? flowConnector;
+
+  /// Shown under the details card once the record is final, such as the
+  /// unused ZEC of a completed swap ([SwapUnusedZecSlot]).
+  final Widget? footer;
 
   @override
   State<SwapStatusPageContent> createState() => _SwapStatusPageContentState();
@@ -338,7 +343,7 @@ class _SwapStatusPageContentState extends State<SwapStatusPageContent> {
               )
             else
               _SwapDetailCard(child: _SwapDetailRows(rows: widget.details)),
-          ] else
+          ] else ...[
             _SwapDetailCard(
               child: _SwapTerminalDetails(
                 statusLabel: widget.statusLabel,
@@ -346,6 +351,8 @@ class _SwapStatusPageContentState extends State<SwapStatusPageContent> {
                 rows: widget.details,
               ),
             ),
+            ?widget.footer,
+          ],
         ],
       ),
     );
@@ -911,10 +918,7 @@ class _SwapTerminalDetails extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         ..._detailRowsWithFeeDivider(
           rows,
-          // A refund, or a completed swap's unused ZEC, starts the amounts.
-          dividerBeforeKind:
-              badgeKind == SwapStatusBadgeKind.refunded ||
-                  badgeKind == SwapStatusBadgeKind.completed
+          dividerBeforeKind: badgeKind == SwapStatusBadgeKind.refunded
               ? SwapStatusDetailKind.refundedAmount
               : null,
         ),

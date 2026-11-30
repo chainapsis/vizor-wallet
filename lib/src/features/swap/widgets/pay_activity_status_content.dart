@@ -33,6 +33,7 @@ class PayActivityStatusContent extends StatelessWidget {
     this.activeTab = SwapStatusTab.progress,
     this.onTabChanged,
     this.flowConnector,
+    this.footer,
     super.key,
   });
 
@@ -47,6 +48,10 @@ class PayActivityStatusContent extends StatelessWidget {
   final SwapActivityStatusPresentation? progressPresentation;
   final SwapStatusTab activeTab;
   final ValueChanged<SwapStatusTab>? onTabChanged;
+
+  /// Shown under the details card once the record is final, such as the
+  /// unused ZEC of a completed swap ([SwapUnusedZecSlot]).
+  final Widget? footer;
 
   /// Optional replacement for the amount-to-recipient arrow.
   final Widget? flowConnector;
@@ -63,7 +68,6 @@ class PayActivityStatusContent extends StatelessWidget {
       status.refundAddress,
       status.refundFeeText,
     ].where((value) => value != null && value.isNotEmpty).length,
-    PayActivityStatusPhase.completed when status.unusedAmountText != null => 3,
     _ => 2,
   };
 
@@ -132,8 +136,10 @@ class PayActivityStatusContent extends StatelessWidget {
               )
             else
               _detailCard(context),
-          ] else
+          ] else ...[
             _detailCard(context),
+            ?footer,
+          ],
         ],
       ),
     );
@@ -280,17 +286,6 @@ class PayActivityStatusContent extends StatelessWidget {
                   value: status.convertedFromText,
                   trailingIconName: AppIcons.shieldKeyhole,
                 ),
-                if (status.phase == PayActivityStatusPhase.completed &&
-                    status.unusedAmountText != null)
-                  ReviewListRow(
-                    label: context.l10n.swapActivityUnusedAsset(
-                      SwapAsset.zec.symbol,
-                    ),
-                    value: status.unusedAmountText!,
-                    trailingIconName: AppIcons.help,
-                    trailingIconColor: colors.text.secondary,
-                    trailingIconTooltip: context.l10n.swapActivityUnusedTooltip,
-                  ),
                 ReviewListRow(
                   label: context.l10n.txFeeInfoTitle,
                   value: status.transactionFeeText,

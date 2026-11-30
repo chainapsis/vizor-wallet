@@ -6332,11 +6332,9 @@ void main() {
   ) async {
     await _setDesktopViewport(tester);
 
-    const depositDisplayOrder =
-        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-    const refundDisplayOrder =
-        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
-    final refundWalletOrder = swapChainTxidToWalletTxidHex(refundDisplayOrder)!;
+    final refundWalletOrder = swapChainTxidToWalletTxidHex(
+      _unusedZecRefundDisplayOrder,
+    )!;
 
     final previousPathProvider = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _FakePathProviderPlatform();
@@ -6363,47 +6361,9 @@ void main() {
         ),
         seedSwapActivityFixtures: false,
         sessionStore: _FakeSwapPersistenceStore(
-          initialIntents: [
-            SwapIntent(
-              id: 'swap-unused-zec',
-              pair: 'ZEC -> USDC',
-              sellAmount: '1.00 ZEC',
-              receiveEstimate: '70 USDC',
-              provider: 'NEAR Intents',
-              status: SwapIntentStatus.complete,
-              nextAction: 'Swap complete',
-              direction: SwapDirection.zecToExternal,
-              externalAsset: SwapAsset.usdc,
-              depositAddress: 't1unused-zec',
-              depositTxHash: depositDisplayOrder,
-              originChainTxHash: depositDisplayOrder,
-              originChainTxHashes: const [depositDisplayOrder],
-              // 1Click gives the hashes no role; the refund is listed second.
-              destinationChainTxHashes: const [
-                '0xdelivery',
-                refundDisplayOrder,
-              ],
-              destinationChainTxHash: '0xdelivery',
-              providerRefundInfo: const SwapProviderRefundInfo(
-                depositedAmountText: '1.02 ZEC',
-                refundedAmountText: '0.0199 ZEC',
-              ),
-              accountUuid: 'account-1',
-              createdAt: DateTime.utc(2026, 5, 7, 10),
-              completedAt: DateTime.utc(2026, 5, 7, 10, 5),
-            ),
-          ],
+          initialIntents: [_completedSwapWithUnusedZec()],
         ),
-        recentTransactions: [
-          _sentZecTx(
-            txidHex: swapChainTxidToWalletTxidHex(depositDisplayOrder)!,
-            zatoshi: BigInt.from(102000000),
-          ),
-          _receivedZecTx(
-            txidHex: refundWalletOrder,
-            zatoshi: BigInt.from(1990000),
-          ),
-        ],
+        recentTransactions: _unusedZecWalletTransactions(),
       ),
     );
     await _pumpUntilPresent(
@@ -6443,6 +6403,92 @@ void main() {
       '/activity/tx/$refundWalletOrder',
     );
     // Same fixed-pane overflow as the payout test above.
+    Object? pending;
+    while ((pending = tester.takeException()) != null) {
+      final isOverflow =
+          pending is FlutterError && pending.message.contains('overflowed');
+      if (!isOverflow) throw pending!;
+    }
+  });
+
+  testWidgets('a completed swap record opens its unused ZEC receipt', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final refundWalletOrder = swapChainTxidToWalletTxidHex(
+      _unusedZecRefundDisplayOrder,
+    )!;
+    final previousPathProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _FakePathProviderPlatform();
+    addTearDown(() {
+      PathProviderPlatform.instance = previousPathProvider;
+    });
+    final previousSecureStorage = FlutterSecureStoragePlatform.instance;
+    FlutterSecureStoragePlatform.instance = _FakeSecureStoragePlatform(const {
+      'zcash_wallet_db_name': 'zcash_wallet_test.db',
+    });
+    addTearDown(() {
+      FlutterSecureStoragePlatform.instance = previousSecureStorage;
+    });
+
+    await tester.pumpWidget(
+      _routerHarness(
+        GoRouter(
+          initialLocation: '/activity/swap/swap-unused-zec?from=activity',
+          routes: [
+            _swapRoute(),
+            _swapActivityRoute(),
+            _activityTransactionRoute(),
+          ],
+        ),
+        seedSwapActivityFixtures: false,
+        sessionStore: _FakeSwapPersistenceStore(
+          initialIntents: [_completedSwapWithUnusedZec()],
+        ),
+        recentTransactions: _unusedZecWalletTransactions(),
+      ),
+    );
+    await _pumpUntilPresent(
+      tester,
+      find.byKey(const ValueKey('swap_unused_zec_card')),
+    );
+
+    // The unused ZEC sits under the details, not among them.
+    final card = find.byKey(const ValueKey('swap_unused_zec_card'));
+    expect(
+      find.descendant(of: card, matching: find.text('0.0199 ZEC')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('swap_final_details')),
+        matching: find.text('Unused ZEC'),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(card);
+    await tester.runAsync(() async {
+      for (var i = 0; i < 40; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        if (find
+            .byType(ActivityTransactionStatusScreen)
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final context = tester.element(
+      find.byType(ActivityTransactionStatusScreen).first,
+    );
+    expect(
+      GoRouterState.of(context).uri.path,
+      '/activity/tx/$refundWalletOrder',
+    );
     Object? pending;
     while ((pending = tester.takeException()) != null) {
       final isOverflow =
@@ -14121,6 +14167,50 @@ GoRoute _swapActivityRoute() {
     ],
   );
 }
+
+const _unusedZecDepositDisplayOrder =
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const _unusedZecRefundDisplayOrder =
+    'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+
+/// A completed ZEC→USDC swap whose 0.0199 unused ZEC came back in the
+/// transaction [_unusedZecRefundDisplayOrder] names.
+SwapIntent _completedSwapWithUnusedZec() => SwapIntent(
+  id: 'swap-unused-zec',
+  pair: 'ZEC -> USDC',
+  sellAmount: '1.00 ZEC',
+  receiveEstimate: '70 USDC',
+  provider: 'NEAR Intents',
+  status: SwapIntentStatus.complete,
+  nextAction: 'Swap complete',
+  direction: SwapDirection.zecToExternal,
+  externalAsset: SwapAsset.usdc,
+  depositAddress: 't1unused-zec',
+  depositTxHash: _unusedZecDepositDisplayOrder,
+  originChainTxHash: _unusedZecDepositDisplayOrder,
+  originChainTxHashes: const [_unusedZecDepositDisplayOrder],
+  // 1Click gives the hashes no role; the refund is listed second.
+  destinationChainTxHashes: const ['0xdelivery', _unusedZecRefundDisplayOrder],
+  destinationChainTxHash: '0xdelivery',
+  providerRefundInfo: const SwapProviderRefundInfo(
+    depositedAmountText: '1.02 ZEC',
+    refundedAmountText: '0.0199 ZEC',
+  ),
+  accountUuid: 'account-1',
+  createdAt: DateTime.utc(2026, 5, 7, 10),
+  completedAt: DateTime.utc(2026, 5, 7, 10, 5),
+);
+
+List<rust_sync.TransactionInfo> _unusedZecWalletTransactions() => [
+  _sentZecTx(
+    txidHex: swapChainTxidToWalletTxidHex(_unusedZecDepositDisplayOrder)!,
+    zatoshi: BigInt.from(102000000),
+  ),
+  _receivedZecTx(
+    txidHex: swapChainTxidToWalletTxidHex(_unusedZecRefundDisplayOrder)!,
+    zatoshi: BigInt.from(1990000),
+  ),
+];
 
 GoRoute _activityTransactionRoute() {
   return GoRoute(

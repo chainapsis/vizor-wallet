@@ -17654,12 +17654,6 @@ abstract class AppLocalizations {
   /// **'Required deposit'**
   String get swapActivityDetailRequiredDeposit;
 
-  /// Label of a completed swap's status detail row holding the hash of the transaction that brought its unused ZEC back to the wallet.
-  ///
-  /// In en, this message translates to:
-  /// **'{symbol} return tx'**
-  String swapActivityDetailReturnTx(String symbol);
-
   /// Label of a status detail row holding the shielded transaction hash that spent the asset.
   ///
   /// In en, this message translates to:
@@ -18072,17 +18066,11 @@ abstract class AppLocalizations {
   /// **'Details are based on the latest swap record and provider status.'**
   String get swapActivityTooltipStatusDetail;
 
-  /// Label of the amount a completed swap or payment did not use and returned to the wallet: a row on its record, and a sub-row under it in Activity.
+  /// Label of the amount a completed swap or payment did not use and returned to the wallet: a card under its record that opens the receipt, and a sub-row under it in Activity.
   ///
   /// In en, this message translates to:
   /// **'Unused {symbol}'**
   String swapActivityUnusedAsset(String symbol);
-
-  /// Tooltip on the help icon beside a completed swap's or payment's unused ZEC, explaining why some ZEC came back.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor sends a little extra ZEC so the full amount arrives even if the price moves. The unused part comes back to your wallet.'**
-  String get swapActivityUnusedTooltip;
 
   /// Label of the amount the user paid, on a completed swap or payment status screen.
   ///

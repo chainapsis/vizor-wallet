@@ -47,6 +47,7 @@ class MobileSwapStatusContent extends StatelessWidget {
     required this.onToggleDetails,
     this.paymentHeader,
     this.flowConnector,
+    this.footer,
     super.key,
   });
 
@@ -61,6 +62,10 @@ class MobileSwapStatusContent extends StatelessWidget {
 
   /// Optional replacement for the paying/receiving flow arrow row.
   final Widget? flowConnector;
+
+  /// Shown under the details card once the record is final, such as the
+  /// unused ZEC of a completed swap ([SwapUnusedZecSlot]).
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +135,7 @@ class MobileSwapStatusContent extends StatelessWidget {
                     ],
                   ),
           ),
+          ?footer,
         ],
       ],
     );
@@ -563,22 +569,6 @@ class _MobilePaymentDetails extends StatelessWidget {
             actionIconSize: 20,
             actionIconColor: context.colors.icon.accent,
           ),
-          if (payStatus?.phase == PayActivityStatusPhase.completed &&
-              payStatus?.unusedAmountText != null)
-            _MobileFinalDetailRow(
-              row: SwapStatusDetailRowData(
-                label: context.l10n.swapActivityUnusedAsset(
-                  SwapAsset.zec.symbol,
-                ),
-                kind: SwapStatusDetailKind.refundedAmount,
-                value: payStatus!.unusedAmountText!,
-                help: true,
-                helpTooltip: context.l10n.swapActivityUnusedTooltip,
-              ),
-              paymentMode: true,
-              actionIconSize: 20,
-              actionIconColor: context.colors.icon.muted,
-            ),
           if (displayFee != null)
             _MobileFinalDetailRow(
               row: displayFee,

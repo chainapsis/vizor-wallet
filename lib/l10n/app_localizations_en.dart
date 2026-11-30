@@ -10768,11 +10768,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapActivityDetailRequiredDeposit => 'Required deposit';
 
   @override
-  String swapActivityDetailReturnTx(String symbol) {
-    return '$symbol return tx';
-  }
-
-  @override
   String swapActivityDetailSourceTxShielded(String symbol) {
     return '$symbol tx (shielded)';
   }
@@ -11054,10 +11049,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String swapActivityUnusedAsset(String symbol) {
     return 'Unused $symbol';
   }
-
-  @override
-  String get swapActivityUnusedTooltip =>
-      'Vizor sends a little extra ZEC so the full amount arrives even if the price moves. The unused part comes back to your wallet.';
 
   @override
   String get swapActivityYouPaid => 'You paid';
