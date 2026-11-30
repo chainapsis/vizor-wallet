@@ -1472,7 +1472,11 @@ fn wire__crate__api__proxy_delegator__commit_proxy_allocation_impl(
             let api_now_seconds = <u64>::sse_decode(&mut deserializer);
             let api_ceremony_start_seconds = <Option<u64>>::sse_decode(&mut deserializer);
             let api_vote_end_time_seconds = <Option<u64>>::sse_decode(&mut deserializer);
-            let api_roster = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_roster = <Vec<crate::api::voting_session::ApiProposalRosterEntry>>::sse_decode(
+                &mut deserializer,
+            );
+            let api_kept_answers =
+                <Vec<crate::api::voting_session::ApiBallotIntent>>::sse_decode(&mut deserializer);
             let api_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -1487,6 +1491,7 @@ fn wire__crate__api__proxy_delegator__commit_proxy_allocation_impl(
                         api_ceremony_start_seconds,
                         api_vote_end_time_seconds,
                         api_roster,
+                        api_kept_answers,
                         api_hotkey_secret,
                     )?;
                     Ok(output_ok)

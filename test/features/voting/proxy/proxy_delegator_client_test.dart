@@ -14,6 +14,8 @@ import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart'
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
+import 'package:zcash_wallet/src/rust/api/voting_session.dart'
+    show ApiBallotIntent, ApiProposalRosterEntry;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
@@ -254,9 +256,18 @@ void main() {
     }
 
     registry.verdicts = const [DelegateCheck.ok];
-    await client.commit(request, confirmed: confirmed);
+    await client.commit(
+      request,
+      confirmed: confirmed,
+      answers: const [VotingDraftVote(proposalId: 1, choice: 0, numOptions: 1)],
+    );
     expect(bridge.committed!.checks, [DelegateCheck.ok]);
-    expect(bridge.committed!.roster, [1], reason: "the round's proposals");
+    expect(bridge.committed!.roster, [
+      const ApiProposalRosterEntry(proposalId: 1, numOptions: 1),
+    ], reason: "the round's proposals");
+    expect(bridge.committed!.keptAnswers, [
+      const ApiBallotIntent(proposalId: 1, skipped: false, choice: 0),
+    ]);
     expect(bridge.committed!.hotkeySecret, [7, 7]);
   });
 

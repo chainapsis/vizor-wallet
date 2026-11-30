@@ -216,7 +216,6 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
   Future<void> _submitDelegation({
     required VotingSessionKey key,
     required List<VotingDraftVote> answers,
-    required List<int> proposalIds,
     required String route,
   }) async {
     setState(() {
@@ -228,7 +227,6 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       ProviderScope.containerOf(context, listen: false),
       key: key,
       answers: answers,
-      proposalIds: proposalIds,
     );
     if (!mounted) return;
     if (error != null) {
@@ -343,7 +341,6 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
                     answers: everythingDelegated
                         ? const []
                         : draft.toDraftVotes(proposals),
-                    proposalIds: [for (final p in proposals) p.id],
                     route: route,
                   ),
                 );

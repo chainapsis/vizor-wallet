@@ -1465,8 +1465,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     });
   }
 
-  /// The ballot intents for `draftVotes`, skipping every other listed proposal.
-  static List<rust_session.ApiBallotIntent> _ballotIntentsFor({
+  /// The ballot intents for `draftVotes`, skipping every other listed
+  /// proposal. A proxy commit records the kept share's answers this way.
+  static List<rust_session.ApiBallotIntent> ballotIntentsFor({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
   }) {
@@ -1505,11 +1506,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   }) {
     return _enqueue(() async {
       final context = await _loadContext(_roundId);
-      // An empty ballot records nothing. `_ballotIntentsFor` marks every listed
+      // An empty ballot records nothing. `ballotIntentsFor` marks every listed
       // proposal without a draft vote as skipped, so recording here with no
       // draft would overwrite stored choices rather than leave them alone.
       if (draftVotes.isEmpty) return;
-      final intents = _ballotIntentsFor(
+      final intents = ballotIntentsFor(
         draftVotes: draftVotes,
         allProposalIds: allProposalIds,
       );
@@ -1540,29 +1541,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     });
   }
 
-  /// Removes the ballot intents [recordBallotIntents] stored for
-  /// [proposalIds], for a delegation submit whose commit was refused.
-  Future<void> clearBallotIntents(List<int> proposalIds) {
-    return _enqueue(() async {
-      if (proposalIds.isEmpty) return;
-      final context = await _loadContext(_roundId);
-      final session = _openRoundSession(
-        ref.read(votingRustApiProvider),
-        context,
-      );
-      try {
-        final plan = await session.clearBallotIntents(proposalIds);
-        _throwIfContextStale(context, 'clear-ballot-intents');
-        _setStateForContext(
-          context,
-          (state.value ?? await future).copyWith(roundPlan: plan),
-        );
-      } finally {
-        _closeRoundSession(session);
-      }
-    });
-  }
-
   Future<void> castVotes({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
@@ -1577,13 +1555,13 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         current.voteProgress,
       );
       final rust = ref.read(votingRustApiProvider);
-      // An empty ballot must not reach `set_ballot_intents`: `_ballotIntentsFor`
+      // An empty ballot must not reach `set_ballot_intents`: `ballotIntentsFor`
       // marks every listed proposal without a draft vote as skipped, so a
       // recovery-only run would overwrite the stored choices it exists to
       // resume. Fall through to a plain plan instead.
       final intents = draftVotes.isEmpty
           ? const <rust_session.ApiBallotIntent>[]
-          : _ballotIntentsFor(
+          : ballotIntentsFor(
               draftVotes: draftVotes,
               allProposalIds: allProposalIds,
             );

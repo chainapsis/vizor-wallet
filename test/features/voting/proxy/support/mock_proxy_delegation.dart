@@ -96,6 +96,10 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   /// Requests the screens committed, for assertions.
   final List<ProxyAllocationRequest> commits = [];
 
+  /// The kept share's answers each commit recorded, as each proposal's
+  /// choice.
+  final committedAnswers = <Map<int, int>>[];
+
   /// Number of availability and check calls, for assertions.
   int availabilityCalls = 0;
 
@@ -189,6 +193,7 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
   }) async {
     final checked = await check(request.roundId, request.choices);
     if (checked.any((delegate) => delegate.check != DelegateCheck.ok)) {
@@ -196,6 +201,9 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
     }
     final preview = await this.preview(request);
     commits.add(request);
+    committedAnswers.add({
+      for (final vote in answers) vote.proposalId: vote.choice,
+    });
     final status = ApiProxyAllocation(
       delegations: [
         for (final (i, choice) in request.choices.indexed)

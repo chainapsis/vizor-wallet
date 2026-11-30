@@ -280,7 +280,8 @@ abstract class RustLibApi extends BaseApi {
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
-    required List<int> roster,
+    required List<ApiProposalRosterEntry> roster,
+    required List<ApiBallotIntent> keptAnswers,
     required List<int> hotkeySecret,
   });
 
@@ -3153,7 +3154,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
-    required List<int> roster,
+    required List<ApiProposalRosterEntry> roster,
+    required List<ApiBallotIntent> keptAnswers,
     required List<int> hotkeySecret,
   }) {
     return handler.executeNormal(
@@ -3171,7 +3173,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_64(nowSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(ceremonyStartSeconds, serializer);
           sse_encode_opt_box_autoadd_u_64(voteEndTimeSeconds, serializer);
-          sse_encode_list_prim_u_32_loose(roster, serializer);
+          sse_encode_list_api_proposal_roster_entry(roster, serializer);
+          sse_encode_list_api_ballot_intent(keptAnswers, serializer);
           sse_encode_list_prim_u_8_loose(hotkeySecret, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -3195,6 +3198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           ceremonyStartSeconds,
           voteEndTimeSeconds,
           roster,
+          keptAnswers,
           hotkeySecret,
         ],
         apiImpl: this,
@@ -3215,6 +3219,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "ceremonyStartSeconds",
           "voteEndTimeSeconds",
           "roster",
+          "keptAnswers",
           "hotkeySecret",
         ],
       );

@@ -424,24 +424,23 @@ class _FinalityCheckbox extends StatelessWidget {
 /// Commits [key]'s drafted delegation and starts the job that carries the
 /// ballot, all for [key]'s account, the one the review confirmed, whichever
 /// account is active meanwhile. A delegation that keeps a share carries
-/// the kept share's [answers] (choices, every other one of [proposalIds]
-/// skipped): they are recorded first, because zcash_voting refuses a
-/// commit that keeps ballots without them, and the vote job then sends the
-/// delegation and the casts right after it. One that delegates everything
-/// has no [answers], and its vote job only sends the delegation; answers
-/// the delegates override are dropped.
+/// the kept share's [answers] (choices, every other proposal skipped):
+/// the commit records them with the allocation, because zcash_voting
+/// refuses a commit that keeps ballots without them, and the vote job then
+/// sends the delegation and the casts right after it. One that delegates
+/// everything has no [answers], and its vote job only sends the
+/// delegation; answers the delegates override are dropped.
 ///
 /// Availability is checked again right before the commit, so a pause fails
-/// here with nothing recorded, and a refused commit clears the answers it
-/// recorded. A commit whose own check stops a delegate refreshes the
-/// review's check, which shows why. Returns why nothing was sent, or null.
-/// [container] outlives the review, which may close meanwhile.
+/// here with nothing recorded, and a refused commit records nothing. A
+/// commit whose own check stops a delegate refreshes the review's check,
+/// which shows why. Returns why nothing was sent, or null. [container]
+/// outlives the review, which may close meanwhile.
 Future<String?> submitProxyBallot(
   AppLocalizations l10n,
   ProviderContainer container, {
   required VotingSessionKey key,
   required List<VotingDraftVote> answers,
-  required List<int> proposalIds,
 }) async {
   final roundId = key.roundId;
   final preview = container.read(proxyAllocationPreviewProvider(key)).value;
@@ -456,34 +455,14 @@ Future<String?> submitProxyBallot(
   ];
   try {
     final delegator = container.read(proxyDelegatorClientProvider(key));
-    final session = container.read(
-      votingSubmissionSessionProvider(key).notifier,
-    );
-    var answersRecorded = false;
     try {
       final block = proxyAvailabilityBlockCopy(
         l10n,
         await delegator.availability(fresh: true),
       );
       if (block != null) return block;
-      if (answers.isNotEmpty) {
-        await session.recordBallotIntents(
-          draftVotes: answers,
-          allProposalIds: proposalIds,
-        );
-        answersRecorded = true;
-      }
-      await delegator.commit(request, confirmed: preview);
+      await delegator.commit(request, confirmed: preview, answers: answers);
     } catch (error) {
-      if (answersRecorded) {
-        try {
-          await session.clearBallotIntents(proposalIds);
-        } catch (clearError) {
-          debugPrint(
-            '[zcash] Voting: kept share answers cleanup failed: $clearError',
-          );
-        }
-      }
       switch (error) {
         case ProxyDelegationError(kind: ProxyDelegationErrorKind.planChanged):
           container.invalidate(proxyAllocationPreviewProvider(key));

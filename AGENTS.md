@@ -173,9 +173,10 @@ The round screen's line (`ProxyVotingPowerLine`) opens the directory and the
 split, which return to the questions; the vote review shows the delegates,
 the finality checkbox and the kept share's answers, and its one submit
 commits the delegation and starts the job (`submitProxyBallot`). A
-delegation that keeps a share needs that share's answers: they are recorded
-as ballot intents before the commit, which zcash_voting refuses without
-them, and the vote job sends the 0x09 delegation before the casts. One that
+delegation that keeps a share needs that share's answers: the commit
+records them with the allocation in one transaction, and zcash_voting
+refuses it without them. The vote job sends the 0x09 delegation before the
+casts. One that
 delegates everything needs no answers, and its vote job only sends the
 delegation. The vote status screen draws the delegation's rows, and the
 round's voted view shows each delegate's ballot per question. A hardware

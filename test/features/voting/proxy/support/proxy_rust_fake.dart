@@ -5,6 +5,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/api/voting_session.dart'
+    show ApiBallotIntent, ApiProposalRosterEntry;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
 import 'proxy_registry_fakes.dart';
@@ -34,12 +36,13 @@ class ProxyRustFake implements RustLibApi {
   /// The proof each availability call was given.
   final availabilityCalls = <bool?>[];
 
-  /// The committed request, with the verdicts, roster and hotkey it came
-  /// with.
+  /// The committed request, with the verdicts, roster, kept answers and
+  /// hotkey it came with.
   ({
     ProxyAllocationRequest request,
     List<DelegateCheck> checks,
-    List<int> roster,
+    List<ApiProposalRosterEntry> roster,
+    List<ApiBallotIntent> keptAnswers,
     List<int> hotkeySecret,
   })?
   committed;
@@ -169,12 +172,14 @@ class ProxyRustFake implements RustLibApi {
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
-    required List<int> roster,
+    required List<ApiProposalRosterEntry> roster,
+    required List<ApiBallotIntent> keptAnswers,
     required List<int> hotkeySecret,
   }) async => committed = (
     request: request,
     checks: checks,
     roster: roster,
+    keptAnswers: keptAnswers,
     hotkeySecret: hotkeySecret,
   );
 

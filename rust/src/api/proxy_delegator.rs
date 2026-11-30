@@ -11,13 +11,16 @@ use std::sync::Arc;
 
 use zcash_voting::config::WalletCapabilities;
 use zcash_voting::proxy::{self, DelegateBallotList, ProxyAvailabilityInputs};
+use zcash_voting::session::Decision;
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
     DelegateCheck, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
-    ProxyAvailability, ProxyDelegationError, ProxyDelegationView, ProxyRoundPhase,
+    ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationView,
+    ProxyRoundPhase,
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
+use crate::api::voting_session::{ApiBallotIntent, ApiProposalRosterEntry};
 use crate::wallet::voting::db;
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -82,11 +85,12 @@ pub fn preview_proxy_allocation(
 /// `confirmed` is the preview the delegator confirmed: a plan that no
 /// longer splits the same fails with `PlanChanged`. `checks` are the
 /// confirm-time pre-proving verdicts, one per choice in order, and only
-/// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
-/// ballots fails with `KeptShareUnanswered` unless the ballot intents
-/// recorded for them answer every one. `hotkey_secret` is the round
-/// hotkey's stored secret, which the slots derive from. The timing is as
-/// [`host`] takes it.
+/// `Ok` commits. `roster` is the round's proposals with their option counts.
+/// `kept_answers` are the kept share's answers, recorded only with the
+/// allocation and in its transaction: a plan that keeps ballots fails with
+/// `KeptShareUnanswered` unless every roster proposal then has an intent.
+/// `hotkey_secret` is the round hotkey's stored secret, which the slots
+/// derive from. The timing is as [`host`] takes it.
 pub fn commit_proxy_allocation(
     db_path: String,
     account_uuid: String,
@@ -96,9 +100,27 @@ pub fn commit_proxy_allocation(
     now_seconds: u64,
     ceremony_start_seconds: Option<u64>,
     vote_end_time_seconds: Option<u64>,
-    roster: Vec<u32>,
+    roster: Vec<ApiProposalRosterEntry>,
+    kept_answers: Vec<ApiBallotIntent>,
     hotkey_secret: Vec<u8>,
 ) -> Result<(), ProxyDelegationError> {
+    let kept_answers = kept_answers
+        .iter()
+        .map(|answer| {
+            let num_options = roster
+                .iter()
+                .find(|entry| entry.proposal_id == answer.proposal_id)
+                .ok_or_else(|| other("a kept answer names a proposal outside the roster"))?
+                .num_options;
+            let decision = match (answer.skipped, answer.choice) {
+                (true, _) => Decision::Skipped,
+                (false, Some(choice)) => Decision::Choice(choice),
+                (false, None) => return Err(other("a kept answer needs a choice")),
+            };
+            Ok((answer.proposal_id, decision, num_options))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let roster: Vec<u32> = roster.iter().map(|entry| entry.proposal_id).collect();
     let db = open(&db_path, &account_uuid)?;
     let host = host(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
     proxy::commit(
@@ -108,8 +130,17 @@ pub fn commit_proxy_allocation(
         &checks,
         &host,
         &roster,
+        &kept_answers,
         &hotkey_secret,
     )
+}
+
+/// An input refusal described by `detail`.
+fn other(detail: &str) -> ProxyDelegationError {
+    ProxyDelegationError {
+        kind: ProxyDelegationErrorKind::Other,
+        detail: Some(detail.to_owned()),
+    }
 }
 
 /// A committed allocation as the delegator's screens and the vote job read

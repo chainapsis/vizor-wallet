@@ -79,6 +79,7 @@ class _RefusingCommits extends MockProxyDelegation {
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
   }) async => throw ProxyDelegationError(kind: kind);
 }
 
@@ -283,9 +284,10 @@ void main() {
       expect(harness.mock.commits, isEmpty);
     });
 
-    testWidgets('commits only after the finality checkbox, recording the '
-        'kept share\'s answers first, then sends the delegation and the '
-        'votes', (tester) async {
+    testWidgets('commits only after the finality checkbox, with the kept '
+        'share\'s answers, then sends the delegation and the votes', (
+      tester,
+    ) async {
       final harness = await pumpConfirm(tester);
       expect(
         find.byKey(const ValueKey('voting_proposal_1_option_0')),
@@ -298,10 +300,9 @@ void main() {
         find.byKey(const ValueKey('voting_confirm_submit_button')),
       );
       await settleProxy(tester);
-      expect(harness.session.recorded, [
+      expect(harness.mock.committedAnswers, [
         {1: 0},
       ]);
-      expect(harness.mock.commits, hasLength(1));
       expect(
         harness.mock.freshAvailability.last,
         isTrue,
@@ -408,8 +409,9 @@ void main() {
       expect(harness.jobs.started, isEmpty);
     });
 
-    testWidgets('a commit zcash_voting refuses says why, stays and leaves no '
-        'answers behind', (tester) async {
+    testWidgets('a commit zcash_voting refuses says why and stays', (
+      tester,
+    ) async {
       final scenario = proxyTestScenario();
       final harness = await _pumpDraft(
         tester,
@@ -432,9 +434,6 @@ void main() {
       expect(find.text(testL10n.proxyAlreadyStartedVoting), findsOne);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.session.cleared, [
-        [1, 2, 3],
-      ], reason: 'the refused commit leaves no answers behind');
     });
 
     testWidgets('a delegate suspended after review sends the review back '
@@ -566,20 +565,14 @@ void main() {
         answers: const [
           VotingDraftVote(proposalId: 1, choice: 0, numOptions: 2),
         ],
-        proposalIds: [for (final p in scenario.proposals) p.id],
       ),
       isNull,
     );
     expect(repositories[kProxyTestAccount]!.commits, hasLength(1));
     expect(repositories[other.accountUuid]?.commits ?? const [], isEmpty);
-    expect(
-      (container.read(votingSubmissionSessionProvider(kProxyTestKey).notifier)
-              as ProxyTestSession)
-          .recorded,
-      [
-        {1: 0},
-      ],
-    );
+    expect(repositories[kProxyTestAccount]!.committedAnswers, [
+      {1: 0},
+    ]);
     expect(
       (container.read(votingSubmissionJobsProvider.notifier)
               as RecordingSubmissionJobs)

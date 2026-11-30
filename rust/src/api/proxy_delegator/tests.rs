@@ -7,7 +7,6 @@ use pasta_curves::group::{Group, GroupEncoding};
 use pasta_curves::pallas;
 use zcash_vote_delegate::DelegateAddress;
 use zcash_voting::governance::{construct_van, BALLOT_DIVISOR};
-use zcash_voting::session::Decision;
 use zcash_voting::storage::queries;
 use zcash_voting::types::{Network, VotingHotkey};
 use zcash_voting::wire::{ProxyDelegateChoice, ProxyDelegationStage, VotingRoundParams};
@@ -20,12 +19,15 @@ const ROUND_ID: &str = "01010101010101010101010101010101010101010101010101010101
 const ACCOUNT: &str = "550e8400-e29b-41d4-a716-446655440000";
 /// The round's vote end.
 const VOTE_END: u64 = 100_000;
-/// The round's proposal ids.
-const ROSTER: [u32; 1] = [1];
+/// The round's one proposal, with two options.
+const ROSTER: [ApiProposalRosterEntry; 1] = [ApiProposalRosterEntry {
+    proposal_id: 1,
+    num_options: 2,
+}];
 
 /// A sidecar beside a temporary wallet database whose round has bundles
 /// `0, 1, …` holding `weights` whole ballots each, registered to the round
-/// hotkey [`Sidecar::hotkey`], with every [`ROSTER`] proposal answered.
+/// hotkey [`Sidecar::hotkey`].
 struct Sidecar {
     _dir: tempfile::TempDir,
     db_path: String,
@@ -58,10 +60,6 @@ impl Sidecar {
             for (bundle_index, _) in weights.iter().enumerate() {
                 queries::insert_bundle(&conn, ROUND_ID, ACCOUNT, bundle_index as u32, &[]).unwrap();
             }
-        }
-        for proposal_id in ROSTER {
-            db.set_ballot_intent(ROUND_ID, proposal_id, Decision::Skipped, 2)
-                .unwrap();
         }
         let sidecar = Self {
             _dir: dir,
@@ -132,7 +130,8 @@ impl Sidecar {
         )
     }
 
-    /// [`commit_proxy_allocation`] of [`request`] at [`early`].
+    /// [`commit_proxy_allocation`] of [`request`] at [`early`], skipping the
+    /// [`ROSTER`] proposal for the kept share.
     fn commit(
         &self,
         confirmed: &ProxyAllocationPreview,
@@ -149,6 +148,11 @@ impl Sidecar {
             start,
             end,
             ROSTER.to_vec(),
+            vec![ApiBallotIntent {
+                proposal_id: 1,
+                skipped: true,
+                choice: None,
+            }],
             self.hotkey.clone(),
         )
     }

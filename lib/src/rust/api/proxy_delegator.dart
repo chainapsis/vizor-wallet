@@ -6,8 +6,9 @@
 import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'voting_session.dart';
 
-// These functions are ignored because they are not marked as `pub`: `host`, `open`, `phase`
+// These functions are ignored because they are not marked as `pub`: `host`, `open`, `other`, `phase`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -70,11 +71,12 @@ Future<ProxyAllocationPreview> previewProxyAllocation({
 /// `confirmed` is the preview the delegator confirmed: a plan that no
 /// longer splits the same fails with `PlanChanged`. `checks` are the
 /// confirm-time pre-proving verdicts, one per choice in order, and only
-/// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
-/// ballots fails with `KeptShareUnanswered` unless the ballot intents
-/// recorded for them answer every one. `hotkey_secret` is the round
-/// hotkey's stored secret, which the slots derive from. The timing is as
-/// [`host`] takes it.
+/// `Ok` commits. `roster` is the round's proposals with their option counts.
+/// `kept_answers` are the kept share's answers, recorded only with the
+/// allocation and in its transaction: a plan that keeps ballots fails with
+/// `KeptShareUnanswered` unless every roster proposal then has an intent.
+/// `hotkey_secret` is the round hotkey's stored secret, which the slots
+/// derive from. The timing is as [`host`] takes it.
 Future<void> commitProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -84,7 +86,8 @@ Future<void> commitProxyAllocation({
   required BigInt nowSeconds,
   BigInt? ceremonyStartSeconds,
   BigInt? voteEndTimeSeconds,
-  required List<int> roster,
+  required List<ApiProposalRosterEntry> roster,
+  required List<ApiBallotIntent> keptAnswers,
   required List<int> hotkeySecret,
 }) => RustLib.instance.api.crateApiProxyDelegatorCommitProxyAllocation(
   dbPath: dbPath,
@@ -96,6 +99,7 @@ Future<void> commitProxyAllocation({
   ceremonyStartSeconds: ceremonyStartSeconds,
   voteEndTimeSeconds: voteEndTimeSeconds,
   roster: roster,
+  keptAnswers: keptAnswers,
   hotkeySecret: hotkeySecret,
 );
 

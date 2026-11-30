@@ -7,6 +7,7 @@ import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
+import '../../../rust/api/voting_session.dart' show ApiProposalRosterEntry;
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_models.dart';
 import '../voting_flow_models.dart';
@@ -172,9 +173,11 @@ class ProxyDelegatorClient {
   /// (contracts-v1 §11.11), then records [request] as the round's one
   /// allocation with that check's verdicts. [confirmed] is the preview the
   /// delegator confirmed. The round's timing is the one ordinary votes use,
-  /// and its proposals are the roster: a plan that keeps ballots needs the
-  /// ballot intents for every one recorded first. The caller starts the job
-  /// that carries it (see `submitProxyBallot`).
+  /// and its proposals are the roster. [answers] are the kept share's
+  /// answers, every other roster proposal skipped, which zcash_voting
+  /// records only with the allocation: a plan that keeps ballots needs
+  /// them, and one that delegates everything takes none. The caller starts
+  /// the job that carries it (see `submitProxyBallot`).
   ///
   /// Throws [ProxyReviewChangedException], having committed nothing, unless
   /// every verdict is ok, so the review shows the new check;
@@ -185,6 +188,7 @@ class ProxyDelegatorClient {
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
   }) async {
     final checks = [
       for (final delegate
@@ -198,6 +202,7 @@ class ProxyDelegatorClient {
     }
     final access = await _session.proxyRoundAccess();
     final timing = _timing(access.round);
+    final proposals = proposalsFromRound(access.round);
     await rust.commitProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
@@ -208,8 +213,18 @@ class ProxyDelegatorClient {
       ceremonyStartSeconds: timing.ceremonyStart,
       voteEndTimeSeconds: timing.voteEnd,
       roster: [
-        for (final proposal in proposalsFromRound(access.round)) proposal.id,
+        for (final proposal in proposals)
+          ApiProposalRosterEntry(
+            proposalId: proposal.id,
+            numOptions: proposal.options.length,
+          ),
       ],
+      keptAnswers: answers.isEmpty
+          ? const []
+          : VotingSessionNotifier.ballotIntentsFor(
+              draftVotes: answers,
+              allProposalIds: [for (final proposal in proposals) proposal.id],
+            ),
       hotkeySecret: await _session.proxyHotkeySecret(),
     );
     _ballots = null;
