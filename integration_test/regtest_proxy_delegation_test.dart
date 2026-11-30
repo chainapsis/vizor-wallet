@@ -605,8 +605,8 @@ Future<void> _waitForBallots(
       for (final (position, view) in views.indexed) {
         final delegate = delegates[position];
         if (view.delegateIndex != delegate.index ||
-            view.ballot.kind != kind ||
-            !listEquals(view.ballot.options, delegate.options)) {
+            view.ballot?.kind != kind ||
+            !listEquals(view.ballot?.options, delegate.options)) {
           return false;
         }
       }
@@ -618,7 +618,7 @@ Future<void> _waitForBallots(
           .value;
       for (final view in status?.delegations ?? const []) {
         if (view.stage == ProxyDelegationStage.notCounted ||
-            view.ballot.kind == DelegateBallotKind.notCounted) {
+            view.ballot?.kind == DelegateBallotKind.notCounted) {
           return 'delegate ${view.delegateIndex} was not counted';
         }
       }
