@@ -701,15 +701,15 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
 
   /// Drives the round's proxy delegation work once to quiescence: proving
   /// and submitting each bundle's proxy batch, then delivering every landed
-  /// DC's shares (plan section 4.4). Background share tracking then confirms
-  /// the handed-off shares' reveals.
+  /// DC's shares (plan section 4.4). Share tracking owns a landed DC's shares
+  /// from then on, as a cast's.
   ///
   /// The session always binds the round hotkey, which every DC's secrets
   /// derive from. [mnemonic] (software) or [hardwareSigner] supplies the
   /// signer a batch proving or carrying its bundle's registration needs.
   /// [onStepFinished] runs after every finished proxy step, so the caller
-  /// can read progress. Step failures, a chain-terminal batch and a stalled
-  /// recovery come back in the outcome; anything else throws.
+  /// can read progress. Step failures and a pending submission come back in
+  /// the outcome; anything else throws, a chain-terminal batch included.
   Future<VotingProxyDriveOutcome> driveProxyDelegation({
     String? mnemonic,
     HardwareSignerKind? hardwareSigner,
@@ -722,7 +722,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         secretGuard?.check();
         final context = await _loadContext(_roundId);
         final roundPlan = context.roundPlan;
-        if (!(roundPlan?.hasProxyWork ?? false)) return;
+        // has_proxy_work also covers shares only tracking places, on which a
+        // run would stop at once, so only a step this drive runs counts.
+        if (!(roundPlan?.nextSteps.any(isProxyNextStep) ?? false)) return;
         if (hardwareSigner != null &&
             !(context.isHardwareAccount &&
                 context.hardwareSignerKind == hardwareSigner)) {

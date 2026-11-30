@@ -1137,8 +1137,9 @@ class RoundPlanView {
   /// Every bundle is fully delegated, so no ballot is owed.
   final bool nothingLeftToVote;
 
-  /// The plan owes proxy delegation work: proving or submitting a batch,
-  /// or delivering a DC's shares.
+  /// Some proxy delegation is not handed off yet: a batch is still proved
+  /// or submitted, or a landed DC's shares are not yet held at their
+  /// target, by delivery or background tracking.
   final bool hasProxyWork;
 
   /// A proxy batch the plan proves or submits has not landed.

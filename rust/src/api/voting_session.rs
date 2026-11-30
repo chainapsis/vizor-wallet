@@ -563,9 +563,21 @@ impl VotingRoundSession {
             "share_tracking_driver.run",
             ShareTrackingDriver::new(&database, &client, &self.inputs.round_params.vote_round_id)
                 .with_policy(share_tracking_drive_policy(policy))
-                // Lets tracking resend a handed-off DC share, which is
-                // derived again from the round hotkey.
+                // Lets tracking plan, deliver and resend a landed DC's
+                // shares, which derive from the round hotkey, on the round's
+                // delayed schedule.
                 .with_round_hotkey_seed(self.hotkey_secret.clone())
+                .with_last_moment_buffer_seconds(
+                    match (
+                        self.binding.ceremony_start_seconds,
+                        self.binding.vote_end_time_seconds,
+                    ) {
+                        (Some(start), Some(end)) => {
+                            zcash_voting::share::policy::last_moment_buffer_seconds(start, end)
+                        }
+                        _ => None,
+                    },
+                )
                 .run_with_report(
                     &host_source,
                     &self.control,
