@@ -14,7 +14,9 @@ pub(in crate::wallet::sync_engine) mod queue;
 
 pub(in crate::wallet::sync_engine) use diagnostics::{begin_session, phase};
 pub(in crate::wallet::sync_engine) use private::{EnhancePirRunError, RoutedPayloadEnhancement};
+#[cfg(test)]
 pub(in crate::wallet::sync_engine) use queue::queue_stored_transactions;
+pub(in crate::wallet::sync_engine) use queue::queue_stored_transactions_on_conn;
 
 pub(super) use coordinator::ProductionEnhancementEffects;
 
