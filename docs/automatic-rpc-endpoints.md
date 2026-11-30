@@ -176,6 +176,46 @@ inconclusive; it is not header-chain or consensus verification. The existing Rus
 sync policy for adopting its own tip RPC into the wallet DB is separate from
 this birthday and probe-cache boundary.
 
+## Gift Card birthdays
+
+Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
+saved or its funding transaction is submitted, `getGiftCardBirthdayHeight`
+requires fresh mainnet tips from **two distinct operators** within two blocks.
+This is separate from both latency-oriented selection and the best-effort
+ordinary-account birthday method above. A fast singleton, missing peers, or
+conflicting peers never authorize a new Gift Card.
+
+Automatic uses the existing public pool, grouped into Stardust, Zec Rocks and
+Zcash Labs. One host per operator is tried concurrently (at most two on Tor),
+with one regional retry per operator on failure. Explicit public presets use
+only their already permitted fallback list. An isolated custom URL has no
+independent peers, so issuance fails before secret persistence or funding rather
+than silently contacting public servers. Regtest is the sole exception: the
+explicit `VIZOR_PAYMENT_LINK_REGTEST_ENABLED` lane retains its controlled
+single-node height. No mainnet address, transaction ID, seed or wallet-derived
+height is sent to verification candidates.
+
+Each host uses the existing full-response native probe with one URL. Thus the
+ordinary first-success 250 ms comparison window cannot cancel a slower
+independent response. Collection stops on agreement or within the existing
+six-second direct / fifteen-second Tor budget after route readiness. Remaining
+native probes are cancelled. The lower agreeing tip, minus ten blocks, is used
+as the birthday, clamped to Rust's local Ironwood activation height. Tips below
+activation or more than ten blocks below the wallet's actually scanned height
+are excluded; the in-memory RPC chain tip is not that floor. This tolerates
+small reorgs while refusing grossly obsolete observations. Agreement remains a
+public-server health check, not independent header-chain consensus validation.
+
+Concurrent callers and batch cards share one proof. Review starts an optional
+prefetch; actual creation must still succeed at this boundary. The oldest of
+the two actual receipt timestamps dates the proof, and only a five-second proof
+on the same network/preference/route generation can be reused. Proofs are not
+persisted. Lock, mobile background, reset, shutdown, disposal and route/preference
+changes revoke outstanding collection and cached proof. A captured epoch also
+prevents late native account generation or batch preparation from persisting a
+card after revocation. Existing issued links, observer records and claim caches
+are never rewritten by this change.
+
 ## Rechecks and failures
 
 An isolated or legacy-cache winner is provisional until independent peers corroborate

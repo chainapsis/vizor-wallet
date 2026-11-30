@@ -7,6 +7,7 @@ import '../../main.dart' show log;
 import '../core/config/rpc_endpoint_config.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'rpc_endpoint_provider.dart';
+import 'gift_card_birthday_verifier.dart';
 import 'automatic_rpc_endpoint_selection.dart';
 import 'network_privacy_provider.dart';
 import 'app_security_provider.dart';
@@ -285,6 +286,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   Future<RpcEndpointConfig>? _automaticSelection;
   Future<BigInt>? _automaticTipFlight;
   Future<BigInt>? _creationHeightFlight;
+  Future<GiftCardBirthdayProof>? _giftBirthdayFlight;
+  Completer<void>? _giftBirthdayCancelled;
+  GiftCardBirthdayProof? _giftBirthdayProof;
+  final Set<String> _giftBirthdaySelections = {};
   Completer<void>? _creationCancelled;
   String? _creationSelectionId;
   final Map<String, _CreationTipObservation> _creationTips = {};
@@ -377,6 +382,130 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   }
 
   RpcEndpointConfig get currentEndpoint => state.current;
+
+  /// Retained by a funding operation across asynchronous native work. Lock,
+  /// route/preference changes, background cancellation and reset revoke it.
+  int get giftCardBirthdayEpoch => _automaticEpoch;
+
+  void requireGiftCardBirthdayCurrent(int epoch, {required String network}) {
+    if (!ref.mounted ||
+        epoch != _automaticEpoch ||
+        state.primary.networkName != network) {
+      throw _automaticSelectionStopped();
+    }
+    _requireAutomaticEligibility();
+  }
+
+  /// A durable Gift Card needs independent agreement before its link is issued.
+  /// Manual presets use only their existing allowed fallbacks; isolated custom
+  /// endpoints cannot silently acquire public peers.
+  Future<BigInt> getGiftCardBirthdayHeight({
+    required BigInt activationHeight,
+    BigInt? scannedHeight,
+  }) async {
+    _trackAutomaticLifecycle();
+    _requireAutomaticEligibility();
+    final epoch = _automaticEpoch;
+    final generation = _configGeneration;
+    final primary = state.primary;
+    final cancelled = _giftBirthdayCancelled ??= Completer<void>();
+    final tor = await _waitForRoute(cancelled);
+    void requireCurrent() {
+      if (!ref.mounted ||
+          epoch != _automaticEpoch ||
+          generation != _configGeneration ||
+          cancelled.isCompleted ||
+          !_sameEndpointIdentity(primary, state.primary) ||
+          !_sameAutomaticRoute(tor)) {
+        throw _automaticSelectionStopped();
+      }
+      _requireAutomaticEligibility();
+    }
+
+    requireCurrent();
+    final settings = ref.read(automaticRpcEndpointSettingsProvider);
+    if (activationHeight <= BigInt.zero) {
+      throw StateError('Gift Card Ironwood activation is unavailable.');
+    }
+    final scannedFloor =
+        (scannedHeight ?? BigInt.zero) - BigInt.from(giftCardBirthdayLookback);
+    final minimum = scannedFloor > activationHeight
+        ? scannedFloor
+        : activationHeight;
+    final cached = _giftBirthdayProof;
+    if (cached != null &&
+        cached.tip >= minimum &&
+        isRecentEndpointObservation(
+          cached.observedAt,
+          ref.read(rpcEndpointFailoverClockProvider)(),
+          settings.tipReuseMaxAge,
+        )) {
+      return cached.birthday(activationHeight);
+    }
+    final pending = _giftBirthdayFlight;
+    late final Future<GiftCardBirthdayProof> flight;
+    if (pending != null) {
+      flight = pending;
+    } else {
+      final candidates = isAutomaticRpcEndpointConfig(primary)
+          ? automaticRpcEndpointCandidatesFor(primary)
+          : [primary, ...state.fallbackCandidates];
+      final cancel = ref.read(rpcEndpointSelectionCancelProvider);
+      _cancelProbe = cancel;
+      flight = verifyGiftCardBirthday(
+        candidates: candidates,
+        observations: _creationTips.values.map((o) => o.sample).toList(),
+        minimumTip: minimum,
+        network: primary.networkName,
+        tor: tor,
+        budget: tor ? settings.torBudget : settings.directBudget,
+        probeTimeout: tor
+            ? settings.torProbeTimeout
+            : settings.directProbeTimeout,
+        maxAge: settings.tipReuseMaxAge,
+        now: ref.read(rpcEndpointFailoverClockProvider),
+        probe:
+            ({
+              required urls,
+              required network,
+              required selectionId,
+              required probeTimeout,
+              required totalTimeout,
+              required maxConcurrency,
+            }) {
+              _giftBirthdaySelections.add(selectionId);
+              return ref.read(rpcEndpointFullCandidatesProbeProvider)(
+                urls: urls,
+                network: network,
+                selectionId: selectionId,
+                probeTimeout: probeTimeout,
+                totalTimeout: totalTimeout,
+                maxConcurrency: maxConcurrency,
+              );
+            },
+        cancelProbe: (id) {
+          cancel(id);
+          _giftBirthdaySelections.remove(id);
+        },
+        cancelled: cancelled.future,
+        requireCurrent: requireCurrent,
+        selectionPrefix:
+            '${DateTime.now().microsecondsSinceEpoch}-${_selectionSequence++}',
+      );
+      _giftBirthdayFlight = flight;
+    }
+    try {
+      final proof = await flight;
+      requireCurrent();
+      if (proof.tip < minimum) {
+        throw StateError('Gift Card birthday is behind the scanned wallet.');
+      }
+      _giftBirthdayProof = proof;
+      return proof.birthday(activationHeight);
+    } finally {
+      if (identical(_giftBirthdayFlight, flight)) _giftBirthdayFlight = null;
+    }
+  }
 
   /// Uses a valid selected-server tip, preferring a lower, fresh agreeing peer
   /// observation when available. Peer comparison is best effort.
@@ -1009,6 +1138,17 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     _creationCancelled = null;
     _creationHeightFlight = null;
     _creationTips.clear();
+    final giftCancelled = _giftBirthdayCancelled;
+    if (giftCancelled != null && !giftCancelled.isCompleted) {
+      giftCancelled.complete();
+    }
+    _giftBirthdayCancelled = null;
+    _giftBirthdayFlight = null;
+    _giftBirthdayProof = null;
+    for (final giftId in _giftBirthdaySelections.toList()) {
+      _cancelProbe?.call(giftId);
+    }
+    _giftBirthdaySelections.clear();
     _selectionIsValidation = false;
     _selectionIsWarmRead = false;
     _selectionCancelled = null;

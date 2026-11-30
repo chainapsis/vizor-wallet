@@ -42,6 +42,157 @@ Future<void> _flush() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('mandatory Gift Card birthdays', () {
+    final activation = BigInt.from(3428143);
+    _Harness giftHarness() {
+      final h = _Harness();
+      h.fullRespond = (call) async => [
+        for (final url in call.urls)
+          RpcEndpointCandidateSample(
+            url: url,
+            height: BigInt.from(3620254),
+            latency: Duration.zero,
+            observedAt: h.now,
+          ),
+      ];
+      return h;
+    }
+
+    test('coalesces requests and reuses only a five-second proof', () async {
+      final h = giftHarness();
+      final results = await Future.wait(
+        List.generate(
+          5,
+          (_) => h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+        ),
+      );
+      expect(results.toSet(), {BigInt.from(3620244)});
+      final calls = h.fullCalls.length;
+      expect(calls, 3);
+      expect(
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        ),
+        BigInt.from(3620244),
+      );
+      expect(h.fullCalls.length, calls);
+      h.now = h.now.add(const Duration(seconds: 6));
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      expect(h.fullCalls.length, greaterThan(calls));
+    });
+
+    test('a higher wallet scan floor cannot reuse an older proof', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+          scannedHeight: BigInt.from(3621000),
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('lock cancels proof collection and rejects late responses', () async {
+      final h = giftHarness();
+      final gates = <(_Call, Completer<List<RpcEndpointCandidateSample>>)>[];
+      h.fullRespond = (call) {
+        final gate = Completer<List<RpcEndpointCandidateSample>>();
+        gates.add((call, gate));
+        return gate.future;
+      };
+      final result = h.notifier.getGiftCardBirthdayHeight(
+        activationHeight: activation,
+      );
+      final checked = expectLater(result, throwsStateError);
+      await _flush();
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: false),
+      );
+      await checked;
+      expect(h.cancelled, isNotEmpty);
+      for (final (call, gate) in gates) {
+        gate.complete([
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now,
+            ),
+        ]);
+      }
+      await _flush();
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: false, isUnlocked: false),
+      );
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test('route change revokes cached proof', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      h.privacy.publish(_torReady);
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'preference change revokes cached proof and custom remains isolated',
+      () async {
+        final h = giftHarness();
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        final before = h.fullCalls.length;
+        h.endpoint.publish(_custom);
+        await expectLater(
+          h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+          throwsStateError,
+        );
+        expect(h.fullCalls.length, before);
+      },
+    );
+
+    test(
+      'manual preset can use its already allowed independent fallbacks',
+      () async {
+        final h = _Harness(
+          endpoint: const RpcEndpointConfig(
+            networkName: 'main',
+            lightwalletdUrl: _eu,
+            presetId: 'eu-zec-stardust',
+          ),
+        );
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now,
+            ),
+        ];
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        expect(h.calls, isEmpty);
+      },
+    );
+  });
+
   test('custom and manual selections never start automatic probes', () async {
     for (final endpoint in [
       _custom,
@@ -100,9 +251,9 @@ void main() {
   test('every automatic candidate starts in one wave', () async {
     final harness = _Harness()
       ..respond = (call) async => [
-          for (var i = 0; i < call.urls.length; i++)
-            _sample(call.urls[i], i == call.urls.length - 1 ? 20 : 200),
-        ];
+        for (var i = 0; i < call.urls.length; i++)
+          _sample(call.urls[i], i == call.urls.length - 1 ? 20 : 200),
+      ];
     final selected = await harness.notifier.ensureReady();
     final call = harness.calls.single;
     expect(call.urls, hasLength(13));
@@ -118,10 +269,8 @@ void main() {
       ),
     );
 
-    String current(_Harness h) => h.container
-        .read(rpcEndpointFailoverProvider)
-        .current
-        .lightwalletdUrl;
+    String current(_Harness h) =>
+        h.container.read(rpcEndpointFailoverProvider).current.lightwalletdUrl;
 
     test('a candidate a quarter faster replaces a healthy server', () async {
       final harness = fastRecheck()
@@ -1321,10 +1470,7 @@ void main() {
         harness.fullCalls.single.maxConcurrency,
         harness.fullCalls.single.urls.length,
       );
-      expect(
-        harness.fullCalls.single.totalTimeout,
-        const Duration(seconds: 4),
-      );
+      expect(harness.fullCalls.single.totalTimeout, const Duration(seconds: 4));
       // The foreground operation is independent of the complete-pool future.
       expect((await harness.notifier.ensureReady()).lightwalletdUrl, _eu);
       const tail = 'https://sa.zec.rocks:443';

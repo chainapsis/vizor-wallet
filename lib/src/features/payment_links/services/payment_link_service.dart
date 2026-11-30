@@ -50,6 +50,40 @@ final paymentLinkServiceProvider = Provider<PaymentLinkService>((ref) {
   );
 });
 
+/// Shared by Review prefetch and every real funding path. The RPC owner caches
+/// only a fresh, route-scoped two-operator proof, never an unverified height.
+final giftCardFundingBirthdayGetterProvider = Provider<Future<int> Function()>((
+  ref,
+) {
+  return () async {
+    final endpoints = ref.read(rpcEndpointFailoverProvider.notifier);
+    final network = ref.read(rpcEndpointFailoverProvider).current.networkName;
+    final birthdayEpoch = endpoints.giftCardBirthdayEpoch;
+    // Controlled regtest has one node; production can never take this path.
+    if (network == 'regtest' && kPaymentLinkRegtestEnabled) {
+      return (await endpoints.getLatestBlockHeight()).toInt();
+    }
+    if (network != 'main') throw StateError('Gift Cards require mainnet.');
+    final activation = await rust_wallet.getChainUpgradeStatusAtHeight(
+      network: network,
+      tipHeight: BigInt.zero,
+    );
+    if (!ref.mounted ||
+        ref.read(rpcEndpointFailoverProvider).current.networkName != network) {
+      throw StateError('Gift Card network changed.');
+    }
+    endpoints.requireGiftCardBirthdayCurrent(birthdayEpoch, network: network);
+    final height = await endpoints.getGiftCardBirthdayHeight(
+      activationHeight: activation.nu63ActivationHeight ?? BigInt.zero,
+      scannedHeight: BigInt.from(
+        ref.read(syncProvider).value?.scannedHeight ?? 0,
+      ),
+    );
+    endpoints.requireGiftCardBirthdayCurrent(birthdayEpoch, network: network);
+    return height.toInt();
+  };
+});
+
 typedef WalletFeePolicyGetter =
     Future<rust_sync.WalletFeePolicy> Function({
       required String dbPath,
@@ -865,9 +899,19 @@ class PaymentLinkService
       throw ArgumentError('Invalid Gift Card batch.');
     }
     final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
-    final birthdayHeight = await _ref
-        .read(rpcEndpointFailoverProvider.notifier)
-        .getLatestBlockHeight();
+    final endpoints = _ref.read(rpcEndpointFailoverProvider.notifier);
+    final birthdayEpoch = endpoints.giftCardBirthdayEpoch;
+    final birthdayHeight = await _ref.read(
+      giftCardFundingBirthdayGetterProvider,
+    )();
+    if (_ref.read(rpcEndpointFailoverProvider).current.networkName !=
+        endpoint.networkName) {
+      throw StateError('Gift Card network changed.');
+    }
+    endpoints.requireGiftCardBirthdayCurrent(
+      birthdayEpoch,
+      network: endpoint.networkName,
+    );
     final reserve = await claimFeeReserve(network: endpoint.networkName);
     final links = <VizorPaymentLink>[];
     for (var index = 0; index < count; index++) {
@@ -882,7 +926,7 @@ class PaymentLinkService
                   message: presentation.message,
                   fiatSnapshot: presentation.fiatSnapshot,
                 ),
-          birthdayHeight: birthdayHeight.toInt(),
+          birthdayHeight: birthdayHeight,
         ),
       );
     }
@@ -913,6 +957,10 @@ class PaymentLinkService
     }
     await validateFundingReserve(reserve, network: endpoint.networkName);
     final batchId = _newSendFlowId();
+    endpoints.requireGiftCardBirthdayCurrent(
+      birthdayEpoch,
+      network: endpoint.networkName,
+    );
     await _recoveryStore.saveBatchDrafts(
       batchId: batchId,
       links: links,
@@ -1254,6 +1302,19 @@ class PaymentLinkService
     if (!VizorPaymentLink.supportsNetwork(endpoint.networkName)) {
       throw StateError('Payment links are only available on mainnet.');
     }
+    final endpoints = _ref.read(rpcEndpointFailoverProvider.notifier);
+    final birthdayEpoch = endpoints.giftCardBirthdayEpoch;
+    final linkBirthdayHeight =
+        birthdayHeight ??
+        await _ref.read(giftCardFundingBirthdayGetterProvider)();
+    if (_ref.read(rpcEndpointFailoverProvider).current.networkName !=
+        endpoint.networkName) {
+      throw StateError('Gift Card network changed.');
+    }
+    endpoints.requireGiftCardBirthdayCurrent(
+      birthdayEpoch,
+      network: endpoint.networkName,
+    );
     final paymentAccount = await rust_wallet.generateSoftwareAccount(
       network: endpoint.networkName,
     );
@@ -1262,12 +1323,6 @@ class PaymentLinkService
       throw StateError('Payment link account was created without an address.');
     }
 
-    final linkBirthdayHeight =
-        birthdayHeight ??
-        (await _ref
-                .read(rpcEndpointFailoverProvider.notifier)
-                .getLatestBlockHeight())
-            .toInt();
     final link = VizorPaymentLink(
       network: endpoint.networkName,
       address: ephemeralAddress,
@@ -1281,6 +1336,10 @@ class PaymentLinkService
     // Fail before saving or funding a draft if the selected share format cannot
     // represent it. All funding signers use this same creation path.
     await preparePaymentLinkShareUri(link);
+    endpoints.requireGiftCardBirthdayCurrent(
+      birthdayEpoch,
+      network: endpoint.networkName,
+    );
     link.toRecoveryUri();
     return link;
   }

@@ -481,6 +481,20 @@ built (Tony Yoon’s version). Integrate it at `TODO(backup-reminder)` in
 `mobile_home_screen.dart`, beside the NU7 announcement host, and record its
 rules here when it lands.
 
+### Gift Card Birthday Verification
+
+New mainnet Gift Cards use `getGiftCardBirthdayHeight`, not the ordinary
+`getLatestBlockHeight` or best-effort account-creation birthday. Before saving
+secrets or submitting funding, two distinct public operators must report fresh
+heights within two blocks. Use the lower height minus ten blocks, clamped to
+Rust's Ironwood activation; exclude tips more than ten blocks behind the
+wallet's actual scanned height. Review may prefetch a five-second route-scoped
+proof; all funding signers and batch creation still enforce the boundary.
+Failures cannot fall back to a singleton. Custom endpoint isolation is preserved:
+no permitted independent peers means issuance is blocked before funding.
+The explicitly enabled regtest lane keeps its controlled single-node behavior.
+See `docs/automatic-rpc-endpoints.md` for budgets, cancellation and cache rules.
+
 ### Mobile Screen Privacy
 
 Mobile screen privacy applies only while secret material is visible. Keep

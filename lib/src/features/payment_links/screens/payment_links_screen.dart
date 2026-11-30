@@ -409,6 +409,12 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       if (page == PaymentLinksLocalPage.review &&
           _page != PaymentLinksLocalPage.review) {
         _reviewShowsBack = false;
+        // Best effort prefetch; actual creation still requires a fresh proof.
+        unawaited(
+          ref
+              .read(giftCardFundingBirthdayGetterProvider)()
+              .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+        );
       }
       if (_outcomeLink != null) {
         _outcomeLink = null;
