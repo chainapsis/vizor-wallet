@@ -6,6 +6,10 @@ import 'automatic_rpc_endpoint_selection.dart';
 const giftCardBirthdayLookback = 10;
 const giftCardBirthdayTolerance = 2;
 
+// Reusing completed agreement only adds a small amount of forward scanning.
+// Individual observations must still pass the separate five-second comparison.
+const giftCardBirthdayProofMaxAge = Duration(minutes: 1);
+
 /// Public chain observations only; contains no wallet or Gift Card identity.
 class GiftCardBirthdayProof {
   const GiftCardBirthdayProof(this.tip, this.observedAt);

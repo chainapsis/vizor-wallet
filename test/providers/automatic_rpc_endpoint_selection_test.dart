@@ -58,30 +58,67 @@ void main() {
       return h;
     }
 
-    test('coalesces requests and reuses only a five-second proof', () async {
-      final h = giftHarness();
-      final results = await Future.wait(
-        List.generate(
-          5,
-          (_) => h.notifier.getGiftCardBirthdayHeight(
+    test(
+      'coalesces requests and reuses completed proof for one minute',
+      () async {
+        final h = giftHarness();
+        final results = await Future.wait(
+          List.generate(
+            5,
+            (_) => h.notifier.getGiftCardBirthdayHeight(
+              activationHeight: activation,
+            ),
+          ),
+        );
+        expect(results.toSet(), {BigInt.from(3620244)});
+        final calls = h.fullCalls.length;
+        expect(calls, 3);
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
             activationHeight: activation,
           ),
-        ),
-      );
-      expect(results.toSet(), {BigInt.from(3620244)});
-      final calls = h.fullCalls.length;
-      expect(calls, 3);
-      expect(
+          BigInt.from(3620244),
+        );
+        expect(h.fullCalls.length, calls);
+        // Reuse after the separate five-second observation window has closed.
+        h.now = h.now.add(const Duration(seconds: 30));
         await h.notifier.getGiftCardBirthdayHeight(
           activationHeight: activation,
-        ),
-        BigInt.from(3620244),
-      );
-      expect(h.fullCalls.length, calls);
-      h.now = h.now.add(const Duration(seconds: 6));
-      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
-      expect(h.fullCalls.length, greaterThan(calls));
-    });
+        );
+        expect(h.fullCalls.length, calls);
+        h.now = h.now.add(const Duration(seconds: 29));
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        expect(h.fullCalls.length, calls);
+        // Reads do not renew the original agreement's receipt time.
+        h.now = h.now.add(const Duration(seconds: 1));
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        expect(h.fullCalls.length, greaterThan(calls));
+      },
+    );
+
+    test(
+      'unverified six-second-old observations cannot form a new proof',
+      () async {
+        final h = giftHarness();
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now.subtract(const Duration(seconds: 6)),
+            ),
+        ];
+        await expectLater(
+          h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+          throwsStateError,
+        );
+      },
+    );
 
     test('a higher wallet scan floor cannot reuse an older proof', () async {
       final h = giftHarness();
@@ -127,6 +164,23 @@ void main() {
       await _flush();
       h.security.publish(
         const AppSecurityState(isPasswordConfigured: false, isUnlocked: false),
+      );
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test('lock revokes completed proof before its one-minute expiry', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      h.now = h.now.add(const Duration(seconds: 30));
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: false),
+      );
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: true),
       );
       h.fullRespond = (_) async => [];
       await expectLater(

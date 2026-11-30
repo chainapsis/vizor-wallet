@@ -208,10 +208,13 @@ public-server health check, not independent header-chain consensus validation.
 
 Concurrent callers and batch cards share one proof. Review starts an optional
 prefetch; actual creation must still succeed at this boundary. The oldest of
-the two actual receipt timestamps dates the proof, and only a five-second proof
-on the same network/preference/route generation can be reused. Proofs are not
-persisted. Lock, mobile background, reset, shutdown, disposal and route/preference
-changes revoke outstanding collection and cached proof. A captured epoch also
+the two actual receipt timestamps dates the proof. Completed agreement can be
+reused for one minute on the same network/preference/route generation, provided
+it still meets the scanned-height floor. Reuse does not renew that timestamp.
+Individual observations must still be no more than five seconds old when
+forming new agreement; the ordinary RPC tip-reuse policy is unchanged. Proofs
+are not persisted. Lock, mobile background, reset, shutdown, disposal and
+route/preference changes revoke outstanding collection and cached proof. A captured epoch also
 prevents late native account generation or batch preparation from persisting a
 card after revocation. Existing issued links, observer records and claim caches
 are never rewritten by this change.

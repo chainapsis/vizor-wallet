@@ -438,7 +438,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         isRecentEndpointObservation(
           cached.observedAt,
           ref.read(rpcEndpointFailoverClockProvider)(),
-          settings.tipReuseMaxAge,
+          giftCardBirthdayProofMaxAge,
         )) {
       return cached.birthday(activationHeight);
     }
