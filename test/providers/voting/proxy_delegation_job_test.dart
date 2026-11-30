@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -768,7 +769,7 @@ ProviderContainer _sessionContainer(
         progress ?? (_) async => null,
       ),
       proxyJobCycleDelaysProvider.overrideWithValue(delays),
-      votingSubmissionJobClockProvider.overrideWithValue(
+      proxyClockProvider.overrideWithValue(
         clock ?? () => _voteEnd.subtract(const Duration(days: 1)),
       ),
       votingDraftPersistenceProvider.overrideWithValue(

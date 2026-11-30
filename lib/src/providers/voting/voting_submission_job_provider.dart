@@ -13,6 +13,7 @@ import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
 import '../../features/voting/proxy/proxy_delegation_presentation.dart';
+import '../../features/voting/proxy/proxy_delegation_providers.dart';
 import '../../features/voting/proxy/proxy_delegation_models.dart';
 import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
@@ -63,11 +64,6 @@ class ProxyJobCycleDelays {
 /// The pacing proxy cycles use; tests shorten it.
 final proxyJobCycleDelaysProvider = Provider<ProxyJobCycleDelays>(
   (_) => const ProxyJobCycleDelays(),
-);
-
-/// The clock submission jobs judge `vote_end` by; tests replace it.
-final votingSubmissionJobClockProvider = Provider<DateTime Function()>(
-  (_) => DateTime.now,
 );
 
 /// Reads zcash_voting's delegation progress for a job's round and account.
@@ -1182,7 +1178,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     }
     final plan = _sessionForJob(key)?.roundPlan;
     final voteEnd = _sessionForJob(key)?.round?.voteEndTime;
-    final now = ref.read(votingSubmissionJobClockProvider)();
+    final now = ref.read(proxyClockProvider)();
     final closed = voteEnd != null && !now.isBefore(voteEnd);
     // The batches went first (see [_sendProxyBatchesFirst]): once every one
     // landed, the ballot follows while the round is open.
@@ -1303,7 +1299,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     required int generation,
   }) {
     if (_proxyDrive != null) return null;
-    final now = ref.read(votingSubmissionJobClockProvider)();
+    final now = ref.read(proxyClockProvider)();
     final last = _lastProxyDriveAt;
     if (last != null &&
         now.difference(last) < ref.read(proxyJobCycleDelaysProvider).working) {
@@ -1382,7 +1378,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     final voteEnd = session?.round?.voteEndTime;
     final ended =
         voteEnd != null &&
-        !ref.read(votingSubmissionJobClockProvider)().isBefore(voteEnd);
+        !ref.read(proxyClockProvider)().isBefore(voteEnd);
     if (ended && _proxyKeepAliveFinalDrive) {
       _stopProxyKeepAlive();
       return;
@@ -2173,7 +2169,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     }
     final voteEnd = session.round?.voteEndTime;
     return voteEnd != null &&
-        !(now ?? ref.read(votingSubmissionJobClockProvider)()).isBefore(
+        !(now ?? ref.read(proxyClockProvider)()).isBefore(
           voteEnd,
         );
   }

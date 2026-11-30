@@ -16,7 +16,8 @@ import 'proxy_delegation_presentation.dart';
 import 'proxy_delegator_client.dart';
 import 'proxy_registry_client.dart';
 
-/// Clock for every delegator screen, so timing states are testable.
+/// Clock for every delegator screen and the vote job's `vote_end` checks,
+/// so timing states are testable.
 final proxyClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 /// The round's key for the active account, or null while none is active.
