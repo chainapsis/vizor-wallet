@@ -730,9 +730,9 @@
       }
     }
   },
-  "activitySwapDepositedAsset": "Deposited {symbol}",
-  "@activitySwapDepositedAsset": {
-    "description": "Title of the sub-row of a completed swap that shows the deposited asset.",
+  "activitySwapDeliveredAsset": "Delivered {symbol}",
+  "@activitySwapDeliveredAsset": {
+    "description": "Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.",
     "placeholders": {
       "symbol": {
         "type": "String",

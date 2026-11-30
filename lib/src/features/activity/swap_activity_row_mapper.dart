@@ -314,10 +314,10 @@ List<ActivityRowData> _swapActivityChildRows({
   return [
     ActivityRowData(
       stableId:
-          'swap:${item.intentId}:${receivesZec ? 'received' : 'deposited'}',
+          'swap:${item.intentId}:${receivesZec ? 'received' : 'delivered'}',
       title: receivesZec
           ? l10n.activitySwapReceivedAsset(receiveAsset.symbol)
-          : l10n.activitySwapDepositedAsset(receiveAsset.symbol),
+          : l10n.activitySwapDeliveredAsset(receiveAsset.symbol),
       leadingIconName: AppIcons.swapArrows,
       leadingBackgroundColor: colors.background.neutralSubtleOpacity,
       leadingIconColor: colors.icon.regular,

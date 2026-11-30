@@ -1047,11 +1047,11 @@ abstract class AppLocalizations {
   /// **'{symbol} on {chain}'**
   String activitySwapAssetOnChain(String symbol, String chain);
 
-  /// Title of the sub-row of a completed swap that shows the deposited asset.
+  /// Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.
   ///
   /// In en, this message translates to:
-  /// **'Deposited {symbol}'**
-  String activitySwapDepositedAsset(String symbol);
+  /// **'Delivered {symbol}'**
+  String activitySwapDeliveredAsset(String symbol);
 
   /// Timestamp of a swap sub-row that settled some minutes ago.
   ///

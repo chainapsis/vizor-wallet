@@ -157,7 +157,7 @@
   "activityStatusFailedFundsReturned": "실패, 자금 반환됨",
   "activityStatusIncompleteDeposit": "입금 부족",
   "activitySwapAssetOnChain": "{chain}의 {symbol}",
-  "activitySwapDepositedAsset": "{symbol} 입금됨",
+  "activitySwapDeliveredAsset": "{symbol} 전달됨",
   "activitySwapMinutesAgo": "{minutes}분 전",
   "activitySwapReceivedAsset": "{symbol} 받음",
   "activitySwapStep": "{current}/{total} 진행 중",

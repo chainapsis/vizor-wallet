@@ -417,7 +417,7 @@ void main() {
     expect(row!.statusText, 'Completed');
     expect(row!.leadingProgressValue, isNull);
     expect(row!.childRows, hasLength(1));
-    expect(row!.childRows.single.stableId, 'swap:swap-private:deposited');
+    expect(row!.childRows.single.stableId, 'swap:swap-private:delivered');
     expect(row!.childRows.single.amountText, '••• USDC');
   });
 
@@ -515,7 +515,7 @@ void main() {
     // The swap shows what it used; the record shows what came back.
     expect(rows.first.amountText, activityAmountTextForFormFactor('-1.00 ZEC'));
     expect(rows.first.childRows.map((child) => child.stableId), [
-      'swap:swap-unused:deposited',
+      'swap:swap-unused:delivered',
     ]);
     expect(rows.last.childRows, isEmpty);
   });
@@ -864,7 +864,7 @@ void main() {
 
     expect(row!.timestampText, formatActivityTimestamp(testL10n, createdAt));
     expect(row!.childRows, hasLength(1));
-    expect(row!.childRows.single.title, 'Deposited USDC');
+    expect(row!.childRows.single.title, 'Delivered USDC');
     expect(row!.childRows.single.amountText, '+0.21 USDC');
     expect(row!.childRows.single.leadingIconName, AppIcons.swapArrows);
     // The result sub row carries no secondary status/timestamp line.

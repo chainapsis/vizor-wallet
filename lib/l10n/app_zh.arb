@@ -157,7 +157,7 @@
   "activityStatusFailedFundsReturned": "失败，资金已退回",
   "activityStatusIncompleteDeposit": "存入金额不足",
   "activitySwapAssetOnChain": "{chain} 上的 {symbol}",
-  "activitySwapDepositedAsset": "已存入 {symbol}",
+  "activitySwapDeliveredAsset": "已到账 {symbol}",
   "activitySwapMinutesAgo": "{minutes} 分钟前",
   "activitySwapReceivedAsset": "已接收 {symbol}",
   "activitySwapStep": "{current}/{total} 进行中",

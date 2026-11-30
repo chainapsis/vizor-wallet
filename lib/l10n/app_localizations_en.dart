@@ -570,8 +570,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return 'Deposited $symbol';
+  String activitySwapDeliveredAsset(String symbol) {
+    return 'Delivered $symbol';
   }
 
   @override

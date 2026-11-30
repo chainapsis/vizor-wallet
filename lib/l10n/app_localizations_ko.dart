@@ -551,8 +551,8 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return '$symbol 입‍금‍됨';
+  String activitySwapDeliveredAsset(String symbol) {
+    return '$symbol 전‍달‍됨';
   }
 
   @override

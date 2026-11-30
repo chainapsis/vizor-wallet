@@ -531,8 +531,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return '已存入 $symbol';
+  String activitySwapDeliveredAsset(String symbol) {
+    return '已到账 $symbol';
   }
 
   @override
