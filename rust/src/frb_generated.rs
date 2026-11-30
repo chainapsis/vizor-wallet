@@ -18276,6 +18276,21 @@ impl SseDecode for crate::api::wallet::WalletImportResult {
     }
 }
 
+impl SseDecode for zcash_voting::wire::WalletListUpdate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => zcash_voting::wire::WalletListUpdate::Adopted,
+            1 => zcash_voting::wire::WalletListUpdate::Unchanged,
+            2 => zcash_voting::wire::WalletListUpdate::Older,
+            3 => zcash_voting::wire::WalletListUpdate::ConflictingPayload,
+            4 => zcash_voting::wire::WalletListUpdate::Rejected,
+            _ => unreachable!("Invalid variant for WalletListUpdate: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for zcash_voting::wire::WorkflowPhaseView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24497,6 +24512,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::wallet::WalletImportResult>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::WalletListUpdate> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            zcash_voting::wire::WalletListUpdate::Adopted => 0.into_dart(),
+            zcash_voting::wire::WalletListUpdate::Unchanged => 1.into_dart(),
+            zcash_voting::wire::WalletListUpdate::Older => 2.into_dart(),
+            zcash_voting::wire::WalletListUpdate::ConflictingPayload => 3.into_dart(),
+            zcash_voting::wire::WalletListUpdate::Rejected => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<zcash_voting::wire::WalletListUpdate>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::WalletListUpdate>>
+    for zcash_voting::wire::WalletListUpdate
+{
+    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::WalletListUpdate> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::WorkflowPhaseView> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -29163,6 +29202,25 @@ impl SseEncode for crate::api::wallet::WalletImportResult {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.unified_address, serializer);
         <String>::sse_encode(self.account_uuid, serializer);
+    }
+}
+
+impl SseEncode for zcash_voting::wire::WalletListUpdate {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                zcash_voting::wire::WalletListUpdate::Adopted => 0,
+                zcash_voting::wire::WalletListUpdate::Unchanged => 1,
+                zcash_voting::wire::WalletListUpdate::Older => 2,
+                zcash_voting::wire::WalletListUpdate::ConflictingPayload => 3,
+                zcash_voting::wire::WalletListUpdate::Rejected => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

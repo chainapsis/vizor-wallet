@@ -85,15 +85,23 @@ class ProxyRustFake implements RustLibApi {
 
   /// Whether [document] is signed and newer than [stored].
   @override
-  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
+  Future<WalletListUpdate> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
   }) async {
     final storedVersion = _listVersion(stored);
     final json = _json(document);
-    if (json == null || json['signed'] != true) return false;
-    return storedVersion == null || (json['version'] as int) > storedVersion;
+    if (json == null || json['signed'] != true) {
+      return WalletListUpdate.rejected;
+    }
+    final version = json['version'] as int;
+    if (storedVersion == null || version > storedVersion) {
+      return WalletListUpdate.adopted;
+    }
+    return version == storedVersion
+        ? WalletListUpdate.unchanged
+        : WalletListUpdate.older;
   }
 
   @override

@@ -1522,7 +1522,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt expectedSnapshotHeight,
   });
 
-  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
+  Future<WalletListUpdate> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -11397,7 +11397,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
+  Future<WalletListUpdate> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
@@ -11417,7 +11417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
+          decodeSuccessData: sse_decode_wallet_list_update,
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiProxyRegistryResolveProxyWalletListConstMeta,
@@ -18737,6 +18737,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WalletListUpdate dco_decode_wallet_list_update(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return WalletListUpdate.values[raw as int];
+  }
+
+  @protected
   WorkflowPhaseView dco_decode_workflow_phase_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return WorkflowPhaseView.values[raw as int];
@@ -25109,6 +25115,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WalletListUpdate sse_decode_wallet_list_update(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return WalletListUpdate.values[inner];
+  }
+
+  @protected
   WorkflowPhaseView sse_decode_workflow_phase_view(
     SseDeserializer deserializer,
   ) {
@@ -30378,6 +30391,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.unifiedAddress, serializer);
     sse_encode_String(self.accountUuid, serializer);
+  }
+
+  @protected
+  void sse_encode_wallet_list_update(
+    WalletListUpdate self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
