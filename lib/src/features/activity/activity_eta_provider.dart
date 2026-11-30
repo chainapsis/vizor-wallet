@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/swap_feature_config.dart';
 import '../../core/l10n/l10n.dart';
 import '../../providers/account_provider.dart';
 import '../../providers/block_spacing_provider.dart';
@@ -81,7 +82,9 @@ String _fundingKey(String txid) => 'funding:${activityTxidKey(txid)}';
 
 /// Includes linked legs even when a refunded/expired swap leaves its Sent row
 /// visible. Missing classification data withholds numeric estimates below.
+/// While swaps are off, their legs are ordinary rows and keep their estimates.
 final activityEtaExcludedTxidsProvider = Provider<Set<String>>((ref) {
+  if (!ref.watch(swapFeatureEnabledProvider)) return const {};
   final account = ref.watch(accountProvider).value?.activeAccountUuid;
   if (account == null) return const {};
   final records = ref.watch(swapActivityRecordsProvider(account)).value;
@@ -158,8 +161,13 @@ final activityEtaLabelsProvider = Provider<Map<String, ActivityEta>>((ref) {
     return const {};
   }
   final gifts = ref.watch(giftCardActivityIndexProvider(account));
-  final swaps = ref.watch(swapActivityRecordsProvider(account));
-  if (!gifts.hasValue || gifts.hasError || !swaps.hasValue || swaps.hasError) {
+  // While swaps are off no swap is read, so none holds the estimates back.
+  final swaps = ref.watch(swapFeatureEnabledProvider)
+      ? ref.watch(swapActivityRecordsProvider(account))
+      : null;
+  if (!gifts.hasValue ||
+      gifts.hasError ||
+      (swaps != null && (!swaps.hasValue || swaps.hasError))) {
     return const {};
   }
   final excluded = ref.watch(activityEtaExcludedTxidsProvider);

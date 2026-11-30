@@ -168,6 +168,18 @@ class _FakeSyncKeepAwakeNotifier extends SyncKeepAwakeNotifier {
   }
 }
 
+class _CountingSwapActivityStore extends _FakeSwapActivityStore {
+  _CountingSwapActivityStore(super.records);
+
+  int loads = 0;
+
+  @override
+  Future<List<SwapIntentRecord>> loadRecords({required String accountUuid}) {
+    loads++;
+    return super.loadRecords(accountUuid: accountUuid);
+  }
+}
+
 class _FakeSwapActivityStore implements SwapActivityStore {
   const _FakeSwapActivityStore(this.records);
 
@@ -4055,6 +4067,48 @@ void main() {
     expect(find.text('1.00 ZEC'), findsOneWidget);
     expect(find.text('Unused ZEC'), findsNothing);
     expect(find.text('Received'), findsNothing);
+  });
+
+  testWidgets('recent activity leaves swaps out while swaps are off', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    const destinationDisplayOrder =
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    final store = _CountingSwapActivityStore([
+      _externalToZecActivityRecord(
+        id: 'swap-home-disabled',
+        destinationChainTxHash: destinationDisplayOrder,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      _app(
+        // A complete sync, so the ETA labels read their sources too.
+        _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+          isSyncComplete: true,
+          recentTransactions: [
+            _receivedZecTx(
+              txidHex: swapChainTxidToWalletTxidHex(destinationDisplayOrder)!,
+              zatoshi: BigInt.from(1213000000),
+            ),
+          ],
+        ),
+        swapEnabled: false,
+        swapActivityStore: store,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The payout reads as an ordinary receipt, as in Activity.
+    expect(find.text('Swapped'), findsNothing);
+    expect(find.text('Received ZEC'), findsNothing);
+    expect(find.text('Received'), findsOneWidget);
+    expect(store.loads, 0);
   });
 
   testWidgets('home checks payouts only for the swaps it shows', (
