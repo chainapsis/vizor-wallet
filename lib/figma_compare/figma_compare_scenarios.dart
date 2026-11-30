@@ -1863,6 +1863,11 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     allowFocus: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-keystone-signing-ready',
+    description: 'Shared Keystone signing QR with enlargement',
+    builder: buildDesktopKeystoneSigningReadyUseCase,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-gift-card-keystone-loading',
     description: 'Shared Keystone signing loading',
     builder: buildMobileKeystoneSigningLoadingUseCase,

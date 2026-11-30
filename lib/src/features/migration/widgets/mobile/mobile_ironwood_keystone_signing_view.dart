@@ -1,11 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
+import '../../../keystone/services/keystone_qr_sizing.dart';
+
 import 'package:flutter/material.dart' show Icons, Scaffold;
 import 'package:flutter/widgets.dart';
 
 import '../../../../core/l10n/inline_spans.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/layout/mobile/mobile_top_nav.dart';
+import '../../../../core/layout/mobile/mobile_scroll_edge_fades.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
@@ -45,9 +49,8 @@ enum MobileIronwoodKeystoneSigningViewState { loading, ready, scanner }
 
 /// A reusable mobile shell for one Keystone signing round.
 ///
-/// This widget deliberately owns no QR encoding, camera, or migration state.
-/// The parent provides the current visual state and supplies the QR/camera
-/// children from the production integration.
+/// The parent owns transport, camera and migration state. Request sizing is
+/// cached per QR payload; the QR builder receives the available surface size.
 class MobileIronwoodKeystoneSigningView extends StatelessWidget {
   const MobileIronwoodKeystoneSigningView({
     required this.state,
@@ -56,6 +59,8 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
     this.signingMessageCountLabel,
     this.scanProgress,
     this.qrCode,
+    this.qrParts = const [],
+    this.qrBuilder,
     this.camera,
     this.onNext,
     this.onCancel,
@@ -84,6 +89,8 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
 
   /// The already-rendered request QR. It is shown only in [ready].
   final Widget? qrCode;
+  final List<String> qrParts;
+  final Widget Function(double size)? qrBuilder;
 
   /// The live camera surface. It is shown only in [scanner].
   final Widget? camera;
@@ -117,6 +124,8 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
           child: _StepOneContent(
             loading: false,
             qrCode: qrCode,
+            qrParts: qrParts,
+            qrBuilder: qrBuilder,
             round: round,
             signingRoundLabel: signingRoundLabel,
             signingMessageCountLabel: signingMessageCountLabel,
@@ -141,10 +150,12 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
   }
 }
 
-class _StepOneContent extends StatelessWidget {
+class _StepOneContent extends StatefulWidget {
   const _StepOneContent({
     required this.loading,
     required this.qrCode,
+    this.qrParts = const [],
+    this.qrBuilder,
     required this.round,
     required this.signingRoundLabel,
     required this.signingMessageCountLabel,
@@ -155,6 +166,8 @@ class _StepOneContent extends StatelessWidget {
 
   final bool loading;
   final Widget? qrCode;
+  final List<String> qrParts;
+  final Widget Function(double size)? qrBuilder;
   final MobileIronwoodKeystoneSigningRound round;
   final String? signingRoundLabel;
   final String? signingMessageCountLabel;
@@ -163,136 +176,177 @@ class _StepOneContent extends StatelessWidget {
   final VoidCallback? onShowScanHelp;
 
   @override
+  State<_StepOneContent> createState() => _StepOneContentState();
+}
+
+class _StepOneContentState extends State<_StepOneContent> {
+  late KeystoneQrSizing _qrSizing = KeystoneQrSizing.fromParts(widget.qrParts);
+
+  @override
+  void didUpdateWidget(covariant _StepOneContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.qrParts, widget.qrParts)) {
+      _qrSizing = KeystoneQrSizing.fromParts(widget.qrParts);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Semantics(
-      label: round == MobileIronwoodKeystoneSigningRound.denominationSplit
-          ? context.l10n.migrationMobileKeystoneConfirmPrepSemantics
-          : context.l10n.migrationMobileKeystoneConfirmTransferSemantics,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxHeight < 720;
-          final qrSize = math
-              .min(321.0, constraints.maxWidth - kMobilePageMargin * 2)
-              .clamp(200.0, 321.0)
-              .toDouble();
-          return SingleChildScrollView(
-            physics: const ClampingScrollPhysics(),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: IntrinsicHeight(
-                child: Column(
-                  children: [
-                    const Offstage(child: AppIcon(AppIcons.qr, size: 26)),
-                    MobileTopNav.steps(
-                      progress: _stepOneProgress,
-                      onBack: onCancel,
-                      key: const ValueKey(
-                        'mobile_ironwood_keystone_signing_top_nav',
-                      ),
-                    ),
-                    SizedBox(height: compact ? AppSpacing.xxs : AppSpacing.s),
-                    Text(
-                      context.l10n.commonStepOneOfTwo,
-                      key: const ValueKey(
-                        'mobile_ironwood_keystone_signing_step',
-                      ),
-                      style: AppTypography.displayLarge.copyWith(
-                        color: colors.text.accent,
-                      ),
-                    ),
-                    SizedBox(height: compact ? AppSpacing.xxs : AppSpacing.s),
-                    Text(
-                      loading
-                          ? context.l10n.migrationKeystoneConfirmTitle
-                          : context.l10n.commonScanWithKeystone,
-                      key: loading
-                          ? const ValueKey(
-                              'mobile_ironwood_keystone_signing_title',
-                            )
-                          : const ValueKey(
-                              'mobile_ironwood_keystone_signing_ready_label',
-                            ),
-                      style: AppTypography.bodyMediumStrong.copyWith(
-                        color: colors.text.accent,
-                      ),
-                    ),
-                    if (signingRoundLabel != null) ...[
-                      const SizedBox(height: _signingRoundBadgeGap),
-                      _SigningRoundBadge(label: signingRoundLabel!),
-                    ],
-                    if (signingMessageCountLabel != null) ...[
-                      const SizedBox(height: AppSpacing.xxs),
-                      Text(
-                        signingMessageCountLabel!,
-                        key: const ValueKey(
-                          'mobile_ironwood_keystone_signing_message_count',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: colors.text.secondary,
-                        ),
-                      ),
-                    ],
-                    SizedBox(height: compact ? AppSpacing.s : AppSpacing.lg),
-                    if (loading)
-                      _LoadingQr(size: qrSize)
-                    else
-                      _QrContainer(size: qrSize, child: qrCode),
-                    SizedBox(height: compact ? AppSpacing.s : 38),
-                    if (loading)
-                      Text(
-                        context.l10n.commonLoadingQRCode,
-                        key: const ValueKey(
-                          'mobile_ironwood_keystone_signing_loading',
-                        ),
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: colors.text.secondary,
-                        ),
-                      )
-                    else
-                      _KeystoneScanPrompt(
-                        color: colors.text.secondary,
-                        onShowHelp: onShowScanHelp,
-                      ),
-                    const Spacer(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: kMobilePageMargin,
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: AppButton(
-                          key: const ValueKey(
-                            'mobile_ironwood_keystone_signing_next',
-                          ),
-                          expand: true,
-                          height: 50,
-                          onPressed: onNext,
-                          trailing: const AppIcon(
-                            AppIcons.chevronForward,
-                            size: 20,
-                          ),
-                          child: Text(context.l10n.commonNextStep),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    AppButton(
-                      key: const ValueKey(
-                        'mobile_ironwood_keystone_signing_cancel',
-                      ),
-                      variant: AppButtonVariant.ghost,
-                      onPressed: onCancel,
-                      child: Text(context.l10n.commonCancel),
-                    ),
-                    const SizedBox(height: AppSpacing.s),
-                  ],
+    // Scrolling text may fade elsewhere; a hardware signing QR must stay opaque.
+    return MobileScrollEdgeFades.off(
+      child: Semantics(
+        label:
+            widget.round == MobileIronwoodKeystoneSigningRound.denominationSplit
+            ? context.l10n.migrationMobileKeystoneConfirmPrepSemantics
+            : context.l10n.migrationMobileKeystoneConfirmTransferSemantics,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 720;
+            final sizing = _qrSizing;
+            final ratio = MediaQuery.devicePixelRatioOf(context);
+            final qrSize = math.min(
+              constraints.maxWidth - kMobilePageMargin * 2,
+              math.max(
+                321.0,
+                math.max(
+                  sizing.sizePreservingPattern(305, ratio),
+                  sizing.minimumSize(ratio, pixelsPerModule: 3),
                 ),
               ),
-            ),
-          );
-        },
+            );
+            return Column(
+              children: [
+                MobileTopNav.steps(
+                  progress: _stepOneProgress,
+                  onBack: widget.onCancel,
+                  key: const ValueKey(
+                    'mobile_ironwood_keystone_signing_top_nav',
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    child: Column(
+                      children: [
+                        const Offstage(child: AppIcon(AppIcons.qr, size: 26)),
+                        SizedBox(
+                          height: compact ? AppSpacing.xxs : AppSpacing.s,
+                        ),
+                        Text(
+                          context.l10n.commonStepOneOfTwo,
+                          key: const ValueKey(
+                            'mobile_ironwood_keystone_signing_step',
+                          ),
+                          style: AppTypography.displayLarge.copyWith(
+                            color: colors.text.accent,
+                          ),
+                        ),
+                        SizedBox(
+                          height: compact ? AppSpacing.xxs : AppSpacing.s,
+                        ),
+                        Text(
+                          widget.loading
+                              ? context.l10n.migrationKeystoneConfirmTitle
+                              : context.l10n.commonScanWithKeystone,
+                          key: widget.loading
+                              ? const ValueKey(
+                                  'mobile_ironwood_keystone_signing_title',
+                                )
+                              : const ValueKey(
+                                  'mobile_ironwood_keystone_signing_ready_label',
+                                ),
+                          style: AppTypography.bodyMediumStrong.copyWith(
+                            color: colors.text.accent,
+                          ),
+                        ),
+                        if (widget.signingRoundLabel != null) ...[
+                          const SizedBox(height: _signingRoundBadgeGap),
+                          _SigningRoundBadge(label: widget.signingRoundLabel!),
+                        ],
+                        if (widget.signingMessageCountLabel != null) ...[
+                          const SizedBox(height: AppSpacing.xxs),
+                          Text(
+                            widget.signingMessageCountLabel!,
+                            key: const ValueKey(
+                              'mobile_ironwood_keystone_signing_message_count',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: colors.text.secondary,
+                            ),
+                          ),
+                        ],
+                        SizedBox(
+                          height: compact ? AppSpacing.s : AppSpacing.lg,
+                        ),
+                        if (widget.loading)
+                          _LoadingQr(size: qrSize)
+                        else
+                          _QrContainer(
+                            size: qrSize,
+                            child:
+                                widget.qrBuilder?.call(qrSize) ?? widget.qrCode,
+                          ),
+                        SizedBox(height: compact ? AppSpacing.s : 38),
+                        if (widget.loading)
+                          Text(
+                            context.l10n.commonLoadingQRCode,
+                            key: const ValueKey(
+                              'mobile_ironwood_keystone_signing_loading',
+                            ),
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: colors.text.secondary,
+                            ),
+                          )
+                        else
+                          _KeystoneScanPrompt(
+                            color: colors.text.secondary,
+                            onShowHelp: widget.onShowScanHelp,
+                          ),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: kMobilePageMargin,
+                  ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: AppButton(
+                      key: const ValueKey(
+                        'mobile_ironwood_keystone_signing_next',
+                      ),
+                      expand: true,
+                      constrainContent: true,
+                      growWithContent: true,
+                      onPressed: widget.onNext,
+                      trailing: const AppIcon(
+                        AppIcons.chevronForward,
+                        size: 20,
+                      ),
+                      child: Text(context.l10n.commonNextStep),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                AppButton(
+                  key: const ValueKey(
+                    'mobile_ironwood_keystone_signing_cancel',
+                  ),
+                  variant: AppButtonVariant.ghost,
+                  constrainContent: true,
+                  growWithContent: true,
+                  onPressed: widget.onCancel,
+                  child: Text(context.l10n.commonCancel),
+                ),
+                const SizedBox(height: AppSpacing.s),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -522,7 +576,6 @@ class _QrContainer extends StatelessWidget {
         key: const ValueKey('mobile_ironwood_keystone_signing_qr_container'),
         width: size,
         height: size,
-        padding: const EdgeInsets.all(8),
         color: const Color(0xFFFFFFFF),
         child: Center(child: child ?? const SizedBox.shrink()),
       ),

@@ -2645,6 +2645,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keystoneConfirmSelection => 'Confirm selection';
 
   @override
+  String get keystoneEnlargeQr => 'Enlarge QR';
+
+  @override
   String get keystoneFirmwareBody =>
       'Make sure your Keystone is on the latest Cypherpunk firmware. ';
 

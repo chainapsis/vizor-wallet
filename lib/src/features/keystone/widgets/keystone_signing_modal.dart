@@ -1,15 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_modal_card.dart'
-    show AppModalActions, appModalShadow;
+import '../../../core/widgets/app_modal_card.dart' show appModalShadow;
 import 'keystone_pczt_qr_stage.dart';
 import 'keystone_scan_help_overlay.dart';
+import 'keystone_signing_qr.dart';
 
 enum KeystoneSigningModalPhase { preparing, ready, failed }
-
-const _desktopPcztQrSize = 264.0;
 
 class KeystoneSigningModal extends StatelessWidget {
   const KeystoneSigningModal({
@@ -37,118 +37,150 @@ class KeystoneSigningModal extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
+  Widget _header(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        title,
+        style: AppTypography.bodyLarge.copyWith(
+          color: context.colors.text.accent,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      Text(
+        subtitle,
+        style: AppTypography.bodyMedium.copyWith(
+          color: context.colors.text.secondary,
+        ),
+      ),
+    ],
+  );
+
+  Widget _instruction(BuildContext context) => Text(
+    instruction!,
+    style: AppTypography.bodyMedium.copyWith(color: context.colors.text.accent),
+  );
+
+  Widget _actions() {
+    final primary = primaryLabel;
+    final secondary = secondaryLabel;
+    Widget button(String label, VoidCallback? action, {bool ghost = false}) =>
+        AppButton(
+          key: ValueKey(
+            ghost
+                ? 'keystone_signing_secondary_action'
+                : 'keystone_signing_primary_action',
+          ),
+          onPressed: action,
+          variant: ghost ? AppButtonVariant.ghost : AppButtonVariant.primary,
+          expand: true,
+          constrainContent: true,
+          growWithContent: true,
+          child: Text(label),
+        );
+    if (primary != null && secondary != null) {
+      return Row(
+        children: [
+          Expanded(child: button(secondary, onSecondary, ghost: true)),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(child: button(primary, onPrimary)),
+        ],
+      );
+    }
+    if (primary != null) return button(primary, onPrimary);
+    if (secondary != null) return button(secondary, onSecondary, ghost: true);
+    return const SizedBox.shrink();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final instruction = this.instruction;
-    final primaryLabel = this.primaryLabel;
-    final secondaryLabel = this.secondaryLabel;
-
-    return Container(
-      width: 312,
-      // Figma: 24 top / 16 sides / 16 bottom (render-measured).
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.sm,
+    final hasInstruction = instruction?.isNotEmpty == true;
+    final hasActions = primaryLabel != null || secondaryLabel != null;
+    final qr = KeystoneScanHelpOverlay(
+      visible: phase == KeystoneSigningModalPhase.ready && urParts.isNotEmpty,
+      child: KeystoneSigningQr(
+        phase: switch (phase) {
+          KeystoneSigningModalPhase.preparing =>
+            KeystonePcztQrStagePhase.preparing,
+          KeystoneSigningModalPhase.ready => KeystonePcztQrStagePhase.ready,
+          KeystoneSigningModalPhase.failed => KeystonePcztQrStagePhase.failed,
+        },
+        urParts: urParts,
+        error: error,
       ),
-      decoration: BoxDecoration(
-        color: colors.background.base,
-        borderRadius: BorderRadius.circular(AppRadii.large),
-        boxShadow: appModalShadow,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodyLarge.copyWith(
-                    color: colors.text.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: colors.text.secondary,
-                  ),
-                ),
-              ],
-            ),
+    );
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final width = math.min(
+          760.0,
+          math.max(0.0, constraints.maxWidth - AppSpacing.md * 2),
+        );
+        final split =
+            width >= 696 && MediaQuery.textScalerOf(context).scale(14) <= 21;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: math.max(0, constraints.maxHeight - AppSpacing.md * 2),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xxs,
-              vertical: AppSpacing.xs,
+          child: Container(
+            width: width,
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: context.colors.background.base,
+              borderRadius: BorderRadius.circular(AppRadii.large),
+              boxShadow: appModalShadow,
             ),
-            child: Column(
-              children: [
-                KeystoneScanHelpOverlay(
-                  visible:
-                      phase == KeystoneSigningModalPhase.ready &&
-                      urParts.isNotEmpty,
-                  child: KeystonePcztQrStage(
-                    phase: switch (phase) {
-                      KeystoneSigningModalPhase.preparing =>
-                        KeystonePcztQrStagePhase.preparing,
-                      KeystoneSigningModalPhase.ready =>
-                        KeystonePcztQrStagePhase.ready,
-                      KeystoneSigningModalPhase.failed =>
-                        KeystonePcztQrStagePhase.failed,
-                    },
-                    urParts: urParts,
-                    error: error,
-                    size: _desktopPcztQrSize,
+            child: split
+                ? Row(
+                    children: [
+                      Expanded(flex: 2, child: qr),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _header(context),
+                                    if (hasInstruction) ...[
+                                      const SizedBox(height: AppSpacing.sm),
+                                      _instruction(context),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (hasActions) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              _actions(),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _header(context),
+                      const SizedBox(height: AppSpacing.s),
+                      Flexible(child: qr),
+                      if (hasInstruction) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        _instruction(context),
+                      ],
+                      if (hasActions) ...[
+                        const SizedBox(height: AppSpacing.s),
+                        _actions(),
+                      ],
+                    ],
                   ),
-                ),
-                if (instruction != null && instruction.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    instruction,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: colors.text.accent,
-                    ),
-                  ),
-                ],
-              ],
-            ),
           ),
-          if (primaryLabel != null && secondaryLabel != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            // Figma: the shared 36px modal button set — ghost cancel left,
-            // primary action right, equal widths.
-            AppModalActions(
-              onCancel: onSecondary,
-              cancelLabel: secondaryLabel,
-              actionLabel: primaryLabel,
-              onAction: onPrimary,
-            ),
-          ] else if (primaryLabel != null || secondaryLabel != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              onPressed: primaryLabel != null ? onPrimary : onSecondary,
-              variant: primaryLabel != null
-                  ? AppButtonVariant.primary
-                  : AppButtonVariant.ghost,
-              size: AppButtonSize.mediumLarge,
-              minWidth: 280,
-              child: Text(primaryLabel ?? secondaryLabel!),
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 }

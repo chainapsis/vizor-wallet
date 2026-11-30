@@ -14,6 +14,7 @@ import '../../../../main.dart' show log;
 import '../../../core/layout/mobile/mobile_top_nav.dart'
     show kMobilePageMargin, kMobileTopNavHeight;
 import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
+import '../../../core/layout/mobile/mobile_scroll_edge_fades.dart';
 import '../../../core/l10n/inline_spans.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
@@ -128,9 +129,9 @@ class MobileKeystonePcztSigningFlow extends ConsumerStatefulWidget {
     this.requestAuxiliaryActionLabel,
     this.onRequestAuxiliaryAction,
     this.showCancelAction = true,
-    this.allowQrContentScrolling = false,
-    this.wholePixelModules = false,
-    this.minimumQrModulePixels,
+    this.allowQrContentScrolling = true,
+    this.wholePixelModules = true,
+    this.minimumQrModulePixels = 3,
     this.forceScannerActiveForTesting = false,
     this.startInScannerForTesting = false,
     this.onScanWindowForTesting,
@@ -595,115 +596,123 @@ class _MobileKeystonePcztSigningFlowState
       );
     }
 
-    return ColoredBox(
-      color: colors.background.window,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Warm the flutter_svg cache for the scanner's return-to-QR icon
-            // while Step 1 is on screen. It is an async SvgPicture.asset (unlike
-            // the flashlight's synchronous font glyph), so without this it paints
-            // blank on the first, uncached frame of Step 2 and looks "missing".
-            const Offstage(
-              child: AppIcon(
-                AppIcons.qr,
-                size: _mobileKeystoneQrActionIconSize,
+    // Camera-facing modules and their quiet zone must remain solid while scrolling.
+    return MobileScrollEdgeFades.off(
+      child: ColoredBox(
+        color: colors.background.window,
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Warm the flutter_svg cache for the scanner's return-to-QR icon
+              // while Step 1 is on screen. It is an async SvgPicture.asset (unlike
+              // the flashlight's synchronous font glyph), so without this it paints
+              // blank on the first, uncached frame of Step 2 and looks "missing".
+              const Offstage(
+                child: AppIcon(
+                  AppIcons.qr,
+                  size: _mobileKeystoneQrActionIconSize,
+                ),
               ),
-            ),
-            _KeystoneSigningTopNav(
-              color: colors.icon.accent,
-              trackColor: colors.background.overlay,
-              fillColor: colors.background.inverse,
-              progress: _activeProgress,
-              trackKey: _key('progress_track'),
-              fillKey: _key('progress_fill'),
-              onBack: _cancel,
-            ),
-            if (widget.allowQrContentScrolling)
-              Expanded(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(child: header),
-                    SliverLayoutBuilder(
-                      builder: (context, constraints) => SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: kMobilePageMargin,
-                          ),
-                          child: qrRegion(
-                            constraints.crossAxisExtent - 2 * kMobilePageMargin,
-                            constraints.viewportMainAxisExtent -
-                                constraints.precedingScrollExtent,
-                            viewportHeight: constraints.viewportMainAxisExtent,
+              _KeystoneSigningTopNav(
+                color: colors.icon.accent,
+                trackColor: colors.background.overlay,
+                fillColor: colors.background.inverse,
+                progress: _activeProgress,
+                trackKey: _key('progress_track'),
+                fillKey: _key('progress_fill'),
+                onBack: _cancel,
+              ),
+              if (widget.allowQrContentScrolling)
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(child: header),
+                      SliverLayoutBuilder(
+                        builder: (context, constraints) => SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: kMobilePageMargin,
+                            ),
+                            child: qrRegion(
+                              constraints.crossAxisExtent -
+                                  2 * kMobilePageMargin,
+                              constraints.viewportMainAxisExtent -
+                                  constraints.precedingScrollExtent,
+                              viewportHeight:
+                                  constraints.viewportMainAxisExtent,
+                            ),
                           ),
                         ),
                       ),
+                    ],
+                  ),
+                )
+              else ...[
+                header,
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: kMobilePageMargin,
                     ),
-                  ],
+                    child: LayoutBuilder(
+                      builder: (context, constraints) =>
+                          qrRegion(constraints.maxWidth, constraints.maxHeight),
+                    ),
+                  ),
                 ),
-              )
-            else ...[
-              header,
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: kMobilePageMargin,
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) =>
-                        qrRegion(constraints.maxWidth, constraints.maxHeight),
-                  ),
+              ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  kMobilePageMargin,
+                  0,
+                  kMobilePageMargin,
+                  kMobileFooterGap,
+                ),
+                child: Column(
+                  key: _key('actions'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppButton(
+                      key: _key('get_signature'),
+                      expand: true,
+                      constrainContent: widget.allowQrContentScrolling,
+                      growWithContent: widget.allowQrContentScrolling,
+                      onPressed: actionEnabled ? _startScanning : null,
+                      trailing: const AppIcon(
+                        AppIcons.chevronForward,
+                        size: 20,
+                      ),
+                      child: Text(context.l10n.commonNextStep),
+                    ),
+                    if (widget.requestAuxiliaryActionLabel != null &&
+                        widget.onRequestAuxiliaryAction != null) ...[
+                      const SizedBox(height: AppSpacing.s),
+                      AppButton(
+                        key: _key('auxiliary_action'),
+                        expand: true,
+                        constrainContent: true,
+                        growWithContent: widget.allowQrContentScrolling,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: widget.onRequestAuxiliaryAction,
+                        child: Text(widget.requestAuxiliaryActionLabel!),
+                      ),
+                    ],
+                    if (widget.showCancelAction) ...[
+                      const SizedBox(height: AppSpacing.s),
+                      AppButton(
+                        key: _key('cancel'),
+                        expand: true,
+                        variant: AppButtonVariant.ghost,
+                        onPressed: _cancel,
+                        child: Text(context.l10n.commonCancel),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                kMobilePageMargin,
-                0,
-                kMobilePageMargin,
-                kMobileFooterGap,
-              ),
-              child: Column(
-                key: _key('actions'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppButton(
-                    key: _key('get_signature'),
-                    expand: true,
-                    constrainContent: widget.allowQrContentScrolling,
-                    growWithContent: widget.allowQrContentScrolling,
-                    onPressed: actionEnabled ? _startScanning : null,
-                    trailing: const AppIcon(AppIcons.chevronForward, size: 20),
-                    child: Text(context.l10n.commonNextStep),
-                  ),
-                  if (widget.requestAuxiliaryActionLabel != null &&
-                      widget.onRequestAuxiliaryAction != null) ...[
-                    const SizedBox(height: AppSpacing.s),
-                    AppButton(
-                      key: _key('auxiliary_action'),
-                      expand: true,
-                      constrainContent: true,
-                      growWithContent: widget.allowQrContentScrolling,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: widget.onRequestAuxiliaryAction,
-                      child: Text(widget.requestAuxiliaryActionLabel!),
-                    ),
-                  ],
-                  if (widget.showCancelAction) ...[
-                    const SizedBox(height: AppSpacing.s),
-                    AppButton(
-                      key: _key('cancel'),
-                      expand: true,
-                      variant: AppButtonVariant.ghost,
-                      onPressed: _cancel,
-                      child: Text(context.l10n.commonCancel),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

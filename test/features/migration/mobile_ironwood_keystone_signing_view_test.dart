@@ -219,7 +219,7 @@ void main() {
       ),
     );
     expect(qrContainer.color, Colors.white);
-    expect(qrContainer.padding, const EdgeInsets.all(8));
+    expect(qrContainer.padding, isNull);
     await tester.tap(
       find.byKey(const ValueKey('mobile_ironwood_keystone_signing_next')),
     );

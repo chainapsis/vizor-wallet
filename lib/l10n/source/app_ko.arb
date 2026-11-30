@@ -734,6 +734,7 @@
   "keystoneCameraWide": "광각",
   "keystoneCameraZoom": "줌",
   "keystoneConfirmSelection": "선택 확인",
+  "keystoneEnlargeQr": "QR 코드 확대",
   "keystoneFirmwareBody": "Keystone이 최신 Cypherpunk 펌웨어인지 확인해 주세요. ",
   "keystoneFirmwareDownloadSemantics": "Keystone 펌웨어 다운로드",
   "keystoneFirmwareLinkLabel": "링크",

@@ -4538,6 +4538,12 @@ abstract class AppLocalizations {
   /// **'Confirm selection'**
   String get keystoneConfirmSelection;
 
+  /// Button below a Keystone signing request QR, opens a larger QR for the hardware wallet to scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge QR'**
+  String get keystoneEnlargeQr;
+
   /// Sentence ending in a trailing space, followed by an inline link button labelled 'link' that opens the firmware download page. Keep the trailing space.
   ///
   /// In en, this message translates to:
