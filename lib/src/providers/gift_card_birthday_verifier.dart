@@ -4,7 +4,7 @@ import '../core/config/rpc_endpoint_config.dart';
 import 'automatic_rpc_endpoint_selection.dart';
 
 const giftCardBirthdayLookback = 10;
-const giftCardBirthdayTolerance = 2;
+const giftCardBirthdayTolerance = 5;
 const giftCardBirthdayProofMaxAge = Duration(minutes: 1);
 
 enum GiftCardBirthdayEvidence { independentOperators, regionalFallback }

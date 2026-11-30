@@ -485,7 +485,7 @@ rules here when it lands.
 
 New mainnet Gift Cards use `getGiftCardBirthdayHeight`. Automatic and public
 presets require agreement rather than ordinary `getLatestBlockHeight` or
-best-effort account-creation birthday. Prefer fresh agreement within two blocks
+best-effort account-creation birthday. Prefer fresh agreement within five blocks
 from distinct operators. Only when independent
 operators are unavailable may two explicit regions of one operator agree;
 global aliases and duplicate URLs do not count as different regions. Positive

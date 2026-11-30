@@ -186,16 +186,32 @@ void main() {
     expect((await h.verify()).tip, BigInt.from(3620254));
   });
 
-  test(
-    'accepts normal two-block skew but rejects a three-block skew',
-    () async {
-      final h = Harness()..urls = [stardust, rocks];
-      h.heights[rocks] = 3620256;
-      expect((await h.verify()).tip, BigInt.from(3620254));
-      h.heights[rocks] = 3620257;
-      await expectLater(h.verify(), throwsStateError);
-    },
-  );
+  for (final regional in [false, true]) {
+    for (final skew in [-6, -5, 5, 6]) {
+      test(
+        'five-block tolerance boundary (regional=$regional, skew=$skew)',
+        () async {
+          final peer = regional ? stardustEu : rocks;
+          final h = Harness()..urls = [stardust, peer];
+          h.heights[peer] = 3620254 + skew;
+          if (skew.abs() > 5) {
+            await expectLater(h.verify(), throwsStateError);
+          } else {
+            final proof = await h.verify();
+            final lower = skew < 0 ? 3620254 + skew : 3620254;
+            expect(proof.tip, BigInt.from(lower));
+            expect(proof.birthday(activation), BigInt.from(lower - 10));
+            expect(
+              proof.evidence,
+              regional
+                  ? GiftCardBirthdayEvidence.regionalFallback
+                  : GiftCardBirthdayEvidence.independentOperators,
+            );
+          }
+        },
+      );
+    }
+  }
 
   test('lookback never precedes Ironwood activation', () async {
     final h = Harness();

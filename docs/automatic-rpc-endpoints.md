@@ -181,7 +181,7 @@ this birthday and probe-cache boundary.
 Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
 saved or funding is submitted, Automatic and public presets use
 `getGiftCardBirthdayHeight` to prefer fresh mainnet tips from two distinct
-operators within two blocks. When other operators cannot
+operators within five blocks. When other operators cannot
 supply usable replies, two explicit regions of one operator may agree instead.
 A single endpoint never suffices. This policy is separate from latency-oriented
 selection and best-effort ordinary-account birthday comparison.
