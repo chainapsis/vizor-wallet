@@ -106,6 +106,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       _votingPowerPreparationInFlight = false;
       _votingPowerPreparationKey = null;
       _snapshotBundlePrecomputeKey = null;
+      _delegationAcknowledged = false;
+      _submittingDelegation = false;
+      _delegationError = null;
     }
   }
 
@@ -228,7 +231,8 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       key: key,
       answers: answers,
     );
-    if (!mounted) return;
+    // A review that moved to another round meanwhile shows nothing of it.
+    if (!mounted || widget.roundId != key.roundId) return;
     if (error != null) {
       setState(() {
         _submittingDelegation = false;

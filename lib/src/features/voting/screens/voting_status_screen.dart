@@ -277,6 +277,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _startScheduled = false;
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     _jobKey = widget.accountUuid == null
         ? null
         : VotingSessionKey(
@@ -824,6 +825,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     // attempt that failed must not hold the new one forward.
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     final key = _selectedJobKey();
     if (key == null) {
       _startScheduled = false;
@@ -836,6 +838,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   void _clearError() {
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     final key = _selectedJobKey();
     if (key != null) {
       ref.read(votingSubmissionJobsProvider.notifier).dismiss(key);
