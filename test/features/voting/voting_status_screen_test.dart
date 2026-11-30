@@ -7376,6 +7376,7 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
     }
     return rust_wire.ShareTrackingPassReportView(
       confirmed: confirmed,
+      handedOff: const [],
       resubmitted: const [],
       ambiguous: const [],
       unrecoverable: const [],

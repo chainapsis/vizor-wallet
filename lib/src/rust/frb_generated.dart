@@ -18024,16 +18024,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ShareTrackingPassReportView(
       unconfirmedAtEntry: dco_decode_opt_box_autoadd_u_32(arr[0]),
       confirmed: dco_decode_list_share_key_view(arr[1]),
-      resubmitted: dco_decode_list_resubmitted_share_view(arr[2]),
-      ambiguous: dco_decode_list_resubmitted_share_view(arr[3]),
-      unrecoverable: dco_decode_list_share_key_view(arr[4]),
-      cancelled: dco_decode_bool(arr[5]),
-      nextDelaySeconds: dco_decode_opt_box_autoadd_u_64(arr[6]),
+      handedOff: dco_decode_list_share_key_view(arr[2]),
+      resubmitted: dco_decode_list_resubmitted_share_view(arr[3]),
+      ambiguous: dco_decode_list_resubmitted_share_view(arr[4]),
+      unrecoverable: dco_decode_list_share_key_view(arr[5]),
+      cancelled: dco_decode_bool(arr[6]),
+      nextDelaySeconds: dco_decode_opt_box_autoadd_u_64(arr[7]),
     );
   }
 
@@ -24264,6 +24265,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_unconfirmedAtEntry = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_confirmed = sse_decode_list_share_key_view(deserializer);
+    var var_handedOff = sse_decode_list_share_key_view(deserializer);
     var var_resubmitted = sse_decode_list_resubmitted_share_view(deserializer);
     var var_ambiguous = sse_decode_list_resubmitted_share_view(deserializer);
     var var_unrecoverable = sse_decode_list_share_key_view(deserializer);
@@ -24272,6 +24274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ShareTrackingPassReportView(
       unconfirmedAtEntry: var_unconfirmedAtEntry,
       confirmed: var_confirmed,
+      handedOff: var_handedOff,
       resubmitted: var_resubmitted,
       ambiguous: var_ambiguous,
       unrecoverable: var_unrecoverable,
@@ -29836,6 +29839,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_u_32(self.unconfirmedAtEntry, serializer);
     sse_encode_list_share_key_view(self.confirmed, serializer);
+    sse_encode_list_share_key_view(self.handedOff, serializer);
     sse_encode_list_resubmitted_share_view(self.resubmitted, serializer);
     sse_encode_list_resubmitted_share_view(self.ambiguous, serializer);
     sse_encode_list_share_key_view(self.unrecoverable, serializer);

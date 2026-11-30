@@ -1156,8 +1156,9 @@ class RoundPlanView {
   final bool blockingRecovery;
   final bool blockingShareWork;
 
-  /// True when any helper-share row is still unconfirmed. Schedule
-  /// background share tracking from this instead of holding share rows.
+  /// True when any helper-share row is still unconfirmed, or a landed DC
+  /// has no rows yet. Schedule background share tracking from this
+  /// instead of holding share rows.
   final bool hasUnconfirmedShares;
   final bool hotkeyBound;
   final bool completedVoteArtifact;
@@ -1911,6 +1912,11 @@ class ShareTrackingPassReportView {
   /// not the same as zero.
   final int? unconfirmedAtEntry;
   final List<ShareKeyView> confirmed;
+
+  /// DC shares the pass recorded as handed off. The last one can clear the
+  /// plan's `has_proxy_work` with nothing confirmed, so a host reloads its
+  /// plan on these as on `confirmed`.
+  final List<ShareKeyView> handedOff;
   final List<ResubmittedShareView> resubmitted;
   final List<ResubmittedShareView> ambiguous;
 
@@ -1926,6 +1932,7 @@ class ShareTrackingPassReportView {
   const ShareTrackingPassReportView({
     this.unconfirmedAtEntry,
     required this.confirmed,
+    required this.handedOff,
     required this.resubmitted,
     required this.ambiguous,
     required this.unrecoverable,
@@ -1940,6 +1947,7 @@ class ShareTrackingPassReportView {
   int get hashCode =>
       unconfirmedAtEntry.hashCode ^
       confirmed.hashCode ^
+      handedOff.hashCode ^
       resubmitted.hashCode ^
       ambiguous.hashCode ^
       unrecoverable.hashCode ^
@@ -1953,6 +1961,7 @@ class ShareTrackingPassReportView {
           runtimeType == other.runtimeType &&
           unconfirmedAtEntry == other.unconfirmedAtEntry &&
           confirmed == other.confirmed &&
+          handedOff == other.handedOff &&
           resubmitted == other.resubmitted &&
           ambiguous == other.ambiguous &&
           unrecoverable == other.unrecoverable &&

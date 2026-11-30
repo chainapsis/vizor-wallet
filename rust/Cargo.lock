@@ -4257,7 +4257,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.9.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=b7443a2ecfbc83fd86641c36eb419614304ce398#b7443a2ecfbc83fd86641c36eb419614304ce398"
+source = "git+https://github.com/valargroup/zcash_voting?rev=ccba7840f21b3c3a26fd7fcdb155b4e5642ba581#ccba7840f21b3c3a26fd7fcdb155b4e5642ba581"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4268,7 +4268,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.11.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=b7443a2ecfbc83fd86641c36eb419614304ce398#b7443a2ecfbc83fd86641c36eb419614304ce398"
+source = "git+https://github.com/valargroup/zcash_voting?rev=ccba7840f21b3c3a26fd7fcdb155b4e5642ba581#ccba7840f21b3c3a26fd7fcdb155b4e5642ba581"
 dependencies = [
  "base64",
  "hex",
@@ -6421,7 +6421,7 @@ dependencies = [
 [[package]]
 name = "zcash_vote_delegate"
 version = "0.1.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=b7443a2ecfbc83fd86641c36eb419614304ce398#b7443a2ecfbc83fd86641c36eb419614304ce398"
+source = "git+https://github.com/valargroup/zcash_voting?rev=ccba7840f21b3c3a26fd7fcdb155b4e5642ba581#ccba7840f21b3c3a26fd7fcdb155b4e5642ba581"
 dependencies = [
  "base64",
  "bech32",
@@ -6436,7 +6436,7 @@ dependencies = [
 [[package]]
 name = "zcash_voting"
 version = "5.4.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=b7443a2ecfbc83fd86641c36eb419614304ce398#b7443a2ecfbc83fd86641c36eb419614304ce398"
+source = "git+https://github.com/valargroup/zcash_voting?rev=ccba7840f21b3c3a26fd7fcdb155b4e5642ba581#ccba7840f21b3c3a26fd7fcdb155b4e5642ba581"
 dependencies = [
  "anyhow",
  "base64",
