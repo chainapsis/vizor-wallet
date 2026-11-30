@@ -163,8 +163,8 @@ classified as a new user; retry recovery supplies the successful snapshot.
 
 ## Proxy delegation (VIZOR_PROXY_DELEGATION_ENABLED)
 
-Proxy delegation is dormant. Its entry points, routes and job restorer
-exist only in a build that passes
+Proxy delegation is dormant. Its entry points and routes exist only in a
+build that passes
 `--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true`; every shipped build
 leaves it off.
 
@@ -182,9 +182,10 @@ round's voted view shows each delegate's ballot per question. A hardware
 account signs once per submit: the batch's signing round also signs the kept
 bundles whose first cast signs their delegation
 (`keptBundlesSigningFirstCast`), and the casts use those stored signatures
-once the batch lands. After a restart the job restorer starts the vote job
-of every open round whose delegation still owes work, so the batch, the
-shares and any recorded answers' casts go out in the background.
+once the batch lands. A delegation interrupted before its work is done
+resumes as a direct vote does: the round shows Continue voting, which
+starts the vote job again. Its DC shares, once handed off, are tracked on
+unlock like vote shares.
 
 zcash_voting keeps its own switch off as well, so a flag-on build still reads
 every round as unsupported. To develop against a gate-open chain, a debug

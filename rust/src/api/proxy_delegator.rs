@@ -7,7 +7,6 @@
 //! `wire` types. Every call fails with zcash_voting's
 //! [`ProxyDelegationError`].
 
-use std::path::Path;
 use std::sync::Arc;
 
 use zcash_voting::config::WalletCapabilities;
@@ -19,7 +18,6 @@ use zcash_voting::wire::{
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
-use crate::api::voting::ApiPendingShareRound;
 use crate::wallet::voting::db;
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -160,62 +158,6 @@ pub fn proxy_allocation_status(
         immediate_reveal_confirmed: progress.immediate_reveal_confirmed,
         refused_by_chain: progress.refused_by_chain,
     }))
-}
-
-/// The rounds of `account_uuids` whose committed proxy allocation still
-/// owes work, for the background restorer. That is a delegation not handed
-/// off, or a share 0 planned at once whose reveal is not confirmed
-/// (`proxy::progress` read as the delegation job reads it while a round
-/// runs), or answers recorded for the kept share whose casts are not all
-/// confirmed, including once every delegation is handed off. Whether each
-/// round is still open is the caller's question. No row carries a session.
-///
-/// It only reads. A wallet without a voting sidecar has no such round, and
-/// none is created.
-pub fn list_pending_proxy_rounds(
-    db_path: String,
-    account_uuids: Vec<String>,
-) -> Result<Vec<ApiPendingShareRound>, ProxyDelegationError> {
-    if !VotingDb::wallet_sidecar_path(Path::new(&db_path)).exists() {
-        return Ok(Vec::new());
-    }
-    let mut pending = Vec::new();
-    for account_uuid in account_uuids.iter().filter(|uuid| !uuid.is_empty()) {
-        let db = open(&db_path, account_uuid)?;
-        for round in db.list_rounds()? {
-            // Ballots change no stage, so an empty list serves.
-            let ballots = DelegateBallotList::from_response(&round.round_id, b"{}")?;
-            let Some(progress) =
-                proxy::progress(&db, &round.round_id, &ballots, ProxyRoundPhase::Active)?
-            else {
-                continue;
-            };
-            if progress.owes_work() || owes_kept_casts(&db, &round.round_id)? {
-                pending.push(ApiPendingShareRound {
-                    account_uuid: account_uuid.clone(),
-                    round_id: round.round_id,
-                    session_json: None,
-                });
-            }
-        }
-    }
-    Ok(pending)
-}
-
-/// Whether `round_id` has recorded answers whose casts are not all
-/// confirmed: the round plan over the recorded proposals leaves no
-/// proposal open yet has an undecided one.
-fn owes_kept_casts(db: &VotingDb, round_id: &str) -> Result<bool, ProxyDelegationError> {
-    let proposal_ids: Vec<u32> = db
-        .ballot_intents(round_id)?
-        .into_iter()
-        .map(|(proposal_id, _)| proposal_id)
-        .collect();
-    if proposal_ids.is_empty() {
-        return Ok(false);
-    }
-    let plan = zcash_voting::session::resume_plan(db, round_id, &proposal_ids)?;
-    Ok(!plan.nothing_left_to_vote && plan.open_proposals.is_empty() && !plan.all_decided)
 }
 
 /// zcash_voting's round phase: closed once the round is tallying or

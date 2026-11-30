@@ -47,9 +47,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer
 import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_tree_sync_provider.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
-import '../../features/voting/proxy/support/proxy_test_harness.dart'
-    show RecordingSubmissionJobs;
 import '../../features/voting/fake_rust_api_shapes.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart' as rust_session;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart'
@@ -9813,88 +9810,6 @@ void main() {
     );
 
     expect(shouldTrackPendingVotingShares(round), isFalse);
-  });
-
-  group('proxy job restore', () {
-    /// A container whose restorer finds no shares and [proxyRounds] owing
-    /// proxy work, [kRoundId] alone open, with the dormant flag [enabled].
-    ({ProviderContainer container, List<int> listed}) restoring({
-      bool enabled = true,
-      Future<List<rust_api.ApiPendingShareRound>> Function()? rounds,
-    }) {
-      final listed = <int>[];
-      final container = _sessionContainer(
-        pendingShareRoundLoader:
-            ({required dbPath, required accountUuids}) async => const [],
-        extraOverrides: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(enabled),
-          votingPendingShareRestoreRetryDelayProvider.overrideWithValue(
-            Duration.zero,
-          ),
-          votingPendingProxyRoundLoaderProvider.overrideWithValue(({
-            required dbPath,
-            required accountUuids,
-          }) {
-            listed.add(listed.length);
-            return rounds?.call() ??
-                Future.value(const [
-                  rust_api.ApiPendingShareRound(
-                    accountUuid: 'account-1',
-                    roundId: kRoundId,
-                  ),
-                  rust_api.ApiPendingShareRound(
-                    accountUuid: 'account-1',
-                    roundId: kOtherRoundId,
-                  ),
-                ]);
-          }),
-          votingProxyRoundOpenProvider.overrideWithValue(
-            (roundId) async => roundId == kRoundId,
-          ),
-          votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      return (container: container, listed: listed);
-    }
-
-    RecordingSubmissionJobs jobs(ProviderContainer container) =>
-        container.read(votingSubmissionJobsProvider.notifier)
-            as RecordingSubmissionJobs;
-
-    test('starts the vote job of each open round whose delegation owes '
-        'work, and reads nothing with the flag off', () async {
-      final on = restoring();
-      await on.container.read(votingShareTrackingRestorerProvider).restore();
-      expect(jobs(on.container).started, [kRoundId]);
-      expect(jobs(on.container).accounts, ['account-1']);
-
-      final off = restoring(enabled: false);
-      await off.container.read(votingShareTrackingRestorerProvider).restore();
-      expect(off.listed, isEmpty);
-      expect(jobs(off.container).started, isEmpty);
-    });
-
-    test('a failed discovery is tried again', () async {
-      var calls = 0;
-      final restore = restoring(
-        rounds: () async {
-          if (calls++ == 0) throw StateError('sidecar busy');
-          return const [
-            rust_api.ApiPendingShareRound(
-              accountUuid: 'account-1',
-              roundId: kRoundId,
-            ),
-          ];
-        },
-      );
-      await restore.container
-          .read(votingShareTrackingRestorerProvider)
-          .restore();
-      await pumpEventQueue();
-      expect(restore.listed, hasLength(2));
-      expect(jobs(restore.container).started, hasLength(1));
-    });
   });
 
   test('persisted share discovery waits for unlock', () async {

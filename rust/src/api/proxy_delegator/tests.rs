@@ -1,7 +1,6 @@
 //! Boundary checks for the delegator bridge on a real voting sidecar: one
-//! happy path per call, the view mapping, and what Vizor owns (the
-//! pending-round scan). zcash_voting's own tests cover the rules behind
-//! each call.
+//! happy path per call and the view mapping. zcash_voting's own tests cover
+//! the rules behind each call.
 
 use ff::PrimeField;
 use pasta_curves::group::{Group, GroupEncoding};
@@ -244,44 +243,6 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
         ]
     );
     assert!(!status.planned_immediate && !status.refused_by_chain);
-}
-
-#[test]
-fn a_committed_allocation_owes_work() {
-    let pending = |db_path: &str, accounts: &[&str]| {
-        list_pending_proxy_rounds(
-            db_path.to_owned(),
-            accounts
-                .iter()
-                .map(|account| (*account).to_owned())
-                .collect(),
-        )
-        .unwrap()
-    };
-    let empty = tempfile::tempdir().unwrap();
-    let no_wallet = empty.path().join("wallet.db");
-    let no_wallet = no_wallet.to_str().unwrap();
-    assert!(pending(no_wallet, &[ACCOUNT]).is_empty());
-    assert!(
-        !VotingDb::wallet_sidecar_path(Path::new(no_wallet)).exists(),
-        "no sidecar is created"
-    );
-
-    let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    assert!(
-        pending(&sidecar.db_path, &[ACCOUNT]).is_empty(),
-        "a round without an allocation owes nothing"
-    );
-    let preview = sidecar.preview().unwrap();
-    sidecar.commit(&preview, allowed()).unwrap();
-    assert_eq!(
-        pending(&sidecar.db_path, &["", "another-account", ACCOUNT]),
-        vec![ApiPendingShareRound {
-            account_uuid: ACCOUNT.to_owned(),
-            round_id: ROUND_ID.to_owned(),
-            session_json: None,
-        }]
-    );
 }
 
 #[cfg(not(feature = "unstable-proxy-delegation"))]

@@ -10,11 +10,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
-import 'package:zcash_wallet/src/providers/app_security_provider.dart';
-import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer_provider.dart';
-import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
@@ -332,13 +328,6 @@ class _ProxySession extends _FakeSession {
     }
     return false;
   }
-}
-
-/// An unlocked wallet.
-class _Unlocked extends AppSecurityNotifier {
-  @override
-  AppSecurityState build() =>
-      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
 }
 
 /// Where the fake SDK's one proxy batch stands.
@@ -1372,48 +1361,35 @@ void main() {
     });
   });
 
-  group('a restart while the delegation is still on its way', () {
-    test('the restorer casts the kept answers once the batch lands, without '
-        'the round being opened', () async {
-      // The batch went out before the restart. The submit recorded the
-      // kept share's answers in the voting database, and the draft is gone.
-      final sdk = _Sdk(pendingPasses: 1)
-        ..batch = _Batch.dispatched
-        ..intents = true;
-      final session = _SdkSession(_key, sdk);
-      final container = _sessionContainer(
-        session,
-        draft: const {},
-        progress: (_) async => sdk.progress(),
-        extra: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
-          appSecurityProvider.overrideWith(_Unlocked.new),
-          votingWalletDbPathProvider.overrideWithValue(() async => 'db'),
-          votingPendingShareRoundLoaderProvider.overrideWithValue(
-            ({required dbPath, required accountUuids}) async => const [],
-          ),
-          votingPendingProxyRoundLoaderProvider.overrideWithValue(
-            ({required dbPath, required accountUuids}) async => const [
-              rust_api.ApiPendingShareRound(
-                accountUuid: 'account-1',
-                roundId: _roundId,
-              ),
-            ],
-          ),
-          votingProxyRoundOpenProvider.overrideWithValue((_) async => true),
-        ],
-      );
+  test('Continue voting after a relaunch sends the batch the submit '
+      'committed, then casts the recorded answers', () async {
+    // The app was killed after the commit, before the batch went out. The
+    // submit recorded the kept share's answers, and the draft is gone. The
+    // round offers Continue voting, which starts the vote job.
+    final sdk = _Sdk(pendingPasses: 1)
+      ..batch = _Batch.proved
+      ..intents = true;
+    final session = _SdkSession(_key, sdk);
+    final container = _sessionContainer(
+      session,
+      draft: const {},
+      progress: (_) async => sdk.progress(),
+    );
 
-      await container.read(votingShareTrackingRestorerProvider).restore();
-      final done = await _waitFor(
-        container,
-        (state) =>
-            state.status == VotingSubmissionJobStatus.complete ||
-            state.status == VotingSubmissionJobStatus.error,
-      );
+    await _start(container);
+    final done = await _waitFor(
+      container,
+      (state) =>
+          state.status == VotingSubmissionJobStatus.complete ||
+          state.status == VotingSubmissionJobStatus.error,
+    );
 
-      expect(done.status, VotingSubmissionJobStatus.complete);
-      expect(sdk.log, ['land', 'cast', 'confirm']);
-    });
+    expect(done.status, VotingSubmissionJobStatus.complete);
+    expect(sdk.log, ['broadcast', 'land', 'cast', 'confirm']);
+    expect(
+      session.drives.first.mnemonic,
+      isNotNull,
+      reason: 'the batch signs its registration with the account seed',
+    );
   });
 }

@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/config/proxy_delegation_feature_config.dart';
-import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
-import '../../rust/api/proxy_delegator.dart' as rust_delegator;
 import '../../rust/api/voting.dart' as rust_api;
 import '../../services/voting/resolved_voting_config_extensions.dart';
 import '../account_provider.dart';
@@ -16,7 +13,6 @@ import 'voting_service_providers.dart';
 import 'voting_session_provider.dart';
 import 'voting_share_tracking_registry_provider.dart';
 import 'voting_state.dart';
-import 'voting_submission_job_provider.dart';
 
 typedef VotingPendingShareRoundLoader =
     Future<List<rust_api.ApiPendingShareRound>> Function({
@@ -39,39 +35,6 @@ final votingPendingShareRoundLoaderProvider =
 final votingPendingShareRestoreRetryDelayProvider = Provider((ref) {
   return const Duration(seconds: 15);
 });
-
-/// zcash_voting's list of rounds whose committed proxy allocation still
-/// owes work, or whose kept share's recorded answers are not all cast, for
-/// the accounts given; tests replace it.
-@visibleForTesting
-final votingPendingProxyRoundLoaderProvider =
-    Provider<VotingPendingShareRoundLoader>(
-      (ref) =>
-          ({required dbPath, required accountUuids}) =>
-              rust_delegator.listPendingProxyRounds(
-                dbPath: dbPath,
-                accountUuids: accountUuids,
-              ),
-    );
-
-/// Whether a round is still open: authenticated by the voting config,
-/// active on the vote server and before its vote end. Tests replace it.
-@visibleForTesting
-final votingProxyRoundOpenProvider = Provider<Future<bool> Function(String)>(
-  (ref) => (roundId) async {
-    final config = await ref.read(votingConfigProvider.future);
-    if (!config.isRoundAuthenticated(roundId)) return false;
-    final round = VotingRoundDetails.fromStatus(
-      await ref
-          .read(votingApiClientProvider(config.apiServers))
-          .getRoundStatus(roundId),
-    );
-    final voteEnd = round.voteEndTime;
-    return voteEnd != null &&
-        DateTime.now().isBefore(voteEnd) &&
-        !proxyRoundClosed(round.status);
-  },
-);
 
 class VotingShareTrackingRestorer {
   VotingShareTrackingRestorer(this._ref);
@@ -96,15 +59,13 @@ class VotingShareTrackingRestorer {
     if (releaseDiscovery == null) return Future.value();
 
     late final Future<void> restore;
-    restore = _restoreTracked(registry)
-        .then((_) => _restoreProxyJobs(registry))
-        .whenComplete(() {
-          try {
-            releaseDiscovery();
-          } finally {
-            if (identical(_restoreInFlight, restore)) _restoreInFlight = null;
-          }
-        });
+    restore = _restoreTracked(registry).whenComplete(() {
+      try {
+        releaseDiscovery();
+      } finally {
+        if (identical(_restoreInFlight, restore)) _restoreInFlight = null;
+      }
+    });
     _restoreInFlight = restore;
     return restore;
   }
@@ -211,60 +172,6 @@ class VotingShareTrackingRestorer {
       failed = true;
       debugPrint(
         '[zcash] Voting: pending share discovery failed: $error\n$stackTrace',
-      );
-    }
-    if (failed && !_ref.read(appSecurityProvider).requiresUnlock) {
-      _scheduleRetry();
-    }
-  }
-
-  /// Starts the vote job of every open round whose committed proxy
-  /// allocation still owes work (approved review item 10.7), unless a job
-  /// is already visible: a job runs in memory, yet a DC's shares must reach
-  /// the helpers before the round closes. The job's round driver binds the
-  /// round hotkey from secure storage, so nothing starts while the wallet is
-  /// locked. Reads nothing while the dormant flag is off.
-  Future<void> _restoreProxyJobs(VotingShareTrackingRegistry registry) async {
-    if (!_ref.read(proxyDelegationFeatureEnabledProvider)) return;
-    var failed = false;
-    try {
-      final accounts = [
-        for (final account in (await _ref.read(
-          accountProvider.future,
-        )).accounts)
-          account.uuid,
-      ];
-      if (accounts.isEmpty) return;
-      final pending = await _ref.read(votingPendingProxyRoundLoaderProvider)(
-        dbPath: await _ref.read(votingWalletDbPathProvider)(),
-        accountUuids: accounts,
-      );
-      for (final round in pending) {
-        if (_ref.read(appSecurityProvider).requiresUnlock) break;
-        if (!accounts.contains(round.accountUuid) ||
-            registry.isQuiesced(round.accountUuid)) {
-          continue;
-        }
-        try {
-          if (!await _ref.read(votingProxyRoundOpenProvider)(round.roundId) ||
-              _ref.read(appSecurityProvider).requiresUnlock) {
-            continue;
-          }
-          await _ref
-              .read(votingSubmissionJobsProvider.notifier)
-              .start(round.roundId, accountUuid: round.accountUuid);
-        } catch (error) {
-          failed = true;
-          debugPrint(
-            '[zcash] Voting: proxy job restore failed '
-            'round=${round.roundId} error=${error.runtimeType}',
-          );
-        }
-      }
-    } catch (error) {
-      failed = true;
-      debugPrint(
-        '[zcash] Voting: proxy job discovery failed: ${error.runtimeType}',
       );
     }
     if (failed && !_ref.read(appSecurityProvider).requiresUnlock) {

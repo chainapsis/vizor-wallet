@@ -6,9 +6,8 @@
 import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'voting.dart';
 
-// These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`, `phase`
+// These functions are ignored because they are not marked as `pub`: `host`, `open`, `phase`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -117,24 +116,6 @@ Future<ApiProxyAllocation?> proxyAllocationStatus({
   roundId: roundId,
   ballots: ballots,
   roundClosed: roundClosed,
-);
-
-/// The rounds of `account_uuids` whose committed proxy allocation still
-/// owes work, for the background restorer. That is a delegation not handed
-/// off, or a share 0 planned at once whose reveal is not confirmed
-/// (`proxy::progress` read as the delegation job reads it while a round
-/// runs), or answers recorded for the kept share whose casts are not all
-/// confirmed, including once every delegation is handed off. Whether each
-/// round is still open is the caller's question. No row carries a session.
-///
-/// It only reads. A wallet without a voting sidecar has no such round, and
-/// none is created.
-Future<List<ApiPendingShareRound>> listPendingProxyRounds({
-  required String dbPath,
-  required List<String> accountUuids,
-}) => RustLib.instance.api.crateApiProxyDelegatorListPendingProxyRounds(
-  dbPath: dbPath,
-  accountUuids: accountUuids,
 );
 
 /// A committed allocation as the delegator's screens and the vote job read
