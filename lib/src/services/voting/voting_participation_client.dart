@@ -69,10 +69,14 @@ class VotingParticipationResult {
       );
 }
 
-/// Largest answer the participation reader takes from a vote chain RPC
-/// host: its own 8 MiB evidence cap (contracts-v1 section 15.1), which a
+/// Largest answer a participation check takes from the vote chain RPC host.
+const _maxResponseBytes = 128 * 1024;
+
+/// Largest answer the registry evidence read takes: the participation
+/// reader's own 8 MiB evidence cap (contracts-v1 section 15.1), which a
 /// header and validators from a chain with many validators can approach.
-const _maxResponseBytes = 8 * 1024 * 1024;
+/// The transport stops reading past it.
+const _maxRegistryResponseBytes = 8 * 1024 * 1024;
 
 class VotingParticipationClient {
   VotingParticipationClient(
@@ -285,8 +289,14 @@ class VotingParticipationClient {
     final deadline = clock().add(const Duration(minutes: 2));
     final evidence = await _fetchVoteStoreEvidence(
       keys,
-      get: (path, [query]) =>
-          _get(endpoint, path, query, clock: clock, deadline: deadline),
+      get: (path, [query]) => _get(
+        endpoint,
+        path,
+        query,
+        clock: clock,
+        deadline: deadline,
+        maxBodyBytes: _maxRegistryResponseBytes,
+      ),
     );
     return jsonEncode({
       'commit': evidence.commit,
@@ -313,7 +323,9 @@ class VotingParticipationClient {
   };
 
   /// GETs [path] with [query] on [endpoint], retrying one transient
-  /// failure, before [deadline] and while [isCurrent] holds.
+  /// failure, before [deadline] and while [isCurrent] holds. An answer over
+  /// [_maxResponseBytes] fails; with [maxBodyBytes], the transport stops
+  /// reading past it and that is the limit.
   Future<Map<String, dynamic>> _get(
     Uri endpoint,
     String path,
@@ -321,6 +333,7 @@ class VotingParticipationClient {
     required DateTime Function() clock,
     required DateTime deadline,
     bool Function()? isCurrent,
+    int? maxBodyBytes,
   }) {
     void guard() {
       if (isCurrent?.call() == false) {
@@ -348,14 +361,14 @@ class VotingParticipationClient {
         final response = await http.get(
           endpoint.replace(path: path, queryParameters: query),
           timeout: remaining < requestTimeout ? remaining : requestTimeout,
-          maxBodyBytes: _maxResponseBytes,
+          maxBodyBytes: maxBodyBytes,
         );
         guard();
         if (const [429, 500, 502, 503, 504].contains(response.statusCode)) {
           throw const _TransientParticipationResponse();
         }
         if (response.statusCode != 200 ||
-            response.bodyBytes.length > _maxResponseBytes) {
+            response.bodyBytes.length > (maxBodyBytes ?? _maxResponseBytes)) {
           throw StateError('Voting participation response unavailable');
         }
         return response.decodeJsonObject();
