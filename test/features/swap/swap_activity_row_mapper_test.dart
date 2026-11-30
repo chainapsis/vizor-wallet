@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/features/activity/activity_amount_text.dart';
 import 'package:zcash_wallet/src/features/activity/activity_row_mapper.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_mapper.dart';
@@ -418,6 +419,126 @@ void main() {
     expect(row!.childRows, hasLength(1));
     expect(row!.childRows.single.stableId, 'swap:swap-private:deposited');
     expect(row!.childRows.single.amountText, '••• USDC');
+  });
+
+  group('unused ZEC under its swap', () {
+    SwapActivityRowItem unusedItem({
+      SwapIntentStatus status = SwapIntentStatus.complete,
+      bool payMode = false,
+    }) => SwapActivityRowItem(
+      intentId: 'swap-unused',
+      providerLabel: 'NEAR Intents',
+      sellAmountText: '1.00 ZEC',
+      receiveEstimateText: '700 USDT',
+      status: status,
+      direction: SwapDirection.zecToExternal,
+      externalAsset: SwapAsset.usdt,
+      activityTimestamp: null,
+      depositedAmountText: '1.02 ZEC',
+      refundedAmountText: '0.0199 ZEC',
+      payMode: payMode,
+    );
+
+    Future<ActivityRowData> rowFor(
+      WidgetTester tester,
+      SwapActivityRowItem item, {
+      String? returnedAmountText = '+0.0199 ZEC',
+      VoidCallback? onReturnedLegTap,
+      bool privacyModeEnabled = false,
+    }) async {
+      ActivityRowData? row;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.light,
+            child: Builder(
+              builder: (context) {
+                row = buildSwapActivityRow(
+                  context: context,
+                  item: item,
+                  privacyModeEnabled: privacyModeEnabled,
+                  returnedAmountText: returnedAmountText,
+                  onReturnedLegTap: onReturnedLegTap,
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      return row!;
+    }
+
+    testWidgets('a swap lists its unused ZEC after what it delivered', (
+      tester,
+    ) async {
+      var taps = 0;
+      final row = await rowFor(
+        tester,
+        unusedItem(),
+        onReturnedLegTap: () => taps++,
+      );
+
+      // The parent shows what left the wallet, so the rows add up to the
+      // ZEC the swap used.
+      expect(row.amountText, activityAmountTextForFormFactor('-1.02 ZEC'));
+      expect(row.childRows.map((child) => child.stableId), [
+        'swap:swap-unused:deposited',
+        'swap:swap-unused:returned',
+      ]);
+      final returned = row.childRows.last;
+      expect(returned.title, 'Unused ZEC');
+      expect(
+        returned.amountText,
+        activityAmountTextForFormFactor('+0.0199 ZEC'),
+      );
+      returned.onTap!();
+      expect(taps, 1);
+    });
+
+    testWidgets('a payment shows its unused ZEC as its only sub row', (
+      tester,
+    ) async {
+      final row = await rowFor(tester, unusedItem(payMode: true));
+
+      // A payment row keeps the amount it paid.
+      expect(row.amountText, activityAmountTextForFormFactor('700 USDT'));
+      expect(row.childRows.map((child) => child.stableId), [
+        'swap:swap-unused:returned',
+      ]);
+    });
+
+    testWidgets('the unused ZEC is masked in privacy mode', (tester) async {
+      final row = await rowFor(tester, unusedItem(), privacyModeEnabled: true);
+
+      expect(row.childRows.last.amountText, '••• ZEC');
+    });
+
+    testWidgets('a swap whose refund the wallet lacks keeps its sell amount', (
+      tester,
+    ) async {
+      final row = await rowFor(tester, unusedItem(), returnedAmountText: null);
+
+      expect(row.amountText, activityAmountTextForFormFactor('-1.00 ZEC'));
+      expect(row.childRows.map((child) => child.stableId), [
+        'swap:swap-unused:deposited',
+      ]);
+    });
+
+    testWidgets('a swap that did not complete shows no unused ZEC', (
+      tester,
+    ) async {
+      final row = await rowFor(
+        tester,
+        unusedItem(status: SwapIntentStatus.refunded),
+      );
+
+      expect(
+        row.childRows.map((child) => child.stableId),
+        isNot(contains('swap:swap-unused:returned')),
+      );
+    });
   });
 
   testWidgets('masks external and Pay rows with their own symbol', (
@@ -1258,7 +1379,7 @@ void main() {
     final deposit = walletTx(depositDisplay, delta: -75039380105);
     final refund = walletTx(refundDisplay, delta: 1467033711);
 
-    test('a ZEC refund listed first under the destination stays visible', () {
+    test('a ZEC refund listed first under the destination joins its swap', () {
       final swap = item(
         direction: SwapDirection.zecToExternal,
         origin: const [depositDisplay],
@@ -1269,9 +1390,11 @@ void main() {
         transactions: [refund, deposit],
       );
 
-      expect(absorption.absorbs(refund), isFalse);
+      // The refund is the swap's unused ZEC, never its payout.
+      expect(absorption.absorbs(refund), isTrue);
       expect(absorption.absorbs(deposit), isTrue);
       expect(absorption.receiveTxByIntent, isEmpty);
+      expect(absorption.refundTxByIntent, {'swap': refund});
       expect(
         matchSwapRefundLegs(swapItems: [swap], transactions: [deposit, refund]),
         {'swap': refund},

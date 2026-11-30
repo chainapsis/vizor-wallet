@@ -262,6 +262,7 @@ class ActivityHistoryPager extends ChangeNotifier {
         for (final swap in swapItems) {
           for (final txid in [
             ...swap.receiveWalletTxidHexes,
+            ...swap.refundWalletTxidHexes,
             swap.depositWalletTxidHex,
           ]) {
             final time = swap.activityTimestamp;

@@ -1197,6 +1197,14 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
             null => null,
             final tx => () => _openLoadedTransactionStatus(tx),
           },
+          returnedAmountText: _absorbedReceiveAmountText(
+            absorption.refundTxByIntent[item.intentId],
+          ),
+          onReturnedLegTap:
+              switch (absorption.refundTxByIntent[item.intentId]) {
+                null => null,
+                final tx => () => _openLoadedTransactionStatus(tx),
+              },
           findingPayout:
               shown &&
               swapReceiveTxByIntent[item.intentId] == null &&

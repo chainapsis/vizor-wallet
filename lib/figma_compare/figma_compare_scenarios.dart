@@ -357,6 +357,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     allowPointer: true,
   ),
   FigmaCompareScenario(
+    id: 'activity-feed-unused-zec',
+    description: 'Completed Swap and Pay rows with their unused ZEC folded in',
+    builder: buildSwapUnusedZecActivityCapture,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'activity-swap-refunded',
     description: 'Refunded Swap without failure support notice',
     builder: buildSwapActivityRefundedCapture,
