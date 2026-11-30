@@ -34,6 +34,15 @@ final giftCardBirthdaySettingsProvider = Provider<GiftCardBirthdaySettings>(
 
 enum GiftCardBirthdayEvidence { independentOperators, regionalFallback }
 
+/// Retain the actual agreeing tip separately from the buffered/clamped height.
+/// Custom has no public proof and must never acquire a scan-floor policy.
+class GiftCardBirthdayResult {
+  const GiftCardBirthdayResult({required this.height, this.verifiedTip});
+
+  final BigInt height;
+  final BigInt? verifiedTip;
+}
+
 /// Public chain observations only; contains no wallet or Gift Card identity.
 class GiftCardBirthdayProof {
   const GiftCardBirthdayProof(

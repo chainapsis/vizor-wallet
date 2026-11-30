@@ -222,7 +222,20 @@ class Harness {
         rpcEndpointFailoverProvider.overrideWith(() => failover),
         accountProvider.overrideWith(Accounts.new),
         if (birthday != null)
-          giftCardFundingBirthdayGetterProvider.overrideWithValue(birthday),
+          giftCardFundingBirthdayGetterProvider.overrideWith(
+            (ref) => () async {
+              final owner = ref.read(rpcEndpointFailoverProvider.notifier);
+              final epoch = owner.giftCardBirthdayEpoch;
+              final height = await birthday();
+              return GiftCardFundingBirthday(
+                height: height,
+                requireCurrent: () => owner.requireGiftCardBirthdayCurrent(
+                  epoch,
+                  network: config.networkName,
+                ),
+              );
+            },
+          ),
         giftCardTrackingServiceProvider.overrideWith(
           (ref) => throw StateError('observer disabled'),
         ),
@@ -248,7 +261,11 @@ class Memory implements PaymentLinkRecoveryStorage, PaymentLinkReceivedStorage {
   @override
   Future<String?> read() async => value;
   @override
-  Future<void> write(String next) async {
+  Future<void> write(
+    String next, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     value = next;
   }
 

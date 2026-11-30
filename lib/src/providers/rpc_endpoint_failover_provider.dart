@@ -389,9 +389,11 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   int get giftCardBirthdayEpoch => _automaticEpoch;
 
   void requireGiftCardBirthdayCurrent(int epoch, {required String network}) {
-    if (!ref.mounted ||
-        epoch != _automaticEpoch ||
-        state.primary.networkName != network) {
+    if (!ref.mounted) throw _automaticSelectionStopped();
+    // Flush a watched preference change before comparing its generation. The
+    // epoch read must not precede the state getter that can rebuild this owner.
+    final primary = state.primary;
+    if (epoch != _automaticEpoch || primary.networkName != network) {
       throw _automaticSelectionStopped();
     }
     _requireAutomaticEligibility();
@@ -401,6 +403,16 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   /// is a separate trust policy: read only its pinned URL, without public probes,
   /// fallback, agreement caching, or birthday lookback.
   Future<BigInt> getGiftCardBirthdayHeight({
+    BigInt? activationHeight,
+    BigInt? scannedHeight,
+  }) async => (await getGiftCardBirthday(
+    activationHeight: activationHeight,
+    scannedHeight: scannedHeight,
+  )).height;
+
+  /// Funding retains the original proof tip for a fresh scan-floor check at
+  /// persistence, including when activation clamping prevents reverse lookup.
+  Future<GiftCardBirthdayResult> getGiftCardBirthday({
     BigInt? activationHeight,
     BigInt? scannedHeight,
   }) async {
@@ -440,7 +452,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       if (!isValidAutomaticRpcEndpointHeight(height)) {
         throw StateError('Invalid Gift Card birthday height.');
       }
-      return height;
+      return GiftCardBirthdayResult(height: height);
     }
     final settings = ref.read(automaticRpcEndpointSettingsProvider);
     final giftSettings = ref.read(giftCardBirthdaySettingsProvider);
@@ -460,7 +472,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           ref.read(rpcEndpointFailoverClockProvider)(),
           giftCardBirthdayProofMaxAge,
         )) {
-      return cached.birthday(activationHeight);
+      return GiftCardBirthdayResult(
+        height: cached.birthday(activationHeight),
+        verifiedTip: cached.tip,
+      );
     }
     final pending = _giftBirthdayFlight;
     late final Future<GiftCardBirthdayProof> flight;
@@ -548,7 +563,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       }
       _giftBirthdayProof = proof;
       log('Gift Card birthday verified: ${proof.evidence.name}');
-      return proof.birthday(activationHeight);
+      return GiftCardBirthdayResult(
+        height: proof.birthday(activationHeight),
+        verifiedTip: proof.tip,
+      );
     } finally {
       if (identical(_giftBirthdayFlight, flight)) _giftBirthdayFlight = null;
     }

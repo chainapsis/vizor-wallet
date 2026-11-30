@@ -103,7 +103,10 @@ Future<void> pumpPaymentLinksScreen(
       overrides: [
         if (fundingBirthday != null)
           giftCardFundingBirthdayGetterProvider.overrideWithValue(
-            fundingBirthday,
+            () async => GiftCardFundingBirthday(
+              height: await fundingBirthday(),
+              requireCurrent: () {},
+            ),
           ),
         if (feeSchedule != null)
           blockSpacingProvider.overrideWithValue(feeSchedule),

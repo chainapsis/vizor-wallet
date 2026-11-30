@@ -1382,7 +1382,11 @@ class _FakePaymentLinkRecoveryStorage implements PaymentLinkRecoveryStorage {
   Future<String?> read() async => value;
 
   @override
-  Future<void> write(String nextValue) async {
+  Future<void> write(
+    String nextValue, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     _writeCount += 1;
     if (failOnWrites.contains(_writeCount)) {
       throw StateError('storage write failed');

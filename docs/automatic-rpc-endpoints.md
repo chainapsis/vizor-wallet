@@ -180,7 +180,8 @@ this birthday and probe-cache boundary.
 
 Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
 saved or funding is submitted, Automatic and public presets use
-`getGiftCardBirthdayHeight` to prefer fresh mainnet tips from two distinct
+`getGiftCardBirthday` to retain the verified tip alongside its birthday and
+prefer fresh mainnet tips from two distinct
 operators within five blocks. When other operators cannot
 supply usable replies, two explicit regions of one operator may agree instead.
 A single endpoint never suffices. This policy is separate from latency-oriented
@@ -256,9 +257,19 @@ a late reply cannot save a card or retarget the accepted read.
 
 Proofs are not persisted. Lock, mobile background, reset, shutdown, disposal and
 route/preference changes revoke collection, cache and route-scoped failure hints.
-A captured epoch prevents late native account generation or batch preparation
-from persisting a card after revocation. Issued links, observers and claim caches
-are never rewritten by this change.
+Creation carries its captured epoch and actual agreeing tip through native account
+generation, batch fee estimation and first secret persistence. Recheck the latest
+wallet scan floor after verification and at persistence; activation clamping means
+it is incorrect to reconstruct the original tip by adding ten to the birthday.
+Custom carries cancellation checks but never a public scan-floor check.
+
+Single drafts, software funding and batches validate inside the recovery-store
+queue after reads and encoding. The same synchronous guard reaches the native
+secure-store write edge after the secret-mutation queue, encryption and keyring
+coordination. Revocation before native write dispatch prevents that write; an
+already dispatched write is allowed to finish. The guard is not serialized and
+does not gate recovery metadata after transaction submission. Issued links,
+observers and claim caches are never rewritten by this change.
 
 ## Rechecks and failures
 

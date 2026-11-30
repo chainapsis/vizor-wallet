@@ -483,8 +483,11 @@ rules here when it lands.
 
 ### Gift Card Birthday Verification
 
-New mainnet Gift Cards use `getGiftCardBirthdayHeight`. Automatic and public
-presets require agreement rather than ordinary `getLatestBlockHeight` or
+New mainnet Gift Cards retain the `getGiftCardBirthday` result through
+`giftCardFundingBirthdayGetterProvider`; the height-only
+`getGiftCardBirthdayHeight` wrapper must not be used for funding persistence.
+Automatic and public presets require agreement rather than ordinary
+`getLatestBlockHeight` or
 best-effort account-creation birthday. Prefer fresh agreement within five blocks
 from distinct operators. Only when independent
 operators are unavailable may two explicit regions of one operator agree;
@@ -501,8 +504,14 @@ Use the lower tip minus ten blocks, clamped to Rust's Ironwood activation, and
 exclude tips more than ten blocks behind actual wallet scanning. Review may
 prefetch a one-minute route-scoped proof; individual observations stay within
 five seconds when compared. Proofs retain their independent/regional evidence.
-All funding signers and batch creation enforce the boundary before saving
-secrets or funding. Public presets never fall back to a singleton.
+All funding signers and batch creation retain a creation context with the epoch
+and actual agreeing tip (never reverse-derived from the clamped birthday).
+Revalidate cancellation and the latest scanned-height floor after verification,
+through account generation/fee estimation, inside the storage queue after reads
+and encoding, and at the native secure-store write edge after encryption and
+keyring waits. Guards protect first secret persistence only; never block recovery
+metadata for an already submitted transaction. Public presets never fall back to
+a singleton.
 Custom is a separate user-trust policy (including a preset URL entered as
 Custom): at actual creation, read only the pinned configured URL and use its
 raw positive-u32 tip. Do not prefetch, reuse public agreement, subtract lookback,
