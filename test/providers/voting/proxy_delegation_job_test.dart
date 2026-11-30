@@ -337,13 +337,12 @@ class _ProxySession extends _FakeSession {
     List<int>? allProposalIds,
   }) async => script.ballotCalls++;
 
+  /// Reloads the plan, as the real check does after asking the helpers.
   @override
   Future<bool> refreshImmediateShareConfirmation() async {
     script.finalChecks++;
-    if (script.planAfterCheck case final plan?) {
-      script.plan = plan;
-      publish();
-    }
+    if (script.planAfterCheck case final plan?) script.plan = plan;
+    publish();
     return hasConfirmedImmediateShare(script.plan);
   }
 }
@@ -844,38 +843,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('a round the delegates took whole', () {
-    test('delivers the DC shares without casting, then completes once every '
-        'delegation is handed off', () async {
+    test('waits without casting while a landed DC\'s shares are owed, and '
+        'completes once share tracking delivered them', () async {
       final script = _Script(
         plan: _proxyPlan([_dcShare]),
         progress: [_progress(ProxyDelegationStage.included)],
-      )..clockStep = const Duration(milliseconds: 10);
+      );
       final container = _container(script);
 
       await _start(container);
-      await _eventually(() => script.drives.isNotEmpty, reason: 'a drive');
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
       expect(
         container.read(votingSubmissionJobProvider(_key)).status,
         VotingSubmissionJobStatus.running,
         reason: 'no ballot is asked for while the DC shares are owed',
       );
+      expect(script.drives, isEmpty, reason: 'share tracking delivers them');
 
-      script
-        ..plan = _proxyPlan([])
-        ..progress[0] = _progress(ProxyDelegationStage.handedOff);
+      script.plan = _proxyPlan([]);
       final done = await _waitFor(
         container,
         (state) => state.status != VotingSubmissionJobStatus.running,
       );
       expect(done.status, VotingSubmissionJobStatus.complete);
       expect(script.ballotCalls, 0);
-      expect(
-        script.drives.every(
-          (drive) => drive.mnemonic == null && drive.hardwareSigner == null,
-        ),
-        isTrue,
-        reason: 'share delivery needs only the round hotkey',
-      );
     });
 
     test('completion waits for the confirmed reveal of an in-window DC\'s '
@@ -1098,38 +1089,6 @@ void main() {
         expect(failed.retryable, isTrue);
       }
     });
-  });
-
-  test('a vote job whose casts failed keeps delivering DC shares under its '
-      'error', () async {
-    final script =
-        _Script(
-            plan: _proxyPlan([_dcShare], nothingLeft: false),
-            progress: [_progress(ProxyDelegationStage.included)],
-          )
-          ..clockStep = const Duration(seconds: 1)
-          ..draft = const {1: 0}
-          ..castError = StateError('cast failed');
-    final container = _container(script);
-
-    await _start(container);
-    final failed = await _waitFor(
-      container,
-      (state) => state.status == VotingSubmissionJobStatus.error,
-    );
-    final drives = script.drives.length;
-    await _eventually(
-      () => script.drives.length >= drives + 3,
-      reason: 'three more drives',
-    );
-    final still = container.read(votingSubmissionJobProvider(_key));
-    expect(still.status, VotingSubmissionJobStatus.error);
-    expect(still.errorMessage, failed.errorMessage);
-
-    container.read(votingSubmissionJobProvider(_key).notifier).dismiss();
-    final after = script.drives.length;
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(script.drives, hasLength(after), reason: 'dismissing stops them');
   });
 
   test('the job refreshes the round\'s status each time its progress '

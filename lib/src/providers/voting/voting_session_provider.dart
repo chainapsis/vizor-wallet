@@ -797,10 +797,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           context,
           (state.value ?? current).copyWith(roundPlan: refreshedRoundPlan),
         );
-        // Handed-off DC shares are tracked in the background, as a cast's
+        // A landed DC's shares are tracked in the background, as a cast's
         // shares are, until their reveals are confirmed. Only a drive that
-        // handed off a share restarts a sleeping run: proxy cycles repeat
-        // every few seconds, and most hand off nothing.
+        // added DC shares to track restarts a sleeping run: proxy cycles
+        // repeat every few seconds, and most add none.
         Set<(int, int, int)> trackedDcShares(rust_wire.RoundPlanView? plan) => {
           for (final step
               in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
@@ -808,13 +808,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
                 step.dcSlot != null)
               (step.bundleIndex, step.dcSlot!, step.shareIndex),
         };
-        final handedOff = !trackedDcShares(
+        final added = !trackedDcShares(
           roundPlan,
         ).containsAll(trackedDcShares(refreshedRoundPlan));
         if (_ownsAutomaticShareTracking) {
-          unawaited(
-            _startAutomaticShareTracking(context, sharesAdded: handedOff),
-          );
+          unawaited(_startAutomaticShareTracking(context, sharesAdded: added));
         }
       },
       cleanupProcessStateOnError: false,
@@ -2745,7 +2743,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   // Automatic callers consume the error after startup schedules recovery.
   // Explicit callers still receive it so a waiting submission cannot hang.
   //
-  // [sharesAdded] says a proxy drive just handed off DC shares. A live run
+  // [sharesAdded] says a proxy drive just added DC shares to track. A live run
   // sleeps until the earliest check time its last pass saw, so it is
   // cancelled, and the restart this start records begins a run that reads
   // the new rows. A cast only records the restart, as on main.

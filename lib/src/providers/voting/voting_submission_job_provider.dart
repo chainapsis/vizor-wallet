@@ -27,7 +27,6 @@ import '../rpc_endpoint_provider.dart';
 import 'voting_session_provider.dart';
 import 'voting_service_providers.dart';
 import 'voting_state.dart';
-import 'voting_share_tracking_registry_provider.dart';
 import 'voting_submission_guard_provider.dart';
 
 enum VotingSubmissionJobStatus {
@@ -443,11 +442,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   bool _proxyCycleRunning = false;
   bool _proxyCycleAgain = false;
   int _proxyProgressReads = 0;
-  Future<void>? _proxyDrive;
-  DateTime? _lastProxyDriveAt;
-  Timer? _proxyKeepAliveTimer;
-  ProviderSubscription<AsyncValue<VotingSessionState>>? _proxyKeepAliveSession;
-  bool _proxyKeepAliveFinalDrive = false;
 
   /// Whether this job start already sent casts that stopped for a signature
   /// back to signing (see [_routeCastsToSigning]).
@@ -463,10 +457,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       _completionPollTimer?.cancel();
       _completionPollTimer = null;
       _cancelProxyCycle();
-      _stopProxyKeepAlive();
       _releaseSessionSubscription();
     });
-    listenSelf((_, next) => _followJobForProxyKeepAlive(next));
     return VotingSubmissionJobState(key: _key);
   }
 
@@ -780,8 +772,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       if (roundPlanNothingLeftToVote(nothingLeftPlan) &&
           !nothingLeftPlan!.nextSteps.any(isVoteNextStep)) {
         // Delegates took every bundle's weight: no ballot is cast, so the
-        // job only waits, through the completion poll that drives proxy
-        // work, for the delegations to settle. A vote the chain lifecycle
+        // job only waits, through the completion poll, while share tracking
+        // settles the landed DCs' shares. A vote the chain lifecycle
         // already owns falls through to be driven as recovery.
         if (_canCompleteSubmission(activeSession)) {
           _completeJob(key: key, generation: generation);
@@ -1297,122 +1289,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           [for (final view in a.delegations) view.stage],
           [for (final view in b.delegations) view.stage],
         );
-  }
-
-  /// Drives the round's outstanding proxy work while the job waits to
-  /// complete: no background tracking delivers DC shares. At most one drive
-  /// runs, and one starts at most every working delay. Returns the drive,
-  /// or null when none started.
-  Future<void>? _startProxyDrive({
-    required VotingSessionKey key,
-    required int generation,
-  }) {
-    if (_proxyDrive != null) return null;
-    final now = ref.read(proxyClockProvider)();
-    final last = _lastProxyDriveAt;
-    if (last != null &&
-        now.difference(last) < ref.read(proxyJobCycleDelaysProvider).working) {
-      return null;
-    }
-    _lastProxyDriveAt = now;
-    late final Future<void> drive;
-    drive =
-        () async {
-          try {
-            final session = _sessionForJob(key);
-            await ref
-                .read(votingSubmissionSessionProvider(key).notifier)
-                .driveProxyDelegation(
-                  hardwareSigner: (session?.isHardwareAccount ?? false)
-                      ? session?.hardwareSignerKind
-                      : null,
-                );
-            if (!_isCurrentJob(key: key, generation: generation)) return;
-            await _refreshProxyProgress(key: key, generation: generation);
-          } catch (error) {
-            debugPrint('[zcash] Voting: ballot proxy drive failed: $error');
-          }
-        }().whenComplete(() {
-          if (identical(_proxyDrive, drive)) _proxyDrive = null;
-        });
-    _proxyDrive = drive;
-    unawaited(drive);
-    return drive;
-  }
-
-  /// Whether [job] leaves its round's proxy work without a driver: it
-  /// failed, or waits for a hardware signature.
-  static bool _stallsProxyWork(VotingSubmissionJobState job) =>
-      job.status == VotingSubmissionJobStatus.waitingForKeystone ||
-      job.status == VotingSubmissionJobStatus.waitingForLedger ||
-      job.status == VotingSubmissionJobStatus.error;
-
-  /// Keeps DC shares moving while [job] stalls the round's proxy work, on a
-  /// timed drive every working delay, and stops once the job runs again,
-  /// completes or is dismissed.
-  void _followJobForProxyKeepAlive(VotingSubmissionJobState job) {
-    final key = job.key;
-    if (key == null || !_stallsProxyWork(job)) {
-      _stopProxyKeepAlive();
-      return;
-    }
-    if (_proxyKeepAliveTimer != null ||
-        !(_sessionForJob(key)?.roundPlan?.hasProxyWork ?? false)) {
-      return;
-    }
-    // The job let go of its session; the drives need it alive.
-    _proxyKeepAliveSession = ref.listen<AsyncValue<VotingSessionState>>(
-      votingSubmissionSessionProvider(key),
-      (_, _) {},
-    );
-    _proxyKeepAliveFinalDrive = false;
-    _proxyKeepAliveTimer = Timer.periodic(
-      ref.read(proxyJobCycleDelaysProvider).working,
-      (_) => _proxyKeepAliveTick(key),
-    );
-  }
-
-  /// One keep-alive drive, under a drainable background-work lease so
-  /// account deletion and reset wait for it. After `vote_end` one last
-  /// drive runs, as the proxy cycles' final check does.
-  void _proxyKeepAliveTick(VotingSessionKey key) {
-    final job = state;
-    final session = _sessionForJob(key);
-    if (job.key != key ||
-        !_stallsProxyWork(job) ||
-        !(session?.roundPlan?.hasProxyWork ?? false)) {
-      _stopProxyKeepAlive();
-      return;
-    }
-    final voteEnd = session?.round?.voteEndTime;
-    final ended =
-        voteEnd != null && !ref.read(proxyClockProvider)().isBefore(voteEnd);
-    if (ended && _proxyKeepAliveFinalDrive) {
-      _stopProxyKeepAlive();
-      return;
-    }
-    final release = ref
-        .read(votingShareTrackingRegistryProvider)
-        .beginBackgroundWork(accountUuid: key.accountUuid);
-    if (release == null) {
-      _stopProxyKeepAlive();
-      return;
-    }
-    final drive = _startProxyDrive(key: key, generation: job.generation);
-    if (drive == null) {
-      release();
-      return;
-    }
-    if (ended) _proxyKeepAliveFinalDrive = true;
-    unawaited(drive.whenComplete(release));
-  }
-
-  /// Stops the keep-alive drives.
-  void _stopProxyKeepAlive() {
-    _proxyKeepAliveTimer?.cancel();
-    _proxyKeepAliveTimer = null;
-    _proxyKeepAliveSession?.close();
-    _proxyKeepAliveSession = null;
   }
 
   Future<void> _prepareKeystoneSigning(
@@ -1992,9 +1868,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       if (_hasExpiredUnconfirmedImmediateShare(session)) {
         _startExpiryConfirmationCheck(key: key, generation: generation);
         return;
-      }
-      if (session?.roundPlan?.hasProxyWork ?? false) {
-        _startProxyDrive(key: key, generation: generation);
       }
       _startImmediateConfirmationCheck(key: key, generation: generation);
     });

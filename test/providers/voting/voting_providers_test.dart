@@ -10917,62 +10917,55 @@ void main() {
     expect(registry.registeredKeys, isEmpty);
   });
 
-  test(
-    'restored tracking holds the round hotkey to resend handed-off DC shares',
-    () async {
-      final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final rust = FakeVotingRustApi();
-      final container = _sessionContainer(
-        http: FakeVotingHttpClient(
-          responses: votingHttpResponses(
-            roundStatus: roundStatusJson(
-              roundId: kRoundId,
-              voteEnd: nowSeconds + 1000,
-            ),
+  test('a relaunch tracks a landed delegation\'s DC shares with the round '
+      'hotkey before their hand-off, without Continue voting', () async {
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final rust = FakeVotingRustApi();
+    final container = _sessionContainer(
+      http: FakeVotingHttpClient(
+        responses: votingHttpResponses(
+          roundStatus: roundStatusJson(
+            roundId: kRoundId,
+            voteEnd: nowSeconds + 1000,
           ),
         ),
-        rust: rust,
-        hotkeyStore: FakeVotingHotkeyStore([7, 7, 7]),
-        recoveryApi: FakeVotingRecoveryApi(
-          state: recoveryState(),
-          // Only a handed-off DC share awaits its reveal.
-          roundPlan: _handedOffDcSharePlan(),
-        ),
-        pendingShareRoundLoader:
-            ({required dbPath, required accountUuids}) async {
-              return [
-                rust_api.ApiPendingShareRound(
-                  accountUuid: 'account-1',
-                  roundId: kRoundId,
-                  sessionJson: jsonEncode({'vote_end_time': nowSeconds + 1000}),
-                ),
-              ];
-            },
-      );
-      addTearDown(container.dispose);
-
-      await container.read(votingShareTrackingRestorerProvider).restore();
-      await container
-          .read(
-            votingSubmissionSessionProvider(
-              const VotingSessionKey(
+      ),
+      rust: rust,
+      hotkeyStore: FakeVotingHotkeyStore([7, 7, 7]),
+      recoveryApi: FakeVotingRecoveryApi(
+        state: recoveryState(),
+        // Only a landed DC's shares are owed, none handed off yet.
+        roundPlan: _landedDcSharePlan(),
+      ),
+      pendingShareRoundLoader:
+          ({required dbPath, required accountUuids}) async {
+            return [
+              rust_api.ApiPendingShareRound(
                 accountUuid: 'account-1',
                 roundId: kRoundId,
+                sessionJson: jsonEncode({'vote_end_time': nowSeconds + 1000}),
               ),
-            ).notifier,
-          )
-          .shareTrackingRun;
+            ];
+          },
+    );
+    addTearDown(container.dispose);
 
-      expect(rust.shareTrackingSessions, isNotEmpty);
-      expect(
-        rust.shareTrackingSessions.map((session) => session.storedHotkeySecret),
-        everyElement([7, 7, 7]),
-      );
-      await container
-          .read(votingShareTrackingRegistryProvider)
-          .quiesceAndDrain();
-    },
-  );
+    await container.read(votingShareTrackingRestorerProvider).restore();
+    await container
+        .read(
+          votingSubmissionSessionProvider(
+            const VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId),
+          ).notifier,
+        )
+        .shareTrackingRun;
+
+    expect(rust.shareTrackingSessions, isNotEmpty);
+    expect(
+      rust.shareTrackingSessions.map((session) => session.storedHotkeySecret),
+      everyElement([7, 7, 7]),
+    );
+    await container.read(votingShareTrackingRegistryProvider).quiesceAndDrain();
+  });
 
   test(
     'tracking starts without the round hotkey when reading it fails',
@@ -11003,7 +10996,7 @@ void main() {
             shareDelegations: [pendingShare],
             unconfirmedShareDelegations: [pendingShare],
           ),
-          roundPlan: _handedOffDcSharePlan(),
+          roundPlan: _landedDcSharePlan(),
         ),
       );
       addTearDown(container.dispose);
@@ -14425,14 +14418,14 @@ class FakePirResolver implements PirSnapshotResolver {
   }
 }
 
-/// A round plan whose committed proxy allocation's one handed-off DC share
-/// awaits its reveal.
-rust_wire.RoundPlanView _handedOffDcSharePlan() => apiRoundPlan(
+/// A round plan whose committed proxy allocation's batch landed, with its
+/// one DC's share owed and not handed off yet.
+rust_wire.RoundPlanView _landedDcSharePlan() => apiRoundPlan(
   roundId: kRoundId,
   pendingRecovery: true,
   nextSteps: const [
     rust_wire.NextStepView(
-      kind: rust_wire.NextStepKind.confirmShare,
+      kind: rust_wire.NextStepKind.submitShares,
       bundleIndex: 0,
       proposalId: 0,
       choice: 0,

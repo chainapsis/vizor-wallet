@@ -185,8 +185,9 @@ bundles whose first cast signs their delegation (the plan's
 `keptBundlesSigningFirstCast`), and the casts use those stored signatures
 once the batch lands. A delegation interrupted before its work is done
 resumes as a direct vote does: the round shows Continue voting, which
-starts the vote job again. Its DC shares, once handed off, are tracked on
-unlock like vote shares.
+starts the vote job again. Share tracking owns a DC's shares from its
+batch's landing, so they are tracked on unlock like vote shares, with no
+Continue voting.
 
 zcash_voting keeps its own switch off as well, so a flag-on build still reads
 every round as unsupported. To develop against a gate-open chain, a debug
