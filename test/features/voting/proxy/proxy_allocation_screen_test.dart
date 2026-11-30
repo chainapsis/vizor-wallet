@@ -84,12 +84,58 @@ class _RefusingCommits extends MockProxyDelegation {
   }) async => throw ProxyDelegationError(kind: kind);
 }
 
+/// A backing whose planner gives the first delegate the leftover ballot,
+/// as zcash_voting's does with a tied remainder.
+class _RemainderToDelegate extends MockProxyDelegation {
+  _RemainderToDelegate(super.scenario);
+
+  @override
+  Future<ProxyAllocationPreview> preview(
+    ProxyAllocationRequest request,
+  ) async {
+    final floored = await super.preview(request);
+    final first = floored.delegations.first;
+    return ProxyAllocationPreview(
+      delegations: [
+        ProxyPreviewDelegation(
+          delegateIndex: first.delegateIndex,
+          ballots: first.ballots + BigInt.one,
+        ),
+        ...floored.delegations.skip(1),
+      ],
+      keptBallots: floored.keptBallots - BigInt.one,
+      dcCount: floored.dcCount,
+      bundleCount: floored.bundleCount,
+      singleShare: floored.singleShare,
+    );
+  }
+}
+
 /// The [AppButton] keyed [key].
 AppButton _button(WidgetTester tester, String key) =>
     tester.widget<AppButton>(find.byKey(ValueKey(key)));
 
 void main() {
   group('PD-5 editor', () {
+    testWidgets('the summary shows the planner\'s exact amounts, not the '
+        'floored share', (tester) async {
+      final scenario = proxyTestScenario(eligibleBallots: BigInt.from(101));
+      await _pumpDraft(
+        tester,
+        const {'alice_votes': 5000},
+        scenario: scenario,
+        backing: _RemainderToDelegate(scenario),
+      );
+      expect(
+        _text(tester, 'proxy_split_amount'),
+        formatProxyBallotsNumber(BigInt.from(51)),
+      );
+      expect(
+        _text(tester, 'proxy_split_rest'),
+        testL10n.proxySplitRestForYou(formatProxyBallots(BigInt.from(50))),
+      );
+    });
+
     testWidgets('delegates half, previews the kept remainder and goes back '
         'to the questions', (tester) async {
       final scenario = proxyTestScenario();
