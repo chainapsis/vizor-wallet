@@ -55,7 +55,6 @@ ApiProxyAllocation proxyStatus(
   return ApiProxyAllocation(
     delegations: delegations,
     keptBallots: BigInt.from(keptBallots),
-    immediateRevealsConfirmed: true,
     outcome: proxyOutcome(delegations),
   );
 }

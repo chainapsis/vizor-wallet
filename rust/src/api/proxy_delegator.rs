@@ -161,9 +161,6 @@ pub struct ApiProxyAllocation {
     pub delegations: Vec<ProxyDelegationView>,
     /// The ballots the wallet votes itself.
     pub kept_ballots: u64,
-    /// Every landed DC's share sent at once has its reveal confirmed; true
-    /// when none was sent at once.
-    pub immediate_reveals_confirmed: bool,
     /// What the status means for the delegation job at the read's time.
     pub outcome: ProxyAllocationOutcome,
 }
@@ -195,7 +192,6 @@ pub fn proxy_allocation_status(
     Ok(Some(ApiProxyAllocation {
         delegations: status.delegations,
         kept_ballots: status.kept_ballots,
-        immediate_reveals_confirmed: status.immediate_reveals_confirmed,
         outcome,
     }))
 }

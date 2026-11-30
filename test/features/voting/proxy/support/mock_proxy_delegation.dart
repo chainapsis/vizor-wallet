@@ -216,7 +216,6 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
           ),
       ],
       keptBallots: preview.keptBallots,
-      immediateRevealsConfirmed: true,
       outcome: ProxyAllocationOutcome.preparing,
     );
     scenario.status = status;

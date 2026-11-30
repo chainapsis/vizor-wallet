@@ -24,19 +24,17 @@ ProxyDelegationView proxyView({
 );
 
 /// zcash_voting's outcome of [delegations] in miniature
-/// (`ProxyAllocationStatus::outcome`): [expired] once the vote end passed,
-/// [refused] while the chain refuses a batch, and [revealsConfirmed] once
-/// every DC share sent at once is revealed.
+/// (`ProxyAllocationStatus::outcome`), every share sent at once revealed:
+/// [expired] once the vote end passed, [refused] while the chain refuses a
+/// batch.
 ProxyAllocationOutcome proxyOutcome(
   List<ProxyDelegationView> delegations, {
-  bool revealsConfirmed = true,
   bool refused = false,
   bool expired = false,
 }) {
   final stages = [for (final view in delegations) view.stage];
   if (stages.isNotEmpty &&
-      stages.every((stage) => stage == ProxyDelegationStage.handedOff) &&
-      revealsConfirmed) {
+      stages.every((stage) => stage == ProxyDelegationStage.handedOff)) {
     return ProxyAllocationOutcome.complete;
   }
   if (stages.contains(ProxyDelegationStage.notCounted)) {
@@ -57,19 +55,12 @@ ProxyAllocationOutcome proxyOutcome(
 /// [proxyOutcome] reads it.
 ApiProxyAllocation proxyProgress({
   required List<ProxyDelegationView> delegations,
-  bool immediateRevealsConfirmed = true,
   bool refusedByChain = false,
   bool expired = false,
 }) => ApiProxyAllocation(
   delegations: delegations,
   keptBallots: BigInt.zero,
-  immediateRevealsConfirmed: immediateRevealsConfirmed,
-  outcome: proxyOutcome(
-    delegations,
-    revealsConfirmed: immediateRevealsConfirmed,
-    refused: refusedByChain,
-    expired: expired,
-  ),
+  outcome: proxyOutcome(delegations, refused: refusedByChain, expired: expired),
 );
 
 /// An active listing with the address `sv1<handle>`.

@@ -8,7 +8,7 @@ import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'voting_session.dart';
 
-// These functions are ignored because they are not marked as `pub`: `host`, `open`, `other`, `phase`
+// These functions are ignored because they are not marked as `pub`: `open`, `other`, `phase`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -21,7 +21,7 @@ import 'voting_session.dart';
 /// chain answered 404. `gov_nullifier_spent` is what the participation
 /// reader proved about the account's governance nullifiers: `Some(false)`
 /// when none is spent, `Some(true)` when one is, `None` when nothing could
-/// be proven. The timing is as [`host`] takes it. The wallet capabilities
+/// be proven. The timing is as the module doc says. The wallet capabilities
 /// are zcash_voting's defaults, which offer proxy delegation only once its
 /// `PROXY_DELEGATION_ENABLED` is set.
 Future<ProxyAvailability> proxyDelegationAvailability({
@@ -49,7 +49,7 @@ Future<ProxyAvailability> proxyDelegationAvailability({
 );
 
 /// Plans `request` for the account's bundles without recording it
-/// (`proxy::preview`). The timing is as [`host`] takes it.
+/// (`proxy::preview`). The timing is as the module doc says.
 Future<ProxyAllocationPreview> previewProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -76,7 +76,7 @@ Future<ProxyAllocationPreview> previewProxyAllocation({
 /// allocation and in its transaction: a plan that keeps ballots fails with
 /// `KeptShareUnanswered` unless every roster proposal then has an intent.
 /// `hotkey_secret` is the round hotkey's stored secret, which the slots
-/// derive from. The timing is as [`host`] takes it.
+/// derive from. The timing is as the module doc says.
 Future<void> commitProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -137,26 +137,18 @@ class ApiProxyAllocation {
   /// The ballots the wallet votes itself.
   final BigInt keptBallots;
 
-  /// Every landed DC's share sent at once has its reveal confirmed; true
-  /// when none was sent at once.
-  final bool immediateRevealsConfirmed;
-
   /// What the status means for the delegation job at the read's time.
   final ProxyAllocationOutcome outcome;
 
   const ApiProxyAllocation({
     required this.delegations,
     required this.keptBallots,
-    required this.immediateRevealsConfirmed,
     required this.outcome,
   });
 
   @override
   int get hashCode =>
-      delegations.hashCode ^
-      keptBallots.hashCode ^
-      immediateRevealsConfirmed.hashCode ^
-      outcome.hashCode;
+      delegations.hashCode ^ keptBallots.hashCode ^ outcome.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -165,6 +157,5 @@ class ApiProxyAllocation {
           runtimeType == other.runtimeType &&
           delegations == other.delegations &&
           keptBallots == other.keptBallots &&
-          immediateRevealsConfirmed == other.immediateRevealsConfirmed &&
           outcome == other.outcome;
 }

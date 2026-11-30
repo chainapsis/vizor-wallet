@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.d
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
+import 'package:zcash_wallet/src/features/voting/voting_resume_plan.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
@@ -38,11 +39,14 @@ final _voteEnd = DateTime.fromMillisecondsSinceEpoch(_voteEndSeconds * 1000);
 
 /// A plan owing proxy work on bundle 0: [steps], with bundle 0's
 /// registration confirmed so no proof of it is due, and the delegates
-/// holding all of it unless [nothingLeft] is false.
+/// holding all of it unless [nothingLeft] is false. With [revealConfirmed]
+/// set, slot 0's share 0 went out at once and stands for the round's
+/// immediate share.
 rust_wire.RoundPlanView _proxyPlan(
   List<rust_wire.NextStepView> steps, {
   Set<int> signing = const {},
   bool nothingLeft = true,
+  bool? revealConfirmed,
 }) => apiRoundPlan(
   roundId: _roundId,
   pendingRecovery: steps.isNotEmpty,
@@ -61,6 +65,23 @@ rust_wire.RoundPlanView _proxyPlan(
   proxySigningBundles: signing,
   fullyDelegatedBundles: nothingLeft ? const [0] : const [],
   nothingLeftToVote: nothingLeft,
+  immediateShareKey: revealConfirmed == null
+      ? null
+      : const rust_share_policy.ImmediateShareKey(
+          bundleIndex: 0,
+          proposalId: 0,
+          shareIndex: 0,
+        ),
+  immediateShareConfirmed: revealConfirmed ?? false,
+  immediateDcShares: [
+    if (revealConfirmed == false)
+      const rust_wire.ShareKeyView(
+        bundleIndex: 0,
+        proposalId: 0,
+        shareIndex: 0,
+        dcSlot: 0,
+      ),
+  ],
 );
 
 /// A DC share delivery step for slot 0 of bundle 0.
@@ -185,23 +206,15 @@ ProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
 /// A progress snapshot with delegate 3 at [stage], before the vote end.
 ApiProxyAllocation _progress(
   ProxyDelegationStage stage, {
-  bool revealsConfirmed = true,
   bool refusedByChain = false,
-}) => proxyProgress(
-  delegations: [_view(stage)],
-  immediateRevealsConfirmed: revealsConfirmed,
-  refusedByChain: refusedByChain,
-);
+}) =>
+    proxyProgress(delegations: [_view(stage)], refusedByChain: refusedByChain);
 
 /// [progress] as zcash_voting reads it at [now]: expired from the vote end.
 ApiProxyAllocation? _at(ApiProxyAllocation? progress, DateTime now) =>
     progress == null || now.isBefore(_voteEnd)
     ? progress
-    : proxyProgress(
-        delegations: progress.delegations,
-        immediateRevealsConfirmed: progress.immediateRevealsConfirmed,
-        expired: true,
-      );
+    : proxyProgress(delegations: progress.delegations, expired: true);
 
 /// What the fake session and progress reader do, and what they saw.
 class _Script {
@@ -254,11 +267,11 @@ class _Script {
   /// How many progress reads fail before one answers.
   int failedProgressReads = 0;
 
-  /// How often the job ran its final DC share 0 check after `vote_end`.
+  /// How often the job checked the immediate share with the helpers.
   int finalChecks = 0;
 
-  /// The progress every read answers once the final check ran, when set.
-  ApiProxyAllocation? progressAfterFinalCheck;
+  /// The plan the session reports once a check ran, when set.
+  rust_wire.RoundPlanView? planAfterCheck;
 
   /// The clock the job reads.
   DateTime now = _voteEnd.subtract(const Duration(days: 1));
@@ -325,17 +338,13 @@ class _ProxySession extends _FakeSession {
   }) async => script.ballotCalls++;
 
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
-    if (!dcShareZeros) return false;
+  Future<bool> refreshImmediateShareConfirmation() async {
     script.finalChecks++;
-    if (script.progressAfterFinalCheck case final confirmed?) {
-      script.progress
-        ..clear()
-        ..add(confirmed);
+    if (script.planAfterCheck case final plan?) {
+      script.plan = plan;
+      publish();
     }
-    return false;
+    return hasConfirmedImmediateShare(script.plan);
   }
 }
 
@@ -628,9 +637,7 @@ class _SdkSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
+  Future<bool> refreshImmediateShareConfirmation() async {
     final confirmed = sdk.confirmImmediateShare();
     publish();
     return confirmed;
@@ -719,9 +726,7 @@ class _SigningCastSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async => true;
+  Future<bool> refreshImmediateShareConfirmation() async => true;
 }
 
 /// An account list whose one software account holds a mnemonic.
@@ -873,34 +878,25 @@ void main() {
     });
 
     test('completion waits for the confirmed reveal of an in-window DC\'s '
-        'share 0', () async {
+        'share 0, as main waits for its immediate share', () async {
       final script = _Script(
-        plan: _proxyPlan([]),
-        progress: [
-          _progress(ProxyDelegationStage.handedOff, revealsConfirmed: false),
-          _progress(ProxyDelegationStage.handedOff),
-        ],
-      )..clockStep = const Duration(milliseconds: 50);
-      final container = _container(
-        script,
-        delays: const ProxyJobCycleDelays(
-          working: Duration(milliseconds: 100),
-          waiting: Duration(hours: 1),
-        ),
+        plan: _proxyPlan([], revealConfirmed: false),
+        progress: [_progress(ProxyDelegationStage.handedOff)],
       );
+      final container = _container(script);
 
       await _start(container);
-      final waiting = await _waitFor(
-        container,
-        (state) => state.proxyProgress != null,
+      await _eventually(() => script.finalChecks > 0, reason: 'a check');
+      expect(
+        container.read(votingSubmissionJobProvider(_key)).status,
+        VotingSubmissionJobStatus.running,
       );
-      expect(waiting.status, VotingSubmissionJobStatus.running);
 
-      final done = await _waitFor(
+      script.planAfterCheck = _proxyPlan([], revealConfirmed: true);
+      await _waitFor(
         container,
         (state) => state.status == VotingSubmissionJobStatus.complete,
       );
-      expect(done.proxyProgress!.immediateRevealsConfirmed, isTrue);
     });
 
     test('a refused batch keeps the job running and resending it at the '
@@ -1012,13 +1008,11 @@ void main() {
         'tracking left unconfirmed, and the job completes', () async {
       final script =
           _Script(
-              plan: _proxyPlan([]),
-              progress: [
-                _progress(ProxyDelegationStage.handedOff, revealsConfirmed: false),
-              ],
+              plan: _proxyPlan([], revealConfirmed: false),
+              progress: [_progress(ProxyDelegationStage.handedOff)],
             )
             ..now = _voteEnd.add(const Duration(seconds: 1))
-            ..progressAfterFinalCheck = _progress(ProxyDelegationStage.handedOff);
+            ..planAfterCheck = _proxyPlan([], revealConfirmed: true);
       final container = _container(script);
 
       await _start(container);

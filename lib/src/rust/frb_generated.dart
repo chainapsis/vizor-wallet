@@ -14366,13 +14366,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ApiProxyAllocation dco_decode_api_proxy_allocation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return ApiProxyAllocation(
       delegations: dco_decode_list_proxy_delegation_view(arr[0]),
       keptBallots: dco_decode_u_64(arr[1]),
-      immediateRevealsConfirmed: dco_decode_bool(arr[2]),
-      outcome: dco_decode_proxy_allocation_outcome(arr[3]),
+      outcome: dco_decode_proxy_allocation_outcome(arr[2]),
     );
   }
 
@@ -19307,12 +19306,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_delegations = sse_decode_list_proxy_delegation_view(deserializer);
     var var_keptBallots = sse_decode_u_64(deserializer);
-    var var_immediateRevealsConfirmed = sse_decode_bool(deserializer);
     var var_outcome = sse_decode_proxy_allocation_outcome(deserializer);
     return ApiProxyAllocation(
       delegations: var_delegations,
       keptBallots: var_keptBallots,
-      immediateRevealsConfirmed: var_immediateRevealsConfirmed,
       outcome: var_outcome,
     );
   }
@@ -25717,7 +25714,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_proxy_delegation_view(self.delegations, serializer);
     sse_encode_u_64(self.keptBallots, serializer);
-    sse_encode_bool(self.immediateRevealsConfirmed, serializer);
     sse_encode_proxy_allocation_outcome(self.outcome, serializer);
   }
 

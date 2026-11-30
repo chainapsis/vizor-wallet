@@ -1296,7 +1296,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     if (a == null || b == null) return a == b;
     return a.keptBallots == b.keptBallots &&
         a.outcome == b.outcome &&
-        a.immediateRevealsConfirmed == b.immediateRevealsConfirmed &&
         listEquals(
           [for (final view in a.delegations) view.stage],
           [for (final view in b.delegations) view.stage],
@@ -1998,8 +1997,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         _startExpiryConfirmationCheck(key: key, generation: generation);
         return;
       }
-      if (roundPlanHasProxyWork(session?.roundPlan) ||
-          _awaitsProxyReveal(session)) {
+      if (roundPlanHasProxyWork(session?.roundPlan)) {
         _startProxyDrive(key: key, generation: generation);
       }
       _startImmediateConfirmationCheck(key: key, generation: generation);
@@ -2071,32 +2069,19 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
 
   /// The final checks once `vote_end` passed with the immediate share
   /// unconfirmed or the round's proxy work unsettled: the immediate share,
-  /// and each at-once DC share 0, are confirmed if the helpers revealed
-  /// them, then the job completes, or fails as not counted when the round
-  /// closed before a delegation was handed off, or as expired.
+  /// or for a round the delegates took whole the DC shares sent at once, are
+  /// confirmed if the helpers revealed them, then the job completes, or
+  /// fails as not counted when the round closed before a delegation was
+  /// handed off, or as expired.
   Future<void> _refreshImmediateShareBeforeExpiryFailure({
     required VotingSessionKey key,
     required int generation,
   }) async {
-    final sessionNotifier = ref.read(
-      votingSubmissionSessionProvider(key).notifier,
-    );
-    final plan = _sessionForJob(key)?.roundPlan;
-    final delegated =
-        state.proxyProgress != null ||
-        roundPlanNothingLeftToVote(plan) ||
-        roundPlanHasProxyWork(plan);
-    if (delegated) {
-      await _refreshProxyProgress(key: key, generation: generation);
-      if (!_isCurrentJob(key: key, generation: generation)) return;
-    }
-    final dcSharesChecked =
-        !(state.proxyProgress?.immediateRevealsConfirmed ?? true);
     var confirmed = false;
     try {
-      confirmed = await sessionNotifier.refreshImmediateShareConfirmation(
-        dcShareZeros: dcSharesChecked,
-      );
+      confirmed = await ref
+          .read(votingSubmissionSessionProvider(key).notifier)
+          .refreshImmediateShareConfirmation();
     } catch (error, stackTrace) {
       debugPrint(
         '[zcash] Voting: final immediate-share confirmation failed: '
@@ -2104,24 +2089,20 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       );
     }
     if (!_isCurrentJob(key: key, generation: generation)) return;
-    if (dcSharesChecked) {
+    final plan = _sessionForJob(key)?.roundPlan;
+    if (state.proxyProgress != null ||
+        roundPlanNothingLeftToVote(plan) ||
+        roundPlanHasProxyWork(plan)) {
       await _refreshProxyProgress(key: key, generation: generation);
       if (!_isCurrentJob(key: key, generation: generation)) return;
     }
     final session = _sessionForJob(key);
-    if ((confirmed &&
-            !roundPlanHasProxyWork(session?.roundPlan) &&
-            !_awaitsProxyReveal(session)) ||
+    if ((confirmed && !roundPlanHasProxyWork(session?.roundPlan)) ||
         _canCompleteSubmission(session)) {
       _completeJob(key: key, generation: generation);
       return;
     }
-    final notCounted =
-        state.proxyProgress?.delegations.any(
-          (view) => view.stage == ProxyDelegationStage.notCounted,
-        ) ??
-        false;
-    if (notCounted) {
+    if (state.proxyProgress?.outcome == ProxyAllocationOutcome.notCounted) {
       _failJob(
         key: key,
         generation: generation,
@@ -2145,18 +2126,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     return session.hasConfirmedVotingEligibility &&
         _hasCompletedSubmissionArtifacts(session) &&
         hasConfirmedImmediateShare(session.roundPlan) &&
-        !roundPlanHasProxyWork(session.roundPlan) &&
-        !_awaitsProxyReveal(session);
-  }
-
-  /// Whether [session]'s round, which the delegates took whole, waits for
-  /// its delegation's progress or an at-once DC share 0's reveal: with no
-  /// share of its own, that reveal is what the job confirms before it
-  /// completes (plan section 4.5, Job).
-  bool _awaitsProxyReveal(VotingSessionState? session) {
-    if (!roundPlanNothingLeftToVote(session?.roundPlan)) return false;
-    final progress = state.proxyProgress;
-    return progress == null || !progress.immediateRevealsConfirmed;
+        !roundPlanHasProxyWork(session.roundPlan);
   }
 
   /// Whether `vote_end` passed with the round's immediate share unconfirmed
@@ -2167,8 +2137,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   }) {
     if (session == null ||
         (hasConfirmedImmediateShare(session.roundPlan) &&
-            !roundPlanHasProxyWork(session.roundPlan) &&
-            !_awaitsProxyReveal(session))) {
+            !roundPlanHasProxyWork(session.roundPlan))) {
       return false;
     }
     final voteEnd = session.round?.voteEndTime;

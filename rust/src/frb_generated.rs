@@ -12732,13 +12732,11 @@ impl SseDecode for crate::api::proxy_delegator::ApiProxyAllocation {
         let mut var_delegations =
             <Vec<zcash_voting::wire::ProxyDelegationView>>::sse_decode(deserializer);
         let mut var_keptBallots = <u64>::sse_decode(deserializer);
-        let mut var_immediateRevealsConfirmed = <bool>::sse_decode(deserializer);
         let mut var_outcome =
             <zcash_voting::wire::ProxyAllocationOutcome>::sse_decode(deserializer);
         return crate::api::proxy_delegator::ApiProxyAllocation {
             delegations: var_delegations,
             kept_ballots: var_keptBallots,
-            immediate_reveals_confirmed: var_immediateRevealsConfirmed,
             outcome: var_outcome,
         };
     }
@@ -19407,9 +19405,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::proxy_delegator::ApiProxyAllo
         [
             self.delegations.into_into_dart().into_dart(),
             self.kept_ballots.into_into_dart().into_dart(),
-            self.immediate_reveals_confirmed
-                .into_into_dart()
-                .into_dart(),
             self.outcome.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -25078,7 +25073,6 @@ impl SseEncode for crate::api::proxy_delegator::ApiProxyAllocation {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<zcash_voting::wire::ProxyDelegationView>>::sse_encode(self.delegations, serializer);
         <u64>::sse_encode(self.kept_ballots, serializer);
-        <bool>::sse_encode(self.immediate_reveals_confirmed, serializer);
         <zcash_voting::wire::ProxyAllocationOutcome>::sse_encode(self.outcome, serializer);
     }
 }

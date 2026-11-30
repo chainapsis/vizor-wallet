@@ -3217,13 +3217,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   /// share. Because the round has ended, it never resubmits a share or selects
   /// a new helper.
   ///
-  /// With [dcShareZeros] it also re-reads each handed-off DC's share 0 that
-  /// the plan still lists as unconfirmed, the job's final check for its
-  /// delegation. The plan does not say which DCs were planned at once, so
-  /// every listed share 0 is checked.
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
+  /// It also re-reads each DC share sent at once whose reveal the plan
+  /// lists as unconfirmed. In a round the delegates took whole, the plan's
+  /// immediate share stands for those, so they decide the result.
+  Future<bool> refreshImmediateShareConfirmation() async {
     var confirmed = false;
     await _enqueue(
       () async {
@@ -3242,8 +3239,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           // The key is derived from the choices before any cast is made.
           // With no unconfirmed share row, the designated share has not been
           // submitted yet: not confirmed, and nothing the helpers can answer.
+          // A key with no proposal names the DC shares sent at once,
+          // listed below.
           if (!confirmed &&
               immediateShare != null &&
+              immediateShare.proposalId != 0 &&
               roundPlan.hasUnconfirmedShares)
             (
               bundleIndex: immediateShare.bundleIndex,
@@ -3251,17 +3251,13 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               shareIndex: immediateShare.shareIndex,
               dcSlot: null,
             ),
-          if (dcShareZeros)
-            for (final step in roundPlan.nextSteps)
-              if (step.kind == rust_wire.NextStepKind.confirmShare &&
-                  step.dcSlot != null &&
-                  step.shareIndex == 0)
-                (
-                  bundleIndex: step.bundleIndex,
-                  proposalId: step.proposalId,
-                  shareIndex: step.shareIndex,
-                  dcSlot: step.dcSlot,
-                ),
+          for (final share in roundPlan.immediateDcShares)
+            (
+              bundleIndex: share.bundleIndex,
+              proposalId: share.proposalId,
+              shareIndex: share.shareIndex,
+              dcSlot: share.dcSlot,
+            ),
         ];
         if (shares.isEmpty || _finalConfirmationCheckCancelled(context)) {
           return;
@@ -3297,7 +3293,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           }
           _closeRoundSession(session);
         }
-        if ((!helperConfirmed && !dcShareZeros) ||
+        if ((!helperConfirmed && roundPlan.immediateDcShares.isEmpty) ||
             _finalConfirmationCheckCancelled(context)) {
           return;
         }
@@ -3307,10 +3303,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         if (helperConfirmed) confirmed = true;
         try {
           roundPlan = await _loadRoundPlan(context);
+          if (hasConfirmedImmediateShare(roundPlan)) confirmed = true;
           _setStateForContext(
             context,
             (state.value ?? current).copyWith(
-              phase: helperConfirmed
+              phase: confirmed
                   ? _phaseWithoutBallotRegression(_phaseForPlans(roundPlan))
                   : null,
               roundPlan: roundPlan,
