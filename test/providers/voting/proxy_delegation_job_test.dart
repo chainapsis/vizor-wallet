@@ -182,18 +182,26 @@ ProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
   ballot: proxyBallot(DelegateBallotKind.noBallotYet),
 );
 
-/// A progress snapshot with delegate 3 at [stage].
+/// A progress snapshot with delegate 3 at [stage], before the vote end.
 ApiProxyAllocation _progress(
   ProxyDelegationStage stage, {
-  bool plannedImmediate = false,
-  bool immediateRevealConfirmed = false,
+  bool revealsConfirmed = true,
   bool refusedByChain = false,
 }) => proxyProgress(
   delegations: [_view(stage)],
-  plannedImmediate: plannedImmediate,
-  immediateRevealConfirmed: immediateRevealConfirmed,
+  immediateRevealsConfirmed: revealsConfirmed,
   refusedByChain: refusedByChain,
 );
+
+/// [progress] as zcash_voting reads it at [now]: expired from the vote end.
+ApiProxyAllocation? _at(ApiProxyAllocation? progress, DateTime now) =>
+    progress == null || now.isBefore(_voteEnd)
+    ? progress
+    : proxyProgress(
+        delegations: progress.delegations,
+        immediateRevealsConfirmed: progress.immediateRevealsConfirmed,
+        expired: true,
+      );
 
 /// What the fake session and progress reader do, and what they saw.
 class _Script {
@@ -762,7 +770,7 @@ ProviderContainer _sessionContainer(
       accountProvider.overrideWith(_SoftwareAccount.new),
       votingSubmissionSessionProvider(_key).overrideWith(() => session),
       proxyJobProgressReaderProvider.overrideWithValue(
-        progress ?? (_, _) async => null,
+        progress ?? (_, _, _) async => null,
       ),
       proxyJobCycleDelaysProvider.overrideWithValue(delays),
       proxyClockProvider.overrideWithValue(
@@ -787,7 +795,7 @@ ProviderContainer _container(
 }) => _sessionContainer(
   _ProxySession(_key, script),
   draft: script.draft,
-  progress: (_, _) async => script.nextProgress(),
+  progress: (_, _, now) async => _at(script.nextProgress(), now),
   delays: delays,
   clock: script.readClock,
   extra: extra,
@@ -869,12 +877,8 @@ void main() {
       final script = _Script(
         plan: _proxyPlan([]),
         progress: [
-          _progress(ProxyDelegationStage.handedOff, plannedImmediate: true),
-          _progress(
-            ProxyDelegationStage.handedOff,
-            plannedImmediate: true,
-            immediateRevealConfirmed: true,
-          ),
+          _progress(ProxyDelegationStage.handedOff, revealsConfirmed: false),
+          _progress(ProxyDelegationStage.handedOff),
         ],
       )..clockStep = const Duration(milliseconds: 50);
       final container = _container(
@@ -896,7 +900,7 @@ void main() {
         container,
         (state) => state.status == VotingSubmissionJobStatus.complete,
       );
-      expect(done.proxyProgress!.immediateRevealConfirmed, isTrue);
+      expect(done.proxyProgress!.immediateRevealsConfirmed, isTrue);
     });
 
     test('a refused batch keeps the job running and resending it at the '
@@ -1010,18 +1014,11 @@ void main() {
           _Script(
               plan: _proxyPlan([]),
               progress: [
-                _progress(
-                  ProxyDelegationStage.handedOff,
-                  plannedImmediate: true,
-                ),
+                _progress(ProxyDelegationStage.handedOff, revealsConfirmed: false),
               ],
             )
             ..now = _voteEnd.add(const Duration(seconds: 1))
-            ..progressAfterFinalCheck = _progress(
-              ProxyDelegationStage.handedOff,
-              plannedImmediate: true,
-              immediateRevealConfirmed: true,
-            );
+            ..progressAfterFinalCheck = _progress(ProxyDelegationStage.handedOff);
       final container = _container(script);
 
       await _start(container);
@@ -1188,7 +1185,7 @@ void main() {
             _Script(plan: _proxyPlan([], nothingLeft: false)),
           ),
         ),
-        proxyJobProgressReaderProvider.overrideWithValue((_, _) async {
+        proxyJobProgressReaderProvider.overrideWithValue((_, _, _) async {
           reads++;
           return null;
         }),
@@ -1224,7 +1221,7 @@ void main() {
       final container = _sessionContainer(
         session,
         draft: draft,
-        progress: (_, _) async => session.sdk.progress(),
+        progress: (_, _, _) async => session.sdk.progress(),
       );
       container.listen<VotingSubmissionJobState>(
         votingSubmissionJobProvider(_key),
@@ -1325,7 +1322,7 @@ void main() {
     Future<VotingSubmissionJobState> submit(_SdkSession session) async {
       final container = _sessionContainer(
         session,
-        progress: (_, _) async => session.sdk.progress(),
+        progress: (_, _, _) async => session.sdk.progress(),
         extra: [
           ledgerVotingPcztSignerProvider.overrideWithValue(
             (_, _) async => const [
@@ -1402,7 +1399,7 @@ void main() {
     final container = _sessionContainer(
       session,
       draft: const {},
-      progress: (_, _) async => sdk.progress(),
+      progress: (_, _, _) async => sdk.progress(),
     );
 
     await _start(container);

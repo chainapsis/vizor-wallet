@@ -250,8 +250,14 @@ class ProxyDelegatorClient {
   /// fetched only once local state holds an allocation, which most rounds
   /// lack.
   Future<ApiProxyAllocation?> status() async {
-    if (await readProxyAllocation(_session, key) == null) return null;
-    return readProxyAllocation(_session, key, ballots: await _ballotList());
+    final now = _now();
+    if (await readProxyAllocation(_session, key, now) == null) return null;
+    return readProxyAllocation(
+      _session,
+      key,
+      now,
+      ballots: await _ballotList(),
+    );
   }
 
   /// The body of the round's whole delegate ballot list (contract §8
@@ -290,12 +296,13 @@ class ProxyDelegatorClient {
 }
 
 /// [key]'s committed allocation from local state, read through [session],
-/// or null before the account delegates. Each delegate shows the ballot
-/// [ballots] (the round's whole delegate ballot list) holds for it, or none
-/// without a list.
+/// with its outcome at [now], or null before the account delegates. Each
+/// delegate shows the ballot [ballots] (the round's whole delegate ballot
+/// list) holds for it, or none without a list.
 Future<ApiProxyAllocation?> readProxyAllocation(
   VotingSessionNotifier session,
-  VotingSessionKey key, {
+  VotingSessionKey key,
+  DateTime now, {
   Uint8List? ballots,
 }) async {
   final access = await session.proxyRoundAccess();
@@ -305,6 +312,11 @@ Future<ApiProxyAllocation?> readProxyAllocation(
     roundId: key.roundId,
     ballots: ballots,
     roundClosed: proxyRoundClosed(access.round.status),
+    nowSeconds: proxyUnixSeconds(now),
+    voteEndTimeSeconds: switch (access.round.voteEndTime) {
+      final end? => proxyUnixSeconds(end),
+      null => null,
+    },
   );
 }
 

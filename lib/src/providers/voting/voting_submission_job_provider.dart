@@ -12,7 +12,6 @@ import '../../features/keystone/services/keystone_batch_signing.dart';
 import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
-import '../../features/voting/proxy/proxy_delegation_presentation.dart';
 import '../../features/voting/proxy/proxy_delegation_providers.dart';
 import '../../features/voting/proxy/proxy_delegation_models.dart';
 import '../../features/voting/proxy/proxy_delegator_client.dart';
@@ -62,11 +61,12 @@ final proxyJobCycleDelaysProvider = Provider<ProxyJobCycleDelays>(
 );
 
 /// Reads zcash_voting's delegation progress for a job's round and account
-/// through the session the job holds.
+/// through the session the job holds, with its outcome at the given time.
 typedef ProxyJobProgressReader =
     Future<ApiProxyAllocation?> Function(
       VotingSessionNotifier session,
       VotingSessionKey key,
+      DateTime now,
     );
 
 /// The job's progress read: local state only, so no delegate ballot list
@@ -1186,27 +1186,29 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       );
       return;
     }
-    switch (proxyProgressOutcome(progress, now: now, voteEnd: voteEnd)) {
-      case ProxyProgressComplete():
+    switch (progress.outcome) {
+      case ProxyAllocationOutcome.complete:
         _cancelProxyCycle();
         _completeJob(key: key, generation: generation);
-      case ProxyProgressNotCounted():
+      case ProxyAllocationOutcome.notCounted:
         _cancelProxyCycle();
         _failJob(
           key: key,
           generation: generation,
           message: const VotingNotice(VotingNoticeKind.proxyNotCounted),
         );
-      case ProxyProgressExpired():
+      case ProxyAllocationOutcome.expired:
         _cancelProxyCycle();
         _startExpiryConfirmationCheck(key: key, generation: generation);
-      case ProxyProgressRefused():
+      case ProxyAllocationOutcome.refused:
         _scheduleProxyCycle(
           key: key,
           generation: generation,
           delay: delays.waiting,
         );
-      case ProxyProgressRunning():
+      case ProxyAllocationOutcome.preparing ||
+          ProxyAllocationOutcome.submitting ||
+          ProxyAllocationOutcome.handingOff:
         if (outcome.chainPending case final pending?) {
           _failJob(
             key: key,
@@ -1262,6 +1264,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       progress = await ref.read(proxyJobProgressReaderProvider)(
         ref.read(votingSubmissionSessionProvider(key).notifier),
         key,
+        ref.read(proxyClockProvider)(),
       );
     } catch (error) {
       debugPrint(
@@ -1284,16 +1287,16 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     if (moved) ref.invalidate(proxyAllocationStatusProvider(key));
   }
 
-  /// Whether [a] and [b] show the same progress: the stages and the flags.
+  /// Whether [a] and [b] show the same progress: the stages and the
+  /// outcome.
   static bool _sameProxyProgress(
     ApiProxyAllocation? a,
     ApiProxyAllocation? b,
   ) {
     if (a == null || b == null) return a == b;
     return a.keptBallots == b.keptBallots &&
-        a.plannedImmediate == b.plannedImmediate &&
-        a.immediateRevealConfirmed == b.immediateRevealConfirmed &&
-        a.refusedByChain == b.refusedByChain &&
+        a.outcome == b.outcome &&
+        a.immediateRevealsConfirmed == b.immediateRevealsConfirmed &&
         listEquals(
           [for (final view in a.delegations) view.stage],
           [for (final view in b.delegations) view.stage],
@@ -2087,7 +2090,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       await _refreshProxyProgress(key: key, generation: generation);
       if (!_isCurrentJob(key: key, generation: generation)) return;
     }
-    final dcSharesChecked = state.proxyProgress?.plannedImmediate ?? false;
+    final dcSharesChecked =
+        !(state.proxyProgress?.immediateRevealsConfirmed ?? true);
     var confirmed = false;
     try {
       confirmed = await sessionNotifier.refreshImmediateShareConfirmation(
@@ -2152,8 +2156,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   bool _awaitsProxyReveal(VotingSessionState? session) {
     if (!roundPlanNothingLeftToVote(session?.roundPlan)) return false;
     final progress = state.proxyProgress;
-    return progress == null ||
-        (progress.plannedImmediate && !progress.immediateRevealConfirmed);
+    return progress == null || !progress.immediateRevealsConfirmed;
   }
 
   /// Whether `vote_end` passed with the round's immediate share unconfirmed

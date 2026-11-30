@@ -146,89 +146,6 @@ String proxyBlockedCopy(
 String formatProxyVoteEnd(AppLocalizations l10n, DateTime voteEnd) =>
     formatDayMonthTime(voteEnd, l10n.localeName);
 
-/// The step a running delegation is on.
-enum ProxyProgressStep { preparing, submitting, handingOff }
-
-/// What a delegation's progress snapshot means.
-sealed class ProxyProgressOutcome {
-  const ProxyProgressOutcome();
-}
-
-/// The job is still working on [step].
-final class ProxyProgressRunning extends ProxyProgressOutcome {
-  /// Creates the outcome.
-  const ProxyProgressRunning(this.step);
-
-  /// Current step.
-  final ProxyProgressStep step;
-}
-
-/// Every delegation is handed off (and, when planned immediate, share 0's
-/// reveal is confirmed).
-final class ProxyProgressComplete extends ProxyProgressOutcome {
-  /// Creates the outcome.
-  const ProxyProgressComplete();
-}
-
-/// `vote_end` passed first; the job fails as an unconfirmed immediate vote
-/// share does, with the same message.
-final class ProxyProgressExpired extends ProxyProgressOutcome {
-  /// Creates the outcome.
-  const ProxyProgressExpired();
-}
-
-/// The chain refused a sent batch; the job keeps sending it until it lands
-/// or voting ends.
-final class ProxyProgressRefused extends ProxyProgressOutcome {
-  /// Creates the outcome.
-  const ProxyProgressRefused();
-}
-
-/// After the tally transition, a delegation was never handed off.
-final class ProxyProgressNotCounted extends ProxyProgressOutcome {
-  /// Creates the outcome.
-  const ProxyProgressNotCounted();
-}
-
-/// Maps a progress snapshot to its outcome, in precedence order: complete,
-/// not counted, expired at `vote_end`, refused by the chain, running.
-ProxyProgressOutcome proxyProgressOutcome(
-  ApiProxyAllocation progress, {
-  required DateTime now,
-  required DateTime voteEnd,
-}) {
-  final delegations = progress.delegations;
-  final handedOff =
-      delegations.isNotEmpty &&
-      delegations.every((view) => view.stage == ProxyDelegationStage.handedOff);
-  if (handedOff &&
-      (!progress.plannedImmediate || progress.immediateRevealConfirmed)) {
-    return const ProxyProgressComplete();
-  }
-  if (delegations.any(
-    (view) => view.stage == ProxyDelegationStage.notCounted,
-  )) {
-    return const ProxyProgressNotCounted();
-  }
-  if (!now.isBefore(voteEnd)) return const ProxyProgressExpired();
-  if (progress.refusedByChain) return const ProxyProgressRefused();
-  return ProxyProgressRunning(_progressStep(delegations));
-}
-
-/// The earliest step any delegation is on.
-ProxyProgressStep _progressStep(List<ProxyDelegationView> delegations) {
-  var step = ProxyProgressStep.handingOff;
-  for (final view in delegations) {
-    final viewStep = switch (view.stage) {
-      ProxyDelegationStage.preparing => ProxyProgressStep.preparing,
-      ProxyDelegationStage.submitting => ProxyProgressStep.submitting,
-      _ => ProxyProgressStep.handingOff,
-    };
-    if (viewStep.index < step.index) step = viewStep;
-  }
-  return step;
-}
-
 /// The round status's stage word for [stage].
 String proxyStageLabel(AppLocalizations l10n, ProxyDelegationStage stage) =>
     switch (stage) {
@@ -642,7 +559,7 @@ class ProxyBallotProgress {
   final bool running;
 
   /// What the delegation's progress means on its own.
-  final ProxyProgressOutcome outcome;
+  final ProxyAllocationOutcome outcome;
 
   /// The delegates the delegation goes to, from [proxyDelegateName].
   final List<String> names;
@@ -661,10 +578,8 @@ ProxyBallotProgress proxyBallotProgress({
   required int? ballotStep,
   required bool ballotComplete,
   required bool jobComplete,
-  required DateTime now,
-  required DateTime voteEnd,
 }) {
-  final outcome = proxyProgressOutcome(delegation, now: now, voteEnd: voteEnd);
+  final outcome = delegation.outcome;
   final names = [
     for (final view in delegation.delegations) proxyViewName(view),
   ];
@@ -677,11 +592,12 @@ ProxyBallotProgress proxyBallotProgress({
   // The delegation's position: 0 preparing, 1 on its way, 2 landed, 3
   // handed off. A refusal holds it on its way.
   final delegated = switch (outcome) {
-    ProxyProgressRunning(step: ProxyProgressStep.preparing) => 0,
-    ProxyProgressRunning(step: ProxyProgressStep.submitting) => 1,
-    ProxyProgressRefused() => 1,
-    ProxyProgressRunning(step: ProxyProgressStep.handingOff) => 2,
-    _ => 3,
+    ProxyAllocationOutcome.preparing => 0,
+    ProxyAllocationOutcome.submitting || ProxyAllocationOutcome.refused => 1,
+    ProxyAllocationOutcome.handingOff => 2,
+    ProxyAllocationOutcome.complete ||
+    ProxyAllocationOutcome.expired ||
+    ProxyAllocationOutcome.notCounted => 3,
   };
   // The ballot's position: 0 proving, 1 casting, 2 casts done.
   final ballot = ballotComplete ? 2 : ballotStep;
@@ -704,9 +620,9 @@ ProxyBallotProgress proxyBallotProgress({
     steps: steps,
     current: current,
     running: switch (outcome) {
-      ProxyProgressRefused() ||
-      ProxyProgressExpired() ||
-      ProxyProgressNotCounted() => false,
+      ProxyAllocationOutcome.refused ||
+      ProxyAllocationOutcome.expired ||
+      ProxyAllocationOutcome.notCounted => false,
       _ => true,
     },
     outcome: outcome,
@@ -777,25 +693,29 @@ String _delegateAnswer(
   if (view.stage == ProxyDelegationStage.notCounted) {
     return l10n.proxyNotCountedLabel;
   }
-  return switch (view.ballot.kind) {
+  final ballot = view.ballot;
+  if (ballot == null) return l10n.proxyHasNotVotedYet(proxyViewName(view));
+  return switch (ballot.kind) {
     DelegateBallotKind.noBallotYet => l10n.proxyHasNotVotedYet(
       proxyViewName(view),
     ),
     DelegateBallotKind.notCounted => l10n.proxyNoBallotNotCountedLabel,
-    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, view),
+    DelegateBallotKind.submitted => _ballotOption(l10n, proposal, view, ballot),
     DelegateBallotKind.counted =>
-      '${_ballotOption(l10n, proposal, view)} · ${l10n.proxyCountedLabel}',
+      '${_ballotOption(l10n, proposal, view, ballot)} · '
+          '${l10n.proxyCountedLabel}',
   };
 }
 
-/// The label [view]'s ballot picks on [proposal], or "hasn't voted yet"
+/// The label [view]'s [ballot] picks on [proposal], or "hasn't voted yet"
 /// when the ballot does not cover it.
 String _ballotOption(
   AppLocalizations l10n,
   VotingProposalView proposal,
   ProxyDelegationView view,
+  DelegateBallotView ballot,
 ) {
-  final options = view.ballot.options;
+  final options = ballot.options;
   final position = proposal.id - 1;
   if (position < 0 || position >= options.length) {
     return l10n.proxyHasNotVotedYet(proxyViewName(view));

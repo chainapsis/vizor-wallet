@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyDelegationProgress`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 /// How a confirmation was established.
@@ -584,6 +584,33 @@ enum PirSnapshotEndpointStatusView {
   timeoutOrNetworkError,
 }
 
+/// What a committed allocation's status means for its delegation job, the
+/// first that applies in this order (see `ProxyAllocationStatus::outcome`).
+enum ProxyAllocationOutcome {
+  /// Every delegation is handed off and every share sent at once is
+  /// revealed.
+  complete,
+
+  /// The round closed with a delegation not handed off.
+  notCounted,
+
+  /// The vote end passed first.
+  expired,
+
+  /// The chain refused a sent batch; the job sends it again until it lands
+  /// or voting ends.
+  refused,
+
+  /// The least advanced delegation is still being proved.
+  preparing,
+
+  /// The least advanced delegation's batch is on the wire.
+  submitting,
+
+  /// Every batch landed and shares are being handed off or revealed.
+  handingOff,
+}
+
 /// The planner's exact split of a request; nothing is recorded. A commit
 /// takes the preview the delegator confirmed and requires the same split.
 class ProxyAllocationPreview {
@@ -911,15 +938,16 @@ class ProxyDelegationView {
   /// Where the delegation stands.
   final ProxyDelegationStage stage;
 
-  /// The delegate's ballot as published.
-  final DelegateBallotView ballot;
+  /// The delegate's ballot as published, or `None` when the status was
+  /// read without the round's ballot list.
+  final DelegateBallotView? ballot;
 
   const ProxyDelegationView({
     required this.delegateIndex,
     required this.handle,
     required this.ballots,
     required this.stage,
-    required this.ballot,
+    this.ballot,
   });
 
   @override
@@ -1108,6 +1136,20 @@ class RoundPlanView {
 
   /// Every bundle is fully delegated, so no ballot is owed.
   final bool nothingLeftToVote;
+
+  /// The plan owes proxy delegation work: proving or submitting a batch,
+  /// or delivering a DC's shares.
+  final bool hasProxyWork;
+
+  /// A proxy batch the plan proves or submits has not landed.
+  final bool hasUnlandedProxyBatch;
+
+  /// A proxy batch still proves its bundle's registration (ZKP1).
+  final bool proxyNeedsRegistrationProof;
+
+  /// Bundles, ascending, whose first cast signs the bundle's delegation
+  /// once the round's proxy batches land.
+  final Uint32List keptBundlesSigningFirstCast;
   final String roundId;
   final bool pendingRecovery;
   final bool blockingRecovery;
@@ -1178,12 +1220,19 @@ class RoundPlanView {
   /// The round's single immediate helper-share submission, if designated.
   final ImmediateShareKey? immediateShareKey;
   final bool immediateShareConfirmed;
+
+  /// The landed DCs' shares sent at once whose reveal is not confirmed.
+  final List<ShareKeyView> immediateDcShares;
   final bool allDecided;
 
   const RoundPlanView({
     required this.proxyBatches,
     required this.fullyDelegatedBundles,
     required this.nothingLeftToVote,
+    required this.hasProxyWork,
+    required this.hasUnlandedProxyBatch,
+    required this.proxyNeedsRegistrationProof,
+    required this.keptBundlesSigningFirstCast,
     required this.roundId,
     required this.pendingRecovery,
     required this.blockingRecovery,
@@ -1211,6 +1260,7 @@ class RoundPlanView {
     required this.unrosteredIntents,
     this.immediateShareKey,
     required this.immediateShareConfirmed,
+    required this.immediateDcShares,
     required this.allDecided,
   });
 
@@ -1219,6 +1269,10 @@ class RoundPlanView {
       proxyBatches.hashCode ^
       fullyDelegatedBundles.hashCode ^
       nothingLeftToVote.hashCode ^
+      hasProxyWork.hashCode ^
+      hasUnlandedProxyBatch.hashCode ^
+      proxyNeedsRegistrationProof.hashCode ^
+      keptBundlesSigningFirstCast.hashCode ^
       roundId.hashCode ^
       pendingRecovery.hashCode ^
       blockingRecovery.hashCode ^
@@ -1246,6 +1300,7 @@ class RoundPlanView {
       unrosteredIntents.hashCode ^
       immediateShareKey.hashCode ^
       immediateShareConfirmed.hashCode ^
+      immediateDcShares.hashCode ^
       allDecided.hashCode;
 
   @override
@@ -1256,6 +1311,10 @@ class RoundPlanView {
           proxyBatches == other.proxyBatches &&
           fullyDelegatedBundles == other.fullyDelegatedBundles &&
           nothingLeftToVote == other.nothingLeftToVote &&
+          hasProxyWork == other.hasProxyWork &&
+          hasUnlandedProxyBatch == other.hasUnlandedProxyBatch &&
+          proxyNeedsRegistrationProof == other.proxyNeedsRegistrationProof &&
+          keptBundlesSigningFirstCast == other.keptBundlesSigningFirstCast &&
           roundId == other.roundId &&
           pendingRecovery == other.pendingRecovery &&
           blockingRecovery == other.blockingRecovery &&
@@ -1285,6 +1344,7 @@ class RoundPlanView {
           unrosteredIntents == other.unrosteredIntents &&
           immediateShareKey == other.immediateShareKey &&
           immediateShareConfirmed == other.immediateShareConfirmed &&
+          immediateDcShares == other.immediateDcShares &&
           allDecided == other.allDecided;
 }
 

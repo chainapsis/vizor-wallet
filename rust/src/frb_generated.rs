@@ -8457,6 +8457,8 @@ fn wire__crate__api__proxy_delegator__proxy_allocation_status_impl(
             let api_round_id = <String>::sse_decode(&mut deserializer);
             let api_ballots = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_round_closed = <bool>::sse_decode(&mut deserializer);
+            let api_now_seconds = <u64>::sse_decode(&mut deserializer);
+            let api_vote_end_time_seconds = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
@@ -8466,6 +8468,8 @@ fn wire__crate__api__proxy_delegator__proxy_allocation_status_impl(
                         api_round_id,
                         api_ballots,
                         api_round_closed,
+                        api_now_seconds,
+                        api_vote_end_time_seconds,
                     )?;
                     Ok(output_ok)
                 })(
@@ -11928,7 +11932,7 @@ const _: fn() = || {
         let _: String = ProxyDelegationView.handle;
         let _: u64 = ProxyDelegationView.ballots;
         let _: zcash_voting::wire::ProxyDelegationStage = ProxyDelegationView.stage;
-        let _: zcash_voting::wire::DelegateBallotView = ProxyDelegationView.ballot;
+        let _: Option<zcash_voting::wire::DelegateBallotView> = ProxyDelegationView.ballot;
     }
     {
         let ProxyPreviewDelegation = None::<zcash_voting::wire::ProxyPreviewDelegation>.unwrap();
@@ -11979,6 +11983,10 @@ const _: fn() = || {
         let _: Vec<zcash_voting::wire::ProxyBatchStatusView> = RoundPlanView.proxy_batches;
         let _: Vec<u32> = RoundPlanView.fully_delegated_bundles;
         let _: bool = RoundPlanView.nothing_left_to_vote;
+        let _: bool = RoundPlanView.has_proxy_work;
+        let _: bool = RoundPlanView.has_unlanded_proxy_batch;
+        let _: bool = RoundPlanView.proxy_needs_registration_proof;
+        let _: Vec<u32> = RoundPlanView.kept_bundles_signing_first_cast;
         let _: String = RoundPlanView.round_id;
         let _: bool = RoundPlanView.pending_recovery;
         let _: bool = RoundPlanView.blocking_recovery;
@@ -12009,6 +12017,7 @@ const _: fn() = || {
         let _: Option<zcash_voting::share_policy::ImmediateShareKey> =
             RoundPlanView.immediate_share_key;
         let _: bool = RoundPlanView.immediate_share_confirmed;
+        let _: Vec<zcash_voting::wire::ShareKeyView> = RoundPlanView.immediate_dc_shares;
         let _: bool = RoundPlanView.all_decided;
     }
     {
@@ -12723,15 +12732,14 @@ impl SseDecode for crate::api::proxy_delegator::ApiProxyAllocation {
         let mut var_delegations =
             <Vec<zcash_voting::wire::ProxyDelegationView>>::sse_decode(deserializer);
         let mut var_keptBallots = <u64>::sse_decode(deserializer);
-        let mut var_plannedImmediate = <bool>::sse_decode(deserializer);
-        let mut var_immediateRevealConfirmed = <bool>::sse_decode(deserializer);
-        let mut var_refusedByChain = <bool>::sse_decode(deserializer);
+        let mut var_immediateRevealsConfirmed = <bool>::sse_decode(deserializer);
+        let mut var_outcome =
+            <zcash_voting::wire::ProxyAllocationOutcome>::sse_decode(deserializer);
         return crate::api::proxy_delegator::ApiProxyAllocation {
             delegations: var_delegations,
             kept_ballots: var_keptBallots,
-            planned_immediate: var_plannedImmediate,
-            immediate_reveal_confirmed: var_immediateRevealConfirmed,
-            refused_by_chain: var_refusedByChain,
+            immediate_reveals_confirmed: var_immediateRevealsConfirmed,
+            outcome: var_outcome,
         };
     }
 }
@@ -15815,6 +15823,19 @@ impl SseDecode for Option<zcash_voting::wire::CompletedVoteDisplayView> {
     }
 }
 
+impl SseDecode for Option<zcash_voting::wire::DelegateBallotView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<zcash_voting::wire::DelegateBallotView>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<zcash_voting::wire::DelegationProgressKind> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -16477,6 +16498,23 @@ impl SseDecode for crate::api::sync::ProposalResult {
     }
 }
 
+impl SseDecode for zcash_voting::wire::ProxyAllocationOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => zcash_voting::wire::ProxyAllocationOutcome::Complete,
+            1 => zcash_voting::wire::ProxyAllocationOutcome::NotCounted,
+            2 => zcash_voting::wire::ProxyAllocationOutcome::Expired,
+            3 => zcash_voting::wire::ProxyAllocationOutcome::Refused,
+            4 => zcash_voting::wire::ProxyAllocationOutcome::Preparing,
+            5 => zcash_voting::wire::ProxyAllocationOutcome::Submitting,
+            6 => zcash_voting::wire::ProxyAllocationOutcome::HandingOff,
+            _ => unreachable!("Invalid variant for ProxyAllocationOutcome: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for zcash_voting::wire::ProxyAllocationPreview {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -16654,7 +16692,8 @@ impl SseDecode for zcash_voting::wire::ProxyDelegationView {
         let mut var_handle = <String>::sse_decode(deserializer);
         let mut var_ballots = <u64>::sse_decode(deserializer);
         let mut var_stage = <zcash_voting::wire::ProxyDelegationStage>::sse_decode(deserializer);
-        let mut var_ballot = <zcash_voting::wire::DelegateBallotView>::sse_decode(deserializer);
+        let mut var_ballot =
+            <Option<zcash_voting::wire::DelegateBallotView>>::sse_decode(deserializer);
         return zcash_voting::wire::ProxyDelegationView {
             delegate_index: var_delegateIndex,
             handle: var_handle,
@@ -16851,6 +16890,10 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
             <Vec<zcash_voting::wire::ProxyBatchStatusView>>::sse_decode(deserializer);
         let mut var_fullyDelegatedBundles = <Vec<u32>>::sse_decode(deserializer);
         let mut var_nothingLeftToVote = <bool>::sse_decode(deserializer);
+        let mut var_hasProxyWork = <bool>::sse_decode(deserializer);
+        let mut var_hasUnlandedProxyBatch = <bool>::sse_decode(deserializer);
+        let mut var_proxyNeedsRegistrationProof = <bool>::sse_decode(deserializer);
+        let mut var_keptBundlesSigningFirstCast = <Vec<u32>>::sse_decode(deserializer);
         let mut var_roundId = <String>::sse_decode(deserializer);
         let mut var_pendingRecovery = <bool>::sse_decode(deserializer);
         let mut var_blockingRecovery = <bool>::sse_decode(deserializer);
@@ -16884,11 +16927,17 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
         let mut var_immediateShareKey =
             <Option<zcash_voting::share_policy::ImmediateShareKey>>::sse_decode(deserializer);
         let mut var_immediateShareConfirmed = <bool>::sse_decode(deserializer);
+        let mut var_immediateDcShares =
+            <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
         let mut var_allDecided = <bool>::sse_decode(deserializer);
         return zcash_voting::wire::RoundPlanView {
             proxy_batches: var_proxyBatches,
             fully_delegated_bundles: var_fullyDelegatedBundles,
             nothing_left_to_vote: var_nothingLeftToVote,
+            has_proxy_work: var_hasProxyWork,
+            has_unlanded_proxy_batch: var_hasUnlandedProxyBatch,
+            proxy_needs_registration_proof: var_proxyNeedsRegistrationProof,
+            kept_bundles_signing_first_cast: var_keptBundlesSigningFirstCast,
             round_id: var_roundId,
             pending_recovery: var_pendingRecovery,
             blocking_recovery: var_blockingRecovery,
@@ -16916,6 +16965,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
             unrostered_intents: var_unrosteredIntents,
             immediate_share_key: var_immediateShareKey,
             immediate_share_confirmed: var_immediateShareConfirmed,
+            immediate_dc_shares: var_immediateDcShares,
             all_decided: var_allDecided,
         };
     }
@@ -19357,9 +19407,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::proxy_delegator::ApiProxyAllo
         [
             self.delegations.into_into_dart().into_dart(),
             self.kept_ballots.into_into_dart().into_dart(),
-            self.planned_immediate.into_into_dart().into_dart(),
-            self.immediate_reveal_confirmed.into_into_dart().into_dart(),
-            self.refused_by_chain.into_into_dart().into_dart(),
+            self.immediate_reveals_confirmed
+                .into_into_dart()
+                .into_dart(),
+            self.outcome.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -22191,6 +22242,32 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::ProposalResult>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyAllocationOutcome> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            zcash_voting::wire::ProxyAllocationOutcome::Complete => 0.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::NotCounted => 1.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::Expired => 2.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::Refused => 3.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::Preparing => 4.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::Submitting => 5.into_dart(),
+            zcash_voting::wire::ProxyAllocationOutcome::HandingOff => 6.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<zcash_voting::wire::ProxyAllocationOutcome>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ProxyAllocationOutcome>>
+    for zcash_voting::wire::ProxyAllocationOutcome
+{
+    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ProxyAllocationOutcome> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyAllocationPreview> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -22722,6 +22799,16 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::RoundPlanV
             self.0.proxy_batches.into_into_dart().into_dart(),
             self.0.fully_delegated_bundles.into_into_dart().into_dart(),
             self.0.nothing_left_to_vote.into_into_dart().into_dart(),
+            self.0.has_proxy_work.into_into_dart().into_dart(),
+            self.0.has_unlanded_proxy_batch.into_into_dart().into_dart(),
+            self.0
+                .proxy_needs_registration_proof
+                .into_into_dart()
+                .into_dart(),
+            self.0
+                .kept_bundles_signing_first_cast
+                .into_into_dart()
+                .into_dart(),
             self.0.round_id.into_into_dart().into_dart(),
             self.0.pending_recovery.into_into_dart().into_dart(),
             self.0.blocking_recovery.into_into_dart().into_dart(),
@@ -22767,6 +22854,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::RoundPlanV
                 .immediate_share_confirmed
                 .into_into_dart()
                 .into_dart(),
+            self.0.immediate_dc_shares.into_into_dart().into_dart(),
             self.0.all_decided.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -24990,9 +25078,8 @@ impl SseEncode for crate::api::proxy_delegator::ApiProxyAllocation {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<zcash_voting::wire::ProxyDelegationView>>::sse_encode(self.delegations, serializer);
         <u64>::sse_encode(self.kept_ballots, serializer);
-        <bool>::sse_encode(self.planned_immediate, serializer);
-        <bool>::sse_encode(self.immediate_reveal_confirmed, serializer);
-        <bool>::sse_encode(self.refused_by_chain, serializer);
+        <bool>::sse_encode(self.immediate_reveals_confirmed, serializer);
+        <zcash_voting::wire::ProxyAllocationOutcome>::sse_encode(self.outcome, serializer);
     }
 }
 
@@ -27296,6 +27383,16 @@ impl SseEncode for Option<zcash_voting::wire::CompletedVoteDisplayView> {
     }
 }
 
+impl SseEncode for Option<zcash_voting::wire::DelegateBallotView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <zcash_voting::wire::DelegateBallotView>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<zcash_voting::wire::DelegationProgressKind> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -27805,6 +27902,27 @@ impl SseEncode for crate::api::sync::ProposalResult {
     }
 }
 
+impl SseEncode for zcash_voting::wire::ProxyAllocationOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                zcash_voting::wire::ProxyAllocationOutcome::Complete => 0,
+                zcash_voting::wire::ProxyAllocationOutcome::NotCounted => 1,
+                zcash_voting::wire::ProxyAllocationOutcome::Expired => 2,
+                zcash_voting::wire::ProxyAllocationOutcome::Refused => 3,
+                zcash_voting::wire::ProxyAllocationOutcome::Preparing => 4,
+                zcash_voting::wire::ProxyAllocationOutcome::Submitting => 5,
+                zcash_voting::wire::ProxyAllocationOutcome::HandingOff => 6,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for zcash_voting::wire::ProxyAllocationPreview {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -27958,7 +28076,7 @@ impl SseEncode for zcash_voting::wire::ProxyDelegationView {
         <String>::sse_encode(self.handle, serializer);
         <u64>::sse_encode(self.ballots, serializer);
         <zcash_voting::wire::ProxyDelegationStage>::sse_encode(self.stage, serializer);
-        <zcash_voting::wire::DelegateBallotView>::sse_encode(self.ballot, serializer);
+        <Option<zcash_voting::wire::DelegateBallotView>>::sse_encode(self.ballot, serializer);
     }
 }
 
@@ -28112,6 +28230,10 @@ impl SseEncode for zcash_voting::wire::RoundPlanView {
         <Vec<zcash_voting::wire::ProxyBatchStatusView>>::sse_encode(self.proxy_batches, serializer);
         <Vec<u32>>::sse_encode(self.fully_delegated_bundles, serializer);
         <bool>::sse_encode(self.nothing_left_to_vote, serializer);
+        <bool>::sse_encode(self.has_proxy_work, serializer);
+        <bool>::sse_encode(self.has_unlanded_proxy_batch, serializer);
+        <bool>::sse_encode(self.proxy_needs_registration_proof, serializer);
+        <Vec<u32>>::sse_encode(self.kept_bundles_signing_first_cast, serializer);
         <String>::sse_encode(self.round_id, serializer);
         <bool>::sse_encode(self.pending_recovery, serializer);
         <bool>::sse_encode(self.blocking_recovery, serializer);
@@ -28154,6 +28276,7 @@ impl SseEncode for zcash_voting::wire::RoundPlanView {
             serializer,
         );
         <bool>::sse_encode(self.immediate_share_confirmed, serializer);
+        <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.immediate_dc_shares, serializer);
         <bool>::sse_encode(self.all_decided, serializer);
     }
 }

@@ -14,9 +14,9 @@ use zcash_voting::proxy::{self, DelegateBallotList, ProxyAvailabilityInputs};
 use zcash_voting::session::Decision;
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
-    DelegateCheck, GovNullifierProof, ProxyAllocationPreview, ProxyAllocationRequest,
-    ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationView,
-    ProxyRoundPhase,
+    DelegateCheck, GovNullifierProof, ProxyAllocationOutcome, ProxyAllocationPreview,
+    ProxyAllocationRequest, ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind,
+    ProxyDelegationView, ProxyRoundPhase,
 };
 use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
 
@@ -144,53 +144,50 @@ fn other(detail: &str) -> ProxyDelegationError {
 }
 
 /// A committed allocation as the delegator's screens and the vote job read
-/// it: zcash_voting's `proxy::status` with the share 0 and refusal flags of
-/// `proxy::progress`.
+/// it: zcash_voting's `proxy::status` with its outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiProxyAllocation {
     /// One view per chosen delegate, in request order.
     pub delegations: Vec<ProxyDelegationView>,
     /// The ballots the wallet votes itself.
     pub kept_ballots: u64,
-    /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-    /// job completes only on its confirmed reveal.
-    pub planned_immediate: bool,
-    /// `planned_immediate`, and every such share 0's reveal is confirmed.
-    pub immediate_reveal_confirmed: bool,
-    /// The chain refused a sent batch's last attempt.
-    pub refused_by_chain: bool,
+    /// Every landed DC's share sent at once has its reveal confirmed; true
+    /// when none was sent at once.
+    pub immediate_reveals_confirmed: bool,
+    /// What the status means for the delegation job at the read's time.
+    pub outcome: ProxyAllocationOutcome,
 }
 
 /// The account's committed allocation in `round_id`, or `None` before it
-/// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
-/// body of the round's whole delegate ballot list, in one answer
-/// (contracts-v1 §15.1, Status), or `None` for a read of local state only,
-/// where every delegate shows no ballot. `round_closed` says the round is
-/// tallying or finalized.
+/// commits one (`proxy::status`), with its job outcome at `now_seconds`.
+/// `ballots` is the body of the round's whole delegate ballot list, in one
+/// answer (contracts-v1 §15.1, Status), or `None` for a read of local state
+/// only, where no delegation carries a ballot. `round_closed` says the round
+/// is tallying or finalized. Without `vote_end_time_seconds` the outcome is
+/// never `Expired`.
 pub fn proxy_allocation_status(
     db_path: String,
     account_uuid: String,
     round_id: String,
     ballots: Option<Vec<u8>>,
     round_closed: bool,
+    now_seconds: u64,
+    vote_end_time_seconds: Option<u64>,
 ) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
-    // An answer with no ballots, which the list reads as empty.
-    let ballots =
-        DelegateBallotList::from_response(&round_id, ballots.as_deref().unwrap_or(b"{}"))?;
+    let ballots = ballots
+        .map(|body| DelegateBallotList::from_response(&round_id, &body))
+        .transpose()?;
     let db = open(&db_path, &account_uuid)?;
-    let phase = phase(round_closed);
-    let (Some(status), Some(progress)) = (
-        proxy::status(&db, &round_id, &ballots, phase)?,
-        proxy::progress(&db, &round_id, &ballots, phase)?,
-    ) else {
+    let Some(status) = proxy::status(&db, &round_id, ballots.as_ref(), phase(round_closed))?
+    else {
         return Ok(None);
     };
+    let outcome = status.outcome(now_seconds, vote_end_time_seconds.unwrap_or(u64::MAX));
     Ok(Some(ApiProxyAllocation {
         delegations: status.delegations,
         kept_ballots: status.kept_ballots,
-        planned_immediate: progress.planned_immediate,
-        immediate_reveal_confirmed: progress.immediate_reveal_confirmed,
-        refused_by_chain: progress.refused_by_chain,
+        immediate_reveals_confirmed: status.immediate_reveals_confirmed,
+        outcome,
     }))
 }
 

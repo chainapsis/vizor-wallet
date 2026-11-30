@@ -104,28 +104,32 @@ Future<void> commitProxyAllocation({
 );
 
 /// The account's committed allocation in `round_id`, or `None` before it
-/// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
-/// body of the round's whole delegate ballot list, in one answer
-/// (contracts-v1 §15.1, Status), or `None` for a read of local state only,
-/// where every delegate shows no ballot. `round_closed` says the round is
-/// tallying or finalized.
+/// commits one (`proxy::status`), with its job outcome at `now_seconds`.
+/// `ballots` is the body of the round's whole delegate ballot list, in one
+/// answer (contracts-v1 §15.1, Status), or `None` for a read of local state
+/// only, where no delegation carries a ballot. `round_closed` says the round
+/// is tallying or finalized. Without `vote_end_time_seconds` the outcome is
+/// never `Expired`.
 Future<ApiProxyAllocation?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
   Uint8List? ballots,
   required bool roundClosed,
+  required BigInt nowSeconds,
+  BigInt? voteEndTimeSeconds,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
   ballots: ballots,
   roundClosed: roundClosed,
+  nowSeconds: nowSeconds,
+  voteEndTimeSeconds: voteEndTimeSeconds,
 );
 
 /// A committed allocation as the delegator's screens and the vote job read
-/// it: zcash_voting's `proxy::status` with the share 0 and refusal flags of
-/// `proxy::progress`.
+/// it: zcash_voting's `proxy::status` with its outcome.
 class ApiProxyAllocation {
   /// One view per chosen delegate, in request order.
   final List<ProxyDelegationView> delegations;
@@ -133,31 +137,26 @@ class ApiProxyAllocation {
   /// The ballots the wallet votes itself.
   final BigInt keptBallots;
 
-  /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-  /// job completes only on its confirmed reveal.
-  final bool plannedImmediate;
+  /// Every landed DC's share sent at once has its reveal confirmed; true
+  /// when none was sent at once.
+  final bool immediateRevealsConfirmed;
 
-  /// `planned_immediate`, and every such share 0's reveal is confirmed.
-  final bool immediateRevealConfirmed;
-
-  /// The chain refused a sent batch's last attempt.
-  final bool refusedByChain;
+  /// What the status means for the delegation job at the read's time.
+  final ProxyAllocationOutcome outcome;
 
   const ApiProxyAllocation({
     required this.delegations,
     required this.keptBallots,
-    required this.plannedImmediate,
-    required this.immediateRevealConfirmed,
-    required this.refusedByChain,
+    required this.immediateRevealsConfirmed,
+    required this.outcome,
   });
 
   @override
   int get hashCode =>
       delegations.hashCode ^
       keptBallots.hashCode ^
-      plannedImmediate.hashCode ^
-      immediateRevealConfirmed.hashCode ^
-      refusedByChain.hashCode;
+      immediateRevealsConfirmed.hashCode ^
+      outcome.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -166,7 +165,6 @@ class ApiProxyAllocation {
           runtimeType == other.runtimeType &&
           delegations == other.delegations &&
           keptBallots == other.keptBallots &&
-          plannedImmediate == other.plannedImmediate &&
-          immediateRevealConfirmed == other.immediateRevealConfirmed &&
-          refusedByChain == other.refusedByChain;
+          immediateRevealsConfirmed == other.immediateRevealsConfirmed &&
+          outcome == other.outcome;
 }

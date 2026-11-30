@@ -14234,6 +14234,10 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     proxyBatches: plan.proxyBatches,
     fullyDelegatedBundles: plan.fullyDelegatedBundles,
     nothingLeftToVote: plan.nothingLeftToVote,
+    hasProxyWork: plan.hasProxyWork,
+    hasUnlandedProxyBatch: plan.hasUnlandedProxyBatch,
+    proxyNeedsRegistrationProof: plan.proxyNeedsRegistrationProof,
+    keptBundlesSigningFirstCast: plan.keptBundlesSigningFirstCast,
     roundId: plan.roundId,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,
@@ -14261,6 +14265,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     unrosteredIntents: plan.unrosteredIntents,
     immediateShareKey: plan.immediateShareKey,
     immediateShareConfirmed: true,
+    immediateDcShares: plan.immediateDcShares,
     allDecided: plan.allDecided,
   );
 }

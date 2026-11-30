@@ -333,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DelegateBallotView dco_decode_box_autoadd_delegate_ballot_view(dynamic raw);
+
+  @protected
   DelegationProgressKind dco_decode_box_autoadd_delegation_progress_kind(
     dynamic raw,
   );
@@ -1132,6 +1135,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_completed_vote_display_view(dynamic raw);
 
   @protected
+  DelegateBallotView? dco_decode_opt_box_autoadd_delegate_ballot_view(
+    dynamic raw,
+  );
+
+  @protected
   DelegationProgressKind? dco_decode_opt_box_autoadd_delegation_progress_kind(
     dynamic raw,
   );
@@ -1322,6 +1330,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProposalResult dco_decode_proposal_result(dynamic raw);
+
+  @protected
+  ProxyAllocationOutcome dco_decode_proxy_allocation_outcome(dynamic raw);
 
   @protected
   ProxyAllocationPreview dco_decode_proxy_allocation_preview(dynamic raw);
@@ -2040,6 +2051,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CompletedVoteDisplayView sse_decode_box_autoadd_completed_vote_display_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DelegateBallotView sse_decode_box_autoadd_delegate_ballot_view(
     SseDeserializer deserializer,
   );
 
@@ -3059,6 +3075,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DelegateBallotView? sse_decode_opt_box_autoadd_delegate_ballot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DelegationProgressKind? sse_decode_opt_box_autoadd_delegation_progress_kind(
     SseDeserializer deserializer,
   );
@@ -3291,6 +3312,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProposalResult sse_decode_proposal_result(SseDeserializer deserializer);
+
+  @protected
+  ProxyAllocationOutcome sse_decode_proxy_allocation_outcome(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProxyAllocationPreview sse_decode_proxy_allocation_preview(
@@ -4209,6 +4235,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_completed_vote_display_view(
     CompletedVoteDisplayView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_delegate_ballot_view(
+    DelegateBallotView self,
     SseSerializer serializer,
   );
 
@@ -5443,6 +5475,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_delegate_ballot_view(
+    DelegateBallotView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_delegation_progress_kind(
     DelegationProgressKind? self,
     SseSerializer serializer,
@@ -5706,6 +5744,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proposal_result(
     ProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_allocation_outcome(
+    ProxyAllocationOutcome self,
     SseSerializer serializer,
   );
 

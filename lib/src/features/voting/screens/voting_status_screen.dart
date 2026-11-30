@@ -219,16 +219,10 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   ProxyBallotProgress? _delegationProgress({
     required ApiProxyAllocation? allocation,
     required VotingSubmissionJobState? job,
-    required VotingSessionState session,
     required VotingSubmissionProgressStep ballotStep,
     required bool ballotComplete,
   }) {
-    final voteEnd = session.round?.voteEndTime;
-    if (allocation == null ||
-        allocation.delegations.isEmpty ||
-        voteEnd == null) {
-      return null;
-    }
+    if (allocation == null || allocation.delegations.isEmpty) return null;
     final castsVotes = allocation.keptBallots > BigInt.zero;
     return proxyBallotProgress(
       delegation: allocation,
@@ -242,8 +236,6 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
           : null,
       ballotComplete: castsVotes && ballotComplete,
       jobComplete: job?.status == VotingSubmissionJobStatus.complete,
-      now: ref.read(proxyClockProvider)(),
-      voteEnd: voteEnd,
     );
   }
 
@@ -251,19 +243,17 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   /// or after it was not counted; null otherwise.
   Widget? _delegationNotice(ProxyBallotProgress delegation) {
     return switch (delegation.outcome) {
-      ProxyProgressRefused() => ProxyNotice(
+      ProxyAllocationOutcome.refused => ProxyNotice(
         key: const ValueKey('proxy_progress_refused'),
         message: context.l10n.proxyRefused,
         tone: ProxyNoticeTone.warning,
       ),
-      ProxyProgressNotCounted() => ProxyNotice(
+      ProxyAllocationOutcome.notCounted => ProxyNotice(
         key: const ValueKey('proxy_progress_not_counted'),
         message: context.l10n.proxyNotCounted,
         tone: ProxyNoticeTone.error,
       ),
-      ProxyProgressRunning() ||
-      ProxyProgressComplete() ||
-      ProxyProgressExpired() => null,
+      _ => null,
     };
   }
 
@@ -641,7 +631,6 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         final delegation = _delegationProgress(
           allocation: allocation,
           job: job,
-          session: state,
           ballotStep: progress.step,
           ballotComplete: voteStepComplete,
         );

@@ -158,18 +158,21 @@ impl Sidecar {
     }
 
     /// [`proxy_allocation_status`] from the ballot list `ballots`, in a
-    /// closed round when `round_closed`.
+    /// closed round when `round_closed`, early in the round.
     fn status(
         &self,
         ballots: &[u8],
         round_closed: bool,
     ) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
+        let (now, _, end) = early();
         proxy_allocation_status(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
             ROUND_ID.to_owned(),
             Some(ballots.to_vec()),
             round_closed,
+            now,
+            end,
         )
     }
 }
@@ -246,7 +249,7 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
             (4, "delegate4", 38, ProxyDelegationStage::Preparing),
         ]
     );
-    assert!(!status.planned_immediate && !status.refused_by_chain);
+    assert_eq!(status.outcome, ProxyAllocationOutcome::Preparing);
 }
 
 #[cfg(not(feature = "unstable-proxy-delegation"))]

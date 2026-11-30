@@ -787,7 +787,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           );
         } on VotingChainPendingOutcome catch (pending) {
           // Also how a batch the chain refused ends the run, which the job
-          // resends (see `ProxyProgressRefused`).
+          // resends (see `ProxyAllocationOutcome.refused`).
           outcome = VotingProxyDriveOutcome(chainPending: pending);
         } finally {
           _closeRoundSession(session);

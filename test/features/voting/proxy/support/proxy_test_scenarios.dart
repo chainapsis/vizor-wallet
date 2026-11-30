@@ -42,20 +42,20 @@ ApiProxyAllocation proxyStatus(
   int ballotsEach = 100,
   int keptBallots = 100,
 }) {
+  final delegations = [
+    for (final handle in handles)
+      ProxyDelegationView(
+        delegateIndex: proxyEntry(scenario, handle).index,
+        handle: handle,
+        ballots: BigInt.from(ballotsEach),
+        stage: stage,
+        ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
+      ),
+  ];
   return ApiProxyAllocation(
-    delegations: [
-      for (final handle in handles)
-        ProxyDelegationView(
-          delegateIndex: proxyEntry(scenario, handle).index,
-          handle: handle,
-          ballots: BigInt.from(ballotsEach),
-          stage: stage,
-          ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
-        ),
-    ],
+    delegations: delegations,
     keptBallots: BigInt.from(keptBallots),
-    plannedImmediate: false,
-    immediateRevealConfirmed: false,
-    refusedByChain: false,
+    immediateRevealsConfirmed: true,
+    outcome: proxyOutcome(delegations),
   );
 }

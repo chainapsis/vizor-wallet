@@ -208,6 +208,8 @@ class ProxyRustFake implements RustLibApi {
     required String roundId,
     Uint8List? ballots,
     required bool roundClosed,
+    required BigInt nowSeconds,
+    BigInt? voteEndTimeSeconds,
   }) async {
     statusReads.add(ballots != null);
     return allocation;
