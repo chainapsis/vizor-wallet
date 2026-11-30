@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_ballot_revi
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_submission_guard_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
 import '../../../support/test_l10n.dart';
@@ -79,7 +80,35 @@ class _RefusingCommits extends MockProxyDelegation {
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
   }) async => throw ProxyDelegationError(kind: kind);
+}
+
+/// A backing whose planner gives the first delegate the leftover ballot,
+/// as zcash_voting's does with a tied remainder.
+class _RemainderToDelegate extends MockProxyDelegation {
+  _RemainderToDelegate(super.scenario);
+
+  @override
+  Future<ProxyAllocationPreview> preview(
+    ProxyAllocationRequest request,
+  ) async {
+    final floored = await super.preview(request);
+    final first = floored.delegations.first;
+    return ProxyAllocationPreview(
+      delegations: [
+        ProxyPreviewDelegation(
+          delegateIndex: first.delegateIndex,
+          ballots: first.ballots + BigInt.one,
+        ),
+        ...floored.delegations.skip(1),
+      ],
+      keptBallots: floored.keptBallots - BigInt.one,
+      dcCount: floored.dcCount,
+      bundleCount: floored.bundleCount,
+      singleShare: floored.singleShare,
+    );
+  }
 }
 
 /// The [AppButton] keyed [key].
@@ -88,6 +117,25 @@ AppButton _button(WidgetTester tester, String key) =>
 
 void main() {
   group('PD-5 editor', () {
+    testWidgets('the summary shows the planner\'s exact amounts, not the '
+        'floored share', (tester) async {
+      final scenario = proxyTestScenario(eligibleBallots: BigInt.from(101));
+      await _pumpDraft(
+        tester,
+        const {'alice_votes': 5000},
+        scenario: scenario,
+        backing: _RemainderToDelegate(scenario),
+      );
+      expect(
+        _text(tester, 'proxy_split_amount'),
+        formatProxyBallotsNumber(BigInt.from(51)),
+      );
+      expect(
+        _text(tester, 'proxy_split_rest'),
+        testL10n.proxySplitRestForYou(formatProxyBallots(BigInt.from(50))),
+      );
+    });
+
     testWidgets('delegates half, previews the kept remainder and goes back '
         'to the questions', (tester) async {
       final scenario = proxyTestScenario();
@@ -216,15 +264,26 @@ void main() {
       );
     });
 
-    testWidgets('explains a split the voting power cannot cover', (
-      tester,
-    ) async {
+    testWidgets('explains a split the voting power cannot cover, and tries '
+        'the preview again', (tester) async {
+      final scenario = proxyTestScenario(eligibleBallots: BigInt.one);
       await _pumpDraft(tester, {
         'alice_votes': 5000,
         'bjorn_dev': 5000,
-      }, scenario: proxyTestScenario(eligibleBallots: BigInt.one));
+      }, scenario: scenario);
       expect(find.text(testL10n.proxyNotEnoughVotingPower), findsOne);
       expect(_button(tester, 'proxy_allocation_done').onPressed, isNull);
+
+      scenario.round = ProxyRoundContext(
+        voteEndTime: scenario.round.voteEndTime,
+        eligibleBallots: BigInt.from(400),
+      );
+      final retry = find.text(testL10n.commonTryAgain);
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await settleProxy(tester);
+      expect(find.text(testL10n.proxyNotEnoughVotingPower), findsNothing);
+      expect(_button(tester, 'proxy_allocation_done').onPressed, isNotNull);
     });
 
     testWidgets('the editor says too late only once voting has ended', (
@@ -272,9 +331,10 @@ void main() {
       expect(harness.mock.commits, isEmpty);
     });
 
-    testWidgets('commits only after the finality checkbox, recording the '
-        'kept share\'s answers first, then sends the delegation and the '
-        'votes', (tester) async {
+    testWidgets('commits only after the finality checkbox, with the kept '
+        'share\'s answers, then sends the delegation and the votes', (
+      tester,
+    ) async {
       final harness = await pumpConfirm(tester);
       expect(
         find.byKey(const ValueKey('voting_proposal_1_option_0')),
@@ -287,10 +347,14 @@ void main() {
         find.byKey(const ValueKey('voting_confirm_submit_button')),
       );
       await settleProxy(tester);
-      expect(harness.session.recorded, [
+      expect(harness.mock.committedAnswers, [
         {1: 0},
       ]);
-      expect(harness.mock.commits, hasLength(1));
+      expect(
+        harness.mock.freshAvailability.last,
+        isTrue,
+        reason: 'the commit reads cached unspent notes again',
+      );
       expect(harness.mock.commits.single.choices.map((c) => c.percentBps), [
         5000,
         2500,
@@ -392,8 +456,9 @@ void main() {
       expect(harness.jobs.started, isEmpty);
     });
 
-    testWidgets('a commit zcash_voting refuses says why, stays and leaves no '
-        'answers behind', (tester) async {
+    testWidgets('a commit zcash_voting refuses says why and stays', (
+      tester,
+    ) async {
       final scenario = proxyTestScenario();
       final harness = await _pumpDraft(
         tester,
@@ -416,9 +481,6 @@ void main() {
       expect(find.text(testL10n.proxyAlreadyStartedVoting), findsOne);
       expect(harness.location, votingReviewRoute(kProxyTestRoundId));
       expect(harness.jobs.started, isEmpty);
-      expect(harness.session.cleared, [
-        [1, 2, 3],
-      ], reason: 'the refused commit leaves no answers behind');
     });
 
     testWidgets('a delegate suspended after review sends the review back '
@@ -541,6 +603,11 @@ void main() {
     );
     addTearDown(preview.close);
     await container.read(proxyAllocationPreviewProvider(kProxyTestKey).future);
+    final guards = <int>[];
+    container.listen(
+      votingSubmissionGuardProvider,
+      (_, next) => guards.add(next.length),
+    );
 
     expect(
       await submitProxyBallot(
@@ -550,20 +617,15 @@ void main() {
         answers: const [
           VotingDraftVote(proposalId: 1, choice: 0, numOptions: 2),
         ],
-        proposalIds: [for (final p in scenario.proposals) p.id],
       ),
       isNull,
     );
     expect(repositories[kProxyTestAccount]!.commits, hasLength(1));
     expect(repositories[other.accountUuid]?.commits ?? const [], isEmpty);
-    expect(
-      (container.read(votingSubmissionSessionProvider(kProxyTestKey).notifier)
-              as ProxyTestSession)
-          .recorded,
-      [
-        {1: 0},
-      ],
-    );
+    expect(repositories[kProxyTestAccount]!.committedAnswers, [
+      {1: 0},
+    ]);
+    expect(guards, [1, 0], reason: 'guarded from the start to the job');
     expect(
       (container.read(votingSubmissionJobsProvider.notifier)
               as RecordingSubmissionJobs)

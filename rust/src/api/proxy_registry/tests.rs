@@ -210,8 +210,11 @@ fn a_list_signed_by_the_pinned_key_replaces_one_that_no_longer_verifies() {
     let resolve = |document: Vec<u8>, stored: Option<Vec<u8>>| {
         resolve_proxy_wallet_list(NETWORK.to_owned(), document, stored).unwrap()
     };
-    assert!(resolve(signed_list(1), None));
-    assert!(resolve(signed_list(1), Some(b"{}".to_vec())));
+    assert_eq!(resolve(signed_list(1), None), WalletListUpdate::Adopted);
+    assert_eq!(
+        resolve(signed_list(1), Some(b"{}".to_vec())),
+        WalletListUpdate::Adopted
+    );
 }
 
 #[test]
@@ -231,7 +234,7 @@ fn mainnet_and_testnet_pin_only_their_compiled_keys() {
             None,
         )
         .unwrap();
-        assert!(!adopted, "{network}");
+        assert_eq!(adopted, WalletListUpdate::Rejected, "{network}");
     }
     assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
     assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");

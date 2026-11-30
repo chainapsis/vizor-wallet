@@ -494,14 +494,12 @@ void main() {
           },
         },
       );
-      final notFound = await client(
-        http,
-      ).getChainAnswer('/shielded-vote/v1/delegates');
+      final notFound = await client(http).getChainAnswer(['delegates']);
       expect(notFound.statusCode, 404);
       expect(utf8.decode(notFound.body), contains('not found'));
       final page = await client(http).getChainAnswer(
-        '/shielded-vote/v1/delegate-ballots/$hexRoundId'
-        '?start_after=7&limit=1000',
+        ['delegate-ballots', hexRoundId],
+        query: {'start_after': '7', 'limit': '1000'},
       );
       expect(page.statusCode, 200);
       expect(http.requests.last.uri.queryParameters, {
@@ -524,9 +522,7 @@ void main() {
           },
         },
       );
-      final answer = await client(
-        http,
-      ).getChainAnswer('/shielded-vote/v1/height');
+      final answer = await client(http).getChainAnswer(['height']);
       expect(answer.statusCode, 200);
       expect(http.requests.map((request) => request.uri.host), [
         'vote-primary.example',
@@ -541,7 +537,7 @@ void main() {
         },
       );
       await expectLater(
-        client(down).getChainAnswer('/shielded-vote/v1/height'),
+        client(down).getChainAnswer(['height']),
         throwsA(isA<VotingHttpException>()),
       );
     });
@@ -563,26 +559,23 @@ void main() {
       );
       final api = client(http);
       expect(
-        utf8.decode(
-          (await api.getChainBody('/shielded-vote/v1/protocol-capabilities'))!,
-        ),
+        utf8.decode((await api.getChainBody(['protocol-capabilities']))!),
         '{"proxy_delegation_version":1}',
       );
       expect(
-        await api.getChainBody(
-          '/shielded-vote/v1/proxy-delegation-params',
-          allowNotFound: true,
-        ),
+        await api.getChainBody([
+          'proxy-delegation-params',
+        ], allowNotFound: true),
         isNull,
       );
       for (final path in [
-        '/shielded-vote/v1/proxy-delegation-params',
-        '/shielded-vote/v1/round/$hexRoundId',
+        ['proxy-delegation-params'],
+        ['round', hexRoundId],
       ]) {
         await expectLater(
-          api.getChainBody(path, allowNotFound: path.contains('round')),
+          api.getChainBody(path, allowNotFound: path.first == 'round'),
           throwsA(isA<VotingHttpException>()),
-          reason: path,
+          reason: path.first,
         );
       }
     });
@@ -596,7 +589,7 @@ void main() {
               jsonResponse({'delegates': <Object>[]}),
         },
       );
-      await client(http).getChainAnswer('/shielded-vote/v1/delegates');
+      await client(http).getChainAnswer(['delegates']);
       expect(http.requests.map((request) => request.method), ['GET', 'GET']);
       for (final request in http.requests) {
         expect(request.headers, {'x-svote-codespace': '1'});

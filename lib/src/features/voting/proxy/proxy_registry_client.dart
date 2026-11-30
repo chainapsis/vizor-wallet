@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../../rust/api/proxy_registry.dart' as rust;
+import '../../../rust/third_party/zcash_voting/wire.dart' show WalletListUpdate;
 import '../../../services/voting/voting_api_client.dart';
 import '../../../services/voting/voting_config_loader.dart';
 import '../../../services/voting/voting_file_cache.dart';
@@ -31,7 +32,8 @@ const kProxyRegistryCacheFolder = 'proxy-registry';
 class ProxyRegistryClient {
   /// Creates the client for [network].
   ///
-  /// [chainGet] answers a `GET` under the vote servers. [beginWork] takes
+  /// [chainGet] answers a `GET` of path segments under the vote servers'
+  /// `/shielded-vote/v1`, with a query. [beginWork] takes
   /// the voting destructive-operation lease, or returns null while deletion
   /// holds the data. [participation] reads the evidence for registry
   /// entries from the vote chain RPC host its participation check reads.
@@ -40,7 +42,11 @@ class ProxyRegistryClient {
     required VotingFileCache cache,
     required VotingHttpClient http,
     required VotingParticipationClient participation,
-    required Future<VotingChainAnswer> Function(String path) chainGet,
+    required Future<VotingChainAnswer> Function(
+      List<String> path,
+      Map<String, String> query,
+    )
+    chainGet,
     required VoidCallback? Function() beginWork,
     List<String>? walletListUrls,
     DateTime Function()? clock,
@@ -68,7 +74,11 @@ class ProxyRegistryClient {
   final VotingFileCache _cache;
   final VotingHttpClient _http;
   final VotingParticipationClient _participation;
-  final Future<VotingChainAnswer> Function(String path) _chainGet;
+  final Future<VotingChainAnswer> Function(
+    List<String> path,
+    Map<String, String> query,
+  )
+  _chainGet;
   final VoidCallback? Function() _beginWork;
   final List<String> _walletListUrls;
   final DateTime Function() _clock;
@@ -178,7 +188,8 @@ class ProxyRegistryClient {
   /// cache.
   Future<String> _downloadRegistry() async {
     final answer = await _chainGet(
-      '$kProxyChainPath/delegates?limit=$kProxyListLimit',
+      ['delegates'],
+      {'limit': '$kProxyListLimit'},
     );
     return rust.buildProxyRegistryCache(
       network: network,
@@ -189,13 +200,14 @@ class ProxyRegistryClient {
 
   /// Vizor's newest verified wallet list, fetched again when older than
   /// [documentMaxAge] from the mirrors in order (contracts-v1 section
-  /// 12.3). A list that does not verify, or the same or a lower version,
-  /// leaves the stored one and the next mirror is tried; without one,
-  /// browse is empty.
+  /// 12.3). The first mirror whose list verifies as newer or the same ends
+  /// the walk. One that fails, does not verify, or serves a lower version
+  /// leaves the stored list and the next mirror is tried. Only a verified
+  /// list counts as fresh, so a walk that found none runs again on the next
+  /// read. Without a stored list, browse is empty.
   Future<Uint8List?> _walletList() async {
     final stored = await _readBytes(_path('wallet-list.json'));
     if (_fresh(_walletListAt, documentMaxAge)) return stored;
-    var newest = stored;
     for (final url in _walletListUrls) {
       final uri = Uri.tryParse(url);
       if (uri == null || !_mirrorAllowed(uri)) continue;
@@ -206,21 +218,25 @@ class ProxyRegistryClient {
           timeout: const Duration(seconds: 10),
           maxBodyBytes: maxWalletListBytes,
         );
-        if (await rust.resolveProxyWalletList(
+        final update = await rust.resolveProxyWalletList(
           network: network,
           document: body,
           stored: stored,
-        )) {
+        );
+        if (update == WalletListUpdate.adopted) {
           await _cache.write(_path('wallet-list.json'), base64Encode(body));
-          newest = body;
-          break;
+          _walletListAt = _clock();
+          return body;
+        }
+        if (update == WalletListUpdate.unchanged) {
+          _walletListAt = _clock();
+          return stored;
         }
       } catch (error) {
         _log('wallet list mirror ${uri.host} passed over', error);
       }
     }
-    _walletListAt = _clock();
-    return newest;
+    return stored;
   }
 
   /// Whether [mirror] may serve the wallet list: HTTPS, or HTTP to a

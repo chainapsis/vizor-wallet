@@ -106,6 +106,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       _votingPowerPreparationInFlight = false;
       _votingPowerPreparationKey = null;
       _snapshotBundlePrecomputeKey = null;
+      _delegationAcknowledged = false;
+      _submittingDelegation = false;
+      _delegationError = null;
     }
   }
 
@@ -216,7 +219,6 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
   Future<void> _submitDelegation({
     required VotingSessionKey key,
     required List<VotingDraftVote> answers,
-    required List<int> proposalIds,
     required String route,
   }) async {
     setState(() {
@@ -228,9 +230,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       ProviderScope.containerOf(context, listen: false),
       key: key,
       answers: answers,
-      proposalIds: proposalIds,
     );
-    if (!mounted) return;
+    // A review that moved to another round meanwhile shows nothing of it.
+    if (!mounted || widget.roundId != key.roundId) return;
     if (error != null) {
       setState(() {
         _submittingDelegation = false;
@@ -343,7 +345,6 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
                     answers: everythingDelegated
                         ? const []
                         : draft.toDraftVotes(proposals),
-                    proposalIds: [for (final p in proposals) p.id],
                     route: route,
                   ),
                 );

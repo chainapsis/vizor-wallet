@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/app_security_provider.dart';
 import '../../../providers/voting/voting_config_provider.dart';
 import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_session_provider.dart';
+import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
+import '../../../rust/api/voting_session.dart' show ApiProposalRosterEntry;
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_models.dart';
 import '../voting_flow_models.dart';
@@ -78,22 +81,22 @@ class ProxyDelegatorClient {
   /// reads only after every earlier gate passed and no local cast settled
   /// it.
   ///
+  /// With [fresh], the participation reader reads notes it cached as
+  /// unspent again, as a commit needs: the seed may have voted elsewhere.
+  ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
   /// cannot verify the chain against its bundled anchor.
-  Future<ProxyAvailability> availability() async {
+  Future<ProxyAvailability> availability({bool fresh = false}) async {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
-    final protocolCapabilities = (await api.getChainBody(
-      '$kProxyChainPath/protocol-capabilities',
-    ))!;
-    final voteRound = (await api.getChainBody(
-      '$kProxyChainPath/round/$_roundPath',
-    ))!;
-    final proxyDelegationParams = await api.getChainBody(
-      '$kProxyChainPath/proxy-delegation-params',
-      allowNotFound: true,
-    );
+    final protocolCapabilities = (await api.getChainBody([
+      'protocol-capabilities',
+    ]))!;
+    final voteRound = (await api.getChainBody(['round', _roundPath]))!;
+    final proxyDelegationParams = await api.getChainBody([
+      'proxy-delegation-params',
+    ], allowNotFound: true);
     final access = await _session.proxyRoundAccess();
     Future<ProxyAvailability> evaluate(bool? govNullifierSpent) {
       final timing = _timing(access.round);
@@ -116,7 +119,7 @@ class ProxyDelegatorClient {
     } on ProxyDelegationError catch (error) {
       if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
     }
-    final spent = await _govNullifierSpent(access);
+    final spent = await _govNullifierSpent(access, fresh: fresh);
     if (spent == null) {
       throw const ProxyDelegationError(
         kind: ProxyDelegationErrorKind.cannotVerify,
@@ -129,22 +132,43 @@ class ProxyDelegatorClient {
 
   /// The participation reader's check of the account's notes: any proven or
   /// locally confirmed use is spent (true); a check that could not finish,
-  /// or failed, proves nothing (null).
-  Future<bool?> _govNullifierSpent(VotingProxyRoundAccess access) async {
+  /// or failed, proves nothing (null). [fresh] reads cached unspent notes
+  /// again. The check writes account state, so it runs under the drainable
+  /// lease Home's participation check takes, which account deletion and
+  /// reset wait for, and stops once the wallet locks.
+  Future<bool?> _govNullifierSpent(
+    VotingProxyRoundAccess access, {
+    required bool fresh,
+  }) async {
+    final account = key.accountUuid;
+    final registry = _ref.read(votingShareTrackingRegistryProvider);
+    final release = registry.beginBackgroundWork(accountUuid: account);
+    if (release == null) return null;
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
-          .check(access.apiContext, _now, () => _ref.mounted);
+          .check(
+            access.apiContext,
+            _now,
+            () =>
+                _ref.mounted &&
+                !_ref.read(appSecurityProvider).requiresUnlock &&
+                !registry.isQuiesced(account),
+            requeryUnspent: fresh,
+          );
       if (result.usedCount > 0) return true;
       return result.complete ? false : null;
     } catch (_) {
       // The reader's errors may name queried keys; never log them.
       return null;
+    } finally {
+      release();
     }
   }
 
-  /// The planner's exact split of [request], after persisting the round's
-  /// bundle plan when the account has none yet. Nothing is recorded.
+  /// The planner's exact split of [request], after setting up the round's
+  /// bundles for delegation (see `ensureProxyBundleSetup`). Nothing else is
+  /// recorded.
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
@@ -163,9 +187,11 @@ class ProxyDelegatorClient {
   /// (contracts-v1 §11.11), then records [request] as the round's one
   /// allocation with that check's verdicts. [confirmed] is the preview the
   /// delegator confirmed. The round's timing is the one ordinary votes use,
-  /// and its proposals are the roster: a plan that keeps ballots needs the
-  /// ballot intents for every one recorded first. The caller starts the job
-  /// that carries it (see `submitProxyBallot`).
+  /// and its proposals are the roster. [answers] are the kept share's
+  /// answers, every other roster proposal skipped, which zcash_voting
+  /// records only with the allocation: a plan that keeps ballots needs
+  /// them, and one that delegates everything takes none. The caller starts
+  /// the job that carries it (see `submitProxyBallot`).
   ///
   /// Throws [ProxyReviewChangedException], having committed nothing, unless
   /// every verdict is ok, so the review shows the new check;
@@ -176,6 +202,7 @@ class ProxyDelegatorClient {
   Future<void> commit(
     ProxyAllocationRequest request, {
     required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
   }) async {
     final checks = [
       for (final delegate
@@ -187,8 +214,10 @@ class ProxyDelegatorClient {
     if (checks.any((check) => check != DelegateCheck.ok)) {
       throw const ProxyReviewChangedException();
     }
+    await _session.ensureProxyBundleSetup();
     final access = await _session.proxyRoundAccess();
     final timing = _timing(access.round);
+    final proposals = proposalsFromRound(access.round);
     await rust.commitProxyAllocation(
       dbPath: access.apiContext.dbPath,
       accountUuid: key.accountUuid,
@@ -199,23 +228,35 @@ class ProxyDelegatorClient {
       ceremonyStartSeconds: timing.ceremonyStart,
       voteEndTimeSeconds: timing.voteEnd,
       roster: [
-        for (final proposal in proposalsFromRound(access.round)) proposal.id,
+        for (final proposal in proposals)
+          ApiProposalRosterEntry(
+            proposalId: proposal.id,
+            numOptions: proposal.options.length,
+          ),
       ],
+      keptAnswers: answers.isEmpty
+          ? const []
+          : VotingSessionNotifier.ballotIntentsFor(
+              draftVotes: answers,
+              allProposalIds: [for (final proposal in proposals) proposal.id],
+            ),
       hotkeySecret: await _session.proxyHotkeySecret(),
     );
     _ballots = null;
   }
 
-  /// The committed allocation as the screens and the vote job read it, or
-  /// null before the account delegates.
+  /// The committed allocation with its delegates' ballots, as the screens
+  /// read it, or null before the account delegates. The ballot list is
+  /// fetched only once local state holds an allocation, which most rounds
+  /// lack.
   Future<ApiProxyAllocation?> status() async {
-    final access = await _session.proxyRoundAccess();
-    return rust.proxyAllocationStatus(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      roundId: key.roundId,
+    final now = _now();
+    if (await readProxyAllocation(_session, key, now) == null) return null;
+    return readProxyAllocation(
+      _session,
+      key,
+      now,
       ballots: await _ballotList(),
-      roundClosed: proxyRoundClosed(access.round.status),
     );
   }
 
@@ -231,7 +272,8 @@ class ProxyDelegatorClient {
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final body = (await api.getChainBody(
-      '$kProxyChainPath/delegate-ballots/$_roundPath?limit=$kProxyListLimit',
+      ['delegate-ballots', _roundPath],
+      query: {'limit': '$kProxyListLimit'},
     ))!;
     _ballots = (at: now, body: body);
     return body;
@@ -247,6 +289,31 @@ class ProxyDelegatorClient {
       null => null,
     },
     voteEnd: switch (round.voteEndTime) {
+      final end? => proxyUnixSeconds(end),
+      null => null,
+    },
+  );
+}
+
+/// [key]'s committed allocation from local state, read through [session],
+/// with its outcome at [now], or null before the account delegates. Each
+/// delegate shows the ballot [ballots] (the round's whole delegate ballot
+/// list) holds for it, or none without a list.
+Future<ApiProxyAllocation?> readProxyAllocation(
+  VotingSessionNotifier session,
+  VotingSessionKey key,
+  DateTime now, {
+  Uint8List? ballots,
+}) async {
+  final access = await session.proxyRoundAccess();
+  return rust.proxyAllocationStatus(
+    dbPath: access.apiContext.dbPath,
+    accountUuid: key.accountUuid,
+    roundId: key.roundId,
+    ballots: ballots,
+    roundClosed: proxyRoundClosed(access.round.status),
+    nowSeconds: proxyUnixSeconds(now),
+    voteEndTimeSeconds: switch (access.round.voteEndTime) {
       final end? => proxyUnixSeconds(end),
       null => null,
     },

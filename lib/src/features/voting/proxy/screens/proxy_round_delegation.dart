@@ -296,7 +296,7 @@ class ProxyDelegationSummary extends StatelessWidget {
             ),
             if (view.stage == ProxyDelegationStage.notCounted)
               ProxyBodyText(context.l10n.proxyNotCounted)
-            else if (view.ballot.kind == DelegateBallotKind.notCounted)
+            else if (view.ballot?.kind == DelegateBallotKind.notCounted)
               ProxyBodyText(context.l10n.proxyNoBallot(proxyViewName(view))),
           ],
           if (roundActive) ...[

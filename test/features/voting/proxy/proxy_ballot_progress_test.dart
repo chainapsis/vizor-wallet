@@ -19,8 +19,6 @@ import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
 
-final _voteEnd = kProxyTestNow.add(const Duration(days: 3));
-
 const _key = VotingSessionKey(
   roundId: kProxyTestRoundId,
   accountUuid: kProxyTestAccount,
@@ -44,7 +42,7 @@ ApiProxyAllocation _progress(
   refusedByChain: refusedByChain,
 );
 
-/// [proxyBallotProgress] at the test's clock.
+/// [proxyBallotProgress] of [delegation].
 ProxyBallotProgress _rows(
   ApiProxyAllocation delegation, {
   bool castsVotes = false,
@@ -57,8 +55,6 @@ ProxyBallotProgress _rows(
   ballotStep: ballotStep,
   ballotComplete: ballotComplete,
   jobComplete: jobComplete,
-  now: kProxyTestNow,
-  voteEnd: _voteEnd,
 );
 
 /// Each row as `done`, `active` or `todo`, in order.
@@ -177,23 +173,8 @@ void main() {
       final rows = _rows(
         _progress(ProxyDelegationStage.submitting, refusedByChain: true),
       );
-      expect(rows.outcome, isA<ProxyProgressRefused>());
+      expect(rows.outcome, ProxyAllocationOutcome.refused);
       expect(_marks(rows), ['done', 'todo', 'todo']);
-    });
-
-    test('the live progress and the stored status merge to the further '
-        'stage', () {
-      final merged = mergedProxyProgress(
-        status: _progress(ProxyDelegationStage.included),
-        progress: _progress(
-          ProxyDelegationStage.submitting,
-          refusedByChain: true,
-        ),
-      );
-      expect(merged.delegations.map((view) => view.stage).toSet(), {
-        ProxyDelegationStage.included,
-      });
-      expect(merged.refusedByChain, isTrue);
     });
   });
 

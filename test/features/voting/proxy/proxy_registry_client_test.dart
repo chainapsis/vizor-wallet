@@ -119,8 +119,10 @@ void main() {
     cache: cache,
     http: mirrors,
     participation: evidence,
-    chainGet: (path) async {
-      chainPaths.add(path);
+    chainGet: (path, query) async {
+      chainPaths.add(
+        Uri(pathSegments: path, queryParameters: query).toString(),
+      );
       return registryAnswer;
     },
     beginWork: drain.beginBackgroundWork,
@@ -133,7 +135,7 @@ void main() {
         'signed list, and shows its rows in list order', () async {
       final browse = await client().browse();
 
-      expect(chainPaths, ['$kProxyChainPath/delegates?limit=$kProxyListLimit']);
+      expect(chainPaths, ['delegates?limit=$kProxyListLimit']);
       expect(browse!.map((entry) => entry.index), [17, 18]);
       expect(mirrors.requests, [
         _listA,
@@ -174,24 +176,35 @@ void main() {
       expect(kept!.map((entry) => entry.index), [18]);
     });
 
-    test('an unchanged or older first mirror passes over to a newer '
-        'second one', () async {
+    test('an unchanged first mirror ends the walk, and an older one passes '
+        'over to a newer second one', () async {
       final registry = client();
       mirrors.answers[_listA] = fakeWalletList(3, rows: [17]);
       await registry.browse();
-      // The stored list is version 3, then 4.
-      for (final (stale, first, second) in [
-        ('unchanged', 3, 4),
-        ('older', 2, 5),
-      ]) {
-        now = now.add(const Duration(hours: 2));
-        mirrors.answers[_listA] = fakeWalletList(first, rows: [17]);
-        mirrors.answers[_listB] = fakeWalletList(second, rows: [18]);
-        mirrors.requests.clear();
-        final browse = await registry.browse();
-        expect(mirrors.requests, [_listA, _listB], reason: stale);
-        expect(browse!.map((entry) => entry.index), [18], reason: stale);
-      }
+
+      // The stored list is version 3.
+      now = now.add(const Duration(hours: 2));
+      mirrors.answers[_listB] = fakeWalletList(4, rows: [18]);
+      mirrors.requests.clear();
+      final unchanged = await registry.browse();
+      expect(mirrors.requests, [_listA]);
+      expect(unchanged!.map((entry) => entry.index), [17]);
+
+      now = now.add(const Duration(hours: 2));
+      mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
+      mirrors.requests.clear();
+      final older = await registry.browse();
+      expect(mirrors.requests, [_listA, _listB]);
+      expect(older!.map((entry) => entry.index), [18]);
+    });
+
+    test('a walk that verified no list runs again on the next read', () async {
+      mirrors.answers[_listB] = 503;
+      final registry = client();
+      await registry.browse();
+      mirrors.requests.clear();
+      await registry.browse();
+      expect(mirrors.requests, [_listA, _listB]);
     });
 
     test('a failed download keeps the stored cache, and without one browse '

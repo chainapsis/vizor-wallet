@@ -163,6 +163,8 @@ rust_wire.RoundPlanView apiRoundPlan({
   List<int> fullyDelegatedBundles = const [],
   List<rust_wire.ProxyBatchStatusView> proxyBatches = const [],
   bool nothingLeftToVote = false,
+  List<int> keptBundlesSigningFirstCast = const [],
+  List<rust_wire.ShareKeyView> immediateDcShares = const [],
 }) {
   final resolvedDelegationWork =
       recoveredDelegationWork ?? _delegationRecoveryWork(nextSteps);
@@ -194,10 +196,37 @@ rust_wire.RoundPlanView apiRoundPlan({
     castSigningBundles: castSigningBundles,
   );
 
+  // The proxy flags as the SDK derives them from the planned steps.
+  bool planned(rust_wire.NextStepKind kind) =>
+      nextSteps.any((step) => step.kind == kind);
+  final unlandedBatch =
+      planned(rust_wire.NextStepKind.proxyDelegate) ||
+      planned(rust_wire.NextStepKind.advanceProxyBatch);
+  final confirmed = {
+    for (final status in resolvedDelegationStatuses)
+      if (status.phase == rust_wire.WorkflowPhaseView.confirmed)
+        status.bundleIndex,
+  };
   return rust_wire.RoundPlanView(
     proxyBatches: proxyBatches,
     fullyDelegatedBundles: Uint32List.fromList(fullyDelegatedBundles),
     nothingLeftToVote: nothingLeftToVote,
+    hasProxyWork:
+        unlandedBatch ||
+        nextSteps.any(
+          (step) =>
+              step.kind == rust_wire.NextStepKind.submitShares &&
+              step.dcSlot != null,
+        ),
+    hasUnlandedProxyBatch: unlandedBatch,
+    proxyNeedsRegistrationProof: nextSteps.any(
+      (step) =>
+          step.kind == rust_wire.NextStepKind.proxyDelegate &&
+          !confirmed.contains(step.bundleIndex),
+    ),
+    keptBundlesSigningFirstCast: Uint32List.fromList(
+      keptBundlesSigningFirstCast,
+    ),
     roundId: roundId,
     pendingRecovery: pendingRecovery,
     blockingRecovery: resolvedBlockingRecovery,
@@ -243,6 +272,7 @@ rust_wire.RoundPlanView apiRoundPlan({
     unrosteredIntents: unrosteredIntents ?? Uint32List(0),
     immediateShareKey: immediateShareKey,
     immediateShareConfirmed: immediateShareConfirmed,
+    immediateDcShares: immediateDcShares,
     allDecided: allDecided,
   );
 }

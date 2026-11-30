@@ -162,8 +162,17 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
     final eligible = round.eligibleBallots;
     final planned = preview.value;
     final issue = draft.issue;
-    final delegated = proxyBallotsOfBps(eligible, draft.assignedBps);
-    final kept = eligible - delegated;
+    // The planner's exact split once the current draft is previewed, since
+    // it can award a tied remainder to a delegate; the floored bps until
+    // then.
+    final exact = preview.isLoading ? null : planned;
+    final delegated = exact == null
+        ? proxyBallotsOfBps(eligible, draft.assignedBps)
+        : exact.delegations.fold(
+            BigInt.zero,
+            (sum, delegation) => sum + delegation.ballots,
+          );
+    final kept = exact?.keptBallots ?? eligible - delegated;
     final secondary = AppTypography.bodySmall.copyWith(
       color: colors.text.secondary,
     );
@@ -328,6 +337,8 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
             key: const ValueKey('proxy_allocation_preview_error'),
             message: proxyErrorCopy(l10n, preview.error!),
             tone: ProxyNoticeTone.error,
+            actionLabel: l10n.commonTryAgain,
+            onAction: () => ref.invalidate(proxyAllocationPreviewProvider(key)),
           ),
         ],
         const SizedBox(height: AppSpacing.md),

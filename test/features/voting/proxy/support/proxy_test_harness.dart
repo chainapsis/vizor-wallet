@@ -202,7 +202,7 @@ Future<ProxyTestHarness> pumpProxyRoute(
       votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
     ],
   );
-  // Kept, so [ProxyTestHarness.session] still holds what a submit recorded.
+  // Kept, so a submit finds the session the screens read.
   container.listen(votingSubmissionSessionProvider(kProxyTestKey), (_, _) {});
   return ProxyTestHarness(
     mock,
@@ -256,31 +256,12 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
   );
 }
 
-/// A voting session that stays as built, recording the ballot intents a
-/// delegation submit records and clears.
+/// A voting session that stays as built.
 class ProxyTestSession extends VotingSubmissionSessionNotifier {
   /// Creates the session.
   ProxyTestSession(this._state) : super(kProxyTestKey);
 
   final VotingSessionState _state;
-
-  /// Every recorded ballot, as each proposal's choice, in order.
-  final recorded = <Map<int, int>>[];
-
-  /// Every cleared set of proposal ids, in order.
-  final cleared = <List<int>>[];
-
-  @override
-  Future<void> recordBallotIntents({
-    required List<VotingDraftVote> draftVotes,
-    List<int>? allProposalIds,
-  }) async => recorded.add({
-    for (final vote in draftVotes) vote.proposalId: vote.choice,
-  });
-
-  @override
-  Future<void> clearBallotIntents(List<int> proposalIds) async =>
-      cleared.add(proposalIds);
 
   @override
   Future<VotingSessionState> build() async => _state;

@@ -204,10 +204,6 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   /// flicker this screen exists to avoid.
   VotingMessage? _heldTerminalNotice;
 
-  /// Reads the round's delegation again while its submission runs, so the
-  /// rows follow the delegation between the job's own reads.
-  Timer? _delegationPoll;
-
   /// The last frame drawn with a delegation's rows, repeated while the
   /// session reloads so the rows do not blink out.
   Widget? _heldDelegationContent;
@@ -218,49 +214,18 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _scheduleStart();
   }
 
-  @override
-  void dispose() {
-    _delegationPoll?.cancel();
-    super.dispose();
-  }
-
-  /// Polls the round's committed delegation every few seconds while
-  /// [polling]; stops otherwise.
-  void _syncDelegationPoll({required bool polling}) {
-    if (!polling) {
-      _delegationPoll?.cancel();
-      _delegationPoll = null;
-      return;
-    }
-    _delegationPoll ??= Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!mounted) return;
-      final key = _selectedJobKey();
-      if (key == null) return;
-      ref.invalidate(proxyAllocationStatusProvider(key));
-    });
-  }
-
   /// The rows of a submission whose ballot carries the round's committed
   /// delegation [allocation]; null without one.
   ProxyBallotProgress? _delegationProgress({
     required ApiProxyAllocation? allocation,
     required VotingSubmissionJobState? job,
-    required VotingSessionState session,
     required VotingSubmissionProgressStep ballotStep,
     required bool ballotComplete,
   }) {
-    final voteEnd = session.round?.voteEndTime;
-    if (allocation == null ||
-        allocation.delegations.isEmpty ||
-        voteEnd == null) {
-      return null;
-    }
+    if (allocation == null || allocation.delegations.isEmpty) return null;
     final castsVotes = allocation.keptBallots > BigInt.zero;
     return proxyBallotProgress(
-      delegation: mergedProxyProgress(
-        status: allocation,
-        progress: job?.proxyProgress,
-      ),
+      delegation: allocation,
       castsVotes: castsVotes,
       ballotStep: castsVotes
           ? switch (ballotStep) {
@@ -271,8 +236,6 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
           : null,
       ballotComplete: castsVotes && ballotComplete,
       jobComplete: job?.status == VotingSubmissionJobStatus.complete,
-      now: ref.read(proxyClockProvider)(),
-      voteEnd: voteEnd,
     );
   }
 
@@ -280,19 +243,17 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   /// or after it was not counted; null otherwise.
   Widget? _delegationNotice(ProxyBallotProgress delegation) {
     return switch (delegation.outcome) {
-      ProxyProgressRefused() => ProxyNotice(
+      ProxyAllocationOutcome.refused => ProxyNotice(
         key: const ValueKey('proxy_progress_refused'),
         message: context.l10n.proxyRefused,
         tone: ProxyNoticeTone.warning,
       ),
-      ProxyProgressNotCounted() => ProxyNotice(
+      ProxyAllocationOutcome.notCounted => ProxyNotice(
         key: const ValueKey('proxy_progress_not_counted'),
         message: context.l10n.proxyNotCounted,
         tone: ProxyNoticeTone.error,
       ),
-      ProxyProgressRunning() ||
-      ProxyProgressComplete() ||
-      ProxyProgressExpired() => null,
+      _ => null,
     };
   }
 
@@ -306,6 +267,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _startScheduled = false;
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     _jobKey = widget.accountUuid == null
         ? null
         : VotingSessionKey(
@@ -499,15 +461,14 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     final session = selectedKey == null
         ? const AsyncValue<VotingSessionState>.loading()
         : ref.watch(votingSubmissionJobSessionProvider(selectedKey));
-    // The shown account's committed delegation, which this ballot carries.
+    // The shown account's committed delegation, which this ballot carries:
+    // the job's latest read, or the round's status before the job read one.
     // Null with the dormant flag off, so the rows stay the vote's own.
     final allocation =
         selectedKey != null && ref.watch(proxyDelegationFeatureEnabledProvider)
-        ? ref.watch(proxyAllocationStatusProvider(selectedKey)).value
+        ? job?.proxyProgress ??
+              ref.watch(proxyAllocationStatusProvider(selectedKey)).value
         : null;
-    _syncDelegationPoll(
-      polling: allocation != null && (job?.isInFlight ?? false),
-    );
     if (selectedKey != null &&
         job?.status == VotingSubmissionJobStatus.complete) {
       _scheduleConfirmationNavigation(selectedKey);
@@ -670,7 +631,6 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         final delegation = _delegationProgress(
           allocation: allocation,
           job: job,
-          session: state,
           ballotStep: progress.step,
           ballotComplete: voteStepComplete,
         );
@@ -854,6 +814,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     // attempt that failed must not hold the new one forward.
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     final key = _selectedJobKey();
     if (key == null) {
       _startScheduled = false;
@@ -866,6 +827,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   void _clearError() {
     _progressRatchet.reset();
     _heldTerminalNotice = null;
+    _heldDelegationContent = null;
     final key = _selectedJobKey();
     if (key != null) {
       ref.read(votingSubmissionJobsProvider.notifier).dismiss(key);

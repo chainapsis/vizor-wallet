@@ -8,13 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
+import 'package:zcash_wallet/src/features/voting/voting_resume_plan.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
-import 'package:zcash_wallet/src/providers/app_security_provider.dart';
-import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer_provider.dart';
-import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
@@ -41,11 +39,14 @@ final _voteEnd = DateTime.fromMillisecondsSinceEpoch(_voteEndSeconds * 1000);
 
 /// A plan owing proxy work on bundle 0: [steps], with bundle 0's
 /// registration confirmed so no proof of it is due, and the delegates
-/// holding all of it unless [nothingLeft] is false.
+/// holding all of it unless [nothingLeft] is false. With [revealConfirmed]
+/// set, slot 0's share 0 went out at once and stands for the round's
+/// immediate share.
 rust_wire.RoundPlanView _proxyPlan(
   List<rust_wire.NextStepView> steps, {
   Set<int> signing = const {},
   bool nothingLeft = true,
+  bool? revealConfirmed,
 }) => apiRoundPlan(
   roundId: _roundId,
   pendingRecovery: steps.isNotEmpty,
@@ -64,6 +65,23 @@ rust_wire.RoundPlanView _proxyPlan(
   proxySigningBundles: signing,
   fullyDelegatedBundles: nothingLeft ? const [0] : const [],
   nothingLeftToVote: nothingLeft,
+  immediateShareKey: revealConfirmed == null
+      ? null
+      : const rust_share_policy.ImmediateShareKey(
+          bundleIndex: 0,
+          proposalId: 0,
+          shareIndex: 0,
+        ),
+  immediateShareConfirmed: revealConfirmed ?? false,
+  immediateDcShares: [
+    if (revealConfirmed == false)
+      const rust_wire.ShareKeyView(
+        bundleIndex: 0,
+        proposalId: 0,
+        shareIndex: 0,
+        dcSlot: 0,
+      ),
+  ],
 );
 
 /// A DC share delivery step for slot 0 of bundle 0.
@@ -185,18 +203,18 @@ ProxyDelegationView _view(ProxyDelegationStage stage) => proxyView(
   ballot: proxyBallot(DelegateBallotKind.noBallotYet),
 );
 
-/// A progress snapshot with delegate 3 at [stage].
+/// A progress snapshot with delegate 3 at [stage], before the vote end.
 ApiProxyAllocation _progress(
   ProxyDelegationStage stage, {
-  bool plannedImmediate = false,
-  bool immediateRevealConfirmed = false,
   bool refusedByChain = false,
-}) => proxyProgress(
-  delegations: [_view(stage)],
-  plannedImmediate: plannedImmediate,
-  immediateRevealConfirmed: immediateRevealConfirmed,
-  refusedByChain: refusedByChain,
-);
+}) =>
+    proxyProgress(delegations: [_view(stage)], refusedByChain: refusedByChain);
+
+/// [progress] as zcash_voting reads it at [now]: expired from the vote end.
+ApiProxyAllocation? _at(ApiProxyAllocation? progress, DateTime now) =>
+    progress == null || now.isBefore(_voteEnd)
+    ? progress
+    : proxyProgress(delegations: progress.delegations, expired: true);
 
 /// What the fake session and progress reader do, and what they saw.
 class _Script {
@@ -249,11 +267,11 @@ class _Script {
   /// How many progress reads fail before one answers.
   int failedProgressReads = 0;
 
-  /// How often the job ran its final DC share 0 check after `vote_end`.
+  /// How often the job checked the immediate share with the helpers.
   int finalChecks = 0;
 
-  /// The progress every read answers once the final check ran, when set.
-  ApiProxyAllocation? progressAfterFinalCheck;
+  /// The plan the session reports once a check ran, when set.
+  rust_wire.RoundPlanView? planAfterCheck;
 
   /// The clock the job reads.
   DateTime now = _voteEnd.subtract(const Duration(days: 1));
@@ -319,26 +337,14 @@ class _ProxySession extends _FakeSession {
     List<int>? allProposalIds,
   }) async => script.ballotCalls++;
 
+  /// Reloads the plan, as the real check does after asking the helpers.
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
-    if (!dcShareZeros) return false;
+  Future<bool> refreshImmediateShareConfirmation() async {
     script.finalChecks++;
-    if (script.progressAfterFinalCheck case final confirmed?) {
-      script.progress
-        ..clear()
-        ..add(confirmed);
-    }
-    return false;
+    if (script.planAfterCheck case final plan?) script.plan = plan;
+    publish();
+    return hasConfirmedImmediateShare(script.plan);
   }
-}
-
-/// An unlocked wallet.
-class _Unlocked extends AppSecurityNotifier {
-  @override
-  AppSecurityState build() =>
-      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
 }
 
 /// Where the fake SDK's one proxy batch stands.
@@ -358,7 +364,7 @@ class _Sdk {
   /// The kept share's bundle, or null when the delegates took everything.
   final int? keptBundle;
 
-  /// Passes over a dispatched batch that report it still pending.
+  /// Passes over a dispatched batch that still track it.
   int pendingPasses;
 
   _Batch batch = _Batch.planned;
@@ -492,6 +498,7 @@ class _Sdk {
       castSigningBundles: _castSigns && intents && !cast ? const {1} : const {},
       fullyDelegatedBundles: kept == 0 ? const [] : const [0],
       nothingLeftToVote: kept == null,
+      keptBundlesSigningFirstCast: _castSigns && !cast ? const [1] : const [],
     );
   }
 
@@ -559,10 +566,7 @@ class _SdkSession extends _FakeSession {
         ? sdk.run(signer: mnemonic != null)
         : sdk.run(signer: hardwareSigner != null, hardware: true);
     publish();
-    return VotingProxyDriveOutcome(
-      quiescence: stopped,
-      chainPending: sdk.batch == _Batch.dispatched,
-    );
+    return VotingProxyDriveOutcome(quiescence: stopped);
   }
 
   @override
@@ -633,9 +637,7 @@ class _SdkSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
+  Future<bool> refreshImmediateShareConfirmation() async {
     final confirmed = sdk.confirmImmediateShare();
     publish();
     return confirmed;
@@ -724,9 +726,7 @@ class _SigningCastSession extends _FakeSession {
   }
 
   @override
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async => true;
+  Future<bool> refreshImmediateShareConfirmation() async => true;
 }
 
 /// An account list whose one software account holds a mnemonic.
@@ -750,11 +750,10 @@ class _SoftwareAccount extends AccountNotifier {
   ) async => const SoftwareWalletSecret(mnemonic: 'test mnemonic');
 }
 
-/// Proxy cycles that work and retry at once, and wait an hour.
+/// Proxy cycles that work at once, and wait an hour.
 const _fastCycles = ProxyJobCycleDelays(
   working: Duration(milliseconds: 1),
   waiting: Duration(hours: 1),
-  retry: Duration(milliseconds: 1),
 );
 
 /// A container whose job for [_key] submits [draft] through [session],
@@ -776,10 +775,10 @@ ProviderContainer _sessionContainer(
       accountProvider.overrideWith(_SoftwareAccount.new),
       votingSubmissionSessionProvider(_key).overrideWith(() => session),
       proxyJobProgressReaderProvider.overrideWithValue(
-        progress ?? (_) async => null,
+        progress ?? (_, _, _) async => null,
       ),
       proxyJobCycleDelaysProvider.overrideWithValue(delays),
-      votingSubmissionJobClockProvider.overrideWithValue(
+      proxyClockProvider.overrideWithValue(
         clock ?? () => _voteEnd.subtract(const Duration(days: 1)),
       ),
       votingDraftPersistenceProvider.overrideWithValue(
@@ -793,16 +792,18 @@ ProviderContainer _sessionContainer(
 }
 
 /// A container whose job for [_key] runs on [script], pacing cycles by
-/// [delays].
+/// [delays], with [extra] overrides.
 ProviderContainer _container(
   _Script script, {
   ProxyJobCycleDelays delays = _fastCycles,
+  List<Override> extra = const [],
 }) => _sessionContainer(
   _ProxySession(_key, script),
   draft: script.draft,
-  progress: (_) async => script.nextProgress(),
+  progress: (_, _, now) async => _at(script.nextProgress(), now),
   delays: delays,
   clock: script.readClock,
+  extra: extra,
 );
 
 /// Starts the vote job for [_key].
@@ -842,74 +843,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('a round the delegates took whole', () {
-    test('delivers the DC shares without casting, then completes once every '
-        'delegation is handed off', () async {
+    test('waits without casting while a landed DC\'s shares are owed, and '
+        'completes once share tracking delivered them', () async {
       final script = _Script(
         plan: _proxyPlan([_dcShare]),
         progress: [_progress(ProxyDelegationStage.included)],
-      )..clockStep = const Duration(milliseconds: 10);
+      );
       final container = _container(script);
 
       await _start(container);
-      await _eventually(() => script.drives.isNotEmpty, reason: 'a drive');
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
       expect(
         container.read(votingSubmissionJobProvider(_key)).status,
         VotingSubmissionJobStatus.running,
         reason: 'no ballot is asked for while the DC shares are owed',
       );
+      expect(script.drives, isEmpty, reason: 'share tracking delivers them');
 
-      script
-        ..plan = _proxyPlan([])
-        ..progress[0] = _progress(ProxyDelegationStage.handedOff);
+      script.plan = _proxyPlan([]);
       final done = await _waitFor(
         container,
         (state) => state.status != VotingSubmissionJobStatus.running,
       );
       expect(done.status, VotingSubmissionJobStatus.complete);
       expect(script.ballotCalls, 0);
-      expect(
-        script.drives.every(
-          (drive) => drive.mnemonic == null && drive.hardwareSigner == null,
-        ),
-        isTrue,
-        reason: 'share delivery needs only the round hotkey',
-      );
     });
 
     test('completion waits for the confirmed reveal of an in-window DC\'s '
-        'share 0', () async {
+        'share 0, as main waits for its immediate share', () async {
       final script = _Script(
-        plan: _proxyPlan([]),
-        progress: [
-          _progress(ProxyDelegationStage.handedOff, plannedImmediate: true),
-          _progress(
-            ProxyDelegationStage.handedOff,
-            plannedImmediate: true,
-            immediateRevealConfirmed: true,
-          ),
-        ],
-      )..clockStep = const Duration(milliseconds: 50);
-      final container = _container(
-        script,
-        delays: const ProxyJobCycleDelays(
-          working: Duration(milliseconds: 100),
-          waiting: Duration(hours: 1),
-          retry: Duration(hours: 1),
-        ),
+        plan: _proxyPlan([], revealConfirmed: false),
+        progress: [_progress(ProxyDelegationStage.handedOff)],
       );
+      final container = _container(script);
 
       await _start(container);
-      final waiting = await _waitFor(
-        container,
-        (state) => state.proxyProgress != null,
+      await _eventually(() => script.finalChecks > 0, reason: 'a check');
+      expect(
+        container.read(votingSubmissionJobProvider(_key)).status,
+        VotingSubmissionJobStatus.running,
       );
-      expect(waiting.status, VotingSubmissionJobStatus.running);
 
-      final done = await _waitFor(
+      script.planAfterCheck = _proxyPlan([], revealConfirmed: true);
+      await _waitFor(
         container,
         (state) => state.status == VotingSubmissionJobStatus.complete,
       );
-      expect(done.proxyProgress!.immediateRevealConfirmed, isTrue);
     });
 
     test('a refused batch keeps the job running and resending it at the '
@@ -920,12 +899,20 @@ void main() {
           _progress(ProxyDelegationStage.submitting, refusedByChain: true),
         ],
       );
+      // A refusal ends the run as a pending submission.
+      script.outcomes.addAll(const [
+        VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
+        ),
+        VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
+        ),
+      ]);
       final container = _container(
         script,
         delays: const ProxyJobCycleDelays(
           working: Duration(hours: 1),
           waiting: Duration(milliseconds: 20),
-          retry: Duration(hours: 1),
         ),
       );
 
@@ -945,34 +932,29 @@ void main() {
       );
     });
 
-    test('a pass no vote-chain replica can answer yet keeps the job '
-        'submitting and retrying, without an error', () async {
+    test('a pass no vote-chain replica can answer yet fails the job with '
+        'Retry, as a direct vote\'s does', () async {
       final script = _Script(
         plan: _proxyPlan([_advanceBatch]),
         progress: [_progress(ProxyDelegationStage.submitting)],
       );
-      script.outcomes.addAll(const [
-        VotingProxyDriveOutcome(chainPending: true),
-        VotingProxyDriveOutcome(chainPending: true),
-      ]);
-      final container = _container(
-        script,
-        delays: const ProxyJobCycleDelays(
-          working: Duration(hours: 1),
-          waiting: Duration(hours: 1),
-          retry: Duration(milliseconds: 1),
+      script.outcomes.add(
+        const VotingProxyDriveOutcome(
+          chainPending: VotingChainPendingOutcome(null, null),
         ),
       );
+      final container = _container(script);
 
       await _start(container);
-      // Each pending drive is retried at once; the clean third one waits for
-      // the next working cycle.
-      await _eventually(() => script.drives.length == 3, reason: 'two retries');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(script.drives, hasLength(3));
-      final running = container.read(votingSubmissionJobProvider(_key));
-      expect(running.status, VotingSubmissionJobStatus.running);
-      expect(running.errorMessage, isNull);
+      final failed = await _waitFor(
+        container,
+        (state) => state.status == VotingSubmissionJobStatus.error,
+      );
+      expect(
+        failed.errorMessage,
+        const VotingNotice(VotingNoticeKind.chainRecoveryPending),
+      );
+      expect(failed.retryable, isTrue);
     });
 
     test('a round that closed before hand-off ends the job as not '
@@ -992,7 +974,7 @@ void main() {
         ended.errorMessage,
         const VotingNotice(VotingNoticeKind.proxyNotCounted),
       );
-      expect(ended.retryable, isFalse);
+      expect(ended.retryable, isTrue, reason: 'as after an expiry on main');
     });
 
     test('vote_end fails an unfinished job like an unconfirmed immediate '
@@ -1018,20 +1000,11 @@ void main() {
         'tracking left unconfirmed, and the job completes', () async {
       final script =
           _Script(
-              plan: _proxyPlan([]),
-              progress: [
-                _progress(
-                  ProxyDelegationStage.handedOff,
-                  plannedImmediate: true,
-                ),
-              ],
+              plan: _proxyPlan([], revealConfirmed: false),
+              progress: [_progress(ProxyDelegationStage.handedOff)],
             )
             ..now = _voteEnd.add(const Duration(seconds: 1))
-            ..progressAfterFinalCheck = _progress(
-              ProxyDelegationStage.handedOff,
-              plannedImmediate: true,
-              immediateRevealConfirmed: true,
-            );
+            ..planAfterCheck = _proxyPlan([], revealConfirmed: true);
       final container = _container(script);
 
       await _start(container);
@@ -1093,70 +1066,66 @@ void main() {
       expect(failed.retryable, isTrue);
     });
 
-    test('that got no answer, or a progress read that failed, is retried on '
-        'the cycle cadence', () async {
-      final script = _Script(
-        plan: _proxyPlan([_advanceBatch]),
-        progress: [_progress(ProxyDelegationStage.handedOff)],
-      );
-      script.driveErrors.add(
-        TimeoutException('Network HTTP request timed out'),
-      );
-      script.failedProgressReads = 1;
-      final container = _container(script);
+    test('that got no answer, or a progress read that failed, fails the '
+        'job with Retry, as a direct vote\'s does', () async {
+      for (final fail in <void Function(_Script)>[
+        (script) => script.driveErrors.add(
+          TimeoutException('Network HTTP request timed out'),
+        ),
+        (script) => script.failedProgressReads = 1,
+      ]) {
+        final script = _Script(
+          plan: _proxyPlan([_advanceBatch]),
+          progress: [_progress(ProxyDelegationStage.handedOff)],
+        );
+        fail(script);
+        final container = _container(script);
 
-      await _start(container);
-      await _waitFor(
-        container,
-        (state) => state.status == VotingSubmissionJobStatus.complete,
-      );
-      expect(script.drives, hasLength(3));
-    });
-
-    test('classification keeps only what no later cycle overcomes', () {
-      for (final kind in rust_wire.RoundStepFailureKindView.values) {
-        final blocking = proxyJobBlockingFailure([failure(kind)]);
-        final retried = {
-          rust_wire.RoundStepFailureKindView.transport,
-          rust_wire.RoundStepFailureKindView.busy,
-          rust_wire.RoundStepFailureKindView.helperDeliveryIncomplete,
-          rust_wire.RoundStepFailureKindView.voteEnded,
-        }.contains(kind);
-        expect(blocking == null, retried, reason: kind.name);
+        await _start(container);
+        final failed = await _waitFor(
+          container,
+          (state) => state.status == VotingSubmissionJobStatus.error,
+        );
+        expect(failed.retryable, isTrue);
       }
     });
   });
 
-  test('a vote job whose casts failed keeps delivering DC shares under its '
-      'error', () async {
-    final script =
-        _Script(
-            plan: _proxyPlan([_dcShare], nothingLeft: false),
-            progress: [_progress(ProxyDelegationStage.included)],
-          )
-          ..clockStep = const Duration(seconds: 1)
-          ..draft = const {1: 0}
-          ..castError = StateError('cast failed');
-    final container = _container(script);
+  test('the job refreshes the round\'s status each time its progress '
+      'moves', () async {
+    final script = _Script(
+      plan: _proxyPlan([_advanceBatch]),
+      progress: [_progress(ProxyDelegationStage.submitting)],
+    );
+    var statusReads = 0;
+    final container = _container(
+      script,
+      extra: [
+        proxyAllocationStatusProvider.overrideWith((_, _) async {
+          statusReads++;
+          return null;
+        }),
+      ],
+    );
+    container.listen(proxyAllocationStatusProvider(_key), (_, _) {});
 
     await _start(container);
-    final failed = await _waitFor(
-      container,
-      (state) => state.status == VotingSubmissionJobStatus.error,
-    );
+    await _eventually(() => statusReads == 2, reason: 'the first read');
     final drives = script.drives.length;
     await _eventually(
       () => script.drives.length >= drives + 3,
       reason: 'three more drives',
     );
-    final still = container.read(votingSubmissionJobProvider(_key));
-    expect(still.status, VotingSubmissionJobStatus.error);
-    expect(still.errorMessage, failed.errorMessage);
+    expect(statusReads, 2, reason: 'an unchanged read refreshes nothing');
 
-    container.read(votingSubmissionJobProvider(_key).notifier).dismiss();
-    final after = script.drives.length;
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(script.drives, hasLength(after), reason: 'dismissing stops them');
+    script
+      ..plan = _proxyPlan([])
+      ..progress[0] = _progress(ProxyDelegationStage.handedOff);
+    await _waitFor(
+      container,
+      (state) => state.status == VotingSubmissionJobStatus.complete,
+    );
+    await _eventually(() => statusReads == 3, reason: 'the hand-off');
   });
 
   test('a ballot job for a round without an allocation never reads proxy '
@@ -1170,7 +1139,7 @@ void main() {
             _Script(plan: _proxyPlan([], nothingLeft: false)),
           ),
         ),
-        proxyJobProgressReaderProvider.overrideWithValue((_) async {
+        proxyJobProgressReaderProvider.overrideWithValue((_, _, _) async {
           reads++;
           return null;
         }),
@@ -1206,7 +1175,7 @@ void main() {
       final container = _sessionContainer(
         session,
         draft: draft,
-        progress: (_) async => session.sdk.progress(),
+        progress: (_, _, _) async => session.sdk.progress(),
       );
       container.listen<VotingSubmissionJobState>(
         votingSubmissionJobProvider(_key),
@@ -1307,7 +1276,7 @@ void main() {
     Future<VotingSubmissionJobState> submit(_SdkSession session) async {
       final container = _sessionContainer(
         session,
-        progress: (_) async => session.sdk.progress(),
+        progress: (_, _, _) async => session.sdk.progress(),
         extra: [
           ledgerVotingPcztSignerProvider.overrideWithValue(
             (_, _) async => const [
@@ -1372,48 +1341,35 @@ void main() {
     });
   });
 
-  group('a restart while the delegation is still on its way', () {
-    test('the restorer casts the kept answers once the batch lands, without '
-        'the round being opened', () async {
-      // The batch went out before the restart. The submit recorded the
-      // kept share's answers in the voting database, and the draft is gone.
-      final sdk = _Sdk(pendingPasses: 1)
-        ..batch = _Batch.dispatched
-        ..intents = true;
-      final session = _SdkSession(_key, sdk);
-      final container = _sessionContainer(
-        session,
-        draft: const {},
-        progress: (_) async => sdk.progress(),
-        extra: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
-          appSecurityProvider.overrideWith(_Unlocked.new),
-          votingWalletDbPathProvider.overrideWithValue(() async => 'db'),
-          votingPendingShareRoundLoaderProvider.overrideWithValue(
-            ({required dbPath, required accountUuids}) async => const [],
-          ),
-          votingPendingProxyRoundLoaderProvider.overrideWithValue(
-            ({required dbPath, required accountUuids}) async => const [
-              rust_api.ApiPendingShareRound(
-                accountUuid: 'account-1',
-                roundId: _roundId,
-              ),
-            ],
-          ),
-          votingProxyRoundOpenProvider.overrideWithValue((_) async => true),
-        ],
-      );
+  test('Continue voting after a relaunch sends the batch the submit '
+      'committed, then casts the recorded answers', () async {
+    // The app was killed after the commit, before the batch went out. The
+    // submit recorded the kept share's answers, and the draft is gone. The
+    // round offers Continue voting, which starts the vote job.
+    final sdk = _Sdk(pendingPasses: 1)
+      ..batch = _Batch.proved
+      ..intents = true;
+    final session = _SdkSession(_key, sdk);
+    final container = _sessionContainer(
+      session,
+      draft: const {},
+      progress: (_, _, _) async => sdk.progress(),
+    );
 
-      await container.read(votingShareTrackingRestorerProvider).restore();
-      final done = await _waitFor(
-        container,
-        (state) =>
-            state.status == VotingSubmissionJobStatus.complete ||
-            state.status == VotingSubmissionJobStatus.error,
-      );
+    await _start(container);
+    final done = await _waitFor(
+      container,
+      (state) =>
+          state.status == VotingSubmissionJobStatus.complete ||
+          state.status == VotingSubmissionJobStatus.error,
+    );
 
-      expect(done.status, VotingSubmissionJobStatus.complete);
-      expect(sdk.log, ['land', 'cast', 'confirm']);
-    });
+    expect(done.status, VotingSubmissionJobStatus.complete);
+    expect(sdk.log, ['broadcast', 'land', 'cast', 'confirm']);
+    expect(
+      session.drives.first.mnemonic,
+      isNotNull,
+      reason: 'the batch signs its registration with the account seed',
+    );
   });
 }

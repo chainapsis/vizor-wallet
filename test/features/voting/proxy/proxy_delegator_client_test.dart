@@ -12,8 +12,11 @@ import 'package:zcash_wallet/src/providers/voting/voting_config_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_participation_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
+import 'package:zcash_wallet/src/rust/api/voting_session.dart'
+    show ApiBallotIntent, ApiProposalRosterEntry;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart';
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
@@ -21,6 +24,7 @@ import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 
 import 'support/proxy_rust_fake.dart';
+import 'support/proxy_values.dart';
 
 const _key = VotingSessionKey(
   roundId: '0101010101010101010101010101010101010101010101010101010101010101',
@@ -33,10 +37,11 @@ class _Chain implements VotingApiClient {
 
   @override
   Future<Uint8List?> getChainBody(
-    String path, {
+    List<String> pathSegments, {
+    Map<String, String>? query,
     bool allowNotFound = false,
   }) async {
-    reads.add(path.split('/')[3]);
+    reads.add(pathSegments.first);
     return Uint8List.fromList(utf8.encode('{}'));
   }
 
@@ -46,7 +51,13 @@ class _Chain implements VotingApiClient {
 
 /// The session's authenticated round: one proposal and a vote end.
 class _Session extends VotingSubmissionSessionNotifier {
-  _Session() : super(_key);
+  _Session(this._onSetup) : super(_key);
+
+  /// Called for each delegation setup run.
+  final void Function() _onSetup;
+
+  @override
+  Future<void> ensureProxyBundleSetup() async => _onSetup();
 
   @override
   Future<VotingSessionState> build() async =>
@@ -96,13 +107,18 @@ class _Participation implements VotingParticipationClient {
   int used = 0;
   int checks = 0;
 
+  /// Whether each check read cached unspent notes again.
+  final requeried = <bool>[];
+
   @override
   Future<VotingParticipationResult> check(
     rust_api.ApiVotingRoundContext context,
     DateTime Function() clock,
-    bool Function() isCurrent,
-  ) async {
+    bool Function() isCurrent, {
+    bool requeryUnspent = false,
+  }) async {
     checks++;
+    requeried.add(requeryUnspent);
     return VotingParticipationResult(
       fingerprint: 'notes',
       usedCount: used,
@@ -163,14 +179,19 @@ void main() {
   late _Participation participation;
   late _Registry registry;
   late ProxyDelegatorClient client;
+  late VotingShareTrackingRegistry shareTracking;
+  late int setups;
   setUp(() {
+    setups = 0;
     bridge = proxyRust;
     chain = _Chain();
     participation = _Participation();
     registry = _Registry();
     final container = ProviderContainer(
       overrides: [
-        votingSubmissionSessionProvider(_key).overrideWith(_Session.new),
+        votingSubmissionSessionProvider(
+          _key,
+        ).overrideWith(() => _Session(() => setups++)),
         votingConfigProvider.overrideWith(_Config.new),
         votingApiClientProvider.overrideWith((_, _) => chain),
         votingParticipationClientProvider.overrideWithValue(participation),
@@ -179,6 +200,7 @@ void main() {
     );
     addTearDown(container.dispose);
     client = container.read(proxyDelegatorClientProvider(_key));
+    shareTracking = container.read(votingShareTrackingRegistryProvider);
   });
 
   test('availability reads the chain in zcash_voting\'s order and proves '
@@ -204,8 +226,8 @@ void main() {
     expect(bridge.availabilityCalls, [null, false]);
 
     participation.used = 1;
-    expect((await client.availability()).usedElsewhere, isTrue);
-    expect(participation.checks, 2);
+    expect((await client.availability(fresh: true)).usedElsewhere, isTrue);
+    expect(participation.requeried, [false, true]);
 
     bridge.availabilityFor = (_) => const rust_wire.ProxyAvailability(
       kind: rust_wire.ProxyAvailabilityKind.unsupported,
@@ -213,6 +235,31 @@ void main() {
     );
     await client.availability();
     expect(participation.checks, 2, reason: 'an earlier gate answered');
+  });
+
+  test('availability proves nothing while the account is being deleted, '
+      'and reads no notes', () async {
+    bridge.availabilityFor = (spent) => spent == null
+        ? throw const rust_wire.ProxyDelegationError(
+            kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
+          )
+        : const rust_wire.ProxyAvailability(
+            kind: rust_wire.ProxyAvailabilityKind.available,
+            usedElsewhere: false,
+          );
+    await shareTracking.quiesceAndDrain(accountUuid: _key.accountUuid);
+
+    await expectLater(
+      client.availability(),
+      throwsA(
+        isA<rust_wire.ProxyDelegationError>().having(
+          (error) => error.kind,
+          'kind',
+          rust_wire.ProxyDelegationErrorKind.cannotVerify,
+        ),
+      ),
+    );
+    expect(participation.checks, 0);
   });
 
   test('commit proves the delegates again and commits only with every '
@@ -247,11 +294,35 @@ void main() {
       expect(bridge.committed, isNull);
     }
 
+    expect(setups, 0, reason: 'a refused check sets nothing up');
+
     registry.verdicts = const [DelegateCheck.ok];
-    await client.commit(request, confirmed: confirmed);
+    await client.commit(
+      request,
+      confirmed: confirmed,
+      answers: const [VotingDraftVote(proposalId: 1, choice: 0, numOptions: 1)],
+    );
+    expect(setups, 1, reason: 'the commit sets up delegation first');
     expect(bridge.committed!.checks, [DelegateCheck.ok]);
-    expect(bridge.committed!.roster, [1], reason: "the round's proposals");
+    expect(bridge.committed!.roster, [
+      const ApiProposalRosterEntry(proposalId: 1, numOptions: 1),
+    ], reason: "the round's proposals");
+    expect(bridge.committed!.keptAnswers, [
+      const ApiBallotIntent(proposalId: 1, skipped: false, choice: 0),
+    ]);
     expect(bridge.committed!.hotkeySecret, [7, 7]);
+  });
+
+  test('status fetches the ballot list only once local state holds an '
+      'allocation', () async {
+    expect(await client.status(), isNull);
+    expect(chain.reads, isEmpty);
+    expect(bridge.statusReads, [false]);
+
+    bridge.allocation = proxyProgress(delegations: const []);
+    expect(await client.status(), isNotNull);
+    expect(chain.reads, ['delegate-ballots']);
+    expect(bridge.statusReads, [false, false, true]);
   });
 
   test('a round reads as active or closed from its status', () {

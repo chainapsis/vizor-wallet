@@ -4,7 +4,11 @@ import 'dart:typed_data';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show PlatformInt64;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
+    show ApiProxyAllocation;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/api/voting_session.dart'
+    show ApiBallotIntent, ApiProposalRosterEntry;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
 import 'proxy_registry_fakes.dart';
@@ -34,15 +38,22 @@ class ProxyRustFake implements RustLibApi {
   /// The proof each availability call was given.
   final availabilityCalls = <bool?>[];
 
-  /// The committed request, with the verdicts, roster and hotkey it came
-  /// with.
+  /// The committed request, with the verdicts, roster, kept answers and
+  /// hotkey it came with.
   ({
     ProxyAllocationRequest request,
     List<DelegateCheck> checks,
-    List<int> roster,
+    List<ApiProposalRosterEntry> roster,
+    List<ApiBallotIntent> keptAnswers,
     List<int> hotkeySecret,
   })?
   committed;
+
+  /// The allocation every status read finds, or null before one.
+  ApiProxyAllocation? allocation;
+
+  /// Whether each status read was given a ballot list.
+  final statusReads = <bool>[];
 
   /// The chain each network's documents name.
   static const chains = {'main': 'zvote-1', 'test': 'svote-1'};
@@ -57,6 +68,8 @@ class ProxyRustFake implements RustLibApi {
     );
     availabilityCalls.clear();
     committed = null;
+    allocation = null;
+    statusReads.clear();
   }
 
   @override
@@ -72,15 +85,23 @@ class ProxyRustFake implements RustLibApi {
 
   /// Whether [document] is signed and newer than [stored].
   @override
-  Future<bool> crateApiProxyRegistryResolveProxyWalletList({
+  Future<WalletListUpdate> crateApiProxyRegistryResolveProxyWalletList({
     required String network,
     required List<int> document,
     Uint8List? stored,
   }) async {
     final storedVersion = _listVersion(stored);
     final json = _json(document);
-    if (json == null || json['signed'] != true) return false;
-    return storedVersion == null || (json['version'] as int) > storedVersion;
+    if (json == null || json['signed'] != true) {
+      return WalletListUpdate.rejected;
+    }
+    final version = json['version'] as int;
+    if (storedVersion == null || version > storedVersion) {
+      return WalletListUpdate.adopted;
+    }
+    return version == storedVersion
+        ? WalletListUpdate.unchanged
+        : WalletListUpdate.older;
   }
 
   @override
@@ -169,14 +190,30 @@ class ProxyRustFake implements RustLibApi {
     required BigInt nowSeconds,
     BigInt? ceremonyStartSeconds,
     BigInt? voteEndTimeSeconds,
-    required List<int> roster,
+    required List<ApiProposalRosterEntry> roster,
+    required List<ApiBallotIntent> keptAnswers,
     required List<int> hotkeySecret,
   }) async => committed = (
     request: request,
     checks: checks,
     roster: roster,
+    keptAnswers: keptAnswers,
     hotkeySecret: hotkeySecret,
   );
+
+  @override
+  Future<ApiProxyAllocation?> crateApiProxyDelegatorProxyAllocationStatus({
+    required String dbPath,
+    required String accountUuid,
+    required String roundId,
+    Uint8List? ballots,
+    required bool roundClosed,
+    required BigInt nowSeconds,
+    BigInt? voteEndTimeSeconds,
+  }) async {
+    statusReads.add(ballots != null);
+    return allocation;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

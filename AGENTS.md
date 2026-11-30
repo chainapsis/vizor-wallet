@@ -163,8 +163,8 @@ classified as a new user; retry recovery supplies the successful snapshot.
 
 ## Proxy delegation (VIZOR_PROXY_DELEGATION_ENABLED)
 
-Proxy delegation is dormant. Its entry points, routes and job restorer
-exist only in a build that passes
+Proxy delegation is dormant. Its entry points and routes exist only in a
+build that passes
 `--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true`; every shipped build
 leaves it off.
 
@@ -173,18 +173,21 @@ The round screen's line (`ProxyVotingPowerLine`) opens the directory and the
 split, which return to the questions; the vote review shows the delegates,
 the finality checkbox and the kept share's answers, and its one submit
 commits the delegation and starts the job (`submitProxyBallot`). A
-delegation that keeps a share needs that share's answers: they are recorded
-as ballot intents before the commit, which zcash_voting refuses without
-them, and the vote job sends the 0x09 delegation before the casts. One that
+delegation that keeps a share needs that share's answers: the commit
+records them with the allocation in one transaction, and zcash_voting
+refuses it without them. The vote job sends the 0x09 delegation before the
+casts. One that
 delegates everything needs no answers, and its vote job only sends the
 delegation. The vote status screen draws the delegation's rows, and the
 round's voted view shows each delegate's ballot per question. A hardware
 account signs once per submit: the batch's signing round also signs the kept
-bundles whose first cast signs their delegation
-(`keptBundlesSigningFirstCast`), and the casts use those stored signatures
-once the batch lands. After a restart the job restorer starts the vote job
-of every open round whose delegation still owes work, so the batch, the
-shares and any recorded answers' casts go out in the background.
+bundles whose first cast signs their delegation (the plan's
+`keptBundlesSigningFirstCast`), and the casts use those stored signatures
+once the batch lands. A delegation interrupted before its work is done
+resumes as a direct vote does: the round shows Continue voting, which
+starts the vote job again. Share tracking owns a DC's shares from its
+batch's landing, so they are tracked on unlock like vote shares, with no
+Continue voting.
 
 zcash_voting keeps its own switch off as well, so a flag-on build still reads
 every round as unsupported. To develop against a gate-open chain, a debug

@@ -667,37 +667,49 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     return secret ?? (throw StateError('The voting session changed.'));
   }
 
-  /// Persists the round's bundle plan when the account has none yet, so the
-  /// proxy planner has bundles to pack. Idempotent, as for
-  /// [recordBallotIntents].
+  /// Sets up every bundle of the round for delegation, persisting the bundle
+  /// plan first when the account has none, so the proxy planner can preview
+  /// and commit. The setup binds the round hotkey, made here if the round has
+  /// none yet, and needs no PIR or proving. It runs once per session: a
+  /// later call reuses the first, unless that one failed.
   Future<void> ensureProxyBundleSetup() {
-    return _enqueue(() async {
+    return _proxyBundleSetup ??= _enqueue(() async {
       final context = await _loadContext(_roundId);
-      if (roundPlanBundleCount(context.roundPlan) > 0) return;
       await _waitUntilWalletReadyForVoting(context);
+      final hotkey = await _ensureHotkey(context);
+      _throwIfContextStale(context, 'proxy-bundle-setup-hotkey');
       await ref
           .read(votingRustApiProvider)
-          .setupDelegationBundles(ctx: _apiRoundContext(context));
+          .ensureProxyDelegationSetups(
+            ctx: _apiRoundContext(context),
+            storedHotkeySecret: hotkey,
+          );
       _throwIfContextStale(context, 'proxy-bundle-setup');
       final roundPlan = await _loadRoundPlan(context);
       _setStateForContext(
         context,
         (state.value ?? await future).copyWith(roundPlan: roundPlan),
       );
-    }, propagateError: true);
+    }, propagateError: true).catchError((Object error) {
+      _proxyBundleSetup = null;
+      throw error;
+    });
   }
+
+  /// The round's one delegation setup run for a proxy preview and commit.
+  Future<void>? _proxyBundleSetup;
 
   /// Drives the round's proxy delegation work once to quiescence: proving
   /// and submitting each bundle's proxy batch, then delivering every landed
-  /// DC's shares (plan section 4.4). Background share tracking then confirms
-  /// the handed-off shares' reveals.
+  /// DC's shares (plan section 4.4). Share tracking owns a landed DC's shares
+  /// from then on, as a cast's.
   ///
   /// The session always binds the round hotkey, which every DC's secrets
   /// derive from. [mnemonic] (software) or [hardwareSigner] supplies the
   /// signer a batch proving or carrying its bundle's registration needs.
   /// [onStepFinished] runs after every finished proxy step, so the caller
-  /// can read progress. Step failures, a chain-terminal batch and a stalled
-  /// recovery come back in the outcome; anything else throws.
+  /// can read progress. Step failures and a pending submission come back in
+  /// the outcome; anything else throws, a chain-terminal batch included.
   Future<VotingProxyDriveOutcome> driveProxyDelegation({
     String? mnemonic,
     HardwareSignerKind? hardwareSigner,
@@ -710,7 +722,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         secretGuard?.check();
         final context = await _loadContext(_roundId);
         final roundPlan = context.roundPlan;
-        if (!roundPlanHasProxyWork(roundPlan)) return;
+        // has_proxy_work also covers shares only tracking places, on which a
+        // run would stop at once, so only a step this drive runs counts.
+        if (!(roundPlan?.nextSteps.any(isProxyNextStep) ?? false)) return;
         if (hardwareSigner != null &&
             !(context.isHardwareAccount &&
                 context.hardwareSignerKind == hardwareSigner)) {
@@ -719,7 +733,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           );
         }
         var current = await future;
-        if (roundPlanProxyNeedsRegistrationProof(roundPlan) &&
+        if ((roundPlan?.proxyNeedsRegistrationProof ?? false) &&
             current.pirEndpoint == null) {
           await _waitUntilWalletReadyForVoting(context);
           final pirEndpoint = await _resolvePirEndpoint(context);
@@ -767,14 +781,16 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             quiescence: report.quiescence.kind,
             failures: [
               for (final record in report.failures)
-                if (record.step case final step?)
-                  VotingRoundStepFailure(step, record.failure),
+                // The job's progress read decides what the vote end means.
+                if (record.failure.kind !=
+                    rust_wire.RoundStepFailureKindView.voteEnded)
+                  _failureFromRecord(record),
             ],
           );
-        } on VotingChainTerminalOutcome {
-          outcome = const VotingProxyDriveOutcome(chainTerminal: true);
-        } on VotingChainPendingOutcome {
-          outcome = const VotingProxyDriveOutcome(chainPending: true);
+        } on VotingChainPendingOutcome catch (pending) {
+          // Also how a batch the chain refused ends the run, which the job
+          // resends (see `ProxyAllocationOutcome.refused`).
+          outcome = VotingProxyDriveOutcome(chainPending: pending);
         } finally {
           _closeRoundSession(session);
         }
@@ -783,10 +799,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           context,
           (state.value ?? current).copyWith(roundPlan: refreshedRoundPlan),
         );
-        // Handed-off DC shares are tracked in the background, as a cast's
+        // A landed DC's shares are tracked in the background, as a cast's
         // shares are, until their reveals are confirmed. Only a drive that
-        // handed off a share restarts a sleeping run: proxy cycles repeat
-        // every few seconds, and most hand off nothing.
+        // added DC shares to track restarts a sleeping run: proxy cycles
+        // repeat every few seconds, and most add none.
         Set<(int, int, int)> trackedDcShares(rust_wire.RoundPlanView? plan) => {
           for (final step
               in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
@@ -794,13 +810,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
                 step.dcSlot != null)
               (step.bundleIndex, step.dcSlot!, step.shareIndex),
         };
-        final handedOff = !trackedDcShares(
+        final added = !trackedDcShares(
           roundPlan,
         ).containsAll(trackedDcShares(refreshedRoundPlan));
         if (_ownsAutomaticShareTracking) {
-          unawaited(
-            _startAutomaticShareTracking(context, sharesAdded: handedOff),
-          );
+          unawaited(_startAutomaticShareTracking(context, sharesAdded: added));
         }
       },
       cleanupProcessStateOnError: false,
@@ -1113,8 +1127,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   }
 
   /// Builds the Keystone requests for every bundle the plan still needs
-  /// signed, and for [alsoSign] (see [keptBundlesSigningFirstCast]), so one
-  /// scan covers the whole Submit. Bundles already signed are skipped.
+  /// signed, and for [alsoSign] (see the plan's
+  /// `keptBundlesSigningFirstCast`), so one scan covers the whole Submit.
+  /// Bundles already signed are skipped.
   Future<void> prepareKeystoneSigning({Iterable<int> alsoSign = const []}) {
     _alsoSignBundles = alsoSign.toList(growable: false);
     return _enqueue(
@@ -1465,8 +1480,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     });
   }
 
-  /// The ballot intents for `draftVotes`, skipping every other listed proposal.
-  static List<rust_session.ApiBallotIntent> _ballotIntentsFor({
+  /// The ballot intents for `draftVotes`, skipping every other listed
+  /// proposal. A proxy commit records the kept share's answers this way.
+  static List<rust_session.ApiBallotIntent> ballotIntentsFor({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
   }) {
@@ -1505,11 +1521,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   }) {
     return _enqueue(() async {
       final context = await _loadContext(_roundId);
-      // An empty ballot records nothing. `_ballotIntentsFor` marks every listed
+      // An empty ballot records nothing. `ballotIntentsFor` marks every listed
       // proposal without a draft vote as skipped, so recording here with no
       // draft would overwrite stored choices rather than leave them alone.
       if (draftVotes.isEmpty) return;
-      final intents = _ballotIntentsFor(
+      final intents = ballotIntentsFor(
         draftVotes: draftVotes,
         allProposalIds: allProposalIds,
       );
@@ -1540,29 +1556,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     });
   }
 
-  /// Removes the ballot intents [recordBallotIntents] stored for
-  /// [proposalIds], for a delegation submit whose commit was refused.
-  Future<void> clearBallotIntents(List<int> proposalIds) {
-    return _enqueue(() async {
-      if (proposalIds.isEmpty) return;
-      final context = await _loadContext(_roundId);
-      final session = _openRoundSession(
-        ref.read(votingRustApiProvider),
-        context,
-      );
-      try {
-        final plan = await session.clearBallotIntents(proposalIds);
-        _throwIfContextStale(context, 'clear-ballot-intents');
-        _setStateForContext(
-          context,
-          (state.value ?? await future).copyWith(roundPlan: plan),
-        );
-      } finally {
-        _closeRoundSession(session);
-      }
-    });
-  }
-
   Future<void> castVotes({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
@@ -1577,13 +1570,13 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         current.voteProgress,
       );
       final rust = ref.read(votingRustApiProvider);
-      // An empty ballot must not reach `set_ballot_intents`: `_ballotIntentsFor`
+      // An empty ballot must not reach `set_ballot_intents`: `ballotIntentsFor`
       // marks every listed proposal without a draft vote as skipped, so a
       // recovery-only run would overwrite the stored choices it exists to
       // resume. Fall through to a plain plan instead.
       final intents = draftVotes.isEmpty
           ? const <rust_session.ApiBallotIntent>[]
-          : _ballotIntentsFor(
+          : ballotIntentsFor(
               draftVotes: draftVotes,
               allProposalIds: allProposalIds,
             );
@@ -1907,7 +1900,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         ),
       );
       if (_ownsAutomaticShareTracking) {
-        unawaited(_startAutomaticShareTracking(context, sharesAdded: true));
+        unawaited(_startAutomaticShareTracking(context));
       }
     }, cleanupProcessStateOnError: false);
     return operation;
@@ -2752,9 +2745,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   // Automatic callers consume the error after startup schedules recovery.
   // Explicit callers still receive it so a waiting submission cannot hang.
   //
-  // [sharesAdded] says the caller just persisted shares. A live run sleeps
-  // until the earliest check time its last pass saw, so it is cancelled, and
-  // the restart this start records begins a run that reads the new rows.
+  // [sharesAdded] says a proxy drive just added DC shares to track. A live run
+  // sleeps until the earliest check time its last pass saw, so it is
+  // cancelled, and the restart this start records begins a run that reads
+  // the new rows. A cast only records the restart, as on main.
   Future<void> _startAutomaticShareTracking(
     _VotingSessionContext context, {
     bool sharesAdded = false,
@@ -2853,22 +2847,25 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       return;
     }
     // A handed-off DC share is derived again from the round hotkey to be
-    // resent, as the job's proxy drive derives it to deliver it. Without one,
-    // tracking still confirms DC shares but never resends them, so a hotkey
-    // that cannot be read, a corrupt one say, must not stop the round's
-    // tracking. A session change still ends this start, as an account switch
-    // or lock does.
+    // resent, as the job's proxy drive derives it to deliver it. Only a round
+    // with a committed proxy allocation has DC shares, so any other round
+    // opens tracking without reading the hotkey. Without one, tracking still
+    // confirms DC shares but never resends them, so a hotkey that cannot be
+    // read, a corrupt one say, must not stop the round's tracking. A session
+    // change still ends this start, as an account switch or lock does.
     List<int>? storedHotkeySecret;
-    try {
-      storedHotkeySecret = await _readStoredHotkey(context);
-    } on SecureStorageSessionChangedException {
-      rethrow;
-    } catch (error) {
-      // The type only: a decoding error's message quotes the stored secret.
-      debugPrint(
-        '[zcash] Voting: share tracking starts without the round hotkey '
-        'round=${context.round.roundId} error=${error.runtimeType}',
-      );
+    if (plan?.proxyBatches.isNotEmpty ?? false) {
+      try {
+        storedHotkeySecret = await _readStoredHotkey(context);
+      } on SecureStorageSessionChangedException {
+        rethrow;
+      } catch (error) {
+        // The type only: a decoding error's message quotes the stored secret.
+        debugPrint(
+          '[zcash] Voting: share tracking starts without the round hotkey '
+          'round=${context.round.roundId} error=${error.runtimeType}',
+        );
+      }
     }
     if (_isDisposed || !ref.mounted) return;
     // Re-checked after the awaits above: a concurrent caller may have started
@@ -3221,13 +3218,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   /// share. Because the round has ended, it never resubmits a share or selects
   /// a new helper.
   ///
-  /// With [dcShareZeros] it also re-reads each handed-off DC's share 0 that
-  /// the plan still lists as unconfirmed, the job's final check for its
-  /// delegation. The plan does not say which DCs were planned at once, so
-  /// every listed share 0 is checked.
-  Future<bool> refreshImmediateShareConfirmation({
-    bool dcShareZeros = false,
-  }) async {
+  /// It also re-reads each DC share sent at once whose reveal the plan
+  /// lists as unconfirmed. In a round the delegates took whole, the plan's
+  /// immediate share stands for those, so they decide the result.
+  Future<bool> refreshImmediateShareConfirmation() async {
     var confirmed = false;
     await _enqueue(
       () async {
@@ -3246,8 +3240,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           // The key is derived from the choices before any cast is made.
           // With no unconfirmed share row, the designated share has not been
           // submitted yet: not confirmed, and nothing the helpers can answer.
+          // A key with no proposal names the DC shares sent at once,
+          // listed below.
           if (!confirmed &&
               immediateShare != null &&
+              immediateShare.proposalId != 0 &&
               roundPlan.hasUnconfirmedShares)
             (
               bundleIndex: immediateShare.bundleIndex,
@@ -3255,17 +3252,13 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               shareIndex: immediateShare.shareIndex,
               dcSlot: null,
             ),
-          if (dcShareZeros)
-            for (final step in roundPlan.nextSteps)
-              if (step.kind == rust_wire.NextStepKind.confirmShare &&
-                  step.dcSlot != null &&
-                  step.shareIndex == 0)
-                (
-                  bundleIndex: step.bundleIndex,
-                  proposalId: step.proposalId,
-                  shareIndex: step.shareIndex,
-                  dcSlot: step.dcSlot,
-                ),
+          for (final share in roundPlan.immediateDcShares)
+            (
+              bundleIndex: share.bundleIndex,
+              proposalId: share.proposalId,
+              shareIndex: share.shareIndex,
+              dcSlot: share.dcSlot,
+            ),
         ];
         if (shares.isEmpty || _finalConfirmationCheckCancelled(context)) {
           return;
@@ -3301,7 +3294,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           }
           _closeRoundSession(session);
         }
-        if ((!helperConfirmed && !dcShareZeros) ||
+        if ((!helperConfirmed && roundPlan.immediateDcShares.isEmpty) ||
             _finalConfirmationCheckCancelled(context)) {
           return;
         }
@@ -3311,10 +3304,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         if (helperConfirmed) confirmed = true;
         try {
           roundPlan = await _loadRoundPlan(context);
+          if (hasConfirmedImmediateShare(roundPlan)) confirmed = true;
           _setStateForContext(
             context,
             (state.value ?? current).copyWith(
-              phase: helperConfirmed
+              phase: confirmed
                   ? _phaseWithoutBallotRegression(_phaseForPlans(roundPlan))
                   : null,
               roundPlan: roundPlan,
@@ -4920,23 +4914,23 @@ class VotingProxyDriveOutcome {
   const VotingProxyDriveOutcome({
     this.quiescence,
     this.failures = const [],
-    this.chainTerminal = false,
-    this.chainPending = false,
+    this.chainPending,
   });
 
   /// Why the run stopped, when it ran to a report.
   final rust_wire.RoundQuiescenceKind? quiescence;
 
-  /// Steps the run isolated, in dispatch order.
-  final List<VotingRoundStepFailure> failures;
+  /// What the run isolated, in dispatch order, as main's runs report it: a
+  /// step's failure as a [VotingRoundStepFailure], a round-level one, such
+  /// as a plan it could not read, as a [StateError]. A vote end is left out
+  /// for the job's progress read to decide.
+  final List<Object> failures;
 
-  /// The chain answered a submission as ended.
-  final bool chainTerminal;
-
-  /// A submission's outcome is not known yet: its recovery stalled, or no
-  /// vote-chain replica reached the height its pass needs, such as a proxy
-  /// batch's code 2 pass. Nothing ended; a later drive resumes it.
-  final bool chainPending;
+  /// A submission's outcome is not known yet: its recovery stalled, the
+  /// chain refused a proxy batch, or no vote-chain replica reached the
+  /// height its pass needs, such as a proxy batch's code 2 pass. Nothing
+  /// ended; a later drive resumes it.
+  final VotingChainPendingOutcome? chainPending;
 
   /// Whether the run stopped for hardware signatures it does not hold.
   bool get needsSignatures =>

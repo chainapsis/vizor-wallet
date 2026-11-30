@@ -6,9 +6,9 @@
 import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'voting.dart';
+import 'voting_session.dart';
 
-// These functions are ignored because they are not marked as `pub`: `host`, `open`, `owes_kept_casts`, `phase`
+// These functions are ignored because they are not marked as `pub`: `open`, `other`, `phase`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// Whether a delegator may preview and commit a new allocation in
@@ -21,7 +21,7 @@ import 'voting.dart';
 /// chain answered 404. `gov_nullifier_spent` is what the participation
 /// reader proved about the account's governance nullifiers: `Some(false)`
 /// when none is spent, `Some(true)` when one is, `None` when nothing could
-/// be proven. The timing is as [`host`] takes it. The wallet capabilities
+/// be proven. The timing is as the module doc says. The wallet capabilities
 /// are zcash_voting's defaults, which offer proxy delegation only once its
 /// `PROXY_DELEGATION_ENABLED` is set.
 Future<ProxyAvailability> proxyDelegationAvailability({
@@ -49,7 +49,7 @@ Future<ProxyAvailability> proxyDelegationAvailability({
 );
 
 /// Plans `request` for the account's bundles without recording it
-/// (`proxy::preview`). The timing is as [`host`] takes it.
+/// (`proxy::preview`). The timing is as the module doc says.
 Future<ProxyAllocationPreview> previewProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -71,11 +71,12 @@ Future<ProxyAllocationPreview> previewProxyAllocation({
 /// `confirmed` is the preview the delegator confirmed: a plan that no
 /// longer splits the same fails with `PlanChanged`. `checks` are the
 /// confirm-time pre-proving verdicts, one per choice in order, and only
-/// `Ok` commits. `roster` is the round's proposal ids: a plan that keeps
-/// ballots fails with `KeptShareUnanswered` unless the ballot intents
-/// recorded for them answer every one. `hotkey_secret` is the round
-/// hotkey's stored secret, which the slots derive from. The timing is as
-/// [`host`] takes it.
+/// `Ok` commits. `roster` is the round's proposals with their option counts.
+/// `kept_answers` are the kept share's answers, recorded only with the
+/// allocation and in its transaction: a plan that keeps ballots fails with
+/// `KeptShareUnanswered` unless every roster proposal then has an intent.
+/// `hotkey_secret` is the round hotkey's stored secret, which the slots
+/// derive from. The timing is as the module doc says.
 Future<void> commitProxyAllocation({
   required String dbPath,
   required String accountUuid,
@@ -85,7 +86,8 @@ Future<void> commitProxyAllocation({
   required BigInt nowSeconds,
   BigInt? ceremonyStartSeconds,
   BigInt? voteEndTimeSeconds,
-  required List<int> roster,
+  required List<ApiProposalRosterEntry> roster,
+  required List<ApiBallotIntent> keptAnswers,
   required List<int> hotkeySecret,
 }) => RustLib.instance.api.crateApiProxyDelegatorCommitProxyAllocation(
   dbPath: dbPath,
@@ -97,49 +99,37 @@ Future<void> commitProxyAllocation({
   ceremonyStartSeconds: ceremonyStartSeconds,
   voteEndTimeSeconds: voteEndTimeSeconds,
   roster: roster,
+  keptAnswers: keptAnswers,
   hotkeySecret: hotkeySecret,
 );
 
 /// The account's committed allocation in `round_id`, or `None` before it
-/// commits one (`proxy::status` and `proxy::progress`). `ballots` is the
-/// body of the round's whole delegate ballot list, in one answer
-/// (contracts-v1 §15.1, Status), and `round_closed` says the round is
-/// tallying or finalized.
+/// commits one (`proxy::status`), with its job outcome at `now_seconds`.
+/// `ballots` is the body of the round's whole delegate ballot list, in one
+/// answer (contracts-v1 §15.1, Status), or `None` for a read of local state
+/// only, where no delegation carries a ballot. `round_closed` says the round
+/// is tallying or finalized. Without `vote_end_time_seconds` the outcome is
+/// never `Expired`.
 Future<ApiProxyAllocation?> proxyAllocationStatus({
   required String dbPath,
   required String accountUuid,
   required String roundId,
-  required List<int> ballots,
+  Uint8List? ballots,
   required bool roundClosed,
+  required BigInt nowSeconds,
+  BigInt? voteEndTimeSeconds,
 }) => RustLib.instance.api.crateApiProxyDelegatorProxyAllocationStatus(
   dbPath: dbPath,
   accountUuid: accountUuid,
   roundId: roundId,
   ballots: ballots,
   roundClosed: roundClosed,
-);
-
-/// The rounds of `account_uuids` whose committed proxy allocation still
-/// owes work, for the background restorer. That is a delegation not handed
-/// off, or a share 0 planned at once whose reveal is not confirmed
-/// (`proxy::progress` read as the delegation job reads it while a round
-/// runs), or answers recorded for the kept share whose casts are not all
-/// confirmed, including once every delegation is handed off. Whether each
-/// round is still open is the caller's question. No row carries a session.
-///
-/// It only reads. A wallet without a voting sidecar has no such round, and
-/// none is created.
-Future<List<ApiPendingShareRound>> listPendingProxyRounds({
-  required String dbPath,
-  required List<String> accountUuids,
-}) => RustLib.instance.api.crateApiProxyDelegatorListPendingProxyRounds(
-  dbPath: dbPath,
-  accountUuids: accountUuids,
+  nowSeconds: nowSeconds,
+  voteEndTimeSeconds: voteEndTimeSeconds,
 );
 
 /// A committed allocation as the delegator's screens and the vote job read
-/// it: zcash_voting's `proxy::status` with the share 0 and refusal flags of
-/// `proxy::progress`.
+/// it: zcash_voting's `proxy::status` with its outcome.
 class ApiProxyAllocation {
   /// One view per chosen delegate, in request order.
   final List<ProxyDelegationView> delegations;
@@ -147,31 +137,18 @@ class ApiProxyAllocation {
   /// The ballots the wallet votes itself.
   final BigInt keptBallots;
 
-  /// Some landed DC's share 0 was planned with `submit_at = 0`, so the
-  /// job completes only on its confirmed reveal.
-  final bool plannedImmediate;
-
-  /// `planned_immediate`, and every such share 0's reveal is confirmed.
-  final bool immediateRevealConfirmed;
-
-  /// The chain refused a sent batch's last attempt.
-  final bool refusedByChain;
+  /// What the status means for the delegation job at the read's time.
+  final ProxyAllocationOutcome outcome;
 
   const ApiProxyAllocation({
     required this.delegations,
     required this.keptBallots,
-    required this.plannedImmediate,
-    required this.immediateRevealConfirmed,
-    required this.refusedByChain,
+    required this.outcome,
   });
 
   @override
   int get hashCode =>
-      delegations.hashCode ^
-      keptBallots.hashCode ^
-      plannedImmediate.hashCode ^
-      immediateRevealConfirmed.hashCode ^
-      refusedByChain.hashCode;
+      delegations.hashCode ^ keptBallots.hashCode ^ outcome.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -180,7 +157,5 @@ class ApiProxyAllocation {
           runtimeType == other.runtimeType &&
           delegations == other.delegations &&
           keptBallots == other.keptBallots &&
-          plannedImmediate == other.plannedImmediate &&
-          immediateRevealConfirmed == other.immediateRevealConfirmed &&
-          refusedByChain == other.refusedByChain;
+          outcome == other.outcome;
 }

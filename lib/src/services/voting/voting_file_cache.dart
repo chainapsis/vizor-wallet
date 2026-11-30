@@ -181,9 +181,11 @@ class VotingFileCache {
     if (!await folder.exists()) return;
     await write(_endedPath(network, round), 'ended');
     await for (final file in folder.list(recursive: true, followLinks: false)) {
+      // Note files sit one folder down (see [notePath]); deeper files, such
+      // as the proxy registry's, are never parsed.
       if (file is! File ||
           !file.path.endsWith('.json') ||
-          file.parent.path == folder.path) {
+          file.parent.parent.path != folder.path) {
         continue;
       }
       try {

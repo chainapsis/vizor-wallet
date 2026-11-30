@@ -180,7 +180,7 @@ class _VotingSubmissionConfirmationViewState
     // the delegation is handed off.
     final allDelegated =
         roundPlanNothingLeftToVote(state.roundPlan) &&
-        !roundPlanHasProxyWork(state.roundPlan);
+        !(state.roundPlan?.hasProxyWork ?? false);
     final hasCompletedSubmission =
         (hasCompletedVoteForDisplay(state.roundPlan) || allDelegated) &&
         hasConfirmedImmediateShare(state.roundPlan);

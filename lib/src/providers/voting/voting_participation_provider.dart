@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/voting/voting_poll_ordering.dart';
-import '../../features/voting/voting_resume_plan.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../rust/api/voting.dart' as rust;
 import '../../services/voting/resolved_voting_config_extensions.dart';
@@ -343,7 +342,7 @@ class VotingParticipationCoordinator {
             final actionable =
                 !nothingLeftToVote &&
                 (localPlan.blockingRecovery ||
-                    (roundPlanHasPendingRecovery(localPlan) &&
+                    (localPlan.pendingRecovery &&
                         !localPlan.completedForDisplay) ||
                     (!localPlan.needsDraftSetup &&
                         localPlan.openProposals.isNotEmpty));

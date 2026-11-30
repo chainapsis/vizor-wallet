@@ -24,13 +24,13 @@ Future<String> buildProxyRegistryCache({
   body: body,
 );
 
-/// Whether Dart should store a fetched Vizor wallet list for `network` in
-/// place of `stored`, the bytes it stored for the last adopted list: the
-/// document verifies against the pinned signer and is newer (zcash_voting
-/// `resolve_wallet_list`). A stored list that no longer verifies counts as
-/// none. A document that conflicts with the stored list or fails
-/// verification is logged.
-Future<bool> resolveProxyWalletList({
+/// What a fetched Vizor wallet list for `network` does to `stored`, the
+/// bytes Dart stored for the last adopted list (zcash_voting
+/// `resolve_wallet_list`): Dart stores it on `Adopted`, when it verifies
+/// against the pinned signer and is newer. A stored list that no longer
+/// verifies counts as none. A document that conflicts with the stored list
+/// or fails verification is logged.
+Future<WalletListUpdate> resolveProxyWalletList({
   required String network,
   required List<int> document,
   Uint8List? stored,

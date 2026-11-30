@@ -47,9 +47,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_restorer
 import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_tree_sync_provider.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
-import '../../features/voting/proxy/support/proxy_test_harness.dart'
-    show RecordingSubmissionJobs;
 import '../../features/voting/fake_rust_api_shapes.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart' as rust_session;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart'
@@ -5893,25 +5890,6 @@ void main() {
       );
     });
 
-    test('is restarted when a cast adds shares', () async {
-      rust.scriptedRoundRuns.add([
-        roundRunReport(
-          plan: apiRoundPlan(
-            roundId: kRoundId,
-            pendingRecovery: false,
-            nextSteps: const [],
-            openProposals: Uint32List(0),
-            allDecided: true,
-          ),
-        ),
-      ]);
-
-      await notifier.castVotes(draftVotes: _singleProposalDrafts());
-      await _waitForShareTrackingSessionCount(rust, 2);
-
-      expect(rust.shareTrackingSessions.first.isCancelled, isTrue);
-    });
-
     test('is restarted by a proxy drive only once it hands off a DC', () async {
       const deliver = rust_wire.NextStepView(
         kind: rust_wire.NextStepKind.submitShares,
@@ -5972,6 +5950,64 @@ void main() {
 
       expect(rust.shareTrackingSessions.first.isCancelled, isTrue);
     });
+  });
+
+  test('a proxy drive keeps a failure that names no step', () async {
+    final plan = apiRoundPlan(
+      roundId: kRoundId,
+      pendingRecovery: false,
+      nextSteps: const [
+        rust_wire.NextStepView(
+          kind: rust_wire.NextStepKind.submitShares,
+          bundleIndex: 0,
+          proposalId: 0,
+          choice: 0,
+          shareIndex: 0,
+          dcSlot: 0,
+        ),
+      ],
+      openProposals: Uint32List(0),
+      allDecided: true,
+      delegationStatuses: const [
+        rust_wire.DelegationStatusView(
+          bundleIndex: 0,
+          phase: rust_wire.WorkflowPhaseView.confirmed,
+          terminal: false,
+        ),
+      ],
+    );
+    final rust = FakeVotingRustApi()
+      ..scriptedRoundRuns.add([
+        roundRunReport(
+          plan: plan,
+          quiescence: rust_wire.RoundQuiescenceKind.failures,
+          failures: const [
+            rust_wire.RoundStepFailureRecordView(
+              failure: rust_wire.RoundStepFailureView(
+                kind: rust_wire.RoundStepFailureKindView.storage,
+                message: 'could not read the round plan',
+                shareDeliveries: [],
+              ),
+            ),
+          ],
+        ),
+      ]);
+    final container = _sessionContainer(
+      rust: rust,
+      recoveryApi: FakeVotingRecoveryApi(
+        state: recoveryState(),
+        roundPlan: plan,
+      ),
+    );
+    addTearDown(container.dispose);
+    const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+    await container.read(votingSubmissionSessionProvider(key).future);
+
+    final outcome = await container
+        .read(votingSubmissionSessionProvider(key).notifier)
+        .driveProxyDelegation();
+
+    expect(outcome.failures, hasLength(1));
   });
 
   test('provider disposal closes an in-flight share tracking handle', () async {
@@ -9815,88 +9851,6 @@ void main() {
     expect(shouldTrackPendingVotingShares(round), isFalse);
   });
 
-  group('proxy job restore', () {
-    /// A container whose restorer finds no shares and [proxyRounds] owing
-    /// proxy work, [kRoundId] alone open, with the dormant flag [enabled].
-    ({ProviderContainer container, List<int> listed}) restoring({
-      bool enabled = true,
-      Future<List<rust_api.ApiPendingShareRound>> Function()? rounds,
-    }) {
-      final listed = <int>[];
-      final container = _sessionContainer(
-        pendingShareRoundLoader:
-            ({required dbPath, required accountUuids}) async => const [],
-        extraOverrides: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(enabled),
-          votingPendingShareRestoreRetryDelayProvider.overrideWithValue(
-            Duration.zero,
-          ),
-          votingPendingProxyRoundLoaderProvider.overrideWithValue(({
-            required dbPath,
-            required accountUuids,
-          }) {
-            listed.add(listed.length);
-            return rounds?.call() ??
-                Future.value(const [
-                  rust_api.ApiPendingShareRound(
-                    accountUuid: 'account-1',
-                    roundId: kRoundId,
-                  ),
-                  rust_api.ApiPendingShareRound(
-                    accountUuid: 'account-1',
-                    roundId: kOtherRoundId,
-                  ),
-                ]);
-          }),
-          votingProxyRoundOpenProvider.overrideWithValue(
-            (roundId) async => roundId == kRoundId,
-          ),
-          votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      return (container: container, listed: listed);
-    }
-
-    RecordingSubmissionJobs jobs(ProviderContainer container) =>
-        container.read(votingSubmissionJobsProvider.notifier)
-            as RecordingSubmissionJobs;
-
-    test('starts the vote job of each open round whose delegation owes '
-        'work, and reads nothing with the flag off', () async {
-      final on = restoring();
-      await on.container.read(votingShareTrackingRestorerProvider).restore();
-      expect(jobs(on.container).started, [kRoundId]);
-      expect(jobs(on.container).accounts, ['account-1']);
-
-      final off = restoring(enabled: false);
-      await off.container.read(votingShareTrackingRestorerProvider).restore();
-      expect(off.listed, isEmpty);
-      expect(jobs(off.container).started, isEmpty);
-    });
-
-    test('a failed discovery is tried again', () async {
-      var calls = 0;
-      final restore = restoring(
-        rounds: () async {
-          if (calls++ == 0) throw StateError('sidecar busy');
-          return const [
-            rust_api.ApiPendingShareRound(
-              accountUuid: 'account-1',
-              roundId: kRoundId,
-            ),
-          ];
-        },
-      );
-      await restore.container
-          .read(votingShareTrackingRestorerProvider)
-          .restore();
-      await pumpEventQueue();
-      expect(restore.listed, hasLength(2));
-      expect(jobs(restore.container).started, hasLength(1));
-    });
-  });
-
   test('persisted share discovery waits for unlock', () async {
     var loadCount = 0;
     final security = _MutableVotingSecurityNotifier(
@@ -10963,78 +10917,55 @@ void main() {
     expect(registry.registeredKeys, isEmpty);
   });
 
-  test(
-    'restored tracking holds the round hotkey to resend handed-off DC shares',
-    () async {
-      final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final rust = FakeVotingRustApi();
-      final container = _sessionContainer(
-        http: FakeVotingHttpClient(
-          responses: votingHttpResponses(
-            roundStatus: roundStatusJson(
-              roundId: kRoundId,
-              voteEnd: nowSeconds + 1000,
-            ),
-          ),
-        ),
-        rust: rust,
-        hotkeyStore: FakeVotingHotkeyStore([7, 7, 7]),
-        recoveryApi: FakeVotingRecoveryApi(
-          state: recoveryState(),
-          // Only a handed-off DC share awaits its reveal.
-          roundPlan: apiRoundPlan(
+  test('a relaunch tracks a landed delegation\'s DC shares with the round '
+      'hotkey before their hand-off, without Continue voting', () async {
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final rust = FakeVotingRustApi();
+    final container = _sessionContainer(
+      http: FakeVotingHttpClient(
+        responses: votingHttpResponses(
+          roundStatus: roundStatusJson(
             roundId: kRoundId,
-            pendingRecovery: true,
-            nextSteps: const [
-              rust_wire.NextStepView(
-                kind: rust_wire.NextStepKind.confirmShare,
-                bundleIndex: 0,
-                proposalId: 0,
-                choice: 0,
-                shareIndex: 0,
-                dcSlot: 0,
-              ),
-            ],
-            openProposals: Uint32List(0),
-            allDecided: false,
-            hasUnconfirmedShares: true,
+            voteEnd: nowSeconds + 1000,
           ),
         ),
-        pendingShareRoundLoader:
-            ({required dbPath, required accountUuids}) async {
-              return [
-                rust_api.ApiPendingShareRound(
-                  accountUuid: 'account-1',
-                  roundId: kRoundId,
-                  sessionJson: jsonEncode({'vote_end_time': nowSeconds + 1000}),
-                ),
-              ];
-            },
-      );
-      addTearDown(container.dispose);
-
-      await container.read(votingShareTrackingRestorerProvider).restore();
-      await container
-          .read(
-            votingSubmissionSessionProvider(
-              const VotingSessionKey(
+      ),
+      rust: rust,
+      hotkeyStore: FakeVotingHotkeyStore([7, 7, 7]),
+      recoveryApi: FakeVotingRecoveryApi(
+        state: recoveryState(),
+        // Only a landed DC's shares are owed, none handed off yet.
+        roundPlan: _landedDcSharePlan(),
+      ),
+      pendingShareRoundLoader:
+          ({required dbPath, required accountUuids}) async {
+            return [
+              rust_api.ApiPendingShareRound(
                 accountUuid: 'account-1',
                 roundId: kRoundId,
+                sessionJson: jsonEncode({'vote_end_time': nowSeconds + 1000}),
               ),
-            ).notifier,
-          )
-          .shareTrackingRun;
+            ];
+          },
+    );
+    addTearDown(container.dispose);
 
-      expect(rust.shareTrackingSessions, isNotEmpty);
-      expect(
-        rust.shareTrackingSessions.map((session) => session.storedHotkeySecret),
-        everyElement([7, 7, 7]),
-      );
-      await container
-          .read(votingShareTrackingRegistryProvider)
-          .quiesceAndDrain();
-    },
-  );
+    await container.read(votingShareTrackingRestorerProvider).restore();
+    await container
+        .read(
+          votingSubmissionSessionProvider(
+            const VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId),
+          ).notifier,
+        )
+        .shareTrackingRun;
+
+    expect(rust.shareTrackingSessions, isNotEmpty);
+    expect(
+      rust.shareTrackingSessions.map((session) => session.storedHotkeySecret),
+      everyElement([7, 7, 7]),
+    );
+    await container.read(votingShareTrackingRegistryProvider).quiesceAndDrain();
+  });
 
   test(
     'tracking starts without the round hotkey when reading it fails',
@@ -11065,6 +10996,7 @@ void main() {
             shareDelegations: [pendingShare],
             unconfirmedShareDelegations: [pendingShare],
           ),
+          roundPlan: _landedDcSharePlan(),
         ),
       );
       addTearDown(container.dispose);
@@ -14295,6 +14227,10 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     proxyBatches: plan.proxyBatches,
     fullyDelegatedBundles: plan.fullyDelegatedBundles,
     nothingLeftToVote: plan.nothingLeftToVote,
+    hasProxyWork: plan.hasProxyWork,
+    hasUnlandedProxyBatch: plan.hasUnlandedProxyBatch,
+    proxyNeedsRegistrationProof: plan.proxyNeedsRegistrationProof,
+    keptBundlesSigningFirstCast: plan.keptBundlesSigningFirstCast,
     roundId: plan.roundId,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,
@@ -14322,6 +14258,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     unrosteredIntents: plan.unrosteredIntents,
     immediateShareKey: plan.immediateShareKey,
     immediateShareConfirmed: true,
+    immediateDcShares: plan.immediateDcShares,
     allDecided: plan.allDecided,
   );
 }
@@ -14480,6 +14417,32 @@ class FakePirResolver implements PirSnapshotResolver {
     return resolution!;
   }
 }
+
+/// A round plan whose committed proxy allocation's batch landed, with its
+/// one DC's share owed and not handed off yet.
+rust_wire.RoundPlanView _landedDcSharePlan() => apiRoundPlan(
+  roundId: kRoundId,
+  pendingRecovery: true,
+  nextSteps: const [
+    rust_wire.NextStepView(
+      kind: rust_wire.NextStepKind.submitShares,
+      bundleIndex: 0,
+      proposalId: 0,
+      choice: 0,
+      shareIndex: 0,
+      dcSlot: 0,
+    ),
+  ],
+  openProposals: Uint32List(0),
+  allDecided: false,
+  hasUnconfirmedShares: true,
+  proxyBatches: const [
+    rust_wire.ProxyBatchStatusView(
+      bundleIndex: 0,
+      stage: rust_wire.ProxyBatchStageView.landed,
+    ),
+  ],
+);
 
 class FakeVotingHotkeyStore implements VotingHotkeyStore {
   List<int>? hotkey;
@@ -15574,6 +15537,12 @@ class FakeVotingRustApi
     lastTrustedRoundParams = params;
     return params;
   }
+
+  @override
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
+  }) => throw UnimplementedError('these tests set up no proxy delegation');
 
   @override
   Future<rust_api.ApiBundleLayout> setupDelegationBundles({
