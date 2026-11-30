@@ -399,8 +399,9 @@ String _swapActivityAmountText(
       : item.sellAmountText;
   if (amount.trim().isEmpty) return '--';
   if (amount == kSwapNotReportedToken) return l10n.swapActivityNotReported;
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    includeSign ? '-$amount' : amount,
+    includeSign ? '-$shown' : shown,
     privacyModeEnabled: privacyModeEnabled,
   );
 }
@@ -413,8 +414,9 @@ String _swapActivityReceiveAmountText(
   final amount = item.receiveEstimateText.trim();
   if (amount.isEmpty) return '--';
   if (amount == kSwapNotReportedToken) return l10n.swapActivityNotReported;
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    amount.startsWith('+') ? amount : '+$amount',
+    shown.startsWith('+') ? shown : '+$shown',
     privacyModeEnabled: privacyModeEnabled,
   );
 }
@@ -445,11 +447,28 @@ String _payActivityAmountText(
       ? depositedAmount!
       : item.receiveEstimateText.trim();
   if (amount.isEmpty) return '--';
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    showsDepositDebit && !amount.startsWith('-') ? '-$amount' : amount,
+    showsDepositDebit && !shown.startsWith('-') ? '-$shown' : shown,
     privacyModeEnabled: privacyModeEnabled,
   );
 }
+
+/// Cuts a ZEC amount to the 4 decimals transaction rows show, so a provider's
+/// 8-decimal figure doesn't outgrow the row. As on transaction rows, an amount
+/// under 0.01 ZEC keeps every digit. Other assets stay as they are.
+String _swapZecActivityText(String amountText) {
+  final match = _swapZecAmountPattern.firstMatch(amountText.trim());
+  if (match == null) return amountText;
+  if (RegExp(r'^0+$').hasMatch(match[2]!) && match[3]!.startsWith('00')) {
+    return amountText;
+  }
+  return '${match[1]} ${SwapAsset.zec.symbol}';
+}
+
+/// A signed ZEC amount with more than 4 decimals: the amount cut to 4
+/// decimals, its whole part, and those 4 decimals.
+final _swapZecAmountPattern = RegExp(r'^([+-]?(\d+)\.(\d{4}))\d+ ZEC$');
 
 bool _payActivityRepresentsDepositDebit(SwapActivityRowItem item) {
   return item.hasConfirmedDepositEvidence &&

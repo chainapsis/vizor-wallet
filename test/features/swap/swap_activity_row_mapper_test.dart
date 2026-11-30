@@ -421,6 +421,56 @@ void main() {
     expect(row!.childRows.single.amountText, '••• USDC');
   });
 
+  testWidgets('swap rows cut provider ZEC amounts to four decimals', (
+    tester,
+  ) async {
+    final rows = <ActivityRowData>[];
+    SwapActivityRowItem item(String id, String deposited, {bool pay = false}) =>
+        SwapActivityRowItem(
+          intentId: id,
+          providerLabel: 'NEAR Intents',
+          sellAmountText: '1.0000 ZEC',
+          receiveEstimateText: '700 USDT',
+          status: SwapIntentStatus.refunded,
+          direction: SwapDirection.zecToExternal,
+          externalAsset: SwapAsset.usdt,
+          activityTimestamp: null,
+          refundedAmountText: deposited,
+          payMode: pay,
+        );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Builder(
+            builder: (context) {
+              rows
+                ..clear()
+                ..addAll([
+                  for (final entry in [
+                    item('long', '725.18640253 ZEC'),
+                    item('small', '0.00312345 ZEC'),
+                    item('pay', '725.18640253 ZEC', pay: true),
+                  ])
+                    buildSwapActivityRow(context: context, item: entry),
+                ]);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(rows.map((row) => row.amountText), [
+      activityAmountTextForFormFactor('725.1864 ZEC'),
+      // Under 0.01 ZEC every digit stays, as on transaction rows.
+      activityAmountTextForFormFactor('0.00312345 ZEC'),
+      activityAmountTextForFormFactor('725.1864 ZEC'),
+    ]);
+  });
+
   group('unused ZEC under its swap', () {
     SwapActivityRowItem unusedItem({
       SwapIntentStatus status = SwapIntentStatus.complete,
