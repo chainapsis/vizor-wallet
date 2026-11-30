@@ -10897,23 +10897,7 @@ void main() {
         recoveryApi: FakeVotingRecoveryApi(
           state: recoveryState(),
           // Only a handed-off DC share awaits its reveal.
-          roundPlan: apiRoundPlan(
-            roundId: kRoundId,
-            pendingRecovery: true,
-            nextSteps: const [
-              rust_wire.NextStepView(
-                kind: rust_wire.NextStepKind.confirmShare,
-                bundleIndex: 0,
-                proposalId: 0,
-                choice: 0,
-                shareIndex: 0,
-                dcSlot: 0,
-              ),
-            ],
-            openProposals: Uint32List(0),
-            allDecided: false,
-            hasUnconfirmedShares: true,
-          ),
+          roundPlan: _handedOffDcSharePlan(),
         ),
         pendingShareRoundLoader:
             ({required dbPath, required accountUuids}) async {
@@ -10980,6 +10964,7 @@ void main() {
             shareDelegations: [pendingShare],
             unconfirmedShareDelegations: [pendingShare],
           ),
+          roundPlan: _handedOffDcSharePlan(),
         ),
       );
       addTearDown(container.dispose);
@@ -14395,6 +14380,32 @@ class FakePirResolver implements PirSnapshotResolver {
     return resolution!;
   }
 }
+
+/// A round plan whose committed proxy allocation's one handed-off DC share
+/// awaits its reveal.
+rust_wire.RoundPlanView _handedOffDcSharePlan() => apiRoundPlan(
+  roundId: kRoundId,
+  pendingRecovery: true,
+  nextSteps: const [
+    rust_wire.NextStepView(
+      kind: rust_wire.NextStepKind.confirmShare,
+      bundleIndex: 0,
+      proposalId: 0,
+      choice: 0,
+      shareIndex: 0,
+      dcSlot: 0,
+    ),
+  ],
+  openProposals: Uint32List(0),
+  allDecided: false,
+  hasUnconfirmedShares: true,
+  proxyBatches: const [
+    rust_wire.ProxyBatchStatusView(
+      bundleIndex: 0,
+      stage: rust_wire.ProxyBatchStageView.landed,
+    ),
+  ],
+);
 
 class FakeVotingHotkeyStore implements VotingHotkeyStore {
   List<int>? hotkey;

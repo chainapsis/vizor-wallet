@@ -2853,22 +2853,25 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       return;
     }
     // A handed-off DC share is derived again from the round hotkey to be
-    // resent, as the job's proxy drive derives it to deliver it. Without one,
-    // tracking still confirms DC shares but never resends them, so a hotkey
-    // that cannot be read, a corrupt one say, must not stop the round's
-    // tracking. A session change still ends this start, as an account switch
-    // or lock does.
+    // resent, as the job's proxy drive derives it to deliver it. Only a round
+    // with a committed proxy allocation has DC shares, so any other round
+    // opens tracking without reading the hotkey. Without one, tracking still
+    // confirms DC shares but never resends them, so a hotkey that cannot be
+    // read, a corrupt one say, must not stop the round's tracking. A session
+    // change still ends this start, as an account switch or lock does.
     List<int>? storedHotkeySecret;
-    try {
-      storedHotkeySecret = await _readStoredHotkey(context);
-    } on SecureStorageSessionChangedException {
-      rethrow;
-    } catch (error) {
-      // The type only: a decoding error's message quotes the stored secret.
-      debugPrint(
-        '[zcash] Voting: share tracking starts without the round hotkey '
-        'round=${context.round.roundId} error=${error.runtimeType}',
-      );
+    if (plan?.proxyBatches.isNotEmpty ?? false) {
+      try {
+        storedHotkeySecret = await _readStoredHotkey(context);
+      } on SecureStorageSessionChangedException {
+        rethrow;
+      } catch (error) {
+        // The type only: a decoding error's message quotes the stored secret.
+        debugPrint(
+          '[zcash] Voting: share tracking starts without the round hotkey '
+          'round=${context.round.roundId} error=${error.runtimeType}',
+        );
+      }
     }
     if (_isDisposed || !ref.mounted) return;
     // Re-checked after the awaits above: a concurrent caller may have started
