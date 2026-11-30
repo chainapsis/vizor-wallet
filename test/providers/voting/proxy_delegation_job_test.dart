@@ -499,6 +499,7 @@ class _Sdk {
       castSigningBundles: _castSigns && intents && !cast ? const {1} : const {},
       fullyDelegatedBundles: kept == 0 ? const [] : const [0],
       nothingLeftToVote: kept == null,
+      keptBundlesSigningFirstCast: _castSigns && !cast ? const [1] : const [],
     );
   }
 

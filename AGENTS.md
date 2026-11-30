@@ -181,8 +181,8 @@ delegates everything needs no answers, and its vote job only sends the
 delegation. The vote status screen draws the delegation's rows, and the
 round's voted view shows each delegate's ballot per question. A hardware
 account signs once per submit: the batch's signing round also signs the kept
-bundles whose first cast signs their delegation
-(`keptBundlesSigningFirstCast`), and the casts use those stored signatures
+bundles whose first cast signs their delegation (the plan's
+`keptBundlesSigningFirstCast`), and the casts use those stored signatures
 once the batch lands. A delegation interrupted before its work is done
 resumes as a direct vote does: the round shows Continue voting, which
 starts the vote job again. Its DC shares, once handed off, are tracked on

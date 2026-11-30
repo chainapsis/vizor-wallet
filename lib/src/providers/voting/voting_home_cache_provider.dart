@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/voting/voting_file_cache.dart';
 import '../../features/voting/voting_poll_ordering.dart';
-import '../../features/voting/voting_resume_plan.dart';
 import '../../rust/third_party/zcash_voting/wire.dart' as wire;
 import '../../services/voting/voting_models.dart';
 import '../../services/voting/voting_participation_client.dart';
@@ -347,7 +346,7 @@ class VotingHomeCacheNotifier extends Notifier<int> {
         ? VotingHomeProgress.inProgress
         : plan.completedForDisplay && plan.openProposals.isEmpty
         ? VotingHomeProgress.completed
-        : roundPlanHasPendingRecovery(plan) && !plan.completedForDisplay
+        : plan.pendingRecovery && !plan.completedForDisplay
         ? VotingHomeProgress.inProgress
         : VotingHomeProgress.available;
     final actionable =

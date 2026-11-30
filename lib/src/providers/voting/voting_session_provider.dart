@@ -722,7 +722,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         secretGuard?.check();
         final context = await _loadContext(_roundId);
         final roundPlan = context.roundPlan;
-        if (!roundPlanHasProxyWork(roundPlan)) return;
+        if (!(roundPlan?.hasProxyWork ?? false)) return;
         if (hardwareSigner != null &&
             !(context.isHardwareAccount &&
                 context.hardwareSignerKind == hardwareSigner)) {
@@ -731,7 +731,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           );
         }
         var current = await future;
-        if (roundPlanProxyNeedsRegistrationProof(roundPlan) &&
+        if ((roundPlan?.proxyNeedsRegistrationProof ?? false) &&
             current.pirEndpoint == null) {
           await _waitUntilWalletReadyForVoting(context);
           final pirEndpoint = await _resolvePirEndpoint(context);
@@ -1127,8 +1127,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   }
 
   /// Builds the Keystone requests for every bundle the plan still needs
-  /// signed, and for [alsoSign] (see [keptBundlesSigningFirstCast]), so one
-  /// scan covers the whole Submit. Bundles already signed are skipped.
+  /// signed, and for [alsoSign] (see the plan's
+  /// `keptBundlesSigningFirstCast`), so one scan covers the whole Submit.
+  /// Bundles already signed are skipped.
   Future<void> prepareKeystoneSigning({Iterable<int> alsoSign = const []}) {
     _alsoSignBundles = alsoSign.toList(growable: false);
     return _enqueue(

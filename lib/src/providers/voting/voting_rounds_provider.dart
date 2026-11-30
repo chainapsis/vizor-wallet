@@ -296,9 +296,10 @@ class VotingRoundsNotifier extends AsyncNotifier<List<VotingRoundView>> {
         recoveryError: false,
       );
     }
+
     return _RoundListRecoveryState(
       voted: false,
-      inProgress: roundPlanHasPendingRecovery(roundPlan),
+      inProgress: roundPlan?.pendingRecovery ?? false,
       recoveryError: false,
     );
   }

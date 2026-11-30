@@ -454,7 +454,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   bool _castSigningRerouted = false;
 
   /// Bundles the job's batch signing also signs, for the casts that
-  /// follow the batches (see [keptBundlesSigningFirstCast]).
+  /// follow the batches (see `RoundPlanView.keptBundlesSigningFirstCast`).
   List<int> _keptCastSigningBundles = const [];
 
   @override
@@ -768,11 +768,11 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         }
         activeSession = afterEligibilityCheck ?? activeSession;
       }
-      if (roundPlanHasUnlandedProxyBatch(activeSession.roundPlan)) {
+      if (activeSession.roundPlan?.hasUnlandedProxyBatch ?? false) {
         // One hardware signing covers the batches and the casts after them.
         _keptCastSigningBundles = draftVotes.isEmpty
             ? const []
-            : keptBundlesSigningFirstCast(activeSession.roundPlan);
+            : activeSession.roundPlan?.keptBundlesSigningFirstCast ?? const [];
         await _sendProxyBatchesFirst(key: key, generation: generation);
         return;
       }
@@ -983,7 +983,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   /// Sends the round's proxy batches before the ballot: the job runs proxy
   /// cycles, which carry the account's signer and collect a hardware
   /// signature, until no batch is left unlanded (see
-  /// [roundPlanHasUnlandedProxyBatch]); [_settleProxyCycle] then runs the
+  /// `RoundPlanView.hasUnlandedProxyBatch`); [_settleProxyCycle] then runs the
   /// ballot again. The SDK withholds a bundle's casts until its batch lands,
   /// and the casts' own round runs carry no signer that could send it.
   Future<void> _sendProxyBatchesFirst({
@@ -1090,7 +1090,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     String? mnemonic;
     if (!session.isHardwareAccount &&
         (delegationBundleIndexesNeedingSigning(plan).isNotEmpty ||
-            roundPlanProxyNeedsRegistrationProof(plan))) {
+            (plan?.proxyNeedsRegistrationProof ?? false))) {
       final secretGuard = LinuxSecretOperationGuard(
         store: ref.read(linuxSecretOperationStoreProvider),
         coordinator: ref.read(linuxKeyringCoordinatorProvider),
@@ -1169,7 +1169,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       }
       // The batches went first (see [_sendProxyBatchesFirst]): once every
       // one landed, the ballot follows.
-      if (!roundPlanHasUnlandedProxyBatch(plan)) {
+      if (!(plan?.hasUnlandedProxyBatch ?? false)) {
         _cancelProxyCycle();
         unawaited(_run(key: key, generation: generation));
         return;
@@ -1289,10 +1289,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
 
   /// Whether [a] and [b] show the same progress: the stages and the
   /// outcome.
-  static bool _sameProxyProgress(
-    ApiProxyAllocation? a,
-    ApiProxyAllocation? b,
-  ) {
+  static bool _sameProxyProgress(ApiProxyAllocation? a, ApiProxyAllocation? b) {
     if (a == null || b == null) return a == b;
     return a.keptBallots == b.keptBallots &&
         a.outcome == b.outcome &&
@@ -1360,7 +1357,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       return;
     }
     if (_proxyKeepAliveTimer != null ||
-        !roundPlanHasProxyWork(_sessionForJob(key)?.roundPlan)) {
+        !(_sessionForJob(key)?.roundPlan?.hasProxyWork ?? false)) {
       return;
     }
     // The job let go of its session; the drives need it alive.
@@ -1383,14 +1380,13 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     final session = _sessionForJob(key);
     if (job.key != key ||
         !_stallsProxyWork(job) ||
-        !roundPlanHasProxyWork(session?.roundPlan)) {
+        !(session?.roundPlan?.hasProxyWork ?? false)) {
       _stopProxyKeepAlive();
       return;
     }
     final voteEnd = session?.round?.voteEndTime;
     final ended =
-        voteEnd != null &&
-        !ref.read(proxyClockProvider)().isBefore(voteEnd);
+        voteEnd != null && !ref.read(proxyClockProvider)().isBefore(voteEnd);
     if (ended && _proxyKeepAliveFinalDrive) {
       _stopProxyKeepAlive();
       return;
@@ -1604,7 +1600,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     if (!_isCurrentJob(key: key, generation: generation)) return;
     // The job signed for a batch it sends first (see
     // [_sendProxyBatchesFirst]).
-    if (roundPlanHasUnlandedProxyBatch(_sessionForJob(key)?.roundPlan)) {
+    if (_sessionForJob(key)?.roundPlan?.hasUnlandedProxyBatch ?? false) {
       _setRunning(key: key, generation: generation);
       await _driveProxy(key: key, generation: generation);
       return;
@@ -1677,7 +1673,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     var votePollingSession = _sessionForJob(key) ?? initialSession;
     // Casting now would cast nothing in a bundle its batch still holds, and
     // the confirmation below would then ask about a share never made.
-    if (roundPlanHasUnlandedProxyBatch(votePollingSession?.roundPlan)) {
+    if (votePollingSession?.roundPlan?.hasUnlandedProxyBatch ?? false) {
       await _sendProxyBatchesFirst(key: key, generation: generation);
       return;
     }
@@ -1997,7 +1993,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         _startExpiryConfirmationCheck(key: key, generation: generation);
         return;
       }
-      if (roundPlanHasProxyWork(session?.roundPlan)) {
+      if (session?.roundPlan?.hasProxyWork ?? false) {
         _startProxyDrive(key: key, generation: generation);
       }
       _startImmediateConfirmationCheck(key: key, generation: generation);
@@ -2092,12 +2088,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     final plan = _sessionForJob(key)?.roundPlan;
     if (state.proxyProgress != null ||
         roundPlanNothingLeftToVote(plan) ||
-        roundPlanHasProxyWork(plan)) {
+        (plan?.hasProxyWork ?? false)) {
       await _refreshProxyProgress(key: key, generation: generation);
       if (!_isCurrentJob(key: key, generation: generation)) return;
     }
     final session = _sessionForJob(key);
-    if ((confirmed && !roundPlanHasProxyWork(session?.roundPlan)) ||
+    if ((confirmed && !(session?.roundPlan?.hasProxyWork ?? false)) ||
         _canCompleteSubmission(session)) {
       _completeJob(key: key, generation: generation);
       return;
@@ -2126,7 +2122,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     return session.hasConfirmedVotingEligibility &&
         _hasCompletedSubmissionArtifacts(session) &&
         hasConfirmedImmediateShare(session.roundPlan) &&
-        !roundPlanHasProxyWork(session.roundPlan);
+        !(session.roundPlan?.hasProxyWork ?? false);
   }
 
   /// Whether `vote_end` passed with the round's immediate share unconfirmed
@@ -2137,14 +2133,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   }) {
     if (session == null ||
         (hasConfirmedImmediateShare(session.roundPlan) &&
-            !roundPlanHasProxyWork(session.roundPlan))) {
+            !(session.roundPlan?.hasProxyWork ?? false))) {
       return false;
     }
     final voteEnd = session.round?.voteEndTime;
     return voteEnd != null &&
-        !(now ?? ref.read(proxyClockProvider)()).isBefore(
-          voteEnd,
-        );
+        !(now ?? ref.read(proxyClockProvider)()).isBefore(voteEnd);
   }
 
   void _failForExpiredImmediateShare({

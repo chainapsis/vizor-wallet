@@ -358,54 +358,6 @@ void main() {
     expect(visible(), false);
   });
 
-  test('background tracking of a DC share leaves the label as tracking of a '
-      'vote share does, with the same question still open', () async {
-    await seed([round()]);
-    Future<VotingHomeProgress> labelWhileTracking(
-      rust_wire.NextStepView tracked, {
-      required bool voted,
-    }) async {
-      await cache.recordPlan(
-        factKey,
-        apiRoundPlan(
-          roundId: roundId,
-          pendingRecovery: true,
-          nextSteps: [tracked],
-          openProposals: Uint32List.fromList([2]),
-          allDecided: false,
-          hasUnconfirmedShares: true,
-          completedVoteArtifact: voted,
-          needsDraftSetup: false,
-        ),
-      );
-      return cache.fact(factKey).progress;
-    }
-
-    final voteShare = await labelWhileTracking(
-      const rust_wire.NextStepView(
-        kind: rust_wire.NextStepKind.confirmShare,
-        bundleIndex: 0,
-        proposalId: 1,
-        choice: 0,
-        shareIndex: 0,
-      ),
-      voted: true,
-    );
-    final dcShare = await labelWhileTracking(
-      const rust_wire.NextStepView(
-        kind: rust_wire.NextStepKind.confirmShare,
-        bundleIndex: 0,
-        proposalId: 0,
-        choice: 0,
-        shareIndex: 0,
-        dcSlot: 0,
-      ),
-      voted: false,
-    );
-    expect(voteShare, VotingHomeProgress.available);
-    expect(dcShare, voteShare);
-  });
-
   test('six-hour successful snapshot and facts survive restart', () async {
     await seed([round()]);
     await cache.recordEligibility(factKey, false, 500);

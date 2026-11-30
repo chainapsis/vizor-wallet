@@ -254,7 +254,7 @@ class _VotingProposalDetailViewState
         // offer: while the delegation is on its way the round resumes its
         // progress, as an unfinished vote does, and then shows its status.
         if (roundPlanNothingLeftToVote(state.roundPlan)) {
-          if (roundPlanHasProxyWork(state.roundPlan) &&
+          if ((state.roundPlan?.hasProxyWork ?? false) &&
               votingPollListStatus(round.status) ==
                   VotingPollListStatus.active) {
             return _unfinishedVoteNotice(
