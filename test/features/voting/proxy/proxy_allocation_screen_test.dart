@@ -216,15 +216,26 @@ void main() {
       );
     });
 
-    testWidgets('explains a split the voting power cannot cover', (
-      tester,
-    ) async {
+    testWidgets('explains a split the voting power cannot cover, and tries '
+        'the preview again', (tester) async {
+      final scenario = proxyTestScenario(eligibleBallots: BigInt.one);
       await _pumpDraft(tester, {
         'alice_votes': 5000,
         'bjorn_dev': 5000,
-      }, scenario: proxyTestScenario(eligibleBallots: BigInt.one));
+      }, scenario: scenario);
       expect(find.text(testL10n.proxyNotEnoughVotingPower), findsOne);
       expect(_button(tester, 'proxy_allocation_done').onPressed, isNull);
+
+      scenario.round = ProxyRoundContext(
+        voteEndTime: scenario.round.voteEndTime,
+        eligibleBallots: BigInt.from(400),
+      );
+      final retry = find.text(testL10n.commonTryAgain);
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await settleProxy(tester);
+      expect(find.text(testL10n.proxyNotEnoughVotingPower), findsNothing);
+      expect(_button(tester, 'proxy_allocation_done').onPressed, isNotNull);
     });
 
     testWidgets('the editor says too late only once voting has ended', (

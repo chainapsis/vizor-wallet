@@ -328,6 +328,8 @@ class _ProxyAllocationViewState extends ConsumerState<ProxyAllocationView> {
             key: const ValueKey('proxy_allocation_preview_error'),
             message: proxyErrorCopy(l10n, preview.error!),
             tone: ProxyNoticeTone.error,
+            actionLabel: l10n.commonTryAgain,
+            onAction: () => ref.invalidate(proxyAllocationPreviewProvider(key)),
           ),
         ],
         const SizedBox(height: AppSpacing.md),
