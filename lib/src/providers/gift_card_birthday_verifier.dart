@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/config/rpc_endpoint_config.dart';
 import 'automatic_rpc_endpoint_selection.dart';
@@ -6,6 +9,28 @@ import 'automatic_rpc_endpoint_selection.dart';
 const giftCardBirthdayLookback = 10;
 const giftCardBirthdayTolerance = 5;
 const giftCardBirthdayProofMaxAge = Duration(minutes: 1);
+
+/// Gift issuance can wait for corroboration longer than latency-oriented
+/// Automatic selection. Custom never uses these public-probe budgets.
+class GiftCardBirthdaySettings {
+  const GiftCardBirthdaySettings({
+    this.directBudget = const Duration(seconds: 30),
+    this.torBudget = const Duration(seconds: 60),
+    this.directProbeTimeout = const Duration(seconds: 10),
+    this.torProbeTimeout = const Duration(seconds: 20),
+    this.observationMaxAge = const Duration(seconds: 5),
+  });
+
+  final Duration directBudget;
+  final Duration torBudget;
+  final Duration directProbeTimeout;
+  final Duration torProbeTimeout;
+  final Duration observationMaxAge;
+}
+
+final giftCardBirthdaySettingsProvider = Provider<GiftCardBirthdaySettings>(
+  (_) => const GiftCardBirthdaySettings(),
+);
 
 enum GiftCardBirthdayEvidence { independentOperators, regionalFallback }
 
@@ -47,6 +72,7 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
   String? preferredUrl,
   int rotation = 0,
   Set<String> recentFailures = const {},
+  Duration Function()? elapsed,
   void Function(RpcEndpointCandidateSample)? onObservation,
   void Function(String, Object)? onFailure,
 }) async {
@@ -178,153 +204,139 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
   }
   final tie = {for (var i = 0; i < order.length; i++) order[i]: i};
   final watch = Stopwatch()..start();
+  // Monotonic time bounds network work independently of receipt timestamps.
+  final elapsedNow = elapsed ?? () => watch.elapsed;
+  final independentDeadline = Duration(
+    microseconds: budget.inMicroseconds ~/ 2,
+  );
   final attempted = <String>{};
+  final attemptedOperators = <String>{};
+  final phaseAttempted = <String>{};
+  final refreshedReceipts = <String, DateTime>{};
+  final operatorAttempts = <String, int>{};
+  final active = <String, String>{};
+  final activeUrls = <String>{};
+  final completed = Queue<_GiftCardProbeResult>();
+  final stop = Completer<void>();
+  Completer<void>? changed;
+  var regional = false;
   var sequence = 0;
   final concurrency = tor ? 2 : 3;
 
-  Future<GiftCardBirthdayProof?> phase({
-    required Duration deadline,
-    required bool regional,
-  }) async {
-    final stop = Completer<void>();
-    final active = <String, Future<_GiftCardProbeResult>>{};
-    final phaseAttempted = <String>{};
-    final operatorAttempts = <String, int>{};
-    final activeUrls = <String>{};
-    final firstOperators = <String>{};
-    final pendingOperators = groups.keys
-        .where(
-          (op) => !samples.values.any(
-            (s) => valid(s) && automaticRpcEndpointOperatorForUrl(s.url) == op,
-          ),
-        )
+  void allowRegional() {
+    regional = true;
+    phaseAttempted.clear();
+    operatorAttempts.clear();
+    // Keep active requests and their original deadlines across this transition.
+    for (final url in activeUrls) {
+      final op = automaticRpcEndpointOperatorForUrl(url)!;
+      operatorAttempts[op] = (operatorAttempts[op] ?? 0) + 1;
+    }
+  }
+
+  bool needsRefresh(String url) {
+    final sample = samples[url];
+    return sample != null &&
+        !valid(sample) &&
+        refreshedReceipts[url] != sample.observedAt;
+  }
+
+  String? next() {
+    final fresh = samples.values.where(valid).toList();
+    final freshOperators = fresh
+        .map((s) => automaticRpcEndpointOperatorForUrl(s.url)!)
         .toSet();
-
-    String? next() {
-      final fresh = samples.values.where(valid).toList();
-      final freshOperators = fresh
-          .map((s) => automaticRpcEndpointOperatorForUrl(s.url)!)
-          .toSet();
-      final freshRegions = fresh
-          .map((s) => rpcEndpointVerificationRegionForUrl(s.url))
-          .whereType<RpcEndpointVerificationRegion>()
-          .toSet();
-      final activeOperators = activeUrls
-          .map(automaticRpcEndpointOperatorForUrl)
-          .toSet();
-      final eligible = order.where((url) {
-        if (phaseAttempted.contains(url) || activeUrls.contains(url)) {
-          return false;
-        }
-        final op = automaticRpcEndpointOperatorForUrl(url);
-        // Do not race duplicate regions while an independent reply is still
-        // pending, or spend priority time re-reading an already fresh operator.
-        return regional ||
-            (!freshOperators.contains(op) && !activeOperators.contains(op));
-      }).toList();
-      int purpose(String url) {
-        final op = automaticRpcEndpointOperatorForUrl(url)!;
-        if (!regional) return freshOperators.contains(op) ? 1 : 0;
-        if (seenOperators.length == 1 && seenOperators.contains(op)) {
-          final region = rpcEndpointVerificationRegionForUrl(url);
-          if (region != null && !freshRegions.contains(region)) return 0;
-          return region != null ? 1 : 3;
-        }
-        return 2;
+    final freshRegions = fresh
+        .map((s) => rpcEndpointVerificationRegionForUrl(s.url))
+        .whereType<RpcEndpointVerificationRegion>()
+        .toSet();
+    final activeOperators = activeUrls
+        .map(automaticRpcEndpointOperatorForUrl)
+        .toSet();
+    final eligible = order.where((url) {
+      if (activeUrls.contains(url) ||
+          (samples[url] != null && valid(samples[url]!)) ||
+          (phaseAttempted.contains(url) && !needsRefresh(url))) {
+        return false;
       }
-
-      eligible.sort((a, b) {
-        final oa = automaticRpcEndpointOperatorForUrl(a)!;
-        final ob = automaticRpcEndpointOperatorForUrl(b)!;
-        final fair = (operatorAttempts[oa] ?? 0).compareTo(
-          operatorAttempts[ob] ?? 0,
-        );
-        // Independent phase gives every operator a first opportunity. Regional
-        // phase prioritizes the sole responsive operator's missing regions, but
-        // otherwise also spreads slots across equally useful operators.
-        if (!regional && fair != 0) return fair;
-        final goal = purpose(a).compareTo(purpose(b));
-        if (goal != 0) return goal;
-        if (regional && fair != 0) return fair;
-        final repeat = (attempted.contains(a) ? 1 : 0).compareTo(
-          attempted.contains(b) ? 1 : 0,
-        );
-        return repeat != 0 ? repeat : tie[a]!.compareTo(tie[b]!);
-      });
-      return eligible.isEmpty ? null : eligible.first;
+      final op = automaticRpcEndpointOperatorForUrl(url);
+      // One in-flight request per operator until regional fallback opens.
+      return regional ||
+          (!freshOperators.contains(op) && !activeOperators.contains(op));
+    }).toList();
+    int purpose(String url) {
+      final op = automaticRpcEndpointOperatorForUrl(url)!;
+      if (!regional) return needsRefresh(url) ? 0 : 1;
+      if (seenOperators.length == 1 && seenOperators.contains(op)) {
+        final region = rpcEndpointVerificationRegionForUrl(url);
+        if (region != null && !freshRegions.contains(region)) return 0;
+        return region != null ? 1 : 3;
+      }
+      return 2;
     }
 
-    Future<_GiftCardProbeResult> request(
-      String url,
-      String id,
-      Duration timeout,
-    ) async {
-      try {
-        final replies = await Future.any([
-          probe(
-            urls: [url],
-            network: network,
-            selectionId: id,
-            probeTimeout: timeout,
-            totalTimeout: timeout,
-            maxConcurrency: 1,
-          ),
-          cancelled.then<List<RpcEndpointCandidateSample>>(
-            (_) => throw StateError('Gift Card birthday check cancelled.'),
-          ),
-          stop.future.then<List<RpcEndpointCandidateSample>>(
-            (_) => throw StateError('Gift Card birthday phase ended.'),
-          ),
-        ]).timeout(timeout);
-        return _GiftCardProbeResult(id, url, replies, null);
-      } catch (error) {
-        return _GiftCardProbeResult(id, url, const [], error);
-      } finally {
-        cancelProbe(id);
-      }
-    }
+    eligible.sort((a, b) {
+      final oa = automaticRpcEndpointOperatorForUrl(a)!;
+      final ob = automaticRpcEndpointOperatorForUrl(b)!;
+      // An untried independent operator always gets a turn before refreshes.
+      final first = (attemptedOperators.contains(oa) ? 1 : 0).compareTo(
+        attemptedOperators.contains(ob) ? 1 : 0,
+      );
+      if (!regional && first != 0) return first;
+      final fair = (operatorAttempts[oa] ?? 0).compareTo(
+        operatorAttempts[ob] ?? 0,
+      );
+      final goal = purpose(a).compareTo(purpose(b));
+      if (goal != 0) return goal;
+      if (fair != 0) return fair;
+      final repeat = (attempted.contains(a) ? 1 : 0).compareTo(
+        attempted.contains(b) ? 1 : 0,
+      );
+      return repeat != 0 ? repeat : tie[a]!.compareTo(tie[b]!);
+    });
+    return eligible.isEmpty ? null : eligible.first;
+  }
 
+  Future<void> request(String url, String id, Duration timeout) async {
+    late final _GiftCardProbeResult result;
     try {
-      while (watch.elapsed < deadline) {
-        requireCurrent();
-        final proof = agreement(allowRegional: regional);
-        if (proof != null) return proof;
-        while (active.length < concurrency) {
-          final remaining = deadline - watch.elapsed;
-          if (remaining <= Duration.zero) break;
-          final url = next();
-          if (url == null) break;
-          final op = automaticRpcEndpointOperatorForUrl(url)!;
-          // Reserve time for queued operators on Tor and at least one further
-          // wave of regions in the fallback phase. A retry never owns a slot.
-          final unstarted = pendingOperators.difference(firstOperators).length;
-          final waves = regional
-              ? 2
-              : ((unstarted + active.length + concurrency - 1) ~/ concurrency)
-                    .clamp(1, 3);
-          final share = Duration(
-            microseconds: remaining.inMicroseconds ~/ waves,
-          );
-          final timeout = probeTimeout < share ? probeTimeout : share;
-          if (timeout <= Duration.zero) break;
-          final id = '$selectionPrefix-gift-birthday-${sequence++}';
-          phaseAttempted.add(url);
-          attempted.add(url);
-          firstOperators.add(op);
-          operatorAttempts[op] = (operatorAttempts[op] ?? 0) + 1;
-          activeUrls.add(url);
-          active[id] = request(url, id, timeout);
-        }
-        if (active.isEmpty) break;
-        final remaining = deadline - watch.elapsed;
-        if (remaining <= Duration.zero) break;
-        final result = await Future.any([
-          ...active.values,
-          cancelled.then<_GiftCardProbeResult>(
-            (_) => throw StateError('Gift Card birthday check cancelled.'),
-          ),
-        ]).timeout(remaining);
-        requireCurrent();
+      final replies = await Future.any([
+        probe(
+          urls: [url],
+          network: network,
+          selectionId: id,
+          probeTimeout: timeout,
+          totalTimeout: timeout,
+          maxConcurrency: 1,
+        ),
+        cancelled.then<List<RpcEndpointCandidateSample>>(
+          (_) => throw StateError('Gift Card birthday check cancelled.'),
+        ),
+        stop.future.then<List<RpcEndpointCandidateSample>>(
+          (_) => throw StateError('Gift Card birthday check ended.'),
+        ),
+      ]).timeout(timeout);
+      result = _GiftCardProbeResult(id, url, replies, null);
+    } catch (error) {
+      result = _GiftCardProbeResult(id, url, const [], error);
+    } finally {
+      cancelProbe(id);
+    }
+    if (!stop.isCompleted) {
+      completed.add(result);
+      if (changed case final signal? when !signal.isCompleted) {
+        signal.complete();
+      }
+    }
+  }
+
+  try {
+    while (elapsedNow() < budget) {
+      requireCurrent();
+      // Drain all received replies before regional agreement so an already
+      // received independent conflict cannot be hidden in the completion queue.
+      while (completed.isNotEmpty) {
+        final result = completed.removeFirst();
         active.remove(result.id);
         activeUrls.remove(result.url);
         if (result.error != null) {
@@ -338,30 +350,88 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
           }
         }
       }
-      return agreement(allowRegional: regional);
-    } on TimeoutException {
-      requireCurrent();
-      return agreement(allowRegional: regional);
-    } finally {
-      stop.complete();
-      for (final id in active.keys.toList()) {
-        cancelProbe(id);
+      if (!regional && elapsedNow() >= independentDeadline) allowRegional();
+      final proof = agreement(allowRegional: regional);
+      if (proof != null) return proof;
+      while (active.length < concurrency) {
+        final remaining = budget - elapsedNow();
+        if (remaining <= Duration.zero) break;
+        final url = next();
+        if (url == null) break;
+        final op = automaticRpcEndpointOperatorForUrl(url)!;
+        final unstarted = groups.keys
+            .where((op) => !attemptedOperators.contains(op))
+            .length;
+        // Reserve time for queued operators on Tor and another regional wave.
+        // Use the whole remaining budget; a phase switch must not cut a read.
+        final waves = regional
+            ? 2
+            : ((unstarted + active.length + concurrency - 1) ~/ concurrency)
+                  .clamp(1, 3);
+        final share = Duration(microseconds: remaining.inMicroseconds ~/ waves);
+        final timeout = probeTimeout < share ? probeTimeout : share;
+        if (timeout <= Duration.zero) break;
+        final id = '$selectionPrefix-gift-birthday-${sequence++}';
+        if (needsRefresh(url)) {
+          refreshedReceipts[url] = samples[url]!.observedAt!;
+        }
+        phaseAttempted.add(url);
+        attempted.add(url);
+        attemptedOperators.add(op);
+        operatorAttempts[op] = (operatorAttempts[op] ?? 0) + 1;
+        activeUrls.add(url);
+        active[id] = url;
+        unawaited(request(url, id, timeout));
+      }
+      if (active.isEmpty) {
+        if (!regional) {
+          // Exhausted independent work can fall back without an idle wait.
+          allowRegional();
+          continue;
+        }
+        break;
+      }
+      var wait = budget - elapsedNow();
+      if (wait <= Duration.zero) break;
+      if (!regional && independentDeadline - elapsedNow() < wait) {
+        wait = independentDeadline - elapsedNow();
+      }
+      if (active.length < concurrency) {
+        // Wake when a fresh receipt expires, even while a slower peer is still
+        // pending. Re-read it rather than accepting an old height as fresh.
+        final currentTime = now();
+        for (final sample in samples.values.where(valid)) {
+          if (activeUrls.contains(sample.url)) continue;
+          final untilExpiry = sample.observedAt!
+              .add(maxAge)
+              .difference(currentTime);
+          if (untilExpiry > Duration.zero && untilExpiry < wait) {
+            wait = untilExpiry;
+          }
+        }
+      }
+      final signal = Completer<void>();
+      changed = signal;
+      final timer = Timer(wait, () {
+        if (!signal.isCompleted) signal.complete();
+      });
+      try {
+        await Future.any([signal.future, cancelled]);
+      } finally {
+        timer.cancel();
+        changed = null;
       }
     }
+    requireCurrent();
+    throw StateError(
+      'Could not confirm the Gift Card birthday with eligible endpoints.',
+    );
+  } finally {
+    stop.complete();
+    for (final id in active.keys.toList()) {
+      cancelProbe(id);
+    }
   }
-
-  // Preserve half the wall budget for alternate regions and fresh comparisons.
-  final independent = await phase(
-    deadline: Duration(microseconds: budget.inMicroseconds ~/ 2),
-    regional: false,
-  );
-  if (independent != null) return independent;
-  requireCurrent();
-  final fallback = await phase(deadline: budget, regional: true);
-  if (fallback != null) return fallback;
-  throw StateError(
-    'Could not confirm the Gift Card birthday with eligible endpoints.',
-  );
 }
 
 class _GiftCardProbeResult {

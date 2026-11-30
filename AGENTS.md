@@ -491,7 +491,12 @@ operators are unavailable may two explicit regions of one operator agree;
 global aliases and duplicate URLs do not count as different regions. Positive
 operator conflicts cannot be bypassed by regional fallback, even after aging.
 Candidate order uses recent health/current server plus rotation, with fair
-per-request scheduling and half the wall budget reserved for fallback.
+per-request scheduling. Gift-specific settings allow 30 seconds direct / 60 on
+Tor, with request caps of 10 / 20 seconds. Ordinary Automatic settings stay
+unchanged. Regional fallback opens after half the budget or exhausted independent
+work; preserve in-flight requests and deadlines across that transition. Drain
+received replies before fallback and refresh expired receipts while peers are
+pending, without timestamp renewal or unbounded stale-response retries.
 Use the lower tip minus ten blocks, clamped to Rust's Ironwood activation, and
 exclude tips more than ten blocks behind actual wallet scanning. Review may
 prefetch a one-minute route-scoped proof; individual observations stay within

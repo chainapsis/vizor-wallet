@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/automatic_rpc_endpoint_selection.dart';
+import 'package:zcash_wallet/src/providers/gift_card_birthday_verifier.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
@@ -44,6 +45,61 @@ void main() {
 
   group('mandatory Gift Card birthdays', () {
     final activation = BigInt.from(3428143);
+    for (final tor in [false, true]) {
+      test(
+        'Gift request budgets are separate from Automatic selection (tor=$tor)',
+        () async {
+          final h = _Harness(
+            route: tor ? _torReady : const NetworkPrivacyState.off(),
+            settings: const AutomaticRpcEndpointSettings(
+              directBudget: Duration(milliseconds: 1),
+              torBudget: Duration(milliseconds: 1),
+              directProbeTimeout: Duration(milliseconds: 1),
+              torProbeTimeout: Duration(milliseconds: 1),
+            ),
+          );
+          final pending =
+              <(_Call, Completer<List<RpcEndpointCandidateSample>>)>[];
+          h.fullRespond = (call) {
+            final gate = Completer<List<RpcEndpointCandidateSample>>();
+            pending.add((call, gate));
+            return gate.future;
+          };
+          final result = h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          );
+          await _flush();
+          expect(pending, hasLength(tor ? 2 : 3));
+          for (final (call, _) in pending) {
+            expect(call.probeTimeout, Duration(seconds: tor ? 20 : 10));
+            expect(call.totalTimeout, call.probeTimeout);
+          }
+          for (final (call, gate) in pending) {
+            gate.complete([
+              for (final url in call.urls)
+                RpcEndpointCandidateSample(
+                  url: url,
+                  height: BigInt.from(3620254),
+                  latency: Duration.zero,
+                  observedAt: h.now,
+                ),
+            ]);
+          }
+          expect(await result, BigInt.from(3620244));
+        },
+      );
+    }
+
+    test('Gift defaults preserve independent Automatic budgets', () {
+      const gift = GiftCardBirthdaySettings();
+      const automatic = AutomaticRpcEndpointSettings();
+      expect(gift.directBudget, const Duration(seconds: 30));
+      expect(gift.torBudget, const Duration(seconds: 60));
+      expect(gift.observationMaxAge, const Duration(seconds: 5));
+      expect(automatic.directBudget, const Duration(seconds: 6));
+      expect(automatic.torBudget, const Duration(seconds: 15));
+    });
+
     _Harness giftHarness() {
       final h = _Harness();
       h.fullRespond = (call) async => [

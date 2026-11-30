@@ -443,6 +443,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       return height;
     }
     final settings = ref.read(automaticRpcEndpointSettingsProvider);
+    final giftSettings = ref.read(giftCardBirthdaySettingsProvider);
     if (activationHeight == null || activationHeight <= BigInt.zero) {
       throw StateError('Gift Card Ironwood activation is unavailable.');
     }
@@ -503,11 +504,11 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         },
         network: primary.networkName,
         tor: tor,
-        budget: tor ? settings.torBudget : settings.directBudget,
+        budget: tor ? giftSettings.torBudget : giftSettings.directBudget,
         probeTimeout: tor
-            ? settings.torProbeTimeout
-            : settings.directProbeTimeout,
-        maxAge: settings.tipReuseMaxAge,
+            ? giftSettings.torProbeTimeout
+            : giftSettings.directProbeTimeout,
+        maxAge: giftSettings.observationMaxAge,
         now: ref.read(rpcEndpointFailoverClockProvider),
         probe:
             ({

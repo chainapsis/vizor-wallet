@@ -198,15 +198,29 @@ enabled regtest lane retains its controlled single-node behavior. Public
 candidates receive only public chain metadata, never an address, TXID, seed or
 wallet-derived height.
 
-The six-second direct / fifteen-second Tor wall budget starts after route
-readiness. Half is reserved for independent-operator collection, with the rest
-available for regional fallback and refreshed comparisons. Each request releases
-its slot; a retry does not own it. At most three requests run concurrently direct
-and two on Tor. Request deadlines reserve time for queued operators on Tor and
-another regional wave. A native full-response probe is used for each URL, so the
-ordinary first-success 250 ms cutoff does not terminate slower peers. Collection
-ends immediately on independent agreement; regional agreement is considered only
-after the independent phase. Outstanding native requests are cancelled.
+Gift issuance has its own settings, separate from ordinary Automatic selection:
+the total wall budget is thirty seconds direct / sixty seconds on Tor, starting
+after route readiness. Each request is capped at ten seconds direct / twenty
+seconds on Tor, shortened when needed to fit remaining work in the total budget.
+At most three requests run concurrently direct and two on Tor. Queued operators
+retain an opportunity before repeated regions. A native full-response probe is
+used for each URL, so the ordinary first-success 250 ms cutoff does not terminate
+slower peers.
+
+The first half of the budget prioritizes independent operators; regional fallback
+opens afterwards, or earlier when independent work is exhausted. The transition
+preserves in-flight requests and their original deadlines instead of cancelling
+and reconnecting. Already received replies are processed before considering
+regional fallback, so an independent conflict cannot be hidden in the completion
+queue. Successful agreement returns immediately, and final success, failure or
+cancellation cancels outstanding probes.
+
+A receipt still expires after five seconds. While peers are pending, the
+collector wakes on expiry and re-reads a previously responsive endpoint when a
+slot is available; it never renews a timestamp without a new response. One stale
+receipt permits at most one refresh per phase, so an invalid/stale refresh cannot
+create a tight retry loop. The shared total deadline bounds all refreshes and
+retries. Exhausting usable candidates may fail sooner than that deadline.
 
 Regional fallback requires distinct explicit deployment regions, not merely
 different URLs or UI region categories. Global aliases are not regions because

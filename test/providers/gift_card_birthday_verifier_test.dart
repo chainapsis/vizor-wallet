@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/automatic_rpc_endpoint_selection.dart';
 import 'package:zcash_wallet/src/providers/gift_card_birthday_verifier.dart';
@@ -16,6 +17,280 @@ const fastz = 'https://rpc.fastz.cash:443';
 final activation = BigInt.from(3428143);
 
 void main() {
+  void timedTest(String name, void Function(FakeAsync, Harness) body) {
+    test(name, () {
+      fakeAsync((time) {
+        final h = Harness();
+        final start = h.now;
+        h.clock = () => start.add(time.elapsed);
+        h.elapsed = () => time.elapsed;
+        body(time, h);
+      });
+    });
+  }
+
+  for (final tor in [false, true]) {
+    final budget = Duration(seconds: tor ? 60 : 30);
+    final timeout = Duration(seconds: tor ? 20 : 10);
+    final delay = Duration(seconds: tor ? 12 : 4);
+    timedTest('healthy slow peers succeed before the full budget (tor=$tor)', (
+      time,
+      h,
+    ) {
+      h.urls = [stardust, rocks];
+      h.respond = (url) async {
+        await Future<void>.delayed(delay);
+        return [h.sample(url)];
+      };
+      GiftCardBirthdayProof? proof;
+      h
+          .verify(tor: tor, budget: budget, probeTimeout: timeout)
+          .then((value) => proof = value);
+      time.flushMicrotasks();
+      time.elapse(delay - const Duration(milliseconds: 1));
+      expect(proof, isNull);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(proof?.evidence, GiftCardBirthdayEvidence.independentOperators);
+      expect(time.elapsed, lessThan(budget));
+      expect(h.requests, hasLength(2));
+      expect(h.cancelled, containsAll(h.ids));
+    });
+
+    timedTest('the overall deadline caps stalled requests (tor=$tor)', (
+      time,
+      h,
+    ) {
+      h.urls = [stardust, rocks];
+      final gates = <Completer<List<RpcEndpointCandidateSample>>>[];
+      h.respond = (_) {
+        final gate = Completer<List<RpcEndpointCandidateSample>>();
+        gates.add(gate);
+        return gate.future;
+      };
+      Object? error;
+      h
+          .verify(tor: tor, budget: budget, probeTimeout: budget * 2)
+          .then<void>(
+            (_) => fail('unresponsive peers cannot agree'),
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      time.flushMicrotasks();
+      time.elapse(budget - const Duration(milliseconds: 1));
+      expect(error, isNull);
+      time.elapse(const Duration(milliseconds: 1));
+      expect(error, isStateError);
+      expect(h.cancelled, containsAll(h.ids));
+      for (final gate in gates) {
+        gate.complete([]);
+      }
+      time.flushMicrotasks();
+      expect(time.nonPeriodicTimerCount, 0);
+    });
+  }
+
+  timedTest(
+    'expires and refreshes a fast receipt while a slow peer is pending',
+    (time, h) {
+      h.urls = [stardust, rocks];
+      h.respond = (url) async {
+        if (url == rocks) {
+          await Future<void>.delayed(const Duration(seconds: 12));
+        }
+        return [h.sample(url)];
+      };
+      GiftCardBirthdayProof? proof;
+      h
+          .verify(
+            tor: true,
+            budget: const Duration(seconds: 60),
+            probeTimeout: const Duration(seconds: 20),
+          )
+          .then((value) => proof = value);
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 4));
+      expect(h.requests.where((url) => url == stardust), hasLength(1));
+      time.elapse(const Duration(seconds: 6));
+      expect(h.requests.where((url) => url == stardust), hasLength(3));
+      expect(proof, isNull);
+      time.elapse(const Duration(seconds: 2));
+      expect(proof?.observedAt, h.now.subtract(const Duration(seconds: 2)));
+      expect(proof?.evidence, GiftCardBirthdayEvidence.independentOperators);
+      expect(h.requests.where((url) => url == rocks), hasLength(1));
+      expect(time.nonPeriodicTimerCount, 0);
+    },
+  );
+
+  timedTest('phase transition preserves a pending request and its deadline', (
+    time,
+    h,
+  ) {
+    h.urls = [stardust, rocks];
+    h.respond = (url) async {
+      if (url == rocks) {
+        await Future<void>.delayed(const Duration(milliseconds: 5500));
+      }
+      return [h.sample(url)];
+    };
+    GiftCardBirthdayProof? proof;
+    h
+        .verify(
+          budget: const Duration(seconds: 8),
+          probeTimeout: const Duration(seconds: 6),
+        )
+        .then((value) => proof = value);
+    time.flushMicrotasks();
+    final pendingId = h.ids[h.requests.indexOf(rocks)];
+    time.elapse(const Duration(milliseconds: 4500));
+    expect(proof, isNull);
+    expect(h.cancelled, isNot(contains(pendingId)));
+    expect(h.requests.where((url) => url == rocks), hasLength(1));
+    time.elapse(const Duration(seconds: 1));
+    expect(proof?.evidence, GiftCardBirthdayEvidence.independentOperators);
+    expect(h.requests.where((url) => url == rocks), hasLength(1));
+    expect(h.cancelled, contains(pendingId));
+    expect(time.nonPeriodicTimerCount, 0);
+  });
+
+  timedTest('a stale reply cannot renew a receipt or cause a refresh loop', (
+    time,
+    h,
+  ) {
+    h.urls = [stardust, rocks];
+    final old = h.sample(stardust);
+    h.respond = (url) async {
+      if (url == stardust) return [old];
+      await Future<void>.delayed(const Duration(seconds: 12));
+      return [h.sample(url)];
+    };
+    Object? error;
+    h
+        .verify(
+          tor: true,
+          budget: const Duration(seconds: 60),
+          probeTimeout: const Duration(seconds: 20),
+        )
+        .then<void>(
+          (_) => fail('an old receipt must not form agreement'),
+          onError: (Object e) {
+            error = e;
+          },
+        );
+    time.flushMicrotasks();
+    time.elapse(const Duration(seconds: 12));
+    expect(error, isStateError);
+    expect(
+      h.requests.where((url) => url == stardust).length,
+      lessThanOrEqualTo(3),
+    );
+    expect(time.nonPeriodicTimerCount, 0);
+  });
+
+  timedTest(
+    'Tor gives a queued operator a turn before refreshing an expired peer',
+    (time, h) {
+      final pending = Completer<List<RpcEndpointCandidateSample>>();
+      h.respond = (url) async {
+        if (url == rocks) return pending.future;
+        if (url == fastz) {
+          await Future<void>.delayed(const Duration(seconds: 12));
+        }
+        return [h.sample(url)];
+      };
+      GiftCardBirthdayProof? proof;
+      h
+          .verify(
+            tor: true,
+            budget: const Duration(seconds: 60),
+            probeTimeout: const Duration(seconds: 20),
+          )
+          .then((value) => proof = value);
+      time.flushMicrotasks();
+      expect(h.requests.take(3), [stardust, rocks, fastz]);
+      time.elapse(const Duration(seconds: 12));
+      expect(proof?.evidence, GiftCardBirthdayEvidence.independentOperators);
+      expect(h.requests, [stardust, rocks, fastz, stardust]);
+      expect(h.maxActive, lessThanOrEqualTo(2));
+      pending.complete([]);
+      time.flushMicrotasks();
+      expect(time.nonPeriodicTimerCount, 0);
+    },
+  );
+
+  timedTest(
+    'queued independent conflict is drained before regional agreement',
+    (time, h) {
+      h.urls = [stardust, stardustEu, rocks];
+      h.heights[rocks] = 3500000;
+      final pending = Completer<List<RpcEndpointCandidateSample>>();
+      h.respond = (url) {
+        if (url == rocks) return pending.future;
+        if (url == stardustEu) pending.complete([h.sample(rocks)]);
+        return Future.value([h.sample(url)]);
+      };
+      Object? error;
+      h
+          .verify(
+            observations: [h.sample(stardust)],
+            budget: const Duration(seconds: 8),
+            probeTimeout: const Duration(seconds: 6),
+          )
+          .then<void>(
+            (_) => fail('a received conflict cannot be bypassed'),
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 4));
+      expect(error, isStateError);
+      expect(
+        h.received.map((sample) => sample.url),
+        containsAll([rocks, stardustEu]),
+      );
+      expect(time.nonPeriodicTimerCount, 0);
+    },
+  );
+
+  timedTest(
+    'cancellation after transition revokes carried requests and late replies',
+    (time, h) {
+      final pending = <(String, Completer<List<RpcEndpointCandidateSample>>)>[];
+      h.respond = (url) {
+        final gate = Completer<List<RpcEndpointCandidateSample>>();
+        pending.add((url, gate));
+        return gate.future;
+      };
+      Object? error;
+      h
+          .verify(
+            tor: true,
+            budget: const Duration(seconds: 60),
+            probeTimeout: const Duration(seconds: 20),
+          )
+          .then<void>(
+            (_) => fail('cancelled collection cannot agree'),
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 31));
+      expect(error, isNull);
+      h.stop.complete();
+      time.flushMicrotasks();
+      expect(error, isStateError);
+      expect(h.cancelled, containsAll(h.ids));
+      for (final (url, gate) in pending) {
+        gate.complete([h.sample(url)]);
+      }
+      time.flushMicrotasks();
+      expect(h.received, isEmpty);
+      expect(time.nonPeriodicTimerCount, 0);
+    },
+  );
+
   test('ignores 908431 and uses two independent normal tips', () async {
     final h = Harness();
     h.heights[stardust] = 908431;
@@ -404,7 +679,11 @@ void main() {
 }
 
 class Harness {
-  DateTime now = DateTime.utc(2026, 11, 30);
+  DateTime _now = DateTime.utc(2026, 11, 30);
+  DateTime Function()? clock;
+  Duration Function()? elapsed;
+  DateTime get now => clock?.call() ?? _now;
+  set now(DateTime value) => _now = value;
   List<String> urls = [stardust, rocks, fastz];
   final heights = {
     stardust: 3620254,
@@ -420,6 +699,7 @@ class Harness {
   final requests = <String>[];
   final ids = <String>[];
   final cancelled = <String>[];
+  final received = <RpcEndpointCandidateSample>[];
   final stop = Completer<void>();
   int active = 0;
   int maxActive = 0;
@@ -437,6 +717,7 @@ class Harness {
     BigInt? minimum,
     bool tor = false,
     Duration budget = const Duration(seconds: 1),
+    Duration? probeTimeout,
     int rotation = 0,
     String? preferredUrl,
     Set<String> recentFailures = const {},
@@ -453,7 +734,8 @@ class Harness {
     network: 'main',
     tor: tor,
     budget: budget,
-    probeTimeout: budget,
+    probeTimeout: probeTimeout ?? budget,
+    elapsed: elapsed,
     maxAge: const Duration(seconds: 5),
     now: () => now,
     probe:
@@ -480,6 +762,7 @@ class Harness {
           }
         },
     cancelProbe: cancelled.add,
+    onObservation: received.add,
     cancelled: stop.future,
     requireCurrent: () {
       if (stop.isCompleted) throw StateError('cancelled');
