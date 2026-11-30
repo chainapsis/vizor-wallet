@@ -3260,9 +3260,20 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               dcSlot: share.dcSlot,
             ),
         ];
-        if (shares.isEmpty || _finalConfirmationCheckCancelled(context)) {
+        if (shares.isEmpty) {
+          // Share tracking hands a delegation off without a confirmation
+          // that would publish the plan, so a plan whose proxy work ended is
+          // published here for the job's completion check.
+          final shown = (state.value ?? current).roundPlan;
+          if (roundPlan.hasProxyWork != (shown?.hasProxyWork ?? false)) {
+            _setStateForContext(
+              context,
+              (state.value ?? current).copyWith(roundPlan: roundPlan),
+            );
+          }
           return;
         }
+        if (_finalConfirmationCheckCancelled(context)) return;
 
         final rust = ref.read(votingRustApiProvider);
         final session = _openRoundSession(rust, context);

@@ -5952,6 +5952,53 @@ void main() {
     });
   });
 
+  test('the final check publishes a plan whose proxy work ended with no '
+      'share left to ask the helpers about', () async {
+    // A DC delivery owed, with no share for tracking to run on, so only
+    // the check reloads the plan.
+    final recoveryApi = FakeVotingRecoveryApi(
+      state: recoveryState(),
+      roundPlan: apiRoundPlan(
+        roundId: kRoundId,
+        pendingRecovery: true,
+        nextSteps: const [
+          rust_wire.NextStepView(
+            kind: rust_wire.NextStepKind.submitShares,
+            bundleIndex: 0,
+            proposalId: 0,
+            choice: 0,
+            shareIndex: 0,
+            dcSlot: 0,
+          ),
+        ],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        hasUnconfirmedShares: false,
+      ),
+    );
+    final container = _sessionContainer(
+      rust: FakeVotingRustApi(),
+      recoveryApi: recoveryApi,
+    );
+    addTearDown(container.dispose);
+    const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+    final provider = votingSubmissionSessionProvider(key);
+    await container.read(provider.future);
+    expect(container.read(provider).value!.roundPlan!.hasProxyWork, isTrue);
+
+    // Share tracking handed the DC off without confirming any reveal.
+    recoveryApi.roundPlan = apiRoundPlan(
+      roundId: kRoundId,
+      pendingRecovery: false,
+      nextSteps: const [],
+      openProposals: Uint32List(0),
+      allDecided: false,
+    );
+    await container.read(provider.notifier).refreshImmediateShareConfirmation();
+
+    expect(container.read(provider).value!.roundPlan!.hasProxyWork, isFalse);
+  });
+
   test('a proxy drive keeps a failure that names no step', () async {
     final plan = apiRoundPlan(
       roundId: kRoundId,
