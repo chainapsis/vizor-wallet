@@ -29,6 +29,60 @@ void main() {
     });
   }
 
+  for (final late in [false, true]) {
+    timedTest(
+      'deadline queue distinguishes timely and late replies (late=$late)',
+      (time, h) {
+        h.urls = [stardust, rocks];
+        final release = Completer<void>();
+        h.respond = (url) async {
+          await release.future;
+          return [h.sample(url)];
+        };
+        if (!late) {
+          // Native cancellation cleanup can finish before the collector gets its
+          // next turn. Model the event loop being busy after replies are queued.
+          h.afterProbeCancelled = () => scheduleMicrotask(() {
+            time.elapseBlocking(const Duration(milliseconds: 2));
+          });
+        }
+        GiftCardBirthdayProof? proof;
+        Object? error;
+        h
+            .verify(
+              budget: const Duration(seconds: 30),
+              probeTimeout: const Duration(seconds: 60),
+            )
+            .then<void>(
+              (value) {
+                proof = value;
+              },
+              onError: (Object e) {
+                error = e;
+              },
+            );
+        time.flushMicrotasks();
+        time.elapse(const Duration(milliseconds: 29999));
+        if (late) time.elapseBlocking(const Duration(milliseconds: 2));
+        release.complete();
+        time.flushMicrotasks();
+        expect(time.elapsed, greaterThan(const Duration(seconds: 30)));
+        if (late) {
+          expect(proof, isNull);
+          expect(error, isStateError);
+          expect(h.received, isEmpty);
+        } else {
+          expect(error, isNull);
+          expect(
+            proof?.evidence,
+            GiftCardBirthdayEvidence.independentOperators,
+          );
+        }
+        expect(time.nonPeriodicTimerCount, 0);
+      },
+    );
+  }
+
   for (final tor in [false, true]) {
     final budget = Duration(seconds: tor ? 60 : 30);
     final timeout = Duration(seconds: tor ? 20 : 10);
@@ -700,6 +754,7 @@ class Harness {
   final ids = <String>[];
   final cancelled = <String>[];
   final received = <RpcEndpointCandidateSample>[];
+  void Function()? afterProbeCancelled;
   final stop = Completer<void>();
   int active = 0;
   int maxActive = 0;
@@ -761,7 +816,10 @@ class Harness {
             active--;
           }
         },
-    cancelProbe: cancelled.add,
+    cancelProbe: (id) {
+      cancelled.add(id);
+      afterProbeCancelled?.call();
+    },
     onObservation: received.add,
     cancelled: stop.future,
     requireCurrent: () {

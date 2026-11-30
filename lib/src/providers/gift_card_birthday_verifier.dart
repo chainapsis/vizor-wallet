@@ -325,9 +325,9 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
           (_) => throw StateError('Gift Card birthday check ended.'),
         ),
       ]).timeout(timeout);
-      result = _GiftCardProbeResult(id, url, replies, null);
+      result = _GiftCardProbeResult(id, url, replies, null, elapsedNow());
     } catch (error) {
-      result = _GiftCardProbeResult(id, url, const [], error);
+      result = _GiftCardProbeResult(id, url, const [], error, elapsedNow());
     } finally {
       cancelProbe(id);
     }
@@ -340,7 +340,7 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
   }
 
   try {
-    while (elapsedNow() < budget) {
+    while (true) {
       requireCurrent();
       // Drain all received replies before regional agreement so an already
       // received independent conflict cannot be hidden in the completion queue.
@@ -348,6 +348,7 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
         final result = completed.removeFirst();
         active.remove(result.id);
         activeUrls.remove(result.url);
+        if (result.completedAt > budget) continue;
         if (result.error != null) {
           onFailure?.call(result.url, result.error!);
           continue;
@@ -362,6 +363,10 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
       if (!regional && elapsedNow() >= independentDeadline) allowRegional();
       final proof = agreement(allowRegional: regional);
       if (proof != null) return proof;
+      // A busy event loop may resume after the deadline with timely replies
+      // already queued. Drain and compare them first, then stop new work. The
+      // ordinary five-second receipt-age check still applies when comparing.
+      if (elapsedNow() >= budget) break;
       while (active.length < concurrency) {
         final remaining = budget - elapsedNow();
         if (remaining <= Duration.zero) break;
@@ -444,9 +449,16 @@ Future<GiftCardBirthdayProof> verifyGiftCardBirthday({
 }
 
 class _GiftCardProbeResult {
-  const _GiftCardProbeResult(this.id, this.url, this.replies, this.error);
+  const _GiftCardProbeResult(
+    this.id,
+    this.url,
+    this.replies,
+    this.error,
+    this.completedAt,
+  );
   final String id;
   final String url;
   final List<RpcEndpointCandidateSample> replies;
   final Object? error;
+  final Duration completedAt;
 }

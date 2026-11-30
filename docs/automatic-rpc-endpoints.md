@@ -222,6 +222,9 @@ slot is available; it never renews a timestamp without a new response. One stale
 receipt permits at most one refresh per phase, so an invalid/stale refresh cannot
 create a tight retry loop. The shared total deadline bounds all refreshes and
 retries. Exhausting usable candidates may fail sooner than that deadline.
+Results retain a monotonic completion time: drain replies completed within the
+budget even if the event loop resumes after the deadline. Ignore later replies,
+start no new work after the deadline, and keep the five-second receipt-age check.
 
 Regional fallback requires distinct explicit deployment regions, not merely
 different URLs or UI region categories. Global aliases are not regions because
