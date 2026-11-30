@@ -6,6 +6,13 @@
 //! sidecar, hand over the bytes Dart fetched and return zcash_voting's
 //! `wire` types. Every call fails with zcash_voting's
 //! [`ProxyDelegationError`].
+//!
+//! The calls that read the round's timing take the device clock's
+//! `now_seconds` and the round's ceremony start and vote end as ordinary
+//! votes read them, in unix seconds, as a timing-only round context. A
+//! wrong time can at most pick the other share layout or show or hide the
+//! option: the chain refuses a batch for a round that is not a proxy round
+//! without spending the VAN.
 
 use std::sync::Arc;
 
@@ -18,7 +25,7 @@ use zcash_voting::wire::{
     ProxyAllocationRequest, ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind,
     ProxyDelegationView, ProxyRoundPhase,
 };
-use zcash_voting::{ChainAdvancePolicy, RoundHostContext};
+use zcash_voting::RoundHostContext;
 
 use crate::api::voting_session::{ApiBallotIntent, ApiProposalRosterEntry};
 use crate::wallet::voting::db;
@@ -33,7 +40,7 @@ use crate::wallet::voting::db;
 /// chain answered 404. `gov_nullifier_spent` is what the participation
 /// reader proved about the account's governance nullifiers: `Some(false)`
 /// when none is spent, `Some(true)` when one is, `None` when nothing could
-/// be proven. The timing is as [`host`] takes it. The wallet capabilities
+/// be proven. The timing is as the module doc says. The wallet capabilities
 /// are zcash_voting's defaults, which offer proxy delegation only once its
 /// `PROXY_DELEGATION_ENABLED` is set.
 pub fn proxy_delegation_availability(
@@ -61,12 +68,13 @@ pub fn proxy_delegation_availability(
             None => GovNullifierProof::Unavailable,
         },
     };
-    let host = host(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
+    let host =
+        RoundHostContext::timing_only(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
     proxy::availability(&db, &round_id, &inputs, &host)
 }
 
 /// Plans `request` for the account's bundles without recording it
-/// (`proxy::preview`). The timing is as [`host`] takes it.
+/// (`proxy::preview`). The timing is as the module doc says.
 pub fn preview_proxy_allocation(
     db_path: String,
     account_uuid: String,
@@ -76,7 +84,8 @@ pub fn preview_proxy_allocation(
     vote_end_time_seconds: Option<u64>,
 ) -> Result<ProxyAllocationPreview, ProxyDelegationError> {
     let db = open(&db_path, &account_uuid)?;
-    let host = host(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
+    let host =
+        RoundHostContext::timing_only(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
     proxy::preview(&db, &request, &host)
 }
 
@@ -90,7 +99,7 @@ pub fn preview_proxy_allocation(
 /// allocation and in its transaction: a plan that keeps ballots fails with
 /// `KeptShareUnanswered` unless every roster proposal then has an intent.
 /// `hotkey_secret` is the round hotkey's stored secret, which the slots
-/// derive from. The timing is as [`host`] takes it.
+/// derive from. The timing is as the module doc says.
 pub fn commit_proxy_allocation(
     db_path: String,
     account_uuid: String,
@@ -122,7 +131,8 @@ pub fn commit_proxy_allocation(
         .collect::<Result<Vec<_>, _>>()?;
     let roster: Vec<u32> = roster.iter().map(|entry| entry.proposal_id).collect();
     let db = open(&db_path, &account_uuid)?;
-    let host = host(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
+    let host =
+        RoundHostContext::timing_only(now_seconds, ceremony_start_seconds, vote_end_time_seconds);
     proxy::commit(
         &db,
         &request,
@@ -178,8 +188,7 @@ pub fn proxy_allocation_status(
         .map(|body| DelegateBallotList::from_response(&round_id, &body))
         .transpose()?;
     let db = open(&db_path, &account_uuid)?;
-    let Some(status) = proxy::status(&db, &round_id, ballots.as_ref(), phase(round_closed))?
-    else {
+    let Some(status) = proxy::status(&db, &round_id, ballots.as_ref(), phase(round_closed))? else {
         return Ok(None);
     };
     let outcome = status.outcome(now_seconds, vote_end_time_seconds.unwrap_or(u64::MAX));
@@ -204,29 +213,6 @@ fn phase(round_closed: bool) -> ProxyRoundPhase {
 /// The account's scoped voting sidecar.
 fn open(db_path: &str, account_uuid: &str) -> Result<Arc<VotingDb>, ProxyDelegationError> {
     Ok(db::open_voting_db(db_path, account_uuid)?)
-}
-
-/// The round context the delegator calls read: only the timing, since none
-/// of them runs a step. The timing is the device clock's `now_seconds` and
-/// the round's ceremony start and vote end as ordinary votes read them, in
-/// unix seconds. A wrong time can at most pick the other share layout or
-/// show or hide the option: the chain refuses a batch for a round that is
-/// not a proxy round without spending the VAN.
-fn host(
-    now_seconds: u64,
-    ceremony_start_seconds: Option<u64>,
-    vote_end_time_seconds: Option<u64>,
-) -> RoundHostContext {
-    RoundHostContext {
-        configured_helper_urls: Vec::new(),
-        now_seconds,
-        ceremony_start_seconds,
-        vote_end_time_seconds,
-        vote_tree_node_urls: Vec::new(),
-        delegation: None,
-        chain_policy: ChainAdvancePolicy::default(),
-        max_proof_concurrency: 1,
-    }
 }
 
 #[cfg(test)]
