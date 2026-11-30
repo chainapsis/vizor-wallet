@@ -6299,6 +6299,14 @@ fn clear_unmined_note_commitment_positions(db_data_path: &str) -> Result<usize, 
     let tx = conn
         .transaction()
         .map_err(|e| SyncError::db(format!("begin unmined note position repair: {e}")))?;
+    let has_mined_history = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                           WHERE type = 'table' AND name = 'vizor_mined_transactions')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|e| SyncError::db(format!("inspect mined history before position repair: {e}")))?;
     let mut cleared = 0;
 
     for table in [
@@ -6317,6 +6325,21 @@ fn clear_unmined_note_commitment_positions(db_data_path: &str) -> Result<usize, 
             continue;
         }
 
+        // A position on an unmined transaction also proves it was mined once
+        // (`MINED_TRANSACTION_EVIDENCE`). Older rewinds left no history row.
+        if has_mined_history {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO vizor_mined_transactions (txid)
+                     SELECT DISTINCT tx.txid FROM {table} AS rn
+                     JOIN transactions AS tx ON tx.id_tx = rn.transaction_id
+                     WHERE rn.commitment_tree_position IS NOT NULL
+                     AND tx.mined_height IS NULL"
+                ),
+                [],
+            )
+            .map_err(|e| SyncError::db(format!("keep mined evidence from {table}: {e}")))?;
+        }
         cleared += tx
             .execute(
                 &format!(
@@ -8918,6 +8941,20 @@ mod tests {
             .unwrap();
         let mut db = open_db(path, WalletNetwork::Regtest).unwrap();
         assert!(!db.check_witnesses().unwrap().is_empty());
+        // The orphan was un-mined before the history trigger existed, so its
+        // position is the only evidence that it was mined.
+        let history = |path: &str| -> u32 {
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM vizor_mined_transactions m
+                     JOIN transactions t ON t.txid = m.txid WHERE t.mined_height IS NULL",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(history(path), 0);
         let mut passes = 0;
         let tip = u64::from(u32::from(tip));
         assert_eq!(
@@ -8933,6 +8970,7 @@ mod tests {
         );
         assert_eq!(passes, 0);
         assert!(db.check_witnesses().unwrap().is_empty());
+        assert_eq!(history(path), 1);
 
         let conn = rusqlite::Connection::open(path).unwrap();
         let notes: Vec<(u64, Option<u32>, Option<u64>)> = conn
@@ -8953,6 +8991,42 @@ mod tests {
                 (75_000_000, None, None)
             ]
         );
+    }
+
+    #[test]
+    fn clearing_unmined_positions_keeps_prior_mining_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        // An unmined send whose change position is its only mined evidence:
+        // the rows were written without the history trigger firing.
+        let txid = [0x11; 32];
+        crate::wallet::sync::populate_recovery_wallet(path, &txid, &[1, 2, 3]);
+        let pending = [BlockHeight::from_u32(800_001)..BlockHeight::from_u32(800_100)];
+        let guards = || {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            (
+                crate::wallet::sync::get_unmined_txids_with_mined_output_evidence(path, &pending)
+                    .unwrap()
+                    .contains(txid.as_slice()),
+                crate::wallet::sync::has_recovered_status_work(&conn, &txid).unwrap(),
+            )
+        };
+        assert_eq!(guards(), (true, true));
+
+        assert_eq!(clear_unmined_note_commitment_positions(path).unwrap(), 1);
+        // The pending-scan exclusion and the status resubmission guard still
+        // hold once the position is gone.
+        assert_eq!(guards(), (true, true));
+        let position: Option<u64> = rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT commitment_tree_position FROM orchard_received_notes WHERE id = 11",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(position, None);
     }
 
     #[test]
