@@ -671,29 +671,48 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   /// plan first when the account has none, so the proxy planner can preview
   /// and commit. The setup binds the round hotkey, made here if the round has
   /// none yet, and needs no PIR or proving. It runs once per session: a
-  /// later call reuses the first, unless that one failed.
+  /// later call reuses the first, unless that one failed. It holds the
+  /// account's drain lease from before its first step, so account deletion
+  /// and reset wait for its writes.
   Future<void> ensureProxyBundleSetup() {
-    return _proxyBundleSetup ??= _enqueue(() async {
-      final context = await _loadContext(_roundId);
-      await _waitUntilWalletReadyForVoting(context);
-      final hotkey = await _ensureHotkey(context);
-      _throwIfContextStale(context, 'proxy-bundle-setup-hotkey');
-      await ref
-          .read(votingRustApiProvider)
-          .ensureProxyDelegationSetups(
-            ctx: _apiRoundContext(context),
-            storedHotkeySecret: hotkey,
-          );
-      _throwIfContextStale(context, 'proxy-bundle-setup');
-      final roundPlan = await _loadRoundPlan(context);
-      _setStateForContext(
-        context,
-        (state.value ?? await future).copyWith(roundPlan: roundPlan),
+    if (_proxyBundleSetup case final setup?) return setup;
+    final release = ref
+        .read(votingShareTrackingRegistryProvider)
+        .beginBackgroundWork(accountUuid: _sessionAccountUuid);
+    if (release == null) {
+      return Future.error(
+        StateError('Voting work is paused for wallet changes.'),
       );
-    }, propagateError: true).catchError((Object error) {
-      _proxyBundleSetup = null;
-      throw error;
-    });
+    }
+    return _proxyBundleSetup =
+        _enqueue(() async {
+          final context = await _loadContext(_roundId);
+          // A reset waits for the lease, so the wait for wallet sync gives
+          // way to it.
+          await _waitUntilWalletReadyForVoting(
+            context,
+            stopIfVotingBackgroundWorkQuiesced: true,
+          );
+          final hotkey = await _ensureHotkey(context);
+          _throwIfContextStale(context, 'proxy-bundle-setup-hotkey');
+          await ref
+              .read(votingRustApiProvider)
+              .ensureProxyDelegationSetups(
+                ctx: _apiRoundContext(context),
+                storedHotkeySecret: hotkey,
+              );
+          _throwIfContextStale(context, 'proxy-bundle-setup');
+          final roundPlan = await _loadRoundPlan(context);
+          _setStateForContext(
+            context,
+            (state.value ?? await future).copyWith(roundPlan: roundPlan),
+          );
+        }, propagateError: true).whenComplete(release).catchError((
+          Object error,
+        ) {
+          _proxyBundleSetup = null;
+          throw error;
+        });
   }
 
   /// The round's one delegation setup run for a proxy preview and commit.

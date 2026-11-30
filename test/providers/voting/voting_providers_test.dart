@@ -6058,6 +6058,39 @@ void main() {
     await _waitForShareTrackingSessionCount(rust, 1);
   });
 
+  test(
+    'account deletion waits for a proxy setup that started before it',
+    () async {
+      final rust = FakeVotingRustApi()..proxySetupGate = Completer<void>();
+      final container = _sessionContainer(rust: rust);
+      addTearDown(container.dispose);
+      const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+      final provider = votingSubmissionSessionProvider(key);
+      await container.read(provider.future);
+      final setup = container
+          .read(provider.notifier)
+          .ensureProxyBundleSetup()
+          .then<void>((_) {}, onError: (_) {});
+      for (var i = 0; i < 200 && rust.proxySetups == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(rust.proxySetups, 1);
+
+      var drained = false;
+      final drain = container
+          .read(votingShareTrackingRegistryProvider)
+          .quiesceAndDrain(accountUuid: 'account-1')
+          .then((_) => drained = true);
+      await pumpEventQueue();
+      expect(drained, isFalse, reason: 'the setup is still writing');
+
+      rust.proxySetupGate!.complete();
+      await setup;
+      await drain;
+      expect(drained, isTrue);
+    },
+  );
+
   test('the final check publishes a plan whose proxy work ended with no '
       'share left to ask the helpers about', () async {
     // A DC delivery owed, with no share for tracking to run on, so only
@@ -15691,11 +15724,20 @@ class FakeVotingRustApi
     return params;
   }
 
+  /// Holds each proxy delegation setup until completed, when set.
+  Completer<void>? proxySetupGate;
+
+  /// How many proxy delegation setups started.
+  int proxySetups = 0;
+
   @override
   Future<void> ensureProxyDelegationSetups({
     required rust_api.ApiVotingRoundContext ctx,
     required List<int> storedHotkeySecret,
-  }) => throw UnimplementedError('these tests set up no proxy delegation');
+  }) async {
+    proxySetups++;
+    await proxySetupGate?.future;
+  }
 
   @override
   Future<rust_api.ApiBundleLayout> setupDelegationBundles({
