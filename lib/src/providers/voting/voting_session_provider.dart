@@ -762,6 +762,37 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           storedHotkeySecret: storedHotkeySecret,
           pirServerUrls: _delegationPirTransportUrls(state.value ?? current),
         );
+        // A landed DC's shares are tracked in the background, as a cast's
+        // shares are, from the batch's landing. Only a drive that added DC
+        // share work restarts a sleeping run: a landing, even with every first
+        // delivery refused, or a hand-off. Proxy cycles repeat every few
+        // seconds, and most add none.
+        Set<(rust_wire.NextStepKind, int, int, int)> dcShareWork(
+          rust_wire.RoundPlanView? plan,
+        ) => {
+          for (final step
+              in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
+            if (step.dcSlot != null &&
+                (step.kind == rust_wire.NextStepKind.confirmShare ||
+                    step.kind == rust_wire.NextStepKind.submitShares))
+              (step.kind, step.bundleIndex, step.dcSlot!, step.shareIndex),
+        };
+        Future<void> publishAndTrack() async {
+          final refreshedRoundPlan = await _loadRoundPlan(context);
+          _setStateForContext(
+            context,
+            (state.value ?? current).copyWith(roundPlan: refreshedRoundPlan),
+          );
+          final added = !dcShareWork(
+            roundPlan,
+          ).containsAll(dcShareWork(refreshedRoundPlan));
+          if (_ownsAutomaticShareTracking) {
+            unawaited(
+              _startAutomaticShareTracking(context, sharesAdded: added),
+            );
+          }
+        }
+
         try {
           final report = await _runRound(
             session,
@@ -791,31 +822,18 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           // Also how a batch the chain refused ends the run, which the job
           // resends (see `ProxyAllocationOutcome.refused`).
           outcome = VotingProxyDriveOutcome(chainPending: pending);
+        } on _StaleVotingSessionAction {
+          rethrow;
+        } catch (_) {
+          // A batch can land before the run ends on this error, a kept
+          // cast's rejection say, so its shares go to tracking all the same,
+          // as on a cast's error path.
+          await publishAndTrack();
+          rethrow;
         } finally {
           _closeRoundSession(session);
         }
-        final refreshedRoundPlan = await _loadRoundPlan(context);
-        _setStateForContext(
-          context,
-          (state.value ?? current).copyWith(roundPlan: refreshedRoundPlan),
-        );
-        // A landed DC's shares are tracked in the background, as a cast's
-        // shares are, until their reveals are confirmed. Only a drive that
-        // added DC shares to track restarts a sleeping run: proxy cycles
-        // repeat every few seconds, and most add none.
-        Set<(int, int, int)> trackedDcShares(rust_wire.RoundPlanView? plan) => {
-          for (final step
-              in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
-            if (step.kind == rust_wire.NextStepKind.confirmShare &&
-                step.dcSlot != null)
-              (step.bundleIndex, step.dcSlot!, step.shareIndex),
-        };
-        final added = !trackedDcShares(
-          roundPlan,
-        ).containsAll(trackedDcShares(refreshedRoundPlan));
-        if (_ownsAutomaticShareTracking) {
-          unawaited(_startAutomaticShareTracking(context, sharesAdded: added));
-        }
+        await publishAndTrack();
       },
       cleanupProcessStateOnError: false,
       publishError: false,
