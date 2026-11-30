@@ -15,6 +15,33 @@ import 'swap_receive_reservation_service.dart';
 
 const swapActivityStatusRefreshInterval = Duration(seconds: 30);
 
+/// How often, and for how long after it completed, a swap is polled again for
+/// its excess refund (see [swapAwaitsRefundFollowUp]).
+const swapRefundFollowUpInterval = Duration(minutes: 5);
+const swapRefundFollowUpWindow = Duration(hours: 1);
+
+/// Whether a completed swap that sent ZEC is polled again for what its excess
+/// refund adds: the refunded amount and the transactions that name it. An
+/// exact-output quote is funded with its slippage buffer, and 1Click returns
+/// the unused part after the swap completes. A reported zero refund or the
+/// window ends it, so an unanswered refund never polls forever.
+bool swapAwaitsRefundFollowUp(SwapIntent intent, DateTime now) {
+  if (intent.status != SwapIntentStatus.complete ||
+      intent.direction != SwapDirection.zecToExternal) {
+    return false;
+  }
+  if (intent.providerSwapType != SwapQuoteMode.exactOutput.oneClickSwapType) {
+    return false;
+  }
+  final refund = intent.providerRefundInfo;
+  if (refund?.refundedAmountText != null && !refund!.hasRecordedRefund) {
+    return false;
+  }
+  final completedAt = intent.completedAt;
+  return completedAt != null &&
+      now.toUtc().difference(completedAt.toUtc()) < swapRefundFollowUpWindow;
+}
+
 final swapActivityTrackerProvider = Provider<SwapActivityTracker>((ref) {
   // Swaps whose payout or refund already owed a recovery round this launch.
   final reported = <String>{};
@@ -531,6 +558,16 @@ class SwapActivityTracker {
         // The raw error is the only way to tell a 1Click outage from a local
         // bug once the policy collapses it into a generic message.
         log('Swap: refresh status failed intent=${intent.id} error=$e');
+        if (intent.status == SwapIntentStatus.complete) {
+          // A refund follow-up fails quietly: the swap stays as completed.
+          updatedIntents = updatedIntents.replaceSwapIntent(
+            intent.id,
+            intent.copyWith(lastStatusCheckedAt: checkedAt),
+          );
+          refreshedIds.add(intent.id);
+          didRefresh = true;
+          continue;
+        }
         final message = swapFailureMessage(
           SwapFailureOperation.refreshStatus,
           e,
@@ -614,6 +651,15 @@ class SwapActivityTracker {
     );
   }
 
+  /// A refund follow-up is due every [swapRefundFollowUpInterval], however
+  /// often a screen polls open swaps.
+  static bool _refundFollowUpDue(SwapIntent intent, DateTime now) {
+    if (!swapAwaitsRefundFollowUp(intent, now)) return false;
+    final checkedAt = intent.lastStatusCheckedAt;
+    return checkedAt == null ||
+        now.difference(checkedAt.toUtc()) >= swapRefundFollowUpInterval;
+  }
+
   static String _providerDepositAddress(SwapIntent intent) {
     return intent.depositAddress ?? intent.id;
   }
@@ -630,6 +676,7 @@ class SwapActivityTracker {
     return _isPersistableIntent(intent, accountUuid: accountUuid) &&
         !intent.startPending &&
         (_awaitsWalletRelease(intent) ||
+            _refundFollowUpDue(intent, DateTime.now().toUtc()) ||
             (!intent.status.isTerminal &&
                 (intent.direction == SwapDirection.externalToZec ||
                     intent.status == SwapIntentStatus.providerStatusUnknown ||

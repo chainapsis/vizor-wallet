@@ -1077,6 +1077,252 @@ void main() {
       expectedMessage,
     );
   });
+
+  group('refund follow-up', () {
+    final now = DateTime.utc(2026, 11, 29, 10, 30);
+
+    SwapIntent completed({
+      String? swapType = 'EXACT_OUTPUT',
+      SwapProviderRefundInfo? refund,
+      DateTime? completedAt,
+      List<String>? lists = const [],
+      SwapDirection direction = SwapDirection.zecToExternal,
+      SwapIntentStatus status = SwapIntentStatus.complete,
+    }) =>
+        _intent(
+          id: 'pay',
+          depositAddress: 'pay',
+          status: status,
+          destinationChainTxHashes: lists,
+        ).copyWith(
+          direction: direction,
+          providerSwapType: swapType,
+          providerRefundInfo: refund,
+          completedAt: completedAt ?? now.subtract(const Duration(minutes: 10)),
+        );
+
+    test('asks while an exact-output refund may still be reported', () {
+      expect(swapAwaitsRefundFollowUp(completed(), now), isTrue);
+      expect(
+        swapAwaitsRefundFollowUp(
+          completed(
+            refund: const SwapProviderRefundInfo(
+              refundedAmountText: '14.67033711 ZEC',
+            ),
+          ),
+          now,
+        ),
+        isTrue,
+      );
+      // A reported zero refund, or the window passing, ends it.
+      expect(
+        swapAwaitsRefundFollowUp(
+          completed(
+            refund: const SwapProviderRefundInfo(refundedAmountText: '0 ZEC'),
+          ),
+          now,
+        ),
+        isFalse,
+      );
+      expect(
+        swapAwaitsRefundFollowUp(
+          completed(completedAt: now.subtract(swapRefundFollowUpWindow)),
+          now,
+        ),
+        isFalse,
+      );
+      expect(
+        swapAwaitsRefundFollowUp(completed(swapType: 'EXACT_INPUT'), now),
+        isFalse,
+      );
+      expect(
+        swapAwaitsRefundFollowUp(
+          completed(direction: SwapDirection.externalToZec),
+          now,
+        ),
+        isFalse,
+      );
+      expect(
+        swapAwaitsRefundFollowUp(
+          completed(status: SwapIntentStatus.processing),
+          now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('takes the refund and keeps the completed outcome', () async {
+      final completedAt = DateTime.now().toUtc().subtract(
+        const Duration(minutes: 10),
+      );
+      final store = _MemorySwapActivityStore();
+      final provider = _StatusSwapProvider({
+        'pay': _snapshot(
+          id: 'pay',
+          depositAddress: 'pay',
+          status: SwapIntentStatus.complete,
+          sellAmountText: '750.39380105 ZEC',
+          providerSwapType: 'EXACT_OUTPUT',
+          providerRefundInfo: const SwapProviderRefundInfo(
+            refundedAmountText: '14.67033711 ZEC',
+          ),
+          destinationChainTxHashes: const ['0xdelivery', 'refund'],
+        ),
+      });
+      final tracker = SwapActivityTracker(
+        activityStore: store,
+        swapProvider: provider,
+      );
+      final pay =
+          _intent(
+            id: 'pay',
+            depositAddress: 'pay',
+            status: SwapIntentStatus.complete,
+          ).copyWith(
+            sellAmount: '735.72314394 ZEC',
+            providerSwapType: 'EXACT_OUTPUT',
+            completedAt: completedAt,
+            updatedAt: completedAt,
+          );
+      await tracker.saveIntents(accountUuid: 'account-1', intents: [pay]);
+
+      final result = await tracker.refreshOpenIntents(
+        accountUuid: 'account-1',
+        currentIntents: [pay],
+      );
+      final refreshed = result.intents.single;
+      expect(provider.statusRequests, ['pay']);
+      expect(refreshed.status, SwapIntentStatus.complete);
+      expect(refreshed.sellAmount, '735.72314394 ZEC');
+      expect(refreshed.completedAt, completedAt);
+      expect(refreshed.updatedAt, completedAt);
+      expect(refreshed.lastStatusCheckedAt, isNotNull);
+      expect(
+        refreshed.providerRefundInfo?.refundedAmountText,
+        '14.67033711 ZEC',
+      );
+      expect(refreshed.destinationChainTxHashes, ['0xdelivery', 'refund']);
+    });
+
+    test('a failed follow-up leaves the completed swap as it was', () async {
+      final store = _MemorySwapActivityStore();
+      final provider = _StatusSwapProvider({})
+        ..onGetStatus = (_) async => throw StateError('1Click unavailable');
+      final tracker = SwapActivityTracker(
+        activityStore: store,
+        swapProvider: provider,
+      );
+      final pay =
+          _intent(
+            id: 'pay',
+            depositAddress: 'pay',
+            status: SwapIntentStatus.complete,
+          ).copyWith(
+            providerSwapType: 'EXACT_OUTPUT',
+            completedAt: DateTime.now().toUtc().subtract(
+              const Duration(minutes: 10),
+            ),
+          );
+
+      final result = await tracker.refreshOpenIntents(
+        accountUuid: 'account-1',
+        currentIntents: [pay],
+      );
+      expect(provider.statusRequests, ['pay']);
+      expect(result.refreshError, isNull);
+      expect(result.intents.single.status, SwapIntentStatus.complete);
+      expect(result.intents.single.statusError, isNull);
+      expect(result.intents.single.lastStatusCheckedAt, isNotNull);
+    });
+
+    test(
+      'the swap screen poll asks no sooner than every five minutes',
+      () async {
+        final checkedAt = DateTime.now().toUtc();
+        final store = _MemorySwapActivityStore();
+        final provider = _StatusSwapProvider({});
+        final tracker = SwapActivityTracker(
+          activityStore: store,
+          swapProvider: provider,
+        );
+        final pay =
+            _intent(
+              id: 'pay',
+              depositAddress: 'pay',
+              status: SwapIntentStatus.complete,
+            ).copyWith(
+              providerSwapType: 'EXACT_OUTPUT',
+              completedAt: checkedAt.subtract(const Duration(minutes: 10)),
+              lastStatusCheckedAt: checkedAt.subtract(
+                const Duration(minutes: 1),
+              ),
+            );
+
+        await tracker.refreshOpenIntents(
+          accountUuid: 'account-1',
+          currentIntents: [pay],
+        );
+        expect(provider.statusRequests, isEmpty);
+
+        await tracker.refreshOpenIntents(
+          accountUuid: 'account-1',
+          currentIntents: [
+            pay.copyWith(
+              lastStatusCheckedAt: checkedAt.subtract(
+                swapRefundFollowUpInterval,
+              ),
+            ),
+          ],
+        );
+        expect(provider.statusRequests, ['pay']);
+      },
+    );
+
+    test(
+      'the refresher asks a completed swap again every five minutes',
+      () async {
+        final checkedAt = DateTime.now().toUtc();
+        final store = _MemorySwapActivityStore();
+        final provider = _StatusSwapProvider({});
+        final tracker = SwapActivityTracker(
+          activityStore: store,
+          swapProvider: provider,
+        );
+        final pay =
+            _intent(
+              id: 'pay',
+              depositAddress: 'pay',
+              status: SwapIntentStatus.complete,
+            ).copyWith(
+              providerSwapType: 'EXACT_OUTPUT',
+              completedAt: checkedAt.subtract(const Duration(minutes: 10)),
+              lastStatusCheckedAt: checkedAt.subtract(
+                const Duration(minutes: 1),
+              ),
+            );
+        await tracker.saveIntents(accountUuid: 'account-1', intents: [pay]);
+        await SwapActivityStatusRefresher(
+          tracker: tracker,
+        ).refreshOpenActivities(accountUuid: 'account-1');
+        expect(provider.statusRequests, isEmpty);
+
+        await tracker.saveIntents(
+          accountUuid: 'account-1',
+          intents: [
+            pay.copyWith(
+              lastStatusCheckedAt: checkedAt.subtract(
+                swapRefundFollowUpInterval,
+              ),
+            ),
+          ],
+        );
+        await SwapActivityStatusRefresher(
+          tracker: tracker,
+        ).refreshOpenActivities(accountUuid: 'account-1');
+        expect(provider.statusRequests, ['pay']);
+      },
+    );
+  });
 }
 
 SwapIntent _intent({
@@ -1084,6 +1330,8 @@ SwapIntent _intent({
   required String depositAddress,
   SwapIntentStatus status = SwapIntentStatus.awaitingDeposit,
   String? depositTxHash = 'broadcast-deposit-tx',
+  // Null models a record saved before the hash lists were kept.
+  List<String>? destinationChainTxHashes = const [],
 }) {
   return SwapIntent(
     id: id,
@@ -1099,6 +1347,8 @@ SwapIntent _intent({
     depositTxHash: depositTxHash,
     providerQuoteId: 'quote-$id',
     accountUuid: 'account-1',
+    originChainTxHashes: destinationChainTxHashes == null ? null : const [],
+    destinationChainTxHashes: destinationChainTxHashes,
   );
 }
 
@@ -1107,12 +1357,17 @@ SwapIntentSnapshot _snapshot({
   required String depositAddress,
   required SwapIntentStatus status,
   DateTime? deadline,
+  String sellAmountText = '1.0000 ZEC',
+  String? providerSwapType,
+  SwapProviderRefundInfo? providerRefundInfo,
+  List<String> originChainTxHashes = const [],
+  List<String> destinationChainTxHashes = const [],
 }) {
   return SwapIntentSnapshot(
     id: id,
     providerLabel: 'NEAR Intents',
     pairText: 'ZEC -> USDC',
-    sellAmountText: '1.0000 ZEC',
+    sellAmountText: sellAmountText,
     receiveEstimateText: '70.00 USDC',
     status: status,
     nextAction: 'Provider status updated',
@@ -1123,6 +1378,10 @@ SwapIntentSnapshot _snapshot({
       reuseWarning: 'Do not reuse this address',
       deadline: deadline,
     ),
+    providerSwapType: providerSwapType,
+    providerRefundInfo: providerRefundInfo,
+    originChainTxHashes: originChainTxHashes,
+    destinationChainTxHashes: destinationChainTxHashes,
   );
 }
 

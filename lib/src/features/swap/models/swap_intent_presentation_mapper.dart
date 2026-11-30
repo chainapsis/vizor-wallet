@@ -257,6 +257,20 @@ SwapIntent updateSwapIntentFromSnapshot(
     intent.destinationChainTxHashes,
     snapshot.destinationChainTxHashes,
   );
+  // A completed swap is only polled again for its excess refund (see
+  // [swapAwaitsRefundFollowUp]). Its outcome, amounts and dates stay as
+  // recorded; only what the refund adds is taken.
+  if (intent.status == SwapIntentStatus.complete) {
+    return _swapIntentFromRecord(
+      SwapIntentRecord.fromIntent(intent).copyWith(
+        originChainTxHashes: originChainTxHashes,
+        destinationChainTxHashes: destinationChainTxHashes,
+        providerSwapType: snapshot.providerSwapType,
+        providerRefundInfo: providerRefundInfo,
+        lastStatusCheckedAt: lastStatusCheckedAt,
+      ),
+    );
+  }
   final depositDeadline =
       snapshot.depositInstruction.deadline ?? intent.depositDeadline;
   final status = _resolveRecordedRefundStatus(
