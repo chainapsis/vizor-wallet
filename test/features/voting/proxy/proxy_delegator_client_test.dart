@@ -12,6 +12,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_config_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_participation_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart'
@@ -178,6 +179,7 @@ void main() {
   late _Participation participation;
   late _Registry registry;
   late ProxyDelegatorClient client;
+  late VotingShareTrackingRegistry shareTracking;
   late int setups;
   setUp(() {
     setups = 0;
@@ -198,6 +200,7 @@ void main() {
     );
     addTearDown(container.dispose);
     client = container.read(proxyDelegatorClientProvider(_key));
+    shareTracking = container.read(votingShareTrackingRegistryProvider);
   });
 
   test('availability reads the chain in zcash_voting\'s order and proves '
@@ -232,6 +235,31 @@ void main() {
     );
     await client.availability();
     expect(participation.checks, 2, reason: 'an earlier gate answered');
+  });
+
+  test('availability proves nothing while the account is being deleted, '
+      'and reads no notes', () async {
+    bridge.availabilityFor = (spent) => spent == null
+        ? throw const rust_wire.ProxyDelegationError(
+            kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
+          )
+        : const rust_wire.ProxyAvailability(
+            kind: rust_wire.ProxyAvailabilityKind.available,
+            usedElsewhere: false,
+          );
+    await shareTracking.quiesceAndDrain(accountUuid: _key.accountUuid);
+
+    await expectLater(
+      client.availability(),
+      throwsA(
+        isA<rust_wire.ProxyDelegationError>().having(
+          (error) => error.kind,
+          'kind',
+          rust_wire.ProxyDelegationErrorKind.cannotVerify,
+        ),
+      ),
+    );
+    expect(participation.checks, 0);
   });
 
   test('commit proves the delegates again and commits only with every '

@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/app_security_provider.dart';
 import '../../../providers/voting/voting_config_provider.dart';
 import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_session_provider.dart';
+import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
 import '../../../rust/api/voting_session.dart' show ApiProposalRosterEntry;
@@ -131,18 +133,27 @@ class ProxyDelegatorClient {
   /// The participation reader's check of the account's notes: any proven or
   /// locally confirmed use is spent (true); a check that could not finish,
   /// or failed, proves nothing (null). [fresh] reads cached unspent notes
-  /// again.
+  /// again. The check writes account state, so it runs under the drainable
+  /// lease Home's participation check takes, which account deletion and
+  /// reset wait for, and stops once the wallet locks.
   Future<bool?> _govNullifierSpent(
     VotingProxyRoundAccess access, {
     required bool fresh,
   }) async {
+    final account = key.accountUuid;
+    final registry = _ref.read(votingShareTrackingRegistryProvider);
+    final release = registry.beginBackgroundWork(accountUuid: account);
+    if (release == null) return null;
     try {
       final result = await _ref
           .read(votingParticipationClientProvider)
           .check(
             access.apiContext,
             _now,
-            () => _ref.mounted,
+            () =>
+                _ref.mounted &&
+                !_ref.read(appSecurityProvider).requiresUnlock &&
+                !registry.isQuiesced(account),
             requeryUnspent: fresh,
           );
       if (result.usedCount > 0) return true;
@@ -150,6 +161,8 @@ class ProxyDelegatorClient {
     } catch (_) {
       // The reader's errors may name queried keys; never log them.
       return null;
+    } finally {
+      release();
     }
   }
 
