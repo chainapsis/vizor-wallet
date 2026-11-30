@@ -23,8 +23,11 @@ import 'support/mobile_regtest_flow.dart';
 
 const _seedWallet = bool.fromEnvironment('ZCASH_E2E_SEED_KEYCHAIN_WALLET');
 const _legacyWalletLink = bool.fromEnvironment('ZCASH_E2E_LEGACY_WALLET_LINK');
+const _reusePasscode = bool.fromEnvironment(
+  'ZCASH_E2E_REUSE_RECOVERY_PASSCODE',
+);
 const _passcode = '835724';
-const _newPasscode = '527483';
+const _chosenPasscode = _reusePasscode ? _passcode : '527483';
 const _expectedAddressKey = 'e2e_previous_wallet_address';
 const _birthdayHeight = 3000000;
 
@@ -140,15 +143,15 @@ void main() {
       '$_birthdayHeight',
     );
     await tapWidget(tester, const ValueKey('mobile_import_birthday_continue'));
-    await enterPasscode(tester, _newPasscode);
-    await enterPasscode(tester, _newPasscode);
+    await enterPasscode(tester, _chosenPasscode);
+    await enterPasscode(tester, _chosenPasscode);
     await pumpUntil(
       tester,
       () => tester.any(find.byType(MobileBiometricsScreen)),
       description: 'biometrics choice after restoring the previous wallet',
     );
-    expect(await storage.verifyPasswordOnly(_passcode), isFalse);
-    expect(await storage.verifyPasswordOnly(_newPasscode), isTrue);
+    expect(await storage.verifyPasswordOnly(_passcode), _reusePasscode);
+    expect(await storage.verifyPasswordOnly(_chosenPasscode), isTrue);
 
     // Rebuild the app from durable state before choosing biometrics.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -157,16 +160,17 @@ void main() {
     await pumpUntil(
       tester,
       () => tester.any(find.byType(MobileUnlockScreen)),
-      description: 'the new passcode after reopening the recovered wallet',
+      description:
+          'the confirmed passcode after reopening the recovered wallet',
     );
-    await enterPasscode(tester, _newPasscode);
+    await enterPasscode(tester, _chosenPasscode);
     await tapWidget(tester, const ValueKey('mobile_biometrics_enable'));
     await pumpUntil(
       tester,
       () => tester.any(find.byType(MobileHomeScreen)),
       description: 'Home after restoring the previous wallet',
     );
-    expect(biometric.escrow, _newPasscode);
+    expect(biometric.escrow, _chosenPasscode);
     expect(await storage.readPlain(kIosRecoveryBiometricsDbNameKey), isNull);
 
     final saved =

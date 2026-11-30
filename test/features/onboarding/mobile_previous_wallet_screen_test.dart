@@ -301,9 +301,9 @@ void main() {
     expect(account.recoveryInput, isNull);
     expect(find.byType(MobileBiometricsScreen), findsNothing);
 
-    await enter(tester, '654321');
-    await enter(tester, '654321');
-    expect(account.recoveryInput, ('123456', '654321', 2500000));
+    await enter(tester, '123456');
+    await enter(tester, '123456');
+    expect(account.recoveryInput, ('123456', '123456', 2500000));
     expect(find.byType(MobileBiometricsScreen), findsOneWidget);
   });
 

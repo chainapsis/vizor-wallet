@@ -2833,9 +2833,6 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     if (await _storage.pendingIosWalletReset() != null) {
       throw StateError('The iOS wallet discard must finish on bootstrap.');
     }
-    if (passcode == newPasscode) {
-      throw PasswordPolicyViolation(PasswordPolicyIssue.mustDiffer);
-    }
     final passwordIssue = requiredWalletPasswordPolicyIssue(newPasscode);
     if (passwordIssue != null) throw PasswordPolicyViolation(passwordIssue);
     if (!isCurrentRequest()) throw const SecureStorageSessionChangedException();

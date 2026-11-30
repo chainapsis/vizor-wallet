@@ -134,49 +134,59 @@ void main() {
     },
   );
 
-  test(
-    'a committed iOS recovery replays an interrupted save while locked',
-    () async {
-      final backend = _FailingWriteStorage(failKey: kWalletDbNameKey);
-      final recoveryStore = AppSecureStore.testing(storage: backend);
-      await recoveryStore.configurePassword(_oldPassword);
-      await recoveryStore.writePlain(kWalletDbNameKey, 'previous.db');
-      await recoveryStore.writeAccountMnemonic(_accountUuid, _mnemonic);
-      const excludedKey = 'zcash_account_mnemonic_excluded';
-      const excludedPayload = '{"v":1,"n":"AA==","c":"AA==","m":"AA=="}';
-      await recoveryStore.writePlain(excludedKey, excludedPayload);
-      final stage = IosKeychainRecoveryJournal.staging(recoveryStore);
-      final ready = stage.ready(
-        const [AccountInfo(uuid: _accountUuid, name: 'Wallet', order: 0)],
-        _accountUuid,
-        sourceUuids: const [],
-        passwordRotation: await recoveryStore
-            .prepareIosRecoveryPasswordRotation(
-              newPassword: _newPassword,
-              generation: recoveryStore.authenticationGeneration,
-              recoveredAccountUuids: [_accountUuid],
-            ),
-      );
-      await ready.write(recoveryStore);
-      backend.failNextMatchingWrite = true;
-      await expectLater(ready.publish(recoveryStore), throwsStateError);
+  for (final reusePasscode in [false, true]) {
+    test(
+      'a committed iOS recovery replays an interrupted save while locked (reuse: $reusePasscode)',
+      () async {
+        final backend = _FailingWriteStorage(failKey: kWalletDbNameKey);
+        final recoveryStore = AppSecureStore.testing(storage: backend);
+        final confirmedPassword = reusePasscode ? _oldPassword : _newPassword;
+        await recoveryStore.configurePassword(_oldPassword);
+        final originalVerifierSalt = await recoveryStore.readPlain(
+          _passwordVerifierSaltKey,
+        );
+        await recoveryStore.writePlain(kWalletDbNameKey, 'previous.db');
+        await recoveryStore.writeAccountMnemonic(_accountUuid, _mnemonic);
+        const excludedKey = 'zcash_account_mnemonic_excluded';
+        const excludedPayload = '{"v":1,"n":"AA==","c":"AA==","m":"AA=="}';
+        await recoveryStore.writePlain(excludedKey, excludedPayload);
+        final stage = IosKeychainRecoveryJournal.staging(recoveryStore);
+        final ready = stage.ready(
+          const [AccountInfo(uuid: _accountUuid, name: 'Wallet', order: 0)],
+          _accountUuid,
+          sourceUuids: const [],
+          passwordRotation: await recoveryStore
+              .prepareIosRecoveryPasswordRotation(
+                newPassword: confirmedPassword,
+                generation: recoveryStore.authenticationGeneration,
+                recoveredAccountUuids: [_accountUuid],
+              ),
+        );
+        await ready.write(recoveryStore);
+        backend.failNextMatchingWrite = true;
+        await expectLater(ready.publish(recoveryStore), throwsStateError);
 
-      final restarted = AppSecureStore.testing(storage: backend);
-      final journal = (await IosKeychainRecoveryJournal.read(restarted))!;
-      await journal.publish(restarted);
-      expect(restarted.hasSessionPassword, isFalse);
-      expect(await restarted.readPlain(kWalletDbNameKey), journal.dbName);
-      expect(
-        await restarted.readPlain(kIosRecoveryBiometricsDbNameKey),
-        journal.dbName,
-      );
-      expect(await IosKeychainRecoveryJournal.read(restarted), isNull);
-      expect(await restarted.verifyPasswordOnly(_oldPassword), isFalse);
-      expect(await restarted.verifyPassword(_newPassword), isTrue);
-      expect(await restarted.readAccountMnemonic(_accountUuid), _mnemonic);
-      expect(await restarted.readPlain(excludedKey), excludedPayload);
-    },
-  );
+        final restarted = AppSecureStore.testing(storage: backend);
+        final journal = (await IosKeychainRecoveryJournal.read(restarted))!;
+        await journal.publish(restarted);
+        expect(restarted.hasSessionPassword, isFalse);
+        expect(await restarted.readPlain(kWalletDbNameKey), journal.dbName);
+        expect(
+          await restarted.readPlain(kIosRecoveryBiometricsDbNameKey),
+          journal.dbName,
+        );
+        expect(await IosKeychainRecoveryJournal.read(restarted), isNull);
+        expect(
+          await restarted.readPlain(_passwordVerifierSaltKey),
+          isNot(originalVerifierSalt),
+        );
+        expect(await restarted.verifyPasswordOnly(_oldPassword), reusePasscode);
+        expect(await restarted.verifyPassword(confirmedPassword), isTrue);
+        expect(await restarted.readAccountMnemonic(_accountUuid), _mnemonic);
+        expect(await restarted.readPlain(excludedKey), excludedPayload);
+      },
+    );
+  }
 
   test('payment-link secrets stay encrypted across password rotation', () async {
     const recoveryPayload =

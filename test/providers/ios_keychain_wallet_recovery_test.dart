@@ -18,6 +18,9 @@ import 'package:zcash_wallet/src/providers/biometric_unlock_provider.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
+const _oldPasscode = '12345678';
+const _differentPasscode = '23456789';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final rust = _RecoveryRust();
@@ -105,8 +108,8 @@ void main() {
   });
 
   Future<bool> recover({
-    String passcode = '123456',
-    String newPasscode = '23456789',
+    String passcode = _oldPasscode,
+    String newPasscode = _differentPasscode,
     bool Function()? current,
   }) => accounts.recoverIosKeychainWallet(
     passcode: passcode,
@@ -151,7 +154,10 @@ void main() {
         container.read(appSecurityProvider).iosRecoveryBiometricsPending,
         isTrue,
       );
-      expect(store.requireSessionPasswordForNativeSecretUse(), '23456789');
+      expect(
+        store.requireSessionPasswordForNativeSecretUse(),
+        _differentPasscode,
+      );
       expect(
         await store.readPlain(kIosRecoveryBiometricsDbNameKey),
         await store.readPlain(kWalletDbNameKey),
@@ -188,7 +194,11 @@ void main() {
         throwsA(isA<SecureStorageSessionChangedException>()),
       );
       expect(store.verifications, 0);
-      expect(await recover(passcode: '111111'), isFalse);
+      const wrongPasscode = '11111111';
+      expect(
+        await recover(passcode: wrongPasscode, newPasscode: wrongPasscode),
+        isFalse,
+      );
       expect(rust.imports, isEmpty);
       expect(await IosKeychainRecoveryJournal.read(store), isNull);
       expect(store.hasSessionPassword, isFalse);
@@ -196,15 +206,31 @@ void main() {
   );
 
   test(
-    'recovery rejects reusing the old passcode before staging a wallet',
+    'recovery rejects an invalid passcode before staging a wallet',
     () async {
       await expectLater(
-        recover(newPasscode: '123456'),
+        recover(newPasscode: ''),
         throwsA(isA<PasswordPolicyViolation>()),
       );
       expect(store.verifications, 0);
       expect(rust.imports, isEmpty);
       expect(await IosKeychainRecoveryJournal.read(store), isNull);
+    },
+  );
+
+  test(
+    'reusing the verified passcode completes recovery and offers biometrics',
+    () async {
+      expect(await recover(newPasscode: _oldPasscode), isTrue);
+      expect(store.verifications, 1);
+      expect(store.appliedPassword, _oldPasscode);
+      expect(store.requireSessionPasswordForNativeSecretUse(), _oldPasscode);
+      expect(container.read(accountProvider).requireValue.hasAccounts, isTrue);
+      final security = container.read(appSecurityProvider);
+      expect(security.isUnlocked, isTrue);
+      expect(security.iosRecoveryBiometricsPending, isTrue);
+      expect(await IosKeychainRecoveryJournal.read(store), isNull);
+      expect(databaseChanged, 1);
     },
   );
 
@@ -230,6 +256,7 @@ class _RecoveryStore extends AppSecureStore {
   final Map<String, SoftwareWalletSecret> secrets;
   var verifications = 0;
   String? _preparedPassword;
+  String? appliedPassword;
   void Function()? onApplyRotation;
 
   @override
@@ -245,7 +272,8 @@ class _RecoveryStore extends AppSecureStore {
   @override
   Future<void> applyIosRecoveryPasswordRotation(String record) async {
     expect(record, 'prepared rotation');
-    expect(_preparedPassword, '23456789');
+    expect(_preparedPassword, isNotNull);
+    appliedPassword = _preparedPassword;
     onApplyRotation?.call();
   }
 
@@ -253,7 +281,7 @@ class _RecoveryStore extends AppSecureStore {
   Future<bool> verifyPassword(String password) async {
     verifications++;
     clearSessionPassword();
-    if (password != '123456') return false;
+    if (password != _oldPasscode) return false;
     setSessionPassword(password);
     return true;
   }

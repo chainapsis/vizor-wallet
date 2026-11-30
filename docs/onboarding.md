@@ -60,11 +60,12 @@ missing indices when the original DB is readable. Hardware wallets and older
 Wallet Link accounts with an unknown index can be imported again.
 
 Recovery verifies the existing passcode, asks for the wallet birthday, then
-asks the user to enter and confirm a new passcode. One creation time applies
-to the recovered accounts. Users with several accounts select the earliest
-date. The replacement database and password rotation commit together.
+asks the user to enter and confirm the passcode to use after recovery. The user
+can reuse the existing passcode or choose a different one. One creation time
+applies to the recovered accounts. Users with several accounts select the
+earliest date. The replacement database and password rotation commit together.
 Bootstrap finishes an interrupted commit while locked. Recovered wallets then
-offer biometric unlock for the new passcode. If the app closes before the
+offer biometric unlock for the confirmed passcode. If the app closes before the
 choice is complete, the next unlock resumes that choice.
 Starting fresh from the previous-wallet screen requires confirmation and the
 existing device-owner check. It keeps the selected language and Private queries,
