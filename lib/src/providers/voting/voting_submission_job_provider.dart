@@ -1145,12 +1145,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     required VotingProxyDriveOutcome outcome,
   }) {
     final delays = ref.read(proxyJobCycleDelaysProvider);
-    for (final failure in outcome.failures) {
-      // The progress below decides what the vote end means.
-      if (failure.failure.kind ==
-          rust_wire.RoundStepFailureKindView.voteEnded) {
-        continue;
-      }
+    if (outcome.failures.firstOrNull case final failure?) {
       _failJob(
         key: key,
         generation: generation,

@@ -5952,6 +5952,64 @@ void main() {
     });
   });
 
+  test('a proxy drive keeps a failure that names no step', () async {
+    final plan = apiRoundPlan(
+      roundId: kRoundId,
+      pendingRecovery: false,
+      nextSteps: const [
+        rust_wire.NextStepView(
+          kind: rust_wire.NextStepKind.submitShares,
+          bundleIndex: 0,
+          proposalId: 0,
+          choice: 0,
+          shareIndex: 0,
+          dcSlot: 0,
+        ),
+      ],
+      openProposals: Uint32List(0),
+      allDecided: true,
+      delegationStatuses: const [
+        rust_wire.DelegationStatusView(
+          bundleIndex: 0,
+          phase: rust_wire.WorkflowPhaseView.confirmed,
+          terminal: false,
+        ),
+      ],
+    );
+    final rust = FakeVotingRustApi()
+      ..scriptedRoundRuns.add([
+        roundRunReport(
+          plan: plan,
+          quiescence: rust_wire.RoundQuiescenceKind.failures,
+          failures: const [
+            rust_wire.RoundStepFailureRecordView(
+              failure: rust_wire.RoundStepFailureView(
+                kind: rust_wire.RoundStepFailureKindView.storage,
+                message: 'could not read the round plan',
+                shareDeliveries: [],
+              ),
+            ),
+          ],
+        ),
+      ]);
+    final container = _sessionContainer(
+      rust: rust,
+      recoveryApi: FakeVotingRecoveryApi(
+        state: recoveryState(),
+        roundPlan: plan,
+      ),
+    );
+    addTearDown(container.dispose);
+    const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+    await container.read(votingSubmissionSessionProvider(key).future);
+
+    final outcome = await container
+        .read(votingSubmissionSessionProvider(key).notifier)
+        .driveProxyDelegation();
+
+    expect(outcome.failures, hasLength(1));
+  });
+
   test('provider disposal closes an in-flight share tracking handle', () async {
     final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final pendingShare = FakeShareDelegationRecord(

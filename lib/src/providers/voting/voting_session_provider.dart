@@ -779,8 +779,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             quiescence: report.quiescence.kind,
             failures: [
               for (final record in report.failures)
-                if (record.step case final step?)
-                  VotingRoundStepFailure(step, record.failure),
+                // The job's progress read decides what the vote end means.
+                if (record.failure.kind !=
+                    rust_wire.RoundStepFailureKindView.voteEnded)
+                  _failureFromRecord(record),
             ],
           );
         } on VotingChainPendingOutcome catch (pending) {
@@ -4920,8 +4922,11 @@ class VotingProxyDriveOutcome {
   /// Why the run stopped, when it ran to a report.
   final rust_wire.RoundQuiescenceKind? quiescence;
 
-  /// Steps the run isolated, in dispatch order.
-  final List<VotingRoundStepFailure> failures;
+  /// What the run isolated, in dispatch order, as main's runs report it: a
+  /// step's failure as a [VotingRoundStepFailure], a round-level one, such
+  /// as a plan it could not read, as a [StateError]. A vote end is left out
+  /// for the job's progress read to decide.
+  final List<Object> failures;
 
   /// A submission's outcome is not known yet: its recovery stalled, the
   /// chain refused a proxy batch, or no vote-chain replica reached the
