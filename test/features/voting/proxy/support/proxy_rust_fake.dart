@@ -7,17 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/rust/api/proxy_delegator.dart'
     show ApiProxyAllocation;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
-import 'package:zcash_wallet/src/rust/api/voting_session.dart'
-    show ApiBallotIntent, ApiProposalRosterEntry;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
 
 import 'proxy_registry_fakes.dart';
 
 /// Rust as the proxy client tests see it, since Dart tests cannot load
-/// zcash_voting: the registry and delegator calls in miniature, recording
-/// what each was given. The registry reads the fake documents of
-/// `proxy_registry_fakes.dart`: only a signed list of a higher version is
-/// adopted, paste reads the cache, and the check finds every choice ok.
+/// zcash_voting: the registry calls and the delegator's status read in
+/// miniature, recording what each was given. The registry reads the fake
+/// documents of `proxy_registry_fakes.dart`: only a signed list of a higher
+/// version is adopted, paste reads the cache, and the check finds every
+/// choice ok.
 /// The Dart plumbing around the bridge is what it tests; the rules are
 /// tested in Rust. Every other Rust call fails the test.
 ///
@@ -30,24 +29,6 @@ class ProxyRustFake implements RustLibApi {
 
   /// The requests of every check that ran, with their evidence.
   final checked = <({ProxyAllocationRequest request, String evidence})>[];
-
-  /// Availability's answer for what the gov nullifiers proof says, null
-  /// when it proves nothing; throwing is allowed.
-  late ProxyAvailability Function(bool? spent) availabilityFor;
-
-  /// The proof each availability call was given.
-  final availabilityCalls = <bool?>[];
-
-  /// The committed request, with the verdicts, roster, kept answers and
-  /// hotkey it came with.
-  ({
-    ProxyAllocationRequest request,
-    List<DelegateCheck> checks,
-    List<ApiProposalRosterEntry> roster,
-    List<ApiBallotIntent> keptAnswers,
-    List<int> hotkeySecret,
-  })?
-  committed;
 
   /// The allocation every status read finds, or null before one.
   ApiProxyAllocation? allocation;
@@ -62,12 +43,6 @@ class ProxyRustFake implements RustLibApi {
   void reset() {
     listings.clear();
     checked.clear();
-    availabilityFor = (_) => const ProxyAvailability(
-      kind: ProxyAvailabilityKind.available,
-      usedElsewhere: false,
-    );
-    availabilityCalls.clear();
-    committed = null;
     allocation = null;
     statusReads.clear();
   }
@@ -162,44 +137,6 @@ class ProxyRustFake implements RustLibApi {
         ),
     ];
   }
-
-  @override
-  Future<ProxyAvailability> crateApiProxyDelegatorProxyDelegationAvailability({
-    required String dbPath,
-    required String accountUuid,
-    required String roundId,
-    required List<int> protocolCapabilities,
-    required List<int> voteRound,
-    List<int>? proxyDelegationParams,
-    bool? govNullifierSpent,
-    required BigInt nowSeconds,
-    BigInt? ceremonyStartSeconds,
-    BigInt? voteEndTimeSeconds,
-  }) async {
-    availabilityCalls.add(govNullifierSpent);
-    return availabilityFor(govNullifierSpent);
-  }
-
-  @override
-  Future<void> crateApiProxyDelegatorCommitProxyAllocation({
-    required String dbPath,
-    required String accountUuid,
-    required ProxyAllocationRequest request,
-    required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
-    required BigInt nowSeconds,
-    BigInt? ceremonyStartSeconds,
-    BigInt? voteEndTimeSeconds,
-    required List<ApiProposalRosterEntry> roster,
-    required List<ApiBallotIntent> keptAnswers,
-    required List<int> hotkeySecret,
-  }) async => committed = (
-    request: request,
-    checks: checks,
-    roster: roster,
-    keptAnswers: keptAnswers,
-    hotkeySecret: hotkeySecret,
-  );
 
   @override
   Future<ApiProxyAllocation?> crateApiProxyDelegatorProxyAllocationStatus({

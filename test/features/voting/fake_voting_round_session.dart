@@ -1879,6 +1879,27 @@ class FakeVotingRoundSession implements VotingRoundSession {
     );
   }
 
+  @override
+  Future<rust_wire.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    required List<int> voteRound,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  }) => throw UnimplementedError('proxy calls are not scripted');
+
+  @override
+  Future<rust_wire.ProxyAllocationPreview> proxyPreview(
+    rust_wire.ProxyAllocationRequest request,
+  ) => throw UnimplementedError('proxy calls are not scripted');
+
+  @override
+  Future<void> proxyCommit({
+    required rust_wire.ProxyAllocationRequest request,
+    required rust_wire.ProxyAllocationPreview confirmed,
+    required List<rust_wire.DelegateCheck> checks,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
+  }) => throw UnimplementedError('proxy calls are not scripted');
+
   rust_session.ApiShareTrackingRunEvent _trackingEvent(
     rust_wire.ShareTrackingEventView event,
   ) => rust_session.ApiShareTrackingRunEvent(

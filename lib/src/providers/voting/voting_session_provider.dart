@@ -645,27 +645,61 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
 
   /// The round as this session authenticated it, for the proxy delegator
   /// calls: the account's voting context and the round details.
-  Future<VotingProxyRoundAccess> proxyRoundAccess() async {
-    final context = await _loadContext(_roundId, checkStaleAction: false);
-    return VotingProxyRoundAccess(
-      apiContext: _apiRoundContext(context),
-      round: context.round,
-    );
-  }
+  Future<VotingProxyRoundAccess> proxyRoundAccess() async =>
+      _proxyRoundAccess(await _loadContext(_roundId, checkStaleAction: false));
 
-  /// The round hotkey's stored secret for a proxy commit, which its slots
-  /// derive from: the stored hotkey, or a new one while the round has none
-  /// bound.
-  Future<List<int>> proxyHotkeySecret() async {
-    List<int>? secret;
+  /// Runs [body] on a round session for the proxy delegator calls, which
+  /// binds the round's account, roster and timing, and closes it after.
+  /// [body] also gets the round as [proxyRoundAccess] reads it. With
+  /// [withHotkey] the session binds the round hotkey too, which a commit's
+  /// slots derive from, made here while the round has none, and [body]
+  /// runs in the session's queue.
+  Future<T> withProxyRoundSession<T>(
+    Future<T> Function(
+      VotingRoundSession session,
+      VotingProxyRoundAccess access,
+    )
+    body, {
+    bool withHotkey = false,
+  }) async {
+    Future<T> run(_VotingSessionContext context, List<int>? hotkey) async {
+      final session = _openRoundSession(
+        ref.read(votingRustApiProvider),
+        context,
+        storedHotkeySecret: hotkey,
+      );
+      try {
+        return await body(session, _proxyRoundAccess(context));
+      } finally {
+        _closeRoundSession(session);
+      }
+    }
+
+    if (!withHotkey) {
+      return run(await _loadContext(_roundId, checkStaleAction: false), null);
+    }
+    late T result;
+    var ran = false;
     await _enqueue(
-      () async => secret = await _ensureHotkey(await _loadContext(_roundId)),
+      () async {
+        final context = await _loadContext(_roundId);
+        result = await run(context, await _ensureHotkey(context));
+        ran = true;
+      },
       cleanupProcessStateOnError: false,
       publishError: false,
       propagateError: true,
     );
-    return secret ?? (throw StateError('The voting session changed.'));
+    if (!ran) throw StateError('The voting session changed.');
+    return result;
   }
+
+  /// [context]'s round for the proxy delegator calls.
+  VotingProxyRoundAccess _proxyRoundAccess(_VotingSessionContext context) =>
+      VotingProxyRoundAccess(
+        apiContext: _apiRoundContext(context),
+        round: context.round,
+      );
 
   /// Sets up every bundle of the round for delegation, persisting the bundle
   /// plan first when the account has none, so the proxy planner can preview

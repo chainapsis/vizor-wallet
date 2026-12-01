@@ -7,9 +7,7 @@ import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
-import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
-import '../../../rust/api/voting_session.dart' show ApiProposalRosterEntry;
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_models.dart';
 import '../voting_flow_models.dart';
@@ -83,6 +81,7 @@ class ProxyDelegatorClient {
   ///
   /// With [fresh], the participation reader reads notes it cached as
   /// unspent again, as a commit needs: the seed may have voted elsewhere.
+  /// zcash_voting reads the round's timing as [key]'s session binds it.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
@@ -97,37 +96,30 @@ class ProxyDelegatorClient {
     final proxyDelegationParams = await api.getChainBody([
       'proxy-delegation-params',
     ], allowNotFound: true);
-    final access = await _session.proxyRoundAccess();
-    Future<ProxyAvailability> evaluate(bool? govNullifierSpent) {
-      final timing = _timing(access.round);
-      return rust.proxyDelegationAvailability(
-        dbPath: access.apiContext.dbPath,
-        accountUuid: key.accountUuid,
-        roundId: key.roundId,
-        protocolCapabilities: protocolCapabilities,
-        voteRound: voteRound,
-        proxyDelegationParams: proxyDelegationParams,
-        govNullifierSpent: govNullifierSpent,
-        nowSeconds: timing.now,
-        ceremonyStartSeconds: timing.ceremonyStart,
-        voteEndTimeSeconds: timing.voteEnd,
-      );
-    }
+    return _session.withProxyRoundSession((session, access) async {
+      Future<ProxyAvailability> evaluate(bool? govNullifierSpent) =>
+          session.proxyAvailability(
+            protocolCapabilities: protocolCapabilities,
+            voteRound: voteRound,
+            proxyDelegationParams: proxyDelegationParams,
+            govNullifierSpent: govNullifierSpent,
+          );
 
-    try {
-      return await evaluate(null);
-    } on ProxyDelegationError catch (error) {
-      if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
-    }
-    final spent = await _govNullifierSpent(access, fresh: fresh);
-    if (spent == null) {
-      throw const ProxyDelegationError(
-        kind: ProxyDelegationErrorKind.cannotVerify,
-        detail:
-            "the account's governance nullifiers could not be proven unspent",
-      );
-    }
-    return evaluate(spent);
+      try {
+        return await evaluate(null);
+      } on ProxyDelegationError catch (error) {
+        if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
+      }
+      final spent = await _govNullifierSpent(access, fresh: fresh);
+      if (spent == null) {
+        throw const ProxyDelegationError(
+          kind: ProxyDelegationErrorKind.cannotVerify,
+          detail:
+              "the account's governance nullifiers could not be proven unspent",
+        );
+      }
+      return evaluate(spent);
+    });
   }
 
   /// The participation reader's check of the account's notes: any proven or
@@ -171,24 +163,17 @@ class ProxyDelegatorClient {
   /// recorded.
   Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     await _session.ensureProxyBundleSetup();
-    final access = await _session.proxyRoundAccess();
-    final timing = _timing(access.round);
-    return rust.previewProxyAllocation(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      request: request,
-      nowSeconds: timing.now,
-      ceremonyStartSeconds: timing.ceremonyStart,
-      voteEndTimeSeconds: timing.voteEnd,
+    return _session.withProxyRoundSession(
+      (session, _) => session.proxyPreview(request),
     );
   }
 
   /// Proves [request]'s delegates again right before committing
   /// (contracts-v1 §11.11), then records [request] as the round's one
   /// allocation with that check's verdicts. [confirmed] is the preview the
-  /// delegator confirmed. The round's timing is the one ordinary votes use,
-  /// and its proposals are the roster. [answers] are the kept share's
-  /// answers, every other roster proposal skipped, which zcash_voting
+  /// delegator confirmed. The session binds the round's timing, its
+  /// proposals as the roster, and the round hotkey. [answers] are the kept
+  /// share's answers, every other roster proposal skipped, which zcash_voting
   /// records only with the allocation: a plan that keeps ballots needs
   /// them, and one that delegates everything takes none. The caller starts
   /// the job that carries it (see `submitProxyBallot`).
@@ -215,32 +200,22 @@ class ProxyDelegatorClient {
       throw const ProxyReviewChangedException();
     }
     await _session.ensureProxyBundleSetup();
-    final access = await _session.proxyRoundAccess();
-    final timing = _timing(access.round);
-    final proposals = proposalsFromRound(access.round);
-    await rust.commitProxyAllocation(
-      dbPath: access.apiContext.dbPath,
-      accountUuid: key.accountUuid,
-      request: request,
-      confirmed: confirmed,
-      checks: checks,
-      nowSeconds: timing.now,
-      ceremonyStartSeconds: timing.ceremonyStart,
-      voteEndTimeSeconds: timing.voteEnd,
-      roster: [
-        for (final proposal in proposals)
-          ApiProposalRosterEntry(
-            proposalId: proposal.id,
-            numOptions: proposal.options.length,
-          ),
-      ],
-      keptAnswers: answers.isEmpty
-          ? const []
-          : VotingSessionNotifier.ballotIntentsFor(
-              draftVotes: answers,
-              allProposalIds: [for (final proposal in proposals) proposal.id],
-            ),
-      hotkeySecret: await _session.proxyHotkeySecret(),
+    await _session.withProxyRoundSession(
+      (session, access) => session.proxyCommit(
+        request: request,
+        confirmed: confirmed,
+        checks: checks,
+        keptAnswers: answers.isEmpty
+            ? const []
+            : VotingSessionNotifier.ballotIntentsFor(
+                draftVotes: answers,
+                allProposalIds: [
+                  for (final proposal in proposalsFromRound(access.round))
+                    proposal.id,
+                ],
+              ),
+      ),
+      withHotkey: true,
     );
     _ballots = null;
   }
@@ -278,21 +253,6 @@ class ProxyDelegatorClient {
     _ballots = (at: now, body: body);
     return body;
   }
-
-  /// [round]'s timing at the client's clock, in unix seconds.
-  ({BigInt now, BigInt? ceremonyStart, BigInt? voteEnd}) _timing(
-    VotingRoundDetails round,
-  ) => (
-    now: proxyUnixSeconds(_now()),
-    ceremonyStart: switch (round.ceremonyStart) {
-      final start? => proxyUnixSeconds(start),
-      null => null,
-    },
-    voteEnd: switch (round.voteEndTime) {
-      final end? => proxyUnixSeconds(end),
-      null => null,
-    },
-  );
 }
 
 /// [key]'s committed allocation from local state, read through [session],
