@@ -9303,10 +9303,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '주‍소‍만 붙‍여‍넣‍었‍어‍요. 결‍제 요‍청‍을 읽‍을 수 없‍었‍어‍요';
 
   @override
-  String get sendScanDowngradePastedMultipleRecipients =>
-      '첫 번‍째 받‍는 사‍람‍만 붙‍여‍넣‍었‍어‍요. 이 요‍청‍에‍는 받‍는 사‍람‍이 여‍러 명‍이‍에‍요';
-
-  @override
   String get sendScanDowngradePastedUnsupportedMemo =>
       '주‍소‍만 붙‍여‍넣‍었‍어‍요. 요‍청‍의 메‍시‍지‍를 읽‍을 수 없‍었‍어‍요';
 
@@ -9315,12 +9311,12 @@ class AppLocalizationsKo extends AppLocalizations {
       '주‍소‍만 스‍캔‍했‍어‍요. 결‍제 요‍청‍을 읽‍을 수 없‍었‍어‍요';
 
   @override
-  String get sendScanDowngradeScannedMultipleRecipients =>
-      '첫 번‍째 받‍는 사‍람‍만 스‍캔‍했‍어‍요. 이 요‍청‍에‍는 받‍는 사‍람‍이 여‍러 명‍이‍에‍요';
-
-  @override
   String get sendScanDowngradeScannedUnsupportedMemo =>
       '주‍소‍만 스‍캔‍했‍어‍요. 요‍청‍의 메‍시‍지‍를 읽‍을 수 없‍었‍어‍요';
+
+  @override
+  String get sendScanMultipleRecipientsUnsupported =>
+      'Vizor‍는 받‍는 사‍람‍이 여‍러 명‍인 결‍제 요‍청‍을 지‍원‍하‍지 않‍아‍요.';
 
   @override
   String get sendScanNotZcashAddress => '이 QR 코‍드‍는 Zcash 주‍소‍가 아‍니‍에‍요.';

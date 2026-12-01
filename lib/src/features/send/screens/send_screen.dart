@@ -46,6 +46,7 @@ import '../models/send_scan_result.dart';
 import '../services/send_amount_conversion.dart';
 import '../services/send_flow.dart';
 import '../services/send_proving_key_warmup.dart';
+import '../widgets/send_recipient_input_formatter.dart';
 import '../widgets/send_recipient_resolver.dart';
 import '../widgets/transparent_inputs_option.dart';
 import '../models/send_recipient_target.dart';
@@ -505,6 +506,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// when [raw] is not a link this can answer, so the field keeps it.
   bool _takePaymentLink(String raw) {
     switch (resolvePastedPaymentLink(raw)) {
+      case SendScanMultipleRecipients():
+        showMultipleRecipientsUnsupported(context);
       case SendScanPaymentRequest(:final prefill):
         _openPaymentRequest(prefill);
       case SendScanAddress(:final address, :final downgrade):
@@ -1528,6 +1531,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                     ),
                                     messageText: addressMessage,
                                     messageIcon: addressMessageIcon,
+                                    inputFormatters: [
+                                      sendRecipientInputFormatter(context),
+                                    ],
                                     onChanged: _handleAddressEdited,
                                     onSubmitted: (_) => onFieldSubmitted(),
                                     keyboardType: TextInputType.text,

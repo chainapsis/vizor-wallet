@@ -15,6 +15,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -30,10 +31,13 @@ import 'package:zcash_wallet/src/core/widgets/comma_to_dot_input_formatter.dart'
 import 'package:zcash_wallet/src/core/widgets/decimal_amount_input_formatter.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
+import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_scan_view.dart'
+    show MobileScanOutcome;
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/donation/donation_config.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
+import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_scan_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.dart';
@@ -42,12 +46,14 @@ import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.
 import 'package:zcash_wallet/src/features/send/widgets/payment_request_host.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_zec_market_data_cache.dart';
@@ -3438,43 +3444,77 @@ void main() {
     expect(find.text('Continue'), findsOneWidget);
   });
 
-  // A QR the parser refuses still surrenders its address, and the composer
-  // takes it. The payer scanned a request whose terms are now gone, so the
-  // scan says what was left behind instead of pretending it was a plain
-  // address QR all along.
-  testWidgets('a downgraded scan fills the recipient and says what was lost', (
+  testWidgets('the Send scanner refuses a batch and accepts the next QR', (
     tester,
   ) async {
+    final controller = MobileScannerController(autoStart: false);
+    addTearDown(controller.dispose);
+    controller.value = controller.value.copyWith(
+      isInitialized: true,
+      isRunning: true,
+    );
+    var addressChecks = 0;
     await tester.pumpWidget(
       _app(
-        openScanner: (_, {required String networkName}) async =>
-            const SendScanAddress(
-              _shieldedAddress,
-              downgrade: SendScanDowngrade.multipleRecipients,
+        initialRecipient: _transparentAddress,
+        precheck: _readyPaymentRequestPrecheck(),
+        openScanner: (context, {required String networkName}) =>
+            showMobileSendScanSheet(
+              context,
+              networkName: networkName,
+              controller: controller,
+              resolve: (_) async {
+                addressChecks++;
+                return const MobileScanOutcome.accepted(_shieldedAddress);
+              },
             ),
       ),
     );
     await tester.pumpAndSettle();
+    final state = ProviderScope.containerOf(
+      tester.element(find.byType(MobileSendScreen)),
+    );
+    final recipient = tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const ValueKey('mobile_send_address_field')),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .controller;
 
     await tester.tap(find.text('Scan a QR Code'));
     await tester.pumpAndSettle();
 
-    final editable = tester.widget<EditableText>(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_send_address_field')),
-        matching: find.byType(EditableText),
-      ),
+    void scan(String raw) => tester
+        .widget<PlainQrScannerView>(find.byType(PlainQrScannerView))
+        .onComplete(raw);
+
+    scan(
+      'zcash:$_shieldedAddress?amount=0.25'
+      '&address.1=$_transparentAddress&amount.1=0.5',
     );
-    expect(editable.controller.text, _shieldedAddress);
+    await tester.pumpAndSettle();
+
     expect(
-      find.text(
-        sendScanDowngradeMessage(
-          testL10n,
-          SendScanDowngrade.multipleRecipients,
-        )!,
-      ),
+      find.text(testL10n.sendScanMultipleRecipientsUnsupported),
       findsOneWidget,
     );
+    expect(find.byType(PlainQrScannerView), findsOneWidget);
+    expect(recipient.text, _transparentAddress);
+    expect(state.read(paymentRequestFlowProvider), isNull);
+    expect(addressChecks, 0);
+
+    scan('zcash:$_shieldedAddress?amount=0.25&memo=aGk_');
+    await tester.pumpAndSettle();
+
+    expect(addressChecks, 1);
+    expect(find.byType(PlainQrScannerView), findsNothing);
+    final prefill = state.read(paymentRequestFlowProvider)?.prefill;
+    expect(prefill?.address, _shieldedAddress);
+    expect(prefill?.amountText, '0.25');
+    expect(prefill?.memoText, 'hi?');
+    expect(recipient.text, _transparentAddress);
   });
 
   testWidgets('a plain address scan says nothing', (tester) async {
@@ -3548,6 +3588,9 @@ void main() {
 
   group('a payment link in the address field', () {
     const link = 'zcash:$_shieldedAddress?amount=0.25&label=Coffee%20shop';
+    const batch =
+        'zcash:$_shieldedAddress?amount=0.1'
+        '&address.1=$_transparentAddress&amount.1=0.2';
 
     Finder addressInput() => find.descendant(
       of: find.byKey(const ValueKey('mobile_send_address_field')),
@@ -3562,11 +3605,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    void mockClipboard(WidgetTester tester) {
+    void mockClipboard(WidgetTester tester, [String text = link]) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
         (call) async => switch (call.method) {
-          'Clipboard.getData' => {'text': link},
+          'Clipboard.getData' => {'text': text},
           'Clipboard.hasStrings' => {'value': true},
           _ => null,
         },
@@ -3604,6 +3647,77 @@ void main() {
 
       expectPastedLinkWarning();
       expect(fieldText(tester), isEmpty);
+    });
+
+    testWidgets('the Paste button refuses a batch and keeps the field empty', (
+      tester,
+    ) async {
+      mockClipboard(tester, batch);
+      await pumpScreen(tester);
+
+      await tester.tap(addressInput());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
+        findsOneWidget,
+      );
+      expect(fieldText(tester), isEmpty);
+      expect(
+        find.byKey(const ValueKey('external_request_warning')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('long-press Paste refuses a batch and keeps the draft', (
+      tester,
+    ) async {
+      mockClipboard(tester, batch);
+      await tester.pumpWidget(
+        _app(
+          initialRecipient: _shieldedAddress,
+          initialAmount: '0.75',
+          initialAmountReady: true,
+          initialMemo: 'Existing memo',
+          isPaymentRequest: true,
+          precheck: _readyPaymentRequestPrecheck(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Back'));
+      await tester.pumpAndSettle();
+
+      await tester.longPress(addressInput());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(TextSelectionToolbarTextButton, 'Paste'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
+        findsOneWidget,
+      );
+      expect(fieldText(tester), _shieldedAddress);
+      expect(
+        find.byKey(const ValueKey('external_request_warning')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      final amount = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const ValueKey('mobile_send_amount_input')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(amount.controller.text, '0.75');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Existing memo'), findsOneWidget);
     });
 
     testWidgets('pasting from the long-press menu opens it too', (

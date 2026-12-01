@@ -63,6 +63,7 @@ import '../../services/send_flow.dart';
 import '../../services/send_amount_conversion.dart';
 import '../../services/recent_send_recipients.dart';
 import '../../services/send_proving_key_warmup.dart';
+import '../../widgets/send_recipient_input_formatter.dart';
 import '../../widgets/send_recipient_resolver.dart';
 import '../../widgets/send_review_layout.dart' show SendReviewContactRecipient;
 import '../../widgets/spendable_wait_breakdown.dart';
@@ -936,6 +937,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     );
     if (scanned == null || !mounted) return;
     switch (scanned) {
+      case SendScanMultipleRecipients():
+        showMultipleRecipientsUnsupported(context);
       case SendScanPaymentRequest(:final prefill):
         // A QR that already names an amount is the same object a `zcash:`
         // link is, so it gets the same answer: the card, over whatever is on
@@ -988,15 +991,17 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   /// Returns false when [raw] is not a link this can answer, so the field
   /// keeps it and says why.
   bool _takePaymentLink(String raw) {
-    return switch (resolvePastedPaymentLink(raw)) {
-      SendScanPaymentRequest(:final prefill) => _openPaymentRequest(prefill),
-      SendScanAddress(:final address, :final downgrade) => _takeLinkAddress(
-        address,
-        downgrade,
-        pasted: true,
-      ),
-      null => false,
-    };
+    switch (resolvePastedPaymentLink(raw)) {
+      case SendScanMultipleRecipients():
+        showMultipleRecipientsUnsupported(context);
+        return true;
+      case SendScanPaymentRequest(:final prefill):
+        return _openPaymentRequest(prefill);
+      case SendScanAddress(:final address, :final downgrade):
+        return _takeLinkAddress(address, downgrade, pasted: true);
+      case null:
+        return false;
+    }
   }
 
   /// Hands a pasted link's request to the payment request card, which treats
@@ -2873,6 +2878,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               ),
             )
           : null,
+      inputFormatters: [sendRecipientInputFormatter(context)],
       onChanged: _handleAddressEdited,
       keyboardType: TextInputType.text,
     );

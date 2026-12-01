@@ -22,7 +22,6 @@ import 'package:zcash_wallet/src/features/address_book/models/address_book_conta
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
-import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
@@ -381,7 +380,11 @@ void main() {
   });
 
   group('a payment link in the address field', () {
-    const link = 'zcash:$_shieldedAddress?amount=0.25&label=Coffee%20shop';
+    const link =
+        'zcash:$_shieldedAddress?amount=0.25&label=Coffee%20shop&memo=aGk_';
+    const batch =
+        'zcash:$_shieldedAddress?amount=0.1'
+        '&address.1=$_otherShieldedAddress&amount.1=0.2';
 
     PaymentRequestFlowState? flow(WidgetTester tester) =>
         ProviderScope.containerOf(
@@ -401,6 +404,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(flow(tester)?.prefill.address, _shieldedAddress);
+      expect(flow(tester)?.prefill.amountText, '0.25');
+      expect(flow(tester)?.prefill.memoText, 'hi?');
       expect(
         flow(tester)?.prefill.requestSource,
         PaymentRequestSource.pastedLink,
@@ -451,31 +456,74 @@ void main() {
       expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
     });
 
-    testWidgets('a request the wallet cannot answer keeps its first address', (
+    testWidgets('a pasted batch leaves an empty composer alone', (
       tester,
     ) async {
       await pumpScreen(tester);
 
-      await tester.enterText(
-        _editableIn('send_address_field'),
-        'zcash:$_shieldedAddress?amount=0.1'
-        '&address.1=$_shieldedAddress&amount.1=0.2',
-      );
+      await tester.enterText(_editableIn('send_address_field'), batch);
       await tester.pumpAndSettle();
 
       expect(flow(tester), isNull);
-      expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
+      expect(_fieldText(tester, 'send_address_field'), isEmpty);
       expect(
-        find.text(
-          sendScanDowngradeMessage(
-            testL10n,
-            SendScanDowngrade.multipleRecipients,
-            pasted: true,
-          )!,
-        ),
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
         findsOneWidget,
       );
     });
+
+    testWidgets('Cmd+V over part of an address leaves all send fields intact', (
+      tester,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {'text': batch},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'existing-send',
+            source: kPaymentUriPrefillSource,
+            address: _otherShieldedAddress,
+            amountText: '0.75',
+            memoText: 'Existing memo',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final addressInput = _editableIn('send_address_field');
+      await tester.tap(addressInput);
+      await tester.pump();
+      final controller = tester.widget<EditableText>(addressInput).controller;
+      const selection = TextSelection(baseOffset: 4, extentOffset: 12);
+      controller.selection = selection;
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
+        findsOneWidget,
+      );
+      expect(controller.text, _otherShieldedAddress);
+      expect(controller.selection, selection);
+      expect(_fieldText(tester, 'send_amount_field'), '0.75');
+      expect(_fieldText(tester, 'send_memo_field'), 'Existing memo');
+      expect(flow(tester), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('an edit that completes a link opens it', (tester) async {
       await pumpScreen(tester);
