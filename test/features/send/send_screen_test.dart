@@ -81,7 +81,7 @@ void main() {
         await tester.tap(option);
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+          find.byKey(const ValueKey('send_transparent_inputs_hint')),
           findsOneWidget,
         );
         for (final address in [

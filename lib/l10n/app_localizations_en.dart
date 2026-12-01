@@ -9581,16 +9581,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get sendTransparentInputsExplanation =>
-      'Some exchanges require transparent inputs for deposits. Enabling this routes funds through a one-time transparent address, adding a transaction and an extra fee.';
-
-  @override
   String get sendTransparentInputsHint =>
-      'Some exchanges require transparent inputs for deposits.';
+      'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.';
 
   @override
-  String get sendTransparentInputsRequired =>
-      'Recipient requires transparent inputs';
+  String get sendTransparentInputsRequired => 'Unshield and send';
 
   @override
   String get sendUseMax => 'Use Max';

@@ -71,6 +71,8 @@ void main() {
 
       final mark = find.byKey(const ValueKey('send_transparent_inputs_mark'));
       final markSize = tester.getSize(mark);
+      final hint = find.text(testL10n.sendTransparentInputsHint);
+      final hintRect = tester.getRect(hint);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(tester.getSize(mark), markSize);
@@ -87,13 +89,10 @@ void main() {
       );
       expect(
         tester.getSemantics(target).hint,
-        testL10n.sendTransparentInputsExplanation,
+        testL10n.sendTransparentInputsHint,
       );
-      expect(find.text(testL10n.sendTransparentInputsHint), findsNothing);
-      expect(
-        find.text(testL10n.sendTransparentInputsExplanation),
-        findsOneWidget,
-      );
+      expect(hint, findsOneWidget);
+      expect(tester.getRect(hint), hintRect);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
@@ -140,7 +139,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     final label = find.text(testL10n.sendTransparentInputsRequired);
-    final description = find.text(testL10n.sendTransparentInputsExplanation);
+    final description = find.text(testL10n.sendTransparentInputsHint);
     expect(description, findsOneWidget);
     expect(tester.getTopLeft(description).dx, tester.getTopLeft(label).dx);
     expect(

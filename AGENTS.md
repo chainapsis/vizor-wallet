@@ -1442,8 +1442,8 @@ change. The subsections below this list carry the detailed rules.
 - Toggles have no outline: the off track is `background.overlay` and the thumb
   carries `appSurfaceShadow`.
 - Send's recipient-specific requirement stays inline below the validated
-  address. Align its explanation with its label; show the deposit purpose
-  before selection and the route and extra fee after selection. Mobile
+  address. Align its guidance with its label; explain when an exchange requires
+  the option and keep that guidance unchanged after selection. Mobile
   supporting copy uses `bodyMedium`, like other readable explanations.
 - Every custom tap target is wrapped in `Semantics(button: true, label: ...)`
   and is at least 24pt.

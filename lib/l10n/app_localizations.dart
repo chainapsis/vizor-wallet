@@ -15674,22 +15674,16 @@ abstract class AppLocalizations {
   /// **'Send {currency}'**
   String sendTitle(String currency);
 
-  /// [security] Replaces the short purpose hint when the ordinary P2PKH recipient requirement is checked. Explain exchange deposit requirements, the intermediate transparent address, the additional transaction and extra fee. Native TEX has no new UI.
+  /// [security] Guidance below the Unshield and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI.
   ///
   /// In en, this message translates to:
-  /// **'Some exchanges require transparent inputs for deposits. Enabling this routes funds through a one-time transparent address, adding a transaction and an extra fee.'**
-  String get sendTransparentInputsExplanation;
-
-  /// [security] Purpose of the optional transparent-input requirement below a validated ordinary P2PKH recipient, shown while unchecked. Explain why an exchange may need it. Native TEX has no new UI.
-  ///
-  /// In en, this message translates to:
-  /// **'Some exchanges require transparent inputs for deposits.'**
+  /// **'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.'**
   String get sendTransparentInputsHint;
 
-  /// [security] Send screen transparent-input option below the recipient address. Only shown for an ordinary P2PKH recipient; native TEX UI is unchanged.
+  /// [security] Checkbox label below a validated ordinary P2PKH recipient. Describes sending funds via a transparent address for exchanges that require it. Native TEX has no new UI.
   ///
   /// In en, this message translates to:
-  /// **'Recipient requires transparent inputs'**
+  /// **'Unshield and send'**
   String get sendTransparentInputsRequired;
 
   /// Button label that fills the amount field with the maximum spendable balance.

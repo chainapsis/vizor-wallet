@@ -1148,10 +1148,7 @@ void main() {
             .dy,
         greaterThanOrEqualTo(tester.getBottomLeft(group).dy),
       );
-      expect(
-        find.text(testL10n.sendTransparentInputsExplanation),
-        findsOneWidget,
-      );
+      expect(find.text(testL10n.sendTransparentInputsHint), findsOneWidget);
     },
   );
 
@@ -1225,7 +1222,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.byKey(const ValueKey('send_transparent_inputs_explanation')),
+          find.byKey(const ValueKey('send_transparent_inputs_hint')),
           findsNothing,
         );
         expect(

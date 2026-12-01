@@ -54,9 +54,7 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
     final descriptionStyle = kAppFormFactor == AppFormFactor.mobile
         ? AppTypography.bodyMedium
         : AppTypography.bodySmall;
-    final description = widget.value
-        ? context.l10n.sendTransparentInputsExplanation
-        : context.l10n.sendTransparentInputsHint;
+    final description = context.l10n.sendTransparentInputsHint;
     final lineHeight =
         MediaQuery.textScalerOf(context).scale(labelStyle.fontSize!) *
         labelStyle.height!;
@@ -157,18 +155,10 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
                               color: colors.text.primary,
                             ),
                           ),
-                          SizedBox(
-                            height: widget.value
-                                ? AppSpacing.xs
-                                : AppSpacing.xxs,
-                          ),
+                          const SizedBox(height: AppSpacing.xxs),
                           Text(
                             description,
-                            key: widget.value
-                                ? const ValueKey(
-                                    'send_transparent_inputs_explanation',
-                                  )
-                                : null,
+                            key: const ValueKey('send_transparent_inputs_hint'),
                             style: descriptionStyle.copyWith(
                               color: colors.text.secondary,
                             ),
