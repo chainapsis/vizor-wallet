@@ -3091,3 +3091,217 @@ fn golden_activity_page_rereads_detail_only_enrichment() {
     }
     assert!(verified, "detail enrichment never produced a coherent page");
 }
+
+/// TEX changes the encoding of the destination, not its receiver scope.
+#[test]
+fn golden_transparent_self_send_t_and_tex_have_the_same_activity() {
+    for mined in [None, Some(190)] {
+        for use_tex in [false, true] {
+            for recipient_kind in ["same account", "other account", "external"] {
+                let mut w = wallet();
+                let (recipient, bare) = match recipient_kind {
+                    "same account" => (Some(w.a), w.ext_t(w.a).address),
+                    "other account" => (Some(w.b), w.ext_t(w.b).address),
+                    _ => (None, w.foreign_t.clone()),
+                };
+                let encoded = if use_tex {
+                    tex_for(&bare)
+                } else {
+                    bare.clone()
+                };
+                let input = w.fund(w.a, Pool::Transparent, 10_010_000);
+                let tx = w.tx(0xe0, mined, Some(CREATED), Some(10_000));
+                w.spend(input, tx);
+                if let Some(account) = recipient {
+                    w.recv(
+                        tx,
+                        Pool::Transparent,
+                        0,
+                        account,
+                        10_000_000,
+                        Recv::Ext,
+                        None,
+                    );
+                }
+                w.sent(
+                    tx,
+                    Pool::Transparent,
+                    0,
+                    w.a,
+                    None,
+                    Some(&encoded),
+                    10_000_000,
+                    None,
+                );
+                let rows: Vec<_> = w
+                    .history(w.a, None)
+                    .into_iter()
+                    .filter(|r| r.txid_hex == hex::encode(txid(0xe0)))
+                    .collect();
+                assert_eq!(
+                    rows.len(),
+                    if recipient == Some(w.a) { 2 } else { 1 },
+                    "{recipient_kind}, TEX={use_tex}, mined={mined:?}"
+                );
+                let sent = rows.iter().find(|r| r.tx_kind == "sent").unwrap();
+                assert_eq!(sent.display_amount, 10_000_000);
+                assert_eq!(sent.fee, 10_000);
+                assert!(sent.details_complete);
+                assert!(!sent.provisional);
+                assert!(sent.funding_parent_txid.is_none());
+                let detail = get_transaction_detail(
+                    &w.path,
+                    NETWORK,
+                    &w.a.expose_uuid().to_string(),
+                    &hex::encode(txid(0xe0)),
+                    "sent",
+                )
+                .unwrap();
+                let expected_address = if recipient.is_some() { &bare } else { &encoded };
+                assert_eq!(
+                    detail.primary_address.as_deref(),
+                    Some(expected_address.as_str())
+                );
+                assert_eq!(detail.outputs.len(), 1);
+                assert_eq!(detail.outputs[0].amount_zatoshi, 10_000_000);
+                assert_eq!(
+                    detail.outputs[0].address.as_deref(),
+                    Some(expected_address.as_str())
+                );
+                if let Some(account) = recipient {
+                    let received: Vec<_> = w
+                        .history(account, None)
+                        .into_iter()
+                        .filter(|r| r.txid_hex == hex::encode(txid(0xe0)) && r.tx_kind != "sent")
+                        .collect();
+                    assert_eq!(received.len(), 1);
+                    assert_eq!(
+                        received[0].tx_kind,
+                        if mined.is_some() {
+                            "received"
+                        } else {
+                            "receiving"
+                        }
+                    );
+                    assert_eq!(received[0].display_amount, 10_000_000);
+                }
+            }
+        }
+    }
+}
+
+fn tex_for(address: &str) -> String {
+    match crate::wallet::sync::validate_address(address, NETWORK).unwrap() {
+        crate::wallet::sync::AddressValidation::Valid {
+            tex_address: Some(tex),
+            ..
+        } => tex,
+        other => panic!("Expected a P2PKH recipient: {other:?}"),
+    }
+}
+
+/// A self-payment is still the visible final leg of a TEX operation.
+#[test]
+fn golden_tex_funding_fees_and_parent_survive_self_payments() {
+    for recipient_kind in ["same account", "other account", "external"] {
+        for use_tex in [false, true] {
+            let mut w = wallet();
+            let (recipient, bare) = match recipient_kind {
+                "same account" => (Some(w.a), w.ext_t(w.a).address),
+                "other account" => (Some(w.b), w.ext_t(w.b).address),
+                _ => (None, w.foreign_t.clone()),
+            };
+            let encoded = if use_tex { tex_for(&bare) } else { bare };
+            let input = w.fund(w.a, Pool::Orchard, 10_050_000);
+            let funding = w.tx(0xf0, None, Some(CREATED), Some(40_000));
+            w.spend(input, funding);
+            let ephemeral = w.recv(
+                funding,
+                Pool::Transparent,
+                0,
+                w.a,
+                10_010_000,
+                Recv::Eph(0),
+                None,
+            );
+            let eph_address = w.eph(w.a, 0).address;
+            w.sent(
+                funding,
+                Pool::Transparent,
+                0,
+                w.a,
+                Some(w.a),
+                Some(&eph_address),
+                10_010_000,
+                None,
+            );
+            let payment = w.tx(0xf1, None, Some(CREATED), Some(10_000));
+            w.spend(ephemeral, payment);
+            if let Some(account) = recipient {
+                w.recv(
+                    payment,
+                    Pool::Transparent,
+                    0,
+                    account,
+                    10_000_000,
+                    Recv::Ext,
+                    None,
+                );
+            }
+            w.sent(
+                payment,
+                Pool::Transparent,
+                0,
+                w.a,
+                None,
+                Some(&encoded),
+                10_000_000,
+                None,
+            );
+            for stage in 0..3 {
+                if stage == 1 {
+                    w.set(0xf0, "mined_height = 200, tx_index = 1");
+                }
+                if stage == 2 {
+                    w.set(0xf1, "mined_height = 200, tx_index = 2");
+                }
+                let rows: Vec<_> = w
+                    .history(w.a, None)
+                    .into_iter()
+                    .filter(|r| {
+                        [hex::encode(txid(0xf0)), hex::encode(txid(0xf1))].contains(&r.txid_hex)
+                    })
+                    .collect();
+                assert_eq!(
+                    rows.len(),
+                    if recipient == Some(w.a) { 2 } else { 1 },
+                    "{recipient_kind}, TEX={use_tex}, stage={stage}"
+                );
+                assert!(rows.iter().all(|r| r.txid_hex == hex::encode(txid(0xf1))));
+                let sent = rows.iter().find(|r| r.tx_kind == "sent").unwrap();
+                assert_eq!(sent.display_amount, 10_000_000);
+                assert_eq!(sent.fee, 50_000);
+                assert_eq!(sent.funding_parent_txid, Some(hex::encode(txid(0xf0))));
+                assert_eq!(
+                    sent.funding_parent_mined_height,
+                    Some(if stage == 0 { 0 } else { 200 })
+                );
+                assert_eq!(sent.funding_parent_expired, Some(false));
+                let recent = w.history(w.a, Some(1));
+                assert_eq!(recent[0].txid_hex, sent.txid_hex);
+                assert_eq!(recent[0].tx_kind, "sent");
+                assert_eq!(recent[0].fee, sent.fee);
+                let detail = get_transaction_detail(
+                    &w.path,
+                    NETWORK,
+                    &w.a.expose_uuid().to_string(),
+                    &sent.txid_hex,
+                    "sent",
+                )
+                .unwrap();
+                assert_eq!(detail.outputs.len(), 1);
+                assert_eq!(detail.outputs[0].amount_zatoshi, sent.display_amount);
+            }
+        }
+    }
+}
