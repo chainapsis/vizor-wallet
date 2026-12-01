@@ -13,25 +13,29 @@ const _toggle = ValueKey('keystone_scan_help_toggle');
 const _details = ValueKey('keystone_scan_help_details');
 const _link = ValueKey('keystone_firmware_link');
 
-Widget _app({bool visible = true, double width = 240, double scale = 1}) =>
-    MaterialApp(
-      localizationsDelegates: appLocalizationsDelegates,
-      builder: (context, child) => AppTheme(
-        data: AppThemeData.dark,
-        child: MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!,
-        ),
-      ),
-      home: Center(
-        child: SizedBox(
-          width: width,
-          child: KeystoneScanHelp(visible: visible),
-        ),
-      ),
-    );
+Widget _app({
+  bool visible = true,
+  double width = 240,
+  double scale = 1,
+  List<String> urParts = const ['request-one'],
+}) => MaterialApp(
+  localizationsDelegates: appLocalizationsDelegates,
+  builder: (context, child) => AppTheme(
+    data: AppThemeData.dark,
+    child: MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+  ),
+  home: Center(
+    child: SizedBox(
+      width: width,
+      child: KeystoneScanHelp(visible: visible, urParts: urParts),
+    ),
+  ),
+);
 
 void main() {
   setUpAll(loadAppTestFonts);
@@ -92,6 +96,27 @@ void main() {
     expect(find.byKey(_toggle), findsOneWidget);
     expect(find.byKey(_details), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('resets for new ready requests but preserves identical parts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app());
+    await tester.tap(find.byKey(_toggle));
+    await tester.pump();
+    expect(find.byKey(_details), findsOneWidget);
+
+    // Rebuilding the same request with a new list is not a new session.
+    await tester.pumpWidget(_app(urParts: List.of(['request-one'])));
+    expect(find.byKey(_details), findsOneWidget);
+
+    // A round can replace its request without leaving the ready state.
+    await tester.pumpWidget(_app(urParts: const ['request-two']));
+    expect(find.byKey(_toggle), findsOneWidget);
+    expect(find.byKey(_details), findsNothing);
+    await tester.tap(find.byKey(_toggle));
+    await tester.pump();
+    expect(find.byKey(_details), findsOneWidget);
   });
 
   testWidgets('opens and closes from the keyboard', (tester) async {

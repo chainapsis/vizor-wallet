@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -23,9 +24,14 @@ Future<void> _openKeystoneFirmware() async {
 /// Desktop help that expands in the request body without covering its QR or
 /// actions. Each ready session starts collapsed.
 class KeystoneScanHelp extends StatefulWidget {
-  const KeystoneScanHelp({required this.visible, super.key});
+  const KeystoneScanHelp({
+    required this.visible,
+    required this.urParts,
+    super.key,
+  });
 
   final bool visible;
+  final List<String> urParts;
 
   @override
   State<KeystoneScanHelp> createState() => _KeystoneScanHelpState();
@@ -37,7 +43,9 @@ class _KeystoneScanHelpState extends State<KeystoneScanHelp> {
   @override
   void didUpdateWidget(covariant KeystoneScanHelp oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.visible) _expanded = false;
+    if (!widget.visible || !listEquals(oldWidget.urParts, widget.urParts)) {
+      _expanded = false;
+    }
   }
 
   @override

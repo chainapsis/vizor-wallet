@@ -1799,6 +1799,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
             width: 360,
             child: KeystoneScanHelp(
               visible: _urParts.isNotEmpty && !proofFailed,
+              urParts: _urParts,
             ),
           ),
           const SizedBox(height: AppSpacing.base),

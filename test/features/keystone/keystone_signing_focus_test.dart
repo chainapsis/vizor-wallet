@@ -23,8 +23,10 @@ Future<FocusNode> _pump(
   WidgetTester tester, {
   VoidCallback? onDismiss,
   VoidCallback? onPrimary,
+  List<String> urParts = votingQrFrames,
+  double width = 1080,
 }) async {
-  tester.view.physicalSize = const Size(1080, 720);
+  tester.view.physicalSize = Size(width, 720);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -39,7 +41,7 @@ Future<FocusNode> _pump(
               onDismiss: onDismiss ?? () {},
               child: KeystoneSigningModal(
                 phase: KeystoneSigningModalPhase.ready,
-                urParts: votingQrFrames,
+                urParts: urParts,
                 error: null,
                 title: 'Confirm with Keystone',
                 subtitle: 'Scan with your Keystone',
@@ -85,6 +87,30 @@ Future<void> _openClose(WidgetTester tester, {bool keyboard = false}) async {
 
 void main() {
   setUpAll(loadAppTestFonts);
+  for (final width in [1080.0, 640.0]) {
+    testWidgets('new ready request collapses scan help at width $width', (
+      tester,
+    ) async {
+      await _pump(tester, width: width);
+      await tester.tap(find.byKey(_help));
+      await tester.pump();
+      expect(find.byKey(_details), findsOneWidget);
+
+      await _pump(tester, width: width, urParts: List.of(votingQrFrames));
+      expect(find.byKey(_details), findsOneWidget);
+
+      await _pump(
+        tester,
+        width: width,
+        urParts: const ['UR:BYTES/TEST-REQUEST-TWO'],
+      );
+      expect(find.byKey(_help), findsOneWidget);
+      expect(find.byKey(_details), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('enlarged Close receives focus only after keyboard navigation', (
     tester,
   ) async {

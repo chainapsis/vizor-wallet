@@ -157,7 +157,10 @@ class KeystoneSigningModal extends StatelessWidget {
                                     ],
                                     if (helpVisible) ...[
                                       const SizedBox(height: AppSpacing.xs),
-                                      const KeystoneScanHelp(visible: true),
+                                      KeystoneScanHelp(
+                                        visible: true,
+                                        urParts: urParts,
+                                      ),
                                     ],
                                   ],
                                 ),
@@ -184,7 +187,7 @@ class KeystoneSigningModal extends StatelessWidget {
                       ],
                       if (helpVisible) ...[
                         const SizedBox(height: AppSpacing.xs),
-                        const KeystoneScanHelp(visible: true),
+                        KeystoneScanHelp(visible: true, urParts: urParts),
                       ],
                       if (hasActions) ...[
                         const SizedBox(height: AppSpacing.s),

@@ -1747,6 +1747,7 @@ class _KeystoneSigningPanelState extends State<_KeystoneSigningPanel> {
             ),
             const SizedBox(height: AppSpacing.xs),
             KeystoneScanHelp(
+              urParts: urParts,
               visible:
                   qrPhase == KeystonePcztQrStagePhase.ready &&
                   urParts.isNotEmpty,
