@@ -2,8 +2,7 @@
 # Proxy delegation through the real Vizor app on a local stack: Ironwood
 # regtest with a wallet funded through the real migration, a PIR server,
 # vote-sdk's isolated localnet with two registered delegates and a
-# proxy round, the signed voting config and wallet list, and the voting
-# gateway. See scripts/e2e/README.md, "Proxy delegation".
+# proxy round, the signed voting config, and the voting gateway. See scripts/e2e/README.md, "Proxy delegation".
 #
 #   flutter-macos-regtest-proxy-delegation.sh [--keep]   up, test, then down
 #   flutter-macos-regtest-proxy-delegation.sh up         bring the stack up and leave it
@@ -54,10 +53,10 @@ SVOTED="$LOCALNET_DIR/bin/svoted"
 VOTE_HOME="$LOCALNET_DIR/val1"
 VOTING_CONFIG="$STATE_DIR/bin/voting-config"
 PIR_DATA_DIR="$STATE_DIR/pir-data"
-# What the gateway serves: the static and dynamic configs and the list.
+# What the gateway serves: the static and dynamic configs.
 CONFIG_DIR="$STATE_DIR/config"
 CONFIG_HOST="https://config.vizor-vote.invalid"
-# The throwaway key that signs the config's rounds and the wallet list.
+# The throwaway key that signs the config's rounds.
 SIGNER_ID="vizor-regtest"
 SIGNER_SEED="$STATE_DIR/signer.seed"
 
@@ -222,7 +221,7 @@ EOF
 # pass, this invocation owns the stack and arms the exit trap $1, if given.
 cmd_up() {
   local cmd port busy="" started=$SECONDS height commit name upper handle address proposed action index
-  local post=1790000000000000000 key trusted draft="$STATE_DIR/wallet-list.json" now
+  local post=1790000000000000000 key trusted
   for cmd in cargo curl docker fvm go grpcurl jq lsof make openssl python3; do
     require_cmd "$cmd"
   done
@@ -377,8 +376,7 @@ PY
   key="$("$VOTING_CONFIG" keygen --signer-id "$SIGNER_ID" --out "$SIGNER_SEED" --force)" ||
     die "voting-config keygen failed"
   trusted="$(sed -n 's/^trusted_keys_entry: //p' <<<"$key")"
-  record SIGNER_PUBLIC_KEY "$(sed -n 's/^public_key_b64: //p' <<<"$key")"
-  [[ -n "$trusted" && -n "$SIGNER_PUBLIC_KEY" ]] || die "voting-config keygen printed no key"
+  [[ -n "$trusted" ]] || die "voting-config keygen printed no key"
   jq -n --arg url "$CONFIG_HOST/dynamic-voting-config.json" --argjson key "$trusted" \
     '{static_config_version: 1, dynamic_config_url: $url, trusted_keys: [$key]}' \
     >"$CONFIG_DIR/static-voting-config.json"
@@ -393,36 +391,7 @@ PY
   record STATIC_CONFIG_SOURCE "$CONFIG_HOST/static-voting-config.json?checksum=sha256:$(
     shasum -a 256 "$CONFIG_DIR/static-voting-config.json" | cut -d' ' -f1)"
 
-  # A Vizor wallet list (contracts-v1 section 12.3) with a row for every
-  # entry of the chain's registry, which holds only the test delegates,
-  # signed with the same key and checked with the chain as config CI does.
-  # The app pins the key through VIZOR_PROXY_WALLET_LIST_KEY. Its version
-  # rises, so an app that stored an earlier stack's list takes this one.
-  now="$(date +%s)"
-  curl -fsS "http://127.0.0.1:$VOTE_PORT/shielded-vote/v1/delegates?limit=1000" |
-    jq --arg chain "$CHAIN_ID" --argjson now "$now" '{
-      format: "zcash-vote-wallet-list/v1",
-      wallet_id: "vizor",
-      chain_id: $chain,
-      version: $now,
-      issued_at: $now,
-      delegates: [.delegates[]? | {index, handle, address, name: ("Regtest " + .handle)}]
-    }' >"$draft"
-  "$VOTING_CONFIG" wallet-list sign --list "$draft" \
-    --signer-id "$SIGNER_ID" --privkey-file "$SIGNER_SEED" --out "$draft" \
-    2>"$LOG_DIR/wallet-list-sign.log" ||
-    { cat "$LOG_DIR/wallet-list-sign.log" >&2; die "signing the wallet list failed"; }
-  "$VOTING_CONFIG" wallet-list verify --list "$draft" \
-    --wallet-id vizor --chain-id "$CHAIN_ID" \
-    --allowed-key "$SIGNER_ID=$SIGNER_PUBLIC_KEY" \
-    --chain-check "http://127.0.0.1:$VOTE_PORT" >"$LOG_DIR/wallet-list-verify.log" 2>&1 ||
-    { cat "$LOG_DIR/wallet-list-verify.log" >&2; die "the wallet list does not verify"; }
-  mv "$draft" "$CONFIG_DIR/wallet-list.json"
-  record WALLET_LIST_URL "$CONFIG_HOST/wallet-list.json"
-  record WALLET_LIST_KEY "$SIGNER_ID:$SIGNER_PUBLIC_KEY"
-  log "signed the wallet list with $(jq '.delegates | length' "$CONFIG_DIR/wallet-list.json") delegates"
-
-  # The gateway, on loopback: the configs, the list, the logical vote and
+  # The gateway, on loopback: the configs, the logical vote and
   # PIR hosts, the participation RPC that also serves the registry
   # evidence, discovery and the delegates' ballot trigger.
   start_bg gateway python3 "$ROOT_DIR/scripts/e2e/voting-regtest-gateway.py" \
@@ -471,8 +440,6 @@ if [[ -f "$STACK_ENV" ]]; then
     --dart-define=ZCASH_E2E_VOTE_CHAIN_ID="$CHAIN_ID"
     --dart-define=ZCASH_E2E_VOTE_VALIDATOR_HASH="$VALIDATOR_HASH"
     --dart-define=ZCASH_E2E_VOTE_ROUND_ID="${ROUND_ID:-}"
-    --dart-define=VIZOR_PROXY_WALLET_LIST_URL="${WALLET_LIST_URL:-}"
-    --dart-define=VIZOR_PROXY_WALLET_LIST_KEY="${WALLET_LIST_KEY:-}"
     # Each delegate as <index>:<ballot options>:<handle>:<sv1 address>.
     --dart-define=ZCASH_E2E_PROXY_DELEGATE_A="${DELEGATE_A_INDEX:-}:$DELEGATE_A_OPTIONS:${DELEGATE_A_HANDLE:-}:${DELEGATE_A_ADDRESS:-}"
     --dart-define=ZCASH_E2E_PROXY_DELEGATE_B="${DELEGATE_B_INDEX:-}:$DELEGATE_B_OPTIONS:${DELEGATE_B_HANDLE:-}:${DELEGATE_B_ADDRESS:-}"

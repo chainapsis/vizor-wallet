@@ -52,8 +52,8 @@ const _keptOption = 0;
 /// The English copy the app shows, which the test finds widgets by.
 final _l10n = lookupAppLocalizations(const ui.Locale('en'));
 
-/// A delegate the harness registered, listed in its signed wallet list and
-/// ballots for: `<index>:<o1,o2,…>:<handle>:<sv1 address>`.
+/// A delegate the harness registered and ballots for, which the test
+/// features: `<index>:<o1,o2,…>:<handle>:<sv1 address>`.
 class _HarnessDelegate {
   factory _HarnessDelegate(String define) {
     final parts = define.split(':');
@@ -84,6 +84,14 @@ class _HarnessDelegate {
   /// The entry's account address, `sv1…`.
   final String address;
 
+  /// The app's featured row for it, as Vizor's app data would name it.
+  FeaturedDelegate get featured => FeaturedDelegate(
+    index: index,
+    handle: handle,
+    address: address,
+    displayName: 'Regtest $handle',
+  );
+
   /// The address's fingerprint: the first 16 data characters after `sv1`,
   /// grouped by four.
   String get fingerprint {
@@ -107,7 +115,18 @@ void main() {
       final b = _HarnessDelegate(_delegateB);
       addTearDown(cleanupDesktopRegtestWallet);
 
-      await tester.pumpWidget(await buildMobileVotingRegtestApp());
+      // The harness's delegates stand in for Vizor's featured rows, which
+      // ship empty on every network.
+      await tester.pumpWidget(
+        await buildMobileVotingRegtestApp(
+          overrides: [
+            proxyFeaturedDelegatesProvider.overrideWithValue([
+              a.featured,
+              b.featured,
+            ]),
+          ],
+        ),
+      );
       const unlock = ValueKey('unlock_password_field');
       const welcome = ValueKey('welcome_import_wallet_button');
       const home = ValueKey('home_desktop_balance_amount_text');
@@ -168,9 +187,8 @@ void main() {
       );
       e2eLog('eligible for ${session.eligibleWeightZatoshi} zatoshi');
 
-      // The round's delegation line → PD-2: browse Vizor's signed list,
-      // which the harness signs with the regtest list key and which lists
-      // both delegates with the address and handle of their entries.
+      // The round's delegation line → PD-2: browse the featured rows, which
+      // name both delegates with the address and handle of their entries.
       await tapAppButton(
         tester,
         const ValueKey('proxy_let_delegate_vote'),
@@ -197,7 +215,7 @@ void main() {
       expect(
         listed.where((entry) => entry.reviewed).map((e) => e.index),
         containsAll([a.index, b.index]),
-        reason: "both delegates' entries match their rows in the signed list",
+        reason: "both delegates' entries match their featured rows",
       );
       for (final delegate in [a, b]) {
         final entry = listed.singleWhere((e) => e.index == delegate.index);

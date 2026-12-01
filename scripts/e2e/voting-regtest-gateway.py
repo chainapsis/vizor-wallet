@@ -22,7 +22,6 @@ CONFIG_HOST = "config.vizor-vote.invalid"
 PIR_HOST = "pir.vizor-vote.invalid"
 VOTE_HOST = "vote.vizor-vote.invalid"
 SLOW_VOTE_HOST = "slow.vizor-vote.invalid"
-CONFIG_OBJECTS = {"static-voting-config.json", "dynamic-voting-config.json", "wallet-list.json"}
 HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -267,7 +266,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if self.command != "GET" or len(segments) != 1:
             self._json(404, {"error": "unknown config object"})
             return
-        if segments[0] not in CONFIG_OBJECTS:
+        if segments[0] not in {"static-voting-config.json", "dynamic-voting-config.json"}:
             self._json(404, {"error": "unknown config object"})
             return
         with self.metrics_lock:
