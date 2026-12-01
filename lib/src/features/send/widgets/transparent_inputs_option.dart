@@ -64,6 +64,7 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
       key: const ValueKey('send_transparent_inputs_checkbox'),
       container: true,
       excludeSemantics: true,
+      button: true,
       checked: widget.value,
       enabled: enabled,
       focusable: enabled,

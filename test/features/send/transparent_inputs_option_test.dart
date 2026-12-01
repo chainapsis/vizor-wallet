@@ -59,6 +59,11 @@ void main() {
       final target = find.byKey(
         const ValueKey('send_transparent_inputs_checkbox'),
       );
+      expect(tester.getSemantics(target).flagsCollection.isButton, isTrue);
+      expect(
+        tester.getSemantics(target).label,
+        testL10n.sendTransparentInputsRequired,
+      );
       expect(find.text(testL10n.sendTransparentInputsHint), findsOneWidget);
       expect(
         tester.getSemantics(target).hint,
@@ -110,6 +115,7 @@ void main() {
       rebuild(() => enabled = false);
       await tester.pumpAndSettle();
       final disabled = tester.getSemantics(target);
+      expect(disabled.flagsCollection.isButton, isTrue);
       expect(disabled.flagsCollection.isEnabled, Tristate.isFalse);
       expect(
         disabled.getSemanticsData().hasAction(SemanticsAction.tap),
