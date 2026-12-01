@@ -89,6 +89,7 @@ class FigmaCompareScenario {
     this.renderShadows = false,
     this.outsideScaffold = false,
     this.platform,
+    this.tapBeforeCaptureKeys = const [],
   });
 
   final String id;
@@ -105,6 +106,9 @@ class FigmaCompareScenario {
   /// production MaterialApp.builder, without a capture-only Material ancestor.
   final bool outsideScaffold;
   final TargetPlatform? platform;
+
+  /// Deterministic input actions for the widget-test capture renderer.
+  final List<String> tapBeforeCaptureKeys;
 }
 
 /// Deterministic previews for the screens changed on the current branch.
