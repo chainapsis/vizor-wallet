@@ -13103,7 +13103,6 @@ class _GatedSharePostVotingHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
@@ -14907,7 +14906,6 @@ class _DelegationConcurrencyHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
@@ -14985,7 +14983,6 @@ class _UniqueVoteTxHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {

@@ -57,7 +57,6 @@ class _Mirrors implements VotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) => throw UnsupportedError('Registry mirrors are only read');

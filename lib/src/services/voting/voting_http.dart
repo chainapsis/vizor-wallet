@@ -24,7 +24,6 @@ abstract interface class VotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   });
@@ -88,7 +87,6 @@ class DartIoVotingHttpClient implements VotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) {
@@ -97,7 +95,6 @@ class DartIoVotingHttpClient implements VotingHttpClient {
       uri,
       bodyBytes: utf8.encode(jsonEncode(body)),
       contentType: ContentType.json,
-      headers: headers,
       timeout: timeout,
       maxBodyBytes: maxBodyBytes,
     );

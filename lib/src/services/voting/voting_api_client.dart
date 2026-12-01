@@ -162,8 +162,7 @@ class VotingApiClient {
   }
 
   /// The vote chain's answer to `GET` [pathSegments] under
-  /// `/shielded-vote/v1`, such as `delegates` with a `limit` [query]. It
-  /// asks for the codespace ([kVotingCodespaceHeaders]).
+  /// `/shielded-vote/v1`, such as `delegates` with a `limit` [query].
   ///
   /// Every answer below HTTP 500 other than 429 is returned unread, so a
   /// 404 reaches zcash_voting, which reads it. A transport failure or a
@@ -184,11 +183,7 @@ class VotingApiClient {
         return _runRequestWithRetry(
           retryPolicy: _readRetryPolicy,
           operation: () async {
-            final response = await _get(
-              uri,
-              headers: kVotingCodespaceHeaders,
-              timeout: _timeout,
-            );
+            final response = await _get(uri, timeout: _timeout);
             if (response.statusCode == 429 || response.statusCode >= 500) {
               _throwIfNotSuccess(uri, response);
             }
@@ -255,16 +250,10 @@ class VotingApiClient {
 
   Future<VotingHttpResponse> _get(
     Uri uri, {
-    Map<String, String>? headers,
     required Duration timeout,
     Future<void>? cancelSignal,
   }) {
-    return _httpClient.get(
-      uri,
-      headers: headers,
-      timeout: timeout,
-      cancelSignal: cancelSignal,
-    );
+    return _httpClient.get(uri, timeout: timeout, cancelSignal: cancelSignal);
   }
 
   Future<T> _runRequestWithRetry<T>({
@@ -409,11 +398,6 @@ void _requireMatchingRoundId({
     throw FormatException('$context response round id mismatch');
   }
 }
-
-/// Opts a vote-chain submission or lookup into the answer's `codespace`
-/// (contracts-v1 §0), which zcash_voting classifies every rejection
-/// by, paired with its code. A node that ignores it answers as before.
-const kVotingCodespaceHeaders = {'x-svote-codespace': '1'};
 
 /// A vote chain answer passed on unread: its HTTP status and body, which
 /// zcash_voting parses.
