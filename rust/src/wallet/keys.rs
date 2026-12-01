@@ -146,7 +146,7 @@ pub fn mnemonic_to_entropy(phrase: &str) -> Result<Vec<u8>, String> {
 
 /// Reconstruct an English BIP-39 phrase from 16, 20, 24, 28, or 32 entropy bytes.
 /// Call the normal mnemonic-to-seed path afterwards to derive wallet keys.
-pub fn mnemonic_from_entropy(entropy: Vec<u8>) -> Result<String, String> {
+pub fn mnemonic_from_entropy(entropy: &[u8]) -> Result<String, String> {
     if !matches!(entropy.len(), 16 | 20 | 24 | 28 | 32) {
         return Err("Invalid gift entropy length".to_string());
     }

@@ -6,6 +6,7 @@ use crate::wallet::{keys, network::WalletNetwork, transparent_receive_cache};
 use bip0039::{Count, English, Mnemonic};
 use tonic::transport::Channel;
 use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
+use zeroize::Zeroizing;
 
 /// Returned before any request when the transparent policy withholds public
 /// UTXO lookups; an unavailable preview is not a zero balance.
@@ -504,9 +505,13 @@ pub fn import_wallet(
     db_path: String,
     account_name: Option<String>,
 ) -> Result<WalletImportResult, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = keys::parse_network(&network)?;
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let name = account_name.as_deref().unwrap_or("Account 1");
 
         let (account_uuid, unified_address) =
@@ -532,9 +537,13 @@ pub fn add_account(
     bip39_passphrase: String,
     birthday_height: Option<u64>,
 ) -> Result<AccountCreationResult, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
 
         // DB is already initialized by the first account — do not call ensure_db_initialized
         // with a different seed (seed fingerprint mismatch would cause an error).
@@ -570,13 +579,15 @@ pub fn generate_software_account(network: String) -> Result<GeneratedSoftwareAcc
 /// Validate and recover original English BIP-39 entropy without deriving keys or doing I/O.
 #[flutter_rust_bridge::frb(sync)]
 pub fn gift_mnemonic_to_entropy(mnemonic: String) -> Result<Vec<u8>, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     keys::mnemonic_to_entropy(&mnemonic)
 }
 
 /// Reconstruct an English BIP-39 phrase without deriving keys or doing I/O.
 #[flutter_rust_bridge::frb(sync)]
 pub fn gift_mnemonic_from_entropy(entropy: Vec<u8>) -> Result<String, String> {
-    keys::mnemonic_from_entropy(entropy)
+    let entropy = Zeroizing::new(entropy);
+    keys::mnemonic_from_entropy(entropy.as_slice())
 }
 
 /// Compare the Orchard receivers of two Unified Addresses on the same network.
@@ -596,9 +607,11 @@ pub fn validate_gift_address(
     network: String,
     address: String,
 ) -> Result<(), String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     let validate = || {
         let network = keys::parse_network(&network)?;
         let seed = keys::mnemonic_to_seed(&mnemonic)?;
+        drop(mnemonic);
         keys::validate_gift_address(network, &seed, address.trim())?;
         Ok(())
     };
@@ -607,9 +620,11 @@ pub fn validate_gift_address(
 
 /// Derive accepted Gift Card addresses once for matching retained receipts.
 pub fn get_gift_address_variants(mnemonic: String, network: String) -> Result<Vec<String>, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     let derive = || {
         let network = keys::parse_network(&network)?;
         let seed = keys::mnemonic_to_seed(&mnemonic)?;
+        drop(mnemonic);
         keys::gift_address_variants(network, &seed)
     };
     derive().map_err(|_: String| "Gift address could not be verified".to_string())
@@ -626,6 +641,8 @@ pub fn discover_software_wallet_import_accounts(
     lightwalletd_url: String,
     is_first_wallet_account: bool,
 ) -> Result<SoftwareWalletImportDiscoveryResult, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = if is_first_wallet_account {
             keys::parse_network(&network)?
@@ -633,6 +650,8 @@ pub fn discover_software_wallet_import_accounts(
             parse_network_and_migrate(&db_path, &network)?
         };
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let existing_seed_accounts = if is_first_wallet_account {
             None
         } else {
@@ -696,6 +715,8 @@ pub fn preview_software_account_transparent_balance(
     zip32_account_index: u32,
     is_first_wallet_account: bool,
 ) -> Result<u64, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = if is_first_wallet_account {
             keys::parse_network(&network)?
@@ -709,6 +730,8 @@ pub fn preview_software_account_transparent_balance(
             EnhancementPolicy::current(network),
         )?;
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let addresses = keys::software_account_transparent_addresses(
             network,
             &seed,
@@ -738,6 +761,8 @@ pub fn import_software_wallet_with_account_discovery(
     next_account_number: u32,
     additional_account_indices: Vec<u32>,
 ) -> Result<SoftwareWalletImportWithDiscoveryResult, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = if is_first_wallet_account {
             keys::parse_network(&network)?
@@ -745,6 +770,8 @@ pub fn import_software_wallet_with_account_discovery(
             parse_network_and_migrate(&db_path, &network)?
         };
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let birthday_height = restored_birthday(network, birthday_height);
         let first_account_number = next_account_number.max(1);
         let first_name = first_account_name
@@ -785,6 +812,8 @@ pub fn import_software_account_at_index(
     zip32_account_index: u32,
     is_first_wallet_account: bool,
 ) -> Result<SoftwareWalletImportAccount, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         let network = if is_first_wallet_account && zip32_account_index == 0 {
             keys::parse_network(&network)?
@@ -792,6 +821,8 @@ pub fn import_software_account_at_index(
             parse_network_and_migrate(&db_path, &network)?
         };
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let birthday_height = restored_birthday(network, birthday_height);
 
         let (account_uuid, unified_address, is_seed_anchor) = if is_first_wallet_account {
@@ -861,12 +892,16 @@ pub fn is_software_wallet_link_account_imported(
     db_path: String,
     zip32_account_index: u32,
 ) -> Result<bool, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
+    let bip39_passphrase = Zeroizing::new(bip39_passphrase);
     catch(|| {
         if !keys::wallet_exists(&db_path) {
             return Ok(false);
         }
         let network = parse_network_and_migrate(&db_path, &network)?;
         let seed = keys::mnemonic_to_seed_with_passphrase(&mnemonic, &bip39_passphrase)?;
+        drop(mnemonic);
+        drop(bip39_passphrase);
         let existing_seed_accounts =
             keys::existing_software_seed_account_state(&db_path, network, &seed)?;
         Ok(existing_seed_accounts.contains(zip32_account_index))
@@ -1495,12 +1530,14 @@ pub fn find_software_account_for_mnemonic(
     db_path: String,
     zip32_account_index: u32,
 ) -> Result<Option<String>, String> {
+    let mnemonic = Zeroizing::new(mnemonic);
     catch(|| {
         if !keys::wallet_exists(&db_path) {
             return Ok(None);
         }
         let network = parse_network_and_migrate(&db_path, &network)?;
         let seed = keys::mnemonic_bytes_to_seed(mnemonic.as_bytes())?;
+        drop(mnemonic);
         keys::software_account_uuid_for_seed(&db_path, network, &seed, zip32_account_index)
     })
 }
@@ -1562,6 +1599,7 @@ pub fn ensure_wallet_db_migrated(db_path: String, network: String) -> Result<(),
 /// Validate a mnemonic phrase (checks word count and validity).
 #[flutter_rust_bridge::frb(sync)]
 pub fn validate_mnemonic(mnemonic: String) -> bool {
+    let mnemonic = Zeroizing::new(mnemonic);
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
@@ -1916,7 +1954,7 @@ mod tests {
                 )
                 .is_err());
                 let other_phrase =
-                    keys::mnemonic_from_entropy(vec![1; usize::from(length)]).unwrap();
+                    keys::mnemonic_from_entropy(&vec![1; usize::from(length)]).unwrap();
                 assert!(
                     validate_gift_address(other_phrase, network_name(network).into(), current,)
                         .is_err()
@@ -1941,7 +1979,7 @@ mod tests {
         let network = WalletNetwork::Main;
         let (phrase, current, legacy, projection) = (0u8..=u8::MAX)
             .find_map(|marker| {
-                let phrase = keys::mnemonic_from_entropy(vec![marker; 32]).ok()?;
+                let phrase = keys::mnemonic_from_entropy(&[marker; 32]).ok()?;
                 let seed = keys::mnemonic_to_seed(&phrase).ok()?;
                 let current = keys::derive_gift_address(network, &seed, 0).ok()?;
                 let legacy = keys::derive_legacy_software_address(network, &seed, 0).ok()?;
