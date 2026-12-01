@@ -89,6 +89,7 @@ class FigmaCompareScenario {
     this.renderShadows = false,
     this.outsideScaffold = false,
     this.platform,
+    this.tapBeforeCaptureKeys = const [],
   });
 
   final String id;
@@ -105,6 +106,9 @@ class FigmaCompareScenario {
   /// production MaterialApp.builder, without a capture-only Material ancestor.
   final bool outsideScaffold;
   final TargetPlatform? platform;
+
+  /// Deterministic input actions for the widget-test capture renderer.
+  final List<String> tapBeforeCaptureKeys;
 }
 
 /// Deterministic previews for the screens changed on the current branch.
@@ -113,6 +117,124 @@ class FigmaCompareScenario {
 /// storage, network, wallet, and Rust state. Widgetbook fixtures are preferred
 /// because they are already used to review the same UI states.
 const figmaCompareScenarios = <FigmaCompareScenario>[
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-off',
+    description: 'Desktop send transparent-input option disabled',
+    builder: buildTransparentInputsDesktopUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-on',
+    description: 'Desktop send transparent-input option enabled',
+    builder: buildTransparentInputsDesktopUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-off',
+    description: 'Desktop send option off with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-on',
+    description: 'Desktop send option on with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-off',
+    description: 'Desktop send option off with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-on',
+    description: 'Desktop send option on with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-off',
+    description: 'Desktop send option off with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-on',
+    description: 'Desktop send option on with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-off',
+    description: 'Mobile recipient transparent-input option disabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-on',
+    description: 'Mobile recipient transparent-input option enabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-focused',
+    description: 'Focused mobile recipient with the transparent-input option',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-contact-focused',
+    description: 'Focused mobile recipient with a contact name and option',
+    builder: buildTransparentInputsMobileContactUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-own-account-focused',
+    description: 'Focused mobile recipient with an own-account name and option',
+    builder: buildTransparentInputsMobileOwnAccountUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-own-account-focused-on',
+    description:
+        'Focused mobile own-account recipient with the option selected',
+    builder: buildTransparentInputsMobileOwnAccountUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: [
+      'mobile_send_address_field',
+      'send_transparent_inputs_checkbox',
+    ],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-recipient-error-focused',
+    description: 'Focused mobile recipient with a validation error',
+    builder: buildTransparentInputsMobileErrorUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
   FigmaCompareScenario(
     id: 'qr-report-desktop-send',
     description: 'Keystone send signing',

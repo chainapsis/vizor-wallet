@@ -38,6 +38,7 @@ import 'recent_send_recipients.dart';
 import 'sapling_params.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
 import '../models/payment_request_check_issue.dart';
+import '../models/send_recipient_target.dart';
 
 /// Longest requester label the review screens will render.
 ///
@@ -89,6 +90,8 @@ class SendReviewArgs {
     this.requestedBy,
     this.requestedAmountZatoshi,
     this.flowKind = SendFlowKind.send,
+    this.requiresTransparentInputs = false,
+    this.texAddress,
   });
 
   final BigInt proposalId;
@@ -96,6 +99,9 @@ class SendReviewArgs {
   final String proposalAccountUuid;
   final String address;
   final String addressType;
+  final bool requiresTransparentInputs;
+  final String? texAddress;
+  bool get usesTexFlow => addressType == 'tex' || requiresTransparentInputs;
   final BigInt amountZatoshi;
   final BigInt feeZatoshi;
   final bool needsSaplingParams;
@@ -389,6 +395,8 @@ Future<SendReviewArgs> proposeSendTransfer({
   required String sendFlowId,
   required String address,
   required String addressType,
+  bool requiresTransparentInputs = false,
+  String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
   bool isPaymentRequest = false,
@@ -403,6 +411,8 @@ Future<SendReviewArgs> proposeSendTransfer({
   sendFlowId: sendFlowId,
   address: address,
   addressType: addressType,
+  requiresTransparentInputs: requiresTransparentInputs,
+  texAddress: texAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
   isPaymentRequest: isPaymentRequest,
@@ -427,6 +437,8 @@ Future<SendReviewArgs> proposeSendTransferWith({
   required String sendFlowId,
   required String address,
   required String addressType,
+  bool requiresTransparentInputs = false,
+  String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
   bool isPaymentRequest = false,
@@ -435,6 +447,13 @@ Future<SendReviewArgs> proposeSendTransferWith({
   SendFlowKind flowKind = SendFlowKind.send,
   Future<String> Function() loadDbPath = getWalletDbPath,
 }) async {
+  final target = SendRecipientTarget(
+    address: address,
+    addressType: addressType,
+    texAddress: texAddress,
+    requiresTransparentInputs: requiresTransparentInputs,
+  );
+  final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
     operation: () async {
@@ -445,7 +464,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         network: endpoint.networkName,
         accountUuid: accountUuid,
         sendFlowId: sendFlowId,
-        toAddress: address,
+        toAddress: transactionAddress,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );
@@ -457,6 +476,8 @@ Future<SendReviewArgs> proposeSendTransferWith({
     proposalAccountUuid: accountUuid,
     address: address,
     addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+    texAddress: texAddress,
     amountZatoshi: amountZatoshi,
     feeZatoshi: proposal.feeZatoshi,
     memo: (memo != null && memo.isNotEmpty) ? memo : null,
@@ -995,7 +1016,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         proposalReleased = true;
         keystoneRustAttempted = true;
         final rust_sync.StoreAndBroadcastPcztsResult result;
-        if (args.addressType == 'tex') {
+        if (args.usesTexFlow) {
           result = await rust_sync.storeAndBroadcastSignedPcztsForProposal(
             dbPath: dbPath,
             lightwalletdUrl: endpoint.normalizedLightwalletdUrl,

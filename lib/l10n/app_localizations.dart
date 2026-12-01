@@ -14540,6 +14540,12 @@ abstract class AppLocalizations {
   /// **'Calculating max amount'**
   String get sendCalculatingMax;
 
+  /// Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement.
+  ///
+  /// In en, this message translates to:
+  /// **'Change recipient'**
+  String get sendChangeRecipient;
+
   /// Empty-state title in the contact picker when the user has no Zcash contacts.
   ///
   /// In en, this message translates to:
@@ -15667,6 +15673,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send {currency}'**
   String sendTitle(String currency);
+
+  /// [security] Guidance below the Unshield and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.'**
+  String get sendTransparentInputsHint;
+
+  /// [security] Checkbox label below a validated ordinary P2PKH recipient. Describes sending funds via a transparent address for exchanges that require it. Native TEX has no new UI.
+  ///
+  /// In en, this message translates to:
+  /// **'Unshield and send'**
+  String get sendTransparentInputsRequired;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

@@ -36,6 +36,26 @@ void main() {
     ]);
   });
 
+  test('opt-in t1 follows both TEX signing rounds', () {
+    final args = SendReviewArgs(
+      proposalId: BigInt.one,
+      sendFlowId: 'opt-in',
+      proposalAccountUuid: 'account',
+      address: 't1payee',
+      addressType: 'transparent',
+      amountZatoshi: BigInt.one,
+      feeZatoshi: BigInt.one,
+      needsSaplingParams: false,
+      requiresTransparentInputs: true,
+      texAddress: 'tex1payee',
+    );
+    final rounds = MobileKeystoneSigningRounds(args: args);
+    expect(rounds.title(testL10n), 'Confirm transaction 1 of 2');
+    expect(rounds.add([1], [2]), isFalse);
+    expect(rounds.add([3], [4]), isTrue);
+    expect(rounds.result().pcztWithProofs.length, 2);
+  });
+
   test('mobile non-TEX retains the single-round signing contract', () {
     final rounds = MobileKeystoneSigningRounds(
       args: SendReviewArgs(

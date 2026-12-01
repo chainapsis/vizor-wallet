@@ -8766,6 +8766,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendCalculatingMax => '최‍대 금‍액‍을 계‍산‍하‍고 있‍어‍요';
 
   @override
+  String get sendChangeRecipient => '받‍는 주‍소 변‍경';
+
+  @override
   String get sendContactPickerEmpty => 'Zcash 연‍락‍처‍가 없‍어‍요';
 
   @override
@@ -9429,6 +9432,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String sendTitle(String currency) {
     return '$currency 보‍내‍기';
   }
+
+  @override
+  String get sendTransparentInputsHint =>
+      '거‍래‍소‍로 보‍내‍시‍나‍요? 거‍래‍소 입‍금 안‍내‍에‍서 공‍개 주‍소‍로‍부‍터‍의 입‍금‍을 요‍구‍하‍면 이 옵‍션‍을 켜 주‍세‍요.';
+
+  @override
+  String get sendTransparentInputsRequired => '공‍개‍로 전‍환‍해 보‍내‍기';
 
   @override
   String get sendUseMax => '최‍대 사‍용';

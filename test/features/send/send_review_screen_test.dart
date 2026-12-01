@@ -1860,69 +1860,76 @@ void main() {
     },
   );
 
-  testWidgets('Ledger TEX signs two rounds then checkpoints one batch', (
-    tester,
-  ) async {
-    final firstApproval = Completer<List<int>>();
-    final secondApproval = Completer<List<int>>();
-    final operationService = _FakeLedgerSignedOperationService();
-    final signingRequests = <List<int>>[];
-    addTearDown(() {
-      if (!firstApproval.isCompleted) firstApproval.complete([9, 1]);
-      if (!secondApproval.isCompleted) secondApproval.complete([9, 2]);
-    });
+  for (final optIn in [false, true]) {
+    testWidgets(
+      'Ledger signs two rounds then checkpoints one batch (opt-in: $optIn)',
+      (tester) async {
+        final firstApproval = Completer<List<int>>();
+        final secondApproval = Completer<List<int>>();
+        final operationService = _FakeLedgerSignedOperationService();
+        final signingRequests = <List<int>>[];
+        addTearDown(() {
+          if (!firstApproval.isCompleted) firstApproval.complete([9, 1]);
+          if (!secondApproval.isCompleted) secondApproval.complete([9, 2]);
+        });
 
-    await _setDesktopViewport(tester);
-    await tester.pumpWidget(
-      _harness(
-        _reviewArgs(addressType: 'tex', address: _texAddress),
-        bootstrap: _bootstrap(
-          isHardware: true,
-          hardwareSignerKind: HardwareSignerKind.ledger,
-        ),
-        ledgerOperationService: operationService,
-        ledgerSigner: (pczt) {
-          signingRequests.add([...pczt]);
-          return signingRequests.length == 1
-              ? firstApproval.future
-              : secondApproval.future;
-        },
-      ),
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            _reviewArgs(
+              addressType: optIn ? 'transparent' : 'tex',
+              address: optIn ? 't1recipient' : _texAddress,
+              requiresTransparentInputs: optIn,
+            ),
+            bootstrap: _bootstrap(
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.ledger,
+            ),
+            ledgerOperationService: operationService,
+            ledgerSigner: (pczt) {
+              signingRequests.add([...pczt]);
+              return signingRequests.length == 1
+                  ? firstApproval.future
+                  : secondApproval.future;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Confirm with Ledger'));
+        await _flushRealAsync(tester);
+        expect(find.text('Transaction 1 of 2'), findsOneWidget);
+        expect(signingRequests, const [
+          [1, 4],
+        ]);
+
+        firstApproval.complete([9, 1]);
+        await _flushRealAsync(tester);
+        expect(find.text('Transaction 2 of 2'), findsOneWidget);
+        expect(signingRequests, const [
+          [1, 4],
+          [2, 4],
+        ]);
+
+        secondApproval.complete([9, 2]);
+        await _flushRealAsync(tester);
+        expect(find.text('status-route'), findsOneWidget);
+        expect(operationService.checkpoints, isEmpty);
+        expect(operationService.batchCheckpoints, hasLength(1));
+        expect(operationService.batchCheckpoints.single.proofs, const [
+          [3, 1],
+          [3, 2],
+        ]);
+        expect(operationService.batchCheckpoints.single.signatures, const [
+          [9, 1],
+          [9, 2],
+        ]);
+        expect(rustApi.createPcztCalls, 1);
+        expect(rustApi.redactPcztCalls, 2);
+        expect(rustApi.addProofsCalls, 2);
+      },
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Confirm with Ledger'));
-    await _flushRealAsync(tester);
-    expect(find.text('Transaction 1 of 2'), findsOneWidget);
-    expect(signingRequests, const [
-      [1, 4],
-    ]);
-
-    firstApproval.complete([9, 1]);
-    await _flushRealAsync(tester);
-    expect(find.text('Transaction 2 of 2'), findsOneWidget);
-    expect(signingRequests, const [
-      [1, 4],
-      [2, 4],
-    ]);
-
-    secondApproval.complete([9, 2]);
-    await _flushRealAsync(tester);
-    expect(find.text('status-route'), findsOneWidget);
-    expect(operationService.checkpoints, isEmpty);
-    expect(operationService.batchCheckpoints, hasLength(1));
-    expect(operationService.batchCheckpoints.single.proofs, const [
-      [3, 1],
-      [3, 2],
-    ]);
-    expect(operationService.batchCheckpoints.single.signatures, const [
-      [9, 1],
-      [9, 2],
-    ]);
-    expect(rustApi.createPcztCalls, 1);
-    expect(rustApi.redactPcztCalls, 2);
-    expect(rustApi.addProofsCalls, 2);
-  });
+  }
 
   testWidgets('Ledger TEX second rejection can cancel without checkpointing', (
     tester,
@@ -3310,6 +3317,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 
 SendReviewArgs _reviewArgs({
   required String addressType,
+  bool requiresTransparentInputs = false,
   bool needsSaplingParams = false,
   String? memo,
   String address = _longAddress,
@@ -3325,6 +3333,8 @@ SendReviewArgs _reviewArgs({
     proposalAccountUuid: 'test-account',
     address: address,
     addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+    texAddress: requiresTransparentInputs ? _texAddress : null,
     amountZatoshi: amountZatoshi ?? BigInt.from(1512000000),
     feeZatoshi: BigInt.from(12000),
     needsSaplingParams: needsSaplingParams,

@@ -8894,6 +8894,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendCalculatingMax => 'Calculating max amount';
 
   @override
+  String get sendChangeRecipient => 'Change recipient';
+
+  @override
   String get sendContactPickerEmpty => 'No Zcash contacts';
 
   @override
@@ -9576,6 +9579,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendTitle(String currency) {
     return 'Send $currency';
   }
+
+  @override
+  String get sendTransparentInputsHint =>
+      'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.';
+
+  @override
+  String get sendTransparentInputsRequired => 'Unshield and send';
 
   @override
   String get sendUseMax => 'Use Max';

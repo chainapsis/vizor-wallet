@@ -43,7 +43,7 @@ class MobileKeystoneSignScreen extends ConsumerStatefulWidget {
 
 class MobileKeystoneSigningRounds {
   MobileKeystoneSigningRounds({required this.args})
-    : count = args.addressType == 'tex' ? 2 : 1;
+    : count = args.usesTexFlow ? 2 : 1;
 
   final SendReviewArgs args;
   final int count;
@@ -126,13 +126,13 @@ class _MobileKeystoneSignScreenState
             title: _cancelRequested
                 ? context.l10n.commonCancelling
                 : _rounds.title(context.l10n),
-            description: widget.args.addressType == 'tex'
+            description: widget.args.usesTexFlow
                 ? context.l10n.sendKeystoneTexTwoApprovals(_rounds.index + 1)
                 : context.l10n.commonKeystoneScanTransaction,
             preparePczt: _preparePczt,
             onSigned: _handleSignedPczt,
             signedPcztDecoder: _decodeKeystoneResponse,
-            expectedSignedUrType: widget.args.addressType == 'tex'
+            expectedSignedUrType: widget.args.usesTexFlow
                 ? 'zcash-pczt'
                 : 'zcash-batch-sig-result',
             friendlyError: _friendlyError,
@@ -222,7 +222,7 @@ class _MobileKeystoneSignScreenState
     if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
       throw const MobileKeystonePcztSigningAborted();
     }
-    final texFuture = widget.args.addressType == 'tex'
+    final texFuture = widget.args.usesTexFlow
         ? rust_sync.createTexPcztsFromProposal(
             dbPath: dbPath,
             lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
@@ -257,7 +257,7 @@ class _MobileKeystoneSignScreenState
       final pczt = pczts[index];
       final KeystoneBatchSigningRequest? batchRequest;
       final List<String> urParts;
-      if (widget.args.addressType == 'tex') {
+      if (widget.args.usesTexFlow) {
         batchRequest = null;
         urParts = await rust_keystone.encodePcztUrParts(
           pcztBytes: signerPczts![index],
