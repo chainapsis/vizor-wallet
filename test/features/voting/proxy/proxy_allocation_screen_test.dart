@@ -7,7 +7,6 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presenta
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_ballot_review.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
@@ -610,14 +609,14 @@ void main() {
     );
 
     expect(
-      await submitProxyBallot(
-        testL10n,
-        container,
-        key: kProxyTestKey,
-        answers: const [
-          VotingDraftVote(proposalId: 1, choice: 0, numOptions: 2),
-        ],
-      ),
+      await container
+          .read(votingSubmissionJobsProvider.notifier)
+          .submitProxyBallot(
+            key: kProxyTestKey,
+            answers: const [
+              VotingDraftVote(proposalId: 1, choice: 0, numOptions: 2),
+            ],
+          ),
       isNull,
     );
     expect(repositories[kProxyTestAccount]!.commits, hasLength(1));

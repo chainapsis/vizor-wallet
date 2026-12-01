@@ -12,6 +12,7 @@ import '../../features/keystone/services/keystone_batch_signing.dart';
 import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
+import '../../features/voting/proxy/proxy_delegation_models.dart';
 import '../../features/voting/proxy/proxy_delegation_providers.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../features/voting/voting_resume_plan.dart';
@@ -267,6 +268,81 @@ class VotingSubmissionJobsNotifier extends Notifier<VotingSubmissionJobsState> {
   Future<void> retry(VotingSessionKey key) async {
     state = state.addJobKey(key);
     await ref.read(votingSubmissionJobProvider(key).notifier).retry();
+  }
+
+  /// Commits [key]'s drafted delegation and starts the job that carries the
+  /// ballot, all for [key]'s account, the one the review confirmed, whichever
+  /// account is active meanwhile. A delegation that keeps a share carries
+  /// the kept share's [answers] (choices, every other proposal skipped):
+  /// the commit records them with the allocation, because zcash_voting
+  /// refuses a commit that keeps ballots without them. One that delegates
+  /// everything has no [answers], and answers the delegates override are
+  /// dropped.
+  ///
+  /// Availability is checked again right before the commit, so a pause
+  /// stops it with nothing recorded, and a refused commit records nothing.
+  /// A commit whose own check stops a delegate refreshes the review's check,
+  /// which shows why. Returns what stopped it, or null once the job started.
+  Future<ProxySubmitRefusal?> submitProxyBallot({
+    required VotingSessionKey key,
+    required List<VotingDraftVote> answers,
+  }) async {
+    final roundId = key.roundId;
+    final preview = ref.read(proxyAllocationPreviewProvider(key)).value;
+    if (preview == null) return const ProxySubmitFailed();
+    final request = ref
+        .read(proxyAllocationDraftProvider(key))
+        .toRequest(roundId);
+    // Held until the job starts, as the review may close meanwhile. The
+    // guard keeps account deletion and reset out of the commit's writes until
+    // the job holds its own.
+    final guards = ref.read(votingSubmissionGuardProvider.notifier);
+    final guard = guards.acquire(
+      accountUuid: key.accountUuid,
+      roundId: roundId,
+    );
+    final held = [
+      ref.listen(proxyDelegatorClientProvider(key), (_, _) {}),
+      ref.listen(votingSubmissionSessionProvider(key), (_, _) {}),
+    ];
+    try {
+      final delegator = ref.read(proxyDelegatorClientProvider(key));
+      try {
+        final availability = await delegator.availability(fresh: true);
+        if (availability.kind != ProxyAvailabilityKind.available) {
+          return ProxySubmitBlocked(availability);
+        }
+        await delegator.commit(request, confirmed: preview, answers: answers);
+      } catch (error) {
+        switch (error) {
+          case ProxyDelegationError(kind: ProxyDelegationErrorKind.planChanged):
+            ref.invalidate(proxyAllocationPreviewProvider(key));
+          case ProxyReviewChangedException() ||
+              ProxyDelegationError(kind: ProxyDelegationErrorKind.cannotVerify):
+            ref.invalidate(proxyDelegateChecksProvider(key));
+        }
+        return ProxySubmitFailed(error);
+      }
+      ref.read(proxyAllocationDraftProvider(key).notifier).clear();
+      ref.invalidate(proxyAllocationStatusProvider(key));
+      ref.invalidate(proxyAvailabilityProvider(key));
+      if (answers.isEmpty) {
+        try {
+          await ref.read(votingDraftProvider(key).notifier).clearAll();
+        } catch (error) {
+          debugPrint(
+            '[zcash] Voting: delegated ballot draft cleanup failed: $error',
+          );
+        }
+      }
+      await start(roundId, accountUuid: key.accountUuid);
+      return null;
+    } finally {
+      guards.release(guard);
+      for (final subscription in held) {
+        subscription.close();
+      }
+    }
   }
 
   Future<void> cancelLedgerSigning(VotingSessionKey key) {

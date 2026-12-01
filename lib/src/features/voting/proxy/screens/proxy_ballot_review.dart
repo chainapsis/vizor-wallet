@@ -1,13 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../providers/voting/voting_session_provider.dart';
-import '../../../../providers/voting/voting_submission_guard_provider.dart';
-import '../../../../providers/voting/voting_submission_job_provider.dart';
 import '../../voting_flow_models.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_providers.dart';
@@ -419,84 +414,5 @@ class _FinalityCheckbox extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// Commits [key]'s drafted delegation and starts the job that carries the
-/// ballot, all for [key]'s account, the one the review confirmed, whichever
-/// account is active meanwhile. A delegation that keeps a share carries
-/// the kept share's [answers] (choices, every other proposal skipped):
-/// the commit records them with the allocation, because zcash_voting
-/// refuses a commit that keeps ballots without them, and the vote job then
-/// sends the delegation and the casts right after it. One that delegates
-/// everything has no [answers], and its vote job only sends the
-/// delegation; answers the delegates override are dropped.
-///
-/// Availability is checked again right before the commit, so a pause fails
-/// here with nothing recorded, and a refused commit records nothing. A
-/// commit whose own check stops a delegate refreshes the review's check,
-/// which shows why. Returns why nothing was sent, or null. [container]
-/// outlives the review, which may close meanwhile.
-Future<String?> submitProxyBallot(
-  AppLocalizations l10n,
-  ProviderContainer container, {
-  required VotingSessionKey key,
-  required List<VotingDraftVote> answers,
-}) async {
-  final roundId = key.roundId;
-  final preview = container.read(proxyAllocationPreviewProvider(key)).value;
-  if (preview == null) return l10n.proxyCommitError;
-  final request = container
-      .read(proxyAllocationDraftProvider(key))
-      .toRequest(roundId);
-  // Held until the job starts, as the review may close meanwhile. The
-  // guard keeps account deletion and reset out of the commit's writes until
-  // the job holds its own.
-  final guards = container.read(votingSubmissionGuardProvider.notifier);
-  final guard = guards.acquire(accountUuid: key.accountUuid, roundId: roundId);
-  final held = [
-    container.listen(proxyDelegatorClientProvider(key), (_, _) {}),
-    container.listen(votingSubmissionSessionProvider(key), (_, _) {}),
-  ];
-  try {
-    final delegator = container.read(proxyDelegatorClientProvider(key));
-    try {
-      final block = proxyAvailabilityBlockCopy(
-        l10n,
-        await delegator.availability(fresh: true),
-      );
-      if (block != null) return block;
-      await delegator.commit(request, confirmed: preview, answers: answers);
-    } catch (error) {
-      switch (error) {
-        case ProxyDelegationError(kind: ProxyDelegationErrorKind.planChanged):
-          container.invalidate(proxyAllocationPreviewProvider(key));
-        case ProxyReviewChangedException() ||
-            ProxyDelegationError(kind: ProxyDelegationErrorKind.cannotVerify):
-          container.invalidate(proxyDelegateChecksProvider(key));
-      }
-      return proxyErrorCopy(l10n, error, fallback: l10n.proxyCommitError);
-    }
-    container.read(proxyAllocationDraftProvider(key).notifier).clear();
-    container.invalidate(proxyAllocationStatusProvider(key));
-    container.invalidate(proxyAvailabilityProvider(key));
-    if (answers.isEmpty) {
-      try {
-        await container.read(votingDraftProvider(key).notifier).clearAll();
-      } catch (error) {
-        debugPrint(
-          '[zcash] Voting: delegated ballot draft cleanup failed: $error',
-        );
-      }
-    }
-    await container
-        .read(votingSubmissionJobsProvider.notifier)
-        .start(roundId, accountUuid: key.accountUuid);
-    return null;
-  } finally {
-    guards.release(guard);
-    for (final subscription in held) {
-      subscription.close();
-    }
   }
 }

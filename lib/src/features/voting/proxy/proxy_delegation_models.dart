@@ -72,6 +72,31 @@ class ProxyReviewChangedException implements Exception {
   String toString() => 'ProxyReviewChangedException';
 }
 
+/// What stopped a proxy ballot submit, which then recorded nothing (see
+/// `VotingSubmissionJobsNotifier.submitProxyBallot`).
+sealed class ProxySubmitRefusal {
+  const ProxySubmitRefusal();
+}
+
+/// The round's fresh availability blocks a new delegation.
+final class ProxySubmitBlocked extends ProxySubmitRefusal {
+  /// Creates the refusal.
+  const ProxySubmitBlocked(this.availability);
+
+  /// The blocking availability.
+  final ProxyAvailability availability;
+}
+
+/// The commit failed with [error], or the review had no preview to commit
+/// when [error] is null.
+final class ProxySubmitFailed extends ProxySubmitRefusal {
+  /// Creates the refusal.
+  const ProxySubmitFailed([this.error]);
+
+  /// Why the commit failed.
+  final Object? error;
+}
+
 /// Round facts the delegator screens need.
 @immutable
 class ProxyRoundContext {

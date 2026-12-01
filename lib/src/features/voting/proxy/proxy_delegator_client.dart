@@ -181,7 +181,8 @@ class ProxyDelegatorClient {
   /// share's answers, every other roster proposal skipped, which zcash_voting
   /// records only with the allocation: a plan that keeps ballots needs
   /// them, and one that delegates everything takes none. The caller starts
-  /// the job that carries it (see `submitProxyBallot`).
+  /// the job that carries it (see
+  /// `VotingSubmissionJobsNotifier.submitProxyBallot`).
   ///
   /// Throws [ProxyReviewChangedException], having committed nothing, unless
   /// every verdict is ok, so the review shows the new check;
