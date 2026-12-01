@@ -357,6 +357,35 @@ void main() {
     expect(visible(), false);
   });
 
+  test(
+    'a fully delegated round stays in progress until its batch lands',
+    () async {
+      await seed([round()]);
+      await cache.recordPlan(
+        factKey,
+        apiRoundPlan(
+          roundId: roundId,
+          pendingRecovery: true,
+          nextSteps: const [
+            rust_wire.NextStepView(
+              kind: rust_wire.NextStepKind.proxyDelegate,
+              bundleIndex: 0,
+              proposalId: 0,
+              choice: 0,
+              shareIndex: 0,
+            ),
+          ],
+          openProposals: Uint32List(0),
+          allDecided: false,
+          hasProxyAllocation: true,
+          nothingLeftToVote: true,
+        ),
+      );
+      expect(cache.fact(factKey).progress, VotingHomeProgress.inProgress);
+      expect(visible(), true);
+    },
+  );
+
   test('six-hour successful snapshot and facts survive restart', () async {
     await seed([round()]);
     await cache.recordEligibility(factKey, false, 500);

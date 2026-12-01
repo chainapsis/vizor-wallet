@@ -273,12 +273,14 @@ class VotingRoundsNotifier extends AsyncNotifier<List<VotingRoundView>> {
       );
     }
     // Delegates took every bundle's weight; pending DC shares are the proxy
-    // job's, not a vote to resume.
+    // job's, not a vote to resume. Until its batch lands the round is an
+    // unfinished vote, as the round's own screen shows.
     if (roundPlanNothingLeftToVote(roundPlan)) {
-      return const _RoundListRecoveryState(
+      final landed = !roundPlan!.hasUnlandedProxyBatch;
+      return _RoundListRecoveryState(
         voted: false,
-        delegated: true,
-        inProgress: false,
+        delegated: landed,
+        inProgress: !landed,
         recoveryError: false,
       );
     }
