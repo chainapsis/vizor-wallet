@@ -418,7 +418,7 @@ class _MobileActivityScreenState extends ConsumerState<MobileActivityScreen> {
                 watchSwapFindingPayout(
                   ref,
                   accountUuid: accountUuid,
-                  awaitingTxid: item.payoutAwaitingDiscovery,
+                  awaitingTxids: item.payoutAwaitingDiscovery,
                 ),
           ),
         ),

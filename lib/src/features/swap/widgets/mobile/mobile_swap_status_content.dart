@@ -47,6 +47,7 @@ class MobileSwapStatusContent extends StatelessWidget {
     required this.onToggleDetails,
     this.paymentHeader,
     this.flowConnector,
+    this.footer,
     super.key,
   });
 
@@ -61,6 +62,10 @@ class MobileSwapStatusContent extends StatelessWidget {
 
   /// Optional replacement for the paying/receiving flow arrow row.
   final Widget? flowConnector;
+
+  /// Shown under the details card once the record is final, such as the
+  /// unused ZEC of a completed swap ([SwapUnusedZecSlot]).
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +135,7 @@ class MobileSwapStatusContent extends StatelessWidget {
                     ],
                   ),
           ),
+          ?footer,
         ],
       ],
     );

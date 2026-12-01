@@ -730,9 +730,9 @@
       }
     }
   },
-  "activitySwapDepositedAsset": "Deposited {symbol}",
-  "@activitySwapDepositedAsset": {
-    "description": "Title of the sub-row of a completed swap that shows the deposited asset.",
+  "activitySwapDeliveredAsset": "Delivered {symbol}",
+  "@activitySwapDeliveredAsset": {
+    "description": "Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.",
     "placeholders": {
       "symbol": {
         "type": "String",
@@ -14105,6 +14105,15 @@
   "swapActivityTooltipStatusDetail": "Details are based on the latest swap record and provider status.",
   "@swapActivityTooltipStatusDetail": {
     "description": "Tooltip of a status detail row without its own explanation."
+  },
+  "swapActivityUnusedAsset": "Unused {symbol}",
+  "@swapActivityUnusedAsset": {
+    "description": "Label of the amount a completed swap or payment did not use and returned to the wallet: a card under its record that opens the receipt, and a sub-row under it in Activity.",
+    "placeholders": {
+      "symbol": {
+        "type": "String"
+      }
+    }
   },
   "swapActivityYouPaid": "You paid",
   "@swapActivityYouPaid": {

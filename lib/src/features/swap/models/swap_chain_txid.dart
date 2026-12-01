@@ -21,3 +21,14 @@ String? swapChainTxidToWalletTxidHex(String? chainTxid) {
 }
 
 final RegExp _hex64 = RegExp(r'^[0-9a-fA-F]{64}$');
+
+/// The wallet txids [chainTxids] can name, in order and each once. A hash
+/// from another chain may convert as well; it then matches no wallet row.
+List<String> swapChainTxidsToWalletTxidHexes(Iterable<String?> chainTxids) {
+  final seen = <String>{};
+  return [
+    for (final hash in chainTxids)
+      if (swapChainTxidToWalletTxidHex(hash) case final String txid)
+        if (seen.add(txid)) txid,
+  ];
+}

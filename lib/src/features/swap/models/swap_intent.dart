@@ -27,6 +27,9 @@ class SwapIntentRecord {
     this.nearIntentHash,
     this.originChainTxHash,
     this.destinationChainTxHash,
+    this.originChainTxHashes,
+    this.destinationChainTxHashes,
+    this.providerSwapType,
     this.providerRefundInfo,
     this.fiatValueBasis,
     this.lastStatusCheckedAt,
@@ -74,6 +77,9 @@ class SwapIntentRecord {
       nearIntentHash: intent.nearIntentHash,
       originChainTxHash: intent.originChainTxHash,
       destinationChainTxHash: intent.destinationChainTxHash,
+      originChainTxHashes: intent.originChainTxHashes,
+      destinationChainTxHashes: intent.destinationChainTxHashes,
+      providerSwapType: intent.providerSwapType,
       providerRefundInfo: intent.providerRefundInfo,
       fiatValueBasis: intent.fiatValueBasis,
       lastStatusCheckedAt: intent.lastStatusCheckedAt,
@@ -123,6 +129,20 @@ class SwapIntentRecord {
   final String? nearIntentHash;
   final String? originChainTxHash;
   final String? destinationChainTxHash;
+
+  /// Every origin-chain transaction 1Click reported for the swap, in its
+  /// order, or null until a status recorded them. A Zcash refund can be
+  /// filed here or under [destinationChainTxHashes].
+  final List<String>? originChainTxHashes;
+
+  /// Every destination-chain transaction 1Click reported, in its order, or
+  /// null until a status recorded them. The order carries no role: a payout
+  /// and a refund can share this list.
+  final List<String>? destinationChainTxHashes;
+
+  /// The quote's 1Click `swapType`, such as `EXACT_OUTPUT`, as the status
+  /// reports it. Null before a status recorded it.
+  final String? providerSwapType;
   final SwapProviderRefundInfo? providerRefundInfo;
   final SwapFiatValueBasis? fiatValueBasis;
   final DateTime? lastStatusCheckedAt;
@@ -179,6 +199,9 @@ class SwapIntentRecord {
     String? nearIntentHash,
     String? originChainTxHash,
     String? destinationChainTxHash,
+    List<String>? originChainTxHashes,
+    List<String>? destinationChainTxHashes,
+    String? providerSwapType,
     SwapProviderRefundInfo? providerRefundInfo,
     SwapFiatValueBasis? fiatValueBasis,
     DateTime? lastStatusCheckedAt,
@@ -229,6 +252,10 @@ class SwapIntentRecord {
       originChainTxHash: originChainTxHash ?? this.originChainTxHash,
       destinationChainTxHash:
           destinationChainTxHash ?? this.destinationChainTxHash,
+      originChainTxHashes: originChainTxHashes ?? this.originChainTxHashes,
+      destinationChainTxHashes:
+          destinationChainTxHashes ?? this.destinationChainTxHashes,
+      providerSwapType: providerSwapType ?? this.providerSwapType,
       providerRefundInfo: providerRefundInfo ?? this.providerRefundInfo,
       fiatValueBasis: fiatValueBasis ?? this.fiatValueBasis,
       lastStatusCheckedAt: lastStatusCheckedAt ?? this.lastStatusCheckedAt,
@@ -283,6 +310,9 @@ class SwapIntent {
     this.nearIntentHash,
     this.originChainTxHash,
     this.destinationChainTxHash,
+    this.originChainTxHashes,
+    this.destinationChainTxHashes,
+    this.providerSwapType,
     this.providerRefundInfo,
     this.fiatValueBasis,
     this.lastStatusCheckedAt,
@@ -331,6 +361,20 @@ class SwapIntent {
   final String? nearIntentHash;
   final String? originChainTxHash;
   final String? destinationChainTxHash;
+
+  /// Every origin-chain transaction 1Click reported for the swap, in its
+  /// order, or null until a status recorded them. A Zcash refund can be
+  /// filed here or under [destinationChainTxHashes].
+  final List<String>? originChainTxHashes;
+
+  /// Every destination-chain transaction 1Click reported, in its order, or
+  /// null until a status recorded them. The order carries no role: a payout
+  /// and a refund can share this list.
+  final List<String>? destinationChainTxHashes;
+
+  /// The quote's 1Click `swapType`, such as `EXACT_OUTPUT`, as the status
+  /// reports it. Null before a status recorded it.
+  final String? providerSwapType;
   final SwapProviderRefundInfo? providerRefundInfo;
   final SwapFiatValueBasis? fiatValueBasis;
   final DateTime? lastStatusCheckedAt;
@@ -405,6 +449,9 @@ class SwapIntent {
     String? nearIntentHash,
     String? originChainTxHash,
     String? destinationChainTxHash,
+    List<String>? originChainTxHashes,
+    List<String>? destinationChainTxHashes,
+    String? providerSwapType,
     SwapProviderRefundInfo? providerRefundInfo,
     SwapFiatValueBasis? fiatValueBasis,
     DateTime? lastStatusCheckedAt,
@@ -455,6 +502,10 @@ class SwapIntent {
       originChainTxHash: originChainTxHash ?? this.originChainTxHash,
       destinationChainTxHash:
           destinationChainTxHash ?? this.destinationChainTxHash,
+      originChainTxHashes: originChainTxHashes ?? this.originChainTxHashes,
+      destinationChainTxHashes:
+          destinationChainTxHashes ?? this.destinationChainTxHashes,
+      providerSwapType: providerSwapType ?? this.providerSwapType,
       providerRefundInfo: providerRefundInfo ?? this.providerRefundInfo,
       fiatValueBasis: fiatValueBasis ?? this.fiatValueBasis,
       lastStatusCheckedAt: lastStatusCheckedAt ?? this.lastStatusCheckedAt,

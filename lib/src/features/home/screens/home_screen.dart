@@ -821,7 +821,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             findingPayout: watchSwapFindingPayout(
               ref,
               accountUuid: accountUuid,
-              awaitingTxid: item.payoutAwaitingDiscovery,
+              awaitingTxids: item.payoutAwaitingDiscovery,
             ),
           ),
         ),

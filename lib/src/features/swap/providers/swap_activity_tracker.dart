@@ -531,6 +531,16 @@ class SwapActivityTracker {
         // The raw error is the only way to tell a 1Click outage from a local
         // bug once the policy collapses it into a generic message.
         log('Swap: refresh status failed intent=${intent.id} error=$e');
+        if (intent.status == SwapIntentStatus.complete) {
+          // A refund follow-up fails quietly: the swap stays as completed.
+          updatedIntents = updatedIntents.replaceSwapIntent(
+            intent.id,
+            intent.copyWith(lastStatusCheckedAt: checkedAt),
+          );
+          refreshedIds.add(intent.id);
+          didRefresh = true;
+          continue;
+        }
         final message = swapFailureMessage(
           SwapFailureOperation.refreshStatus,
           e,
@@ -614,6 +624,9 @@ class SwapActivityTracker {
     );
   }
 
+  static bool _refundFollowUpDue(SwapIntent intent, DateTime now) =>
+      swapAwaitsRefundFollowUp(intent, now) && swapRefundCheckDue(intent, now);
+
   static String _providerDepositAddress(SwapIntent intent) {
     return intent.depositAddress ?? intent.id;
   }
@@ -630,6 +643,7 @@ class SwapActivityTracker {
     return _isPersistableIntent(intent, accountUuid: accountUuid) &&
         !intent.startPending &&
         (_awaitsWalletRelease(intent) ||
+            _refundFollowUpDue(intent, DateTime.now().toUtc()) ||
             (!intent.status.isTerminal &&
                 (intent.direction == SwapDirection.externalToZec ||
                     intent.status == SwapIntentStatus.providerStatusUnknown ||
@@ -677,7 +691,11 @@ class SwapActivityTracker {
   }) {
     // Its wallet start may still be refused, so it has no status to track.
     if (intent.startPending) return false;
-    if (includeTerminal) return intent.status != SwapIntentStatus.complete;
+    // A completed swap is asked again only for its excess refund.
+    if (includeTerminal) {
+      return intent.status != SwapIntentStatus.complete ||
+          swapRefundMayChange(intent);
+    }
     return _shouldAutoRefreshIntent(intent, accountUuid: accountUuid);
   }
 

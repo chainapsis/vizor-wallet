@@ -211,6 +211,46 @@ void main() {
     expect(restoredNoClaim.single.depositClaimedAt, isNull);
   });
 
+  test('provider hash lists keep unrecorded apart from empty', () async {
+    final base = _minimalIntent(id: 'swap-hashes', accountUuid: 'account-1');
+    final recorded = SwapIntentRecord.fromIntent(base).copyWith(
+      id: 'recorded',
+      originChainTxHashes: const ['deposit'],
+      destinationChainTxHashes: const ['0xdelivery', 'refund'],
+      providerSwapType: 'EXACT_OUTPUT',
+    );
+    final empty = SwapIntentRecord.fromIntent(base).copyWith(
+      id: 'empty',
+      originChainTxHashes: const [],
+      destinationChainTxHashes: const [],
+    );
+    final unrecorded = SwapIntentRecord.fromIntent(
+      base,
+    ).copyWith(id: 'unrecorded');
+
+    await activityStore.saveRecords(
+      accountUuid: 'account-1',
+      records: [recorded, empty, unrecorded],
+    );
+    final restored = {
+      for (final record in await activityStore.loadRecords(
+        accountUuid: 'account-1',
+      ))
+        record.id: record,
+    };
+
+    expect(restored['recorded']!.originChainTxHashes, ['deposit']);
+    expect(restored['recorded']!.destinationChainTxHashes, [
+      '0xdelivery',
+      'refund',
+    ]);
+    expect(restored['recorded']!.providerSwapType, 'EXACT_OUTPUT');
+    expect(restored['empty']!.destinationChainTxHashes, isEmpty);
+    expect(restored['unrecorded']!.originChainTxHashes, isNull);
+    expect(restored['unrecorded']!.destinationChainTxHashes, isNull);
+    expect(restored['unrecorded']!.providerSwapType, isNull);
+  });
+
   test('keeps persisted swap activity scoped to its account', () async {
     final accountOneIntent = _minimalIntent(
       id: 'swap-account-1',

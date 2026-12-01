@@ -1047,11 +1047,11 @@ abstract class AppLocalizations {
   /// **'{symbol} on {chain}'**
   String activitySwapAssetOnChain(String symbol, String chain);
 
-  /// Title of the sub-row of a completed swap that shows the deposited asset.
+  /// Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.
   ///
   /// In en, this message translates to:
-  /// **'Deposited {symbol}'**
-  String activitySwapDepositedAsset(String symbol);
+  /// **'Delivered {symbol}'**
+  String activitySwapDeliveredAsset(String symbol);
 
   /// Timestamp of a swap sub-row that settled some minutes ago.
   ///
@@ -18083,6 +18083,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Details are based on the latest swap record and provider status.'**
   String get swapActivityTooltipStatusDetail;
+
+  /// Label of the amount a completed swap or payment did not use and returned to the wallet: a card under its record that opens the receipt, and a sub-row under it in Activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Unused {symbol}'**
+  String swapActivityUnusedAsset(String symbol);
 
   /// Label of the amount the user paid, on a completed swap or payment status screen.
   ///

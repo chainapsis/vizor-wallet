@@ -28,7 +28,8 @@ class SwapActivityRowItem {
     this.completedAt,
     this.lastStatusCheckedAt,
     this.updatedAt,
-    this.receiveWalletTxidHex,
+    this.receiveWalletTxidHexes = const [],
+    this.refundWalletTxidHexes = const [],
     this.depositWalletTxidHex,
     this.hasConfirmedDepositEvidence = false,
     this.depositedAmountText,
@@ -63,9 +64,19 @@ class SwapActivityRowItem {
       completedAt: record.completedAt,
       lastStatusCheckedAt: record.lastStatusCheckedAt,
       updatedAt: record.updatedAt,
-      receiveWalletTxidHex: swapChainTxidToWalletTxidHex(
-        record.destinationChainTxHash,
-      ),
+      receiveWalletTxidHexes: record.direction == SwapDirection.externalToZec
+          ? swapPayoutWalletTxids(
+              destinationChainTxHashes: record.destinationChainTxHashes,
+              destinationChainTxHash: record.destinationChainTxHash,
+            )
+          : const [],
+      refundWalletTxidHexes: record.direction == SwapDirection.zecToExternal
+          ? swapChainTxidsToWalletTxidHexes([
+              ...(record.originChainTxHashes ?? [record.originChainTxHash]),
+              ...(record.destinationChainTxHashes ??
+                  [record.destinationChainTxHash]),
+            ])
+          : const [],
       depositWalletTxidHex:
           swapChainTxidToWalletTxidHex(record.depositTxHash) ??
           (record.direction == SwapDirection.zecToExternal
@@ -102,9 +113,16 @@ class SwapActivityRowItem {
   final DateTime? lastStatusCheckedAt;
   final DateTime? updatedAt;
 
-  /// Wallet-order txid of the ZEC payout (external→ZEC), used to absorb the
-  /// matching on-chain receive row into this swap's sub row.
-  final String? receiveWalletTxidHex;
+  /// Wallet-order txids that may be the ZEC payout of an external→ZEC swap,
+  /// used to absorb the matching on-chain receive row into this swap's sub
+  /// row. Empty for a swap that sends ZEC, whose incoming ZEC is a refund.
+  final List<String> receiveWalletTxidHexes;
+
+  /// Wallet-order txids that may be the ZEC refund of a ZEC→external swap:
+  /// every hash 1Click reported, since it files a refund under either chain.
+  /// Only an incoming wallet transaction among them is the refund (see
+  /// [matchSwapRefundLegs]).
+  final List<String> refundWalletTxidHexes;
 
   /// Wallet-order txid of our ZEC deposit broadcast (ZEC→external), used to
   /// suppress the duplicate standalone Sent row.
@@ -135,11 +153,11 @@ class SwapActivityRowItem {
 
   /// The payout the wallet may still be finding (see
   /// [swapPayoutAwaitingDiscovery]).
-  String? get payoutAwaitingDiscovery => swapPayoutAwaitingDiscovery(
+  List<String>? get payoutAwaitingDiscovery => swapPayoutAwaitingDiscovery(
     privateAddress: privateAddress,
     direction: direction,
     status: status,
-    walletTxid: receiveWalletTxidHex,
+    walletTxids: receiveWalletTxidHexes,
   );
 
   /// Started on NEAR Intents' confidential route.
@@ -279,6 +297,7 @@ List<ActivityRowData> _swapActivityChildRows({
 
   final colors = context.colors;
   final l10n = context.l10n;
+
   final receivesZec = direction == SwapDirection.externalToZec;
   // The absorbed on-chain receive carries the real settled amount; fall back
   // to the quote estimate until the payout tx is matched.
@@ -295,10 +314,10 @@ List<ActivityRowData> _swapActivityChildRows({
   return [
     ActivityRowData(
       stableId:
-          'swap:${item.intentId}:${receivesZec ? 'received' : 'deposited'}',
+          'swap:${item.intentId}:${receivesZec ? 'received' : 'delivered'}',
       title: receivesZec
           ? l10n.activitySwapReceivedAsset(receiveAsset.symbol)
-          : l10n.activitySwapDepositedAsset(receiveAsset.symbol),
+          : l10n.activitySwapDeliveredAsset(receiveAsset.symbol),
       leadingIconName: AppIcons.swapArrows,
       leadingBackgroundColor: colors.background.neutralSubtleOpacity,
       leadingIconColor: colors.icon.regular,
@@ -341,8 +360,9 @@ String _swapActivityAmountText(
       : item.sellAmountText;
   if (amount.trim().isEmpty) return '--';
   if (amount == kSwapNotReportedToken) return l10n.swapActivityNotReported;
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    includeSign ? '-$amount' : amount,
+    includeSign ? '-$shown' : shown,
     privacyModeEnabled: privacyModeEnabled,
   );
 }
@@ -355,8 +375,9 @@ String _swapActivityReceiveAmountText(
   final amount = item.receiveEstimateText.trim();
   if (amount.isEmpty) return '--';
   if (amount == kSwapNotReportedToken) return l10n.swapActivityNotReported;
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    amount.startsWith('+') ? amount : '+$amount',
+    shown.startsWith('+') ? shown : '+$shown',
     privacyModeEnabled: privacyModeEnabled,
   );
 }
@@ -387,11 +408,28 @@ String _payActivityAmountText(
       ? depositedAmount!
       : item.receiveEstimateText.trim();
   if (amount.isEmpty) return '--';
+  final shown = _swapZecActivityText(amount);
   return _swapActivityAmountTextForPrivacy(
-    showsDepositDebit && !amount.startsWith('-') ? '-$amount' : amount,
+    showsDepositDebit && !shown.startsWith('-') ? '-$shown' : shown,
     privacyModeEnabled: privacyModeEnabled,
   );
 }
+
+/// Cuts a ZEC amount to the 4 decimals transaction rows show, so a provider's
+/// 8-decimal figure doesn't outgrow the row. As on transaction rows, an amount
+/// under 0.01 ZEC keeps every digit. Other assets stay as they are.
+String _swapZecActivityText(String amountText) {
+  final match = _swapZecAmountPattern.firstMatch(amountText.trim());
+  if (match == null) return amountText;
+  if (RegExp(r'^0+$').hasMatch(match[2]!) && match[3]!.startsWith('00')) {
+    return amountText;
+  }
+  return '${match[1]} ${SwapAsset.zec.symbol}';
+}
+
+/// A signed ZEC amount with more than 4 decimals: the amount cut to 4
+/// decimals, its whole part, and those 4 decimals.
+final _swapZecAmountPattern = RegExp(r'^([+-]?(\d+)\.(\d{4}))\d+ ZEC$');
 
 bool _payActivityRepresentsDepositDebit(SwapActivityRowItem item) {
   return item.hasConfirmedDepositEvidence &&
@@ -517,7 +555,8 @@ class SwapActivityLegAbsorption {
   );
 
   /// Wallet-order txid hexes whose standalone rows are duplicates of a swap
-  /// row (the matched payout, or our own ZEC deposit broadcast).
+  /// row (the matched payout, our own ZEC deposit broadcast, or the excess
+  /// refund, which the record shows as its unused ZEC).
   final Set<String> absorbedTxidHexes;
 
   /// Matched ZEC payout per intent id, feeding the tappable 'Received ZEC'
@@ -538,19 +577,22 @@ SwapActivityLegAbsorption matchSwapActivityLegAbsorption({
   final receiveTxByIntent = <String, rust_sync.TransactionInfo>{};
   final absorbedTxidHexes = <String>{};
   for (final item in swapItems) {
-    final receiveHex = item.receiveWalletTxidHex;
+    final receiveHexes = item.receiveWalletTxidHexes.toSet();
     // Only suppress the deposit leg while the swap row carries the signed
     // outgoing amount; refunded/timed-out rows render unsigned, so their
     // standalone Sent row stays visible.
     final depositHex = swapActivityRowAbsorbsDepositLeg(item)
         ? item.depositWalletTxidHex
         : null;
-    if (receiveHex == null && depositHex == null) continue;
+    if (receiveHexes.isEmpty && depositHex == null) continue;
     for (final tx in transactions) {
       final txHex = tx.txidHex.toLowerCase();
-      if (receiveHex != null && txHex == receiveHex) {
-        receiveTxByIntent[item.intentId] = tx;
-        absorbedTxidHexes.add(txHex);
+      if (receiveHexes.contains(txHex)) {
+        // The first match is the payout the sub row shows; only it is hidden.
+        if (!receiveTxByIntent.containsKey(item.intentId)) {
+          receiveTxByIntent[item.intentId] = tx;
+          absorbedTxidHexes.add(txHex);
+        }
       } else if (depositHex != null &&
           txHex == depositHex &&
           !tx.expiredUnmined) {
@@ -558,10 +600,43 @@ SwapActivityLegAbsorption matchSwapActivityLegAbsorption({
       }
     }
   }
+  for (final tx in matchSwapRefundLegs(
+    swapItems: swapItems,
+    transactions: transactions,
+  ).values) {
+    absorbedTxidHexes.add(tx.txidHex.toLowerCase());
+  }
   return SwapActivityLegAbsorption(
     absorbedTxidHexes: absorbedTxidHexes,
     receiveTxByIntent: receiveTxByIntent,
   );
+}
+
+/// The wallet's receipt of each completed ZEC→external swap's excess refund,
+/// by intent id: the first incoming transaction one of the swap's 1Click hashes
+/// names. 1Click's lists give no hash a role, so only an incoming wallet
+/// transaction settles which one is the refund.
+Map<String, rust_sync.TransactionInfo> matchSwapRefundLegs({
+  required List<SwapActivityRowItem> swapItems,
+  required List<rust_sync.TransactionInfo> transactions,
+}) {
+  final refunds = <String, rust_sync.TransactionInfo>{};
+  for (final item in swapItems) {
+    if (item.status != SwapIntentStatus.complete ||
+        item.refundWalletTxidHexes.isEmpty) {
+      continue;
+    }
+    final candidates = item.refundWalletTxidHexes.toSet();
+    for (final tx in transactions) {
+      if (tx.accountBalanceDelta > 0 &&
+          !tx.expiredUnmined &&
+          candidates.contains(tx.txidHex.toLowerCase())) {
+        refunds[item.intentId] = tx;
+        break;
+      }
+    }
+  }
+  return refunds;
 }
 
 String _swapActivityTitle(AppLocalizations l10n, SwapIntentStatus status) {

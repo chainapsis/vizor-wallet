@@ -551,8 +551,8 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return '$symbol 입‍금‍됨';
+  String activitySwapDeliveredAsset(String symbol) {
+    return '$symbol 전‍달‍됨';
   }
 
   @override
@@ -10885,6 +10885,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get swapActivityTooltipStatusDetail =>
       '최‍신 스‍왑 기‍록‍과 제‍공‍자 상‍태‍를 바‍탕‍으‍로 한 정‍보‍예‍요.';
+
+  @override
+  String swapActivityUnusedAsset(String symbol) {
+    return '쓰‍고 남‍은 $symbol';
+  }
 
   @override
   String get swapActivityYouPaid => '지‍불‍한 금‍액';

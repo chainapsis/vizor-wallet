@@ -570,8 +570,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return 'Deposited $symbol';
+  String activitySwapDeliveredAsset(String symbol) {
+    return 'Delivered $symbol';
   }
 
   @override
@@ -11053,6 +11053,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get swapActivityTooltipStatusDetail =>
       'Details are based on the latest swap record and provider status.';
+
+  @override
+  String swapActivityUnusedAsset(String symbol) {
+    return 'Unused $symbol';
+  }
 
   @override
   String get swapActivityYouPaid => 'You paid';
