@@ -8702,21 +8702,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendScanDowngradePastedMalformedRequest => '仅粘贴了地址——无法读取此收款请求';
 
   @override
-  String get sendScanDowngradePastedMultipleRecipients =>
-      '仅粘贴了第一个收款方——此请求包含多个收款方';
-
-  @override
   String get sendScanDowngradePastedUnsupportedMemo => '仅粘贴了地址——无法读取此请求中的留言';
 
   @override
   String get sendScanDowngradeScannedMalformedRequest => '仅扫描了地址——无法读取此收款请求';
 
   @override
-  String get sendScanDowngradeScannedMultipleRecipients =>
-      '仅扫描了第一个收款方——此请求包含多个收款方';
+  String get sendScanDowngradeScannedUnsupportedMemo => '仅扫描了地址——无法读取此请求中的留言';
 
   @override
-  String get sendScanDowngradeScannedUnsupportedMemo => '仅扫描了地址——无法读取此请求中的留言';
+  String get sendScanMultipleRecipientsUnsupported => 'Vizor 不支持有多个收款方的付款请求。';
 
   @override
   String get sendScanNotZcashAddress => '此二维码不是 Zcash 地址。';

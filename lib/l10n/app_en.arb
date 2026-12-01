@@ -11983,10 +11983,6 @@
   "@sendScanDowngradePastedMalformedRequest": {
     "description": "Toast shown after a pasted payment link is reduced to its address because the rest of the request is malformed or unsupported."
   },
-  "sendScanDowngradePastedMultipleRecipients": "Pasted the first recipient only — this request asks for more than one",
-  "@sendScanDowngradePastedMultipleRecipients": {
-    "description": "Toast shown after a pasted payment link is reduced to its first recipient because the link asks to pay several recipients."
-  },
   "sendScanDowngradePastedUnsupportedMemo": "Pasted the address only — the request's message couldn't be read",
   "@sendScanDowngradePastedUnsupportedMemo": {
     "description": "Toast shown after a pasted payment link is reduced to its address because the memo it carries cannot be read as text."
@@ -11995,13 +11991,13 @@
   "@sendScanDowngradeScannedMalformedRequest": {
     "description": "Message shown after a scanned QR payment request is reduced to its address because the rest of the request is malformed or unsupported."
   },
-  "sendScanDowngradeScannedMultipleRecipients": "Scanned the first recipient only — this request asks for more than one",
-  "@sendScanDowngradeScannedMultipleRecipients": {
-    "description": "Message shown after a scanned QR payment request is reduced to its first recipient because it asks to pay several recipients."
-  },
   "sendScanDowngradeScannedUnsupportedMemo": "Scanned the address only — the request's message couldn't be read",
   "@sendScanDowngradeScannedUnsupportedMemo": {
     "description": "Message shown after a scanned QR payment request is reduced to its address because the memo it carries cannot be read as text."
+  },
+  "sendScanMultipleRecipientsUnsupported": "Vizor doesn’t support payment requests with multiple recipients.",
+  "@sendScanMultipleRecipientsUnsupported": {
+    "description": "[security] Error when scanning or pasting a payment request that names multiple recipients in Send."
   },
   "sendScanNotZcashAddress": "This QR code isn't a Zcash address.",
   "@sendScanNotZcashAddress": {

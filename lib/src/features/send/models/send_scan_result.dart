@@ -18,7 +18,7 @@ import '../../../core/zcash/zip321_payment_request.dart';
 import '../../address_scan/domain/address_scan_payload.dart';
 import 'send_prefill_args.dart';
 
-/// A scan the send flow accepted.
+/// The outcome of scanning or pasting a send recipient.
 sealed class SendScanResult {
   const SendScanResult();
 }
@@ -31,10 +31,6 @@ sealed class SendScanResult {
 /// still pay — but it is not what they scanned, so the scanner names what was
 /// left behind.
 enum SendScanDowngrade {
-  /// The request asked to pay more than one recipient. Only the first was
-  /// taken; the others, and every amount, were dropped.
-  multipleRecipients,
-
   /// The request carries a memo Vizor cannot read (binary, not text), so the
   /// reconciliation data the memo existed for is gone.
   unsupportedMemo,
@@ -54,10 +50,6 @@ String? sendScanDowngradeMessage(
   bool pasted = false,
 }) {
   return switch (downgrade) {
-    SendScanDowngrade.multipleRecipients =>
-      pasted
-          ? l10n.sendScanDowngradePastedMultipleRecipients
-          : l10n.sendScanDowngradeScannedMultipleRecipients,
     SendScanDowngrade.unsupportedMemo =>
       pasted
           ? l10n.sendScanDowngradePastedUnsupportedMemo
@@ -89,6 +81,11 @@ class SendScanPaymentRequest extends SendScanResult {
   final SendPrefillArgs prefill;
 }
 
+/// A payment request the single-recipient send flow cannot take.
+class SendScanMultipleRecipients extends SendScanResult {
+  const SendScanMultipleRecipients();
+}
+
 /// Makes each scanned request its own prefill, so a second scan of the same QR
 /// is a new request rather than one the card can mistake for the parked one.
 int _scanSequence = 0;
@@ -99,8 +96,12 @@ int _scanSequence = 0;
 /// validated; passing it keeps the recipient the scanner said yes to rather
 /// than re-deriving a possibly different one here.
 ///
-/// Returns null when the payload yields no address at all.
+/// Returns null when the payload yields neither a recipient nor a specific
+/// rejection.
 SendScanResult? resolveSendScanPayload(String raw, {String? acceptedAddress}) {
+  if (hasMultipleZcashRecipients(raw)) {
+    return const SendScanMultipleRecipients();
+  }
   final resolved = _resolveZip321(raw);
   final payment = resolved.payment;
   if (payment != null) {
@@ -181,8 +182,7 @@ bool _isNotBlank(String? value) => value != null && value.trim().isNotEmpty;
 /// and single-recipient, Vizor just cannot pay in that asset — so it lands in
 /// the catch-all rather than claiming its memo was unreadable.
 SendScanDowngrade _refusedRequestDowngrade(Zip321PaymentRequest request) {
-  if (request.payments.length > 1) return SendScanDowngrade.multipleRecipients;
-  if (request.payments.any((payment) => payment.memoIsBinary)) {
+  if (request.primaryPayment.memoIsBinary) {
     return SendScanDowngrade.unsupportedMemo;
   }
   return SendScanDowngrade.malformedRequest;

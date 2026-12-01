@@ -15440,12 +15440,6 @@ abstract class AppLocalizations {
   /// **'Pasted the address only — the payment request couldn\'t be read'**
   String get sendScanDowngradePastedMalformedRequest;
 
-  /// Toast shown after a pasted payment link is reduced to its first recipient because the link asks to pay several recipients.
-  ///
-  /// In en, this message translates to:
-  /// **'Pasted the first recipient only — this request asks for more than one'**
-  String get sendScanDowngradePastedMultipleRecipients;
-
   /// Toast shown after a pasted payment link is reduced to its address because the memo it carries cannot be read as text.
   ///
   /// In en, this message translates to:
@@ -15458,17 +15452,17 @@ abstract class AppLocalizations {
   /// **'Scanned the address only — the payment request couldn\'t be read'**
   String get sendScanDowngradeScannedMalformedRequest;
 
-  /// Message shown after a scanned QR payment request is reduced to its first recipient because it asks to pay several recipients.
-  ///
-  /// In en, this message translates to:
-  /// **'Scanned the first recipient only — this request asks for more than one'**
-  String get sendScanDowngradeScannedMultipleRecipients;
-
   /// Message shown after a scanned QR payment request is reduced to its address because the memo it carries cannot be read as text.
   ///
   /// In en, this message translates to:
   /// **'Scanned the address only — the request\'s message couldn\'t be read'**
   String get sendScanDowngradeScannedUnsupportedMemo;
+
+  /// [security] Error when scanning or pasting a payment request that names multiple recipients in Send.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor doesn’t support payment requests with multiple recipients.'**
+  String get sendScanMultipleRecipientsUnsupported;
 
   /// [security] Error in the mobile scanner when the scanned QR code does not hold a Zcash address.
   ///

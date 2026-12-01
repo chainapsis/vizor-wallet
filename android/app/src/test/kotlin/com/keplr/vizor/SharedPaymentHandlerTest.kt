@@ -3,6 +3,7 @@ package com.keplr.vizor
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.graphics.Bitmap
@@ -102,6 +103,18 @@ class SharedPaymentHandlerTest {
     private fun image(name: String) = SharedPaymentHandler.Share.Image(Uri.parse("content://$AUTHORITY/$name"))
 
     private fun copies(): List<File> = File(context.cacheDir, "shared_payment").listFiles()?.toList().orEmpty()
+
+    @Test fun `a shared payment request reaches Dart with every recipient`() {
+        val request = "zcash:u1first?amount=1&address.1=u1second&amount.1=2"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, request)
+        }
+        assertTrue(handler.capture(checkNotNull(handler.parse(intent)), seq = 1))
+
+        val text = takePending().single { it["type"] == "text" }
+        assertEquals(request, text["text"])
+    }
 
     @Test fun `text and capture numbers go to Dart ahead of an image still being copied`() {
         assertTrue(handler.capture(image("stall"), seq = 1))

@@ -9442,10 +9442,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pasted the address only — the payment request couldn\'t be read';
 
   @override
-  String get sendScanDowngradePastedMultipleRecipients =>
-      'Pasted the first recipient only — this request asks for more than one';
-
-  @override
   String get sendScanDowngradePastedUnsupportedMemo =>
       'Pasted the address only — the request\'s message couldn\'t be read';
 
@@ -9454,12 +9450,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scanned the address only — the payment request couldn\'t be read';
 
   @override
-  String get sendScanDowngradeScannedMultipleRecipients =>
-      'Scanned the first recipient only — this request asks for more than one';
-
-  @override
   String get sendScanDowngradeScannedUnsupportedMemo =>
       'Scanned the address only — the request\'s message couldn\'t be read';
+
+  @override
+  String get sendScanMultipleRecipientsUnsupported =>
+      'Vizor doesn’t support payment requests with multiple recipients.';
 
   @override
   String get sendScanNotZcashAddress => 'This QR code isn\'t a Zcash address.';
