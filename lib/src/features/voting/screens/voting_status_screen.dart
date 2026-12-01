@@ -506,17 +506,12 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     final session = selectedKey == null
         ? const AsyncValue<VotingSessionState>.loading()
         : ref.watch(votingSubmissionJobSessionProvider(selectedKey));
-    // The shown account's committed delegation, which this ballot carries:
-    // the job's latest read, or the round's status before the job read one.
-    // The status stays watched, so the job's refreshes reach it. Null with
-    // the dormant flag off, so the rows stay the vote's own.
-    final status =
+    // The shown account's committed delegation, which this ballot carries.
+    // Null with the dormant flag off, so the rows stay the vote's own.
+    final allocation =
         selectedKey != null && ref.watch(proxyDelegationFeatureEnabledProvider)
-        ? ref.watch(proxyAllocationStatusProvider(selectedKey))
+        ? ref.watch(proxySubmissionProgressProvider(selectedKey)).value
         : null;
-    final allocation = status == null
-        ? null
-        : job?.proxyProgress ?? status.value;
     if (selectedKey != null &&
         job?.status == VotingSubmissionJobStatus.complete) {
       _scheduleConfirmationNavigation(selectedKey);

@@ -356,16 +356,16 @@ void main() {
     testWidgets('a refused delegation warns on the platform screen that it '
         'keeps trying', (tester) async {
       final scenario = committed();
+      scenario.status = proxyProgress(
+        delegations: scenario.status!.delegations,
+        refusedByChain: true,
+      );
       await pumpStatus(
         tester,
         scenario: scenario,
-        job: VotingSubmissionJobState(
+        job: const VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          proxyProgress: proxyProgress(
-            delegations: scenario.status!.delegations,
-            refusedByChain: true,
-          ),
         ),
       );
       expect(find.text(testL10n.proxyRefused), findsOne);
@@ -378,17 +378,17 @@ void main() {
     testWidgets('a refused delegation shows one notice that it keeps '
         'trying', (tester) async {
       final scenario = committed();
+      scenario.status = proxyProgress(
+        delegations: scenario.status!.delegations,
+        refusedByChain: true,
+      );
       await pumpStatus(
         tester,
         platformScreen: false,
         scenario: scenario,
-        job: VotingSubmissionJobState(
+        job: const VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,
-          proxyProgress: proxyProgress(
-            delegations: scenario.status!.delegations,
-            refusedByChain: true,
-          ),
         ),
       );
       expect(find.byKey(const ValueKey('proxy_progress_refused')), findsOne);

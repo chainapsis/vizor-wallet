@@ -815,11 +815,14 @@ rust_session.ApiRoundRunEvent roundRunProgress({
   );
 }
 
-/// The single terminal event that ends every run.
+/// The single terminal event that ends every run, stopped on
+/// [stoppedStep] with [chainOutcome] when given.
 rust_session.ApiRoundRunEvent roundRunReport({
   required rust_wire.RoundPlanView plan,
   rust_wire.RoundQuiescenceKind quiescence =
       rust_wire.RoundQuiescenceKind.noWorkLeft,
+  rust_wire.NextStepView? stoppedStep,
+  rust_wire.ChainSubmissionOutcomeView? chainOutcome,
   Uint32List? openProposals,
   Uint32List? bundles,
   List<rust_wire.RoundStepFailureRecordView> failures = const [],
@@ -835,6 +838,8 @@ rust_session.ApiRoundRunEvent roundRunReport({
         unrosteredIntents: Uint32List(0),
         bundles: bundles ?? Uint32List(0),
         shares: const [],
+        step: stoppedStep,
+        chainOutcome: chainOutcome,
         remaining: const [],
       ),
       plan: plan,

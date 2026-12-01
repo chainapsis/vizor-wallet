@@ -13,8 +13,6 @@ import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
 import '../../features/voting/proxy/proxy_delegation_providers.dart';
-import '../../features/voting/proxy/proxy_delegation_models.dart';
-import '../../features/voting/proxy/proxy_delegator_client.dart';
 import '../../features/voting/voting_flow_models.dart';
 import '../../features/voting/voting_resume_plan.dart';
 import '../../rust/api/keystone.dart' as rust_keystone;
@@ -38,41 +36,9 @@ enum VotingSubmissionJobStatus {
   error,
 }
 
-/// The pacing of a submission job's proxy cycles.
-@immutable
-class ProxyJobCycleDelays {
-  /// Creates the delays.
-  const ProxyJobCycleDelays({
-    this.working = const Duration(seconds: 5),
-    this.waiting = const Duration(seconds: 30),
-  });
-
-  /// Between cycles while batches or shares are moving.
-  final Duration working;
-
-  /// Between cycles while the chain refuses a sent batch.
-  final Duration waiting;
-}
-
-/// The pacing proxy cycles use; tests shorten it.
-final proxyJobCycleDelaysProvider = Provider<ProxyJobCycleDelays>(
-  (_) => const ProxyJobCycleDelays(),
-);
-
-/// Reads zcash_voting's delegation progress for a job's round and account
-/// through the session the job holds, with its outcome at the given time.
-typedef ProxyJobProgressReader =
-    Future<ApiProxyAllocation?> Function(
-      VotingSessionNotifier session,
-      VotingSessionKey key,
-      DateTime now,
-    );
-
-/// The job's progress read: local state only, so no delegate ballot list
-/// is fetched.
-final proxyJobProgressReaderProvider = Provider<ProxyJobProgressReader>(
-  (_) => readProxyAllocation,
-);
+/// How long a job waits before sending a proxy batch the chain refused
+/// again.
+const _refusedProxyBatchResendDelay = Duration(seconds: 30);
 
 /// Display metadata for requests included in the currently shown Keystone QR.
 @immutable
@@ -109,7 +75,6 @@ class VotingSubmissionJobState {
     this.pendingDraftVotes,
     this.pendingProposalIds = const [],
     this.pendingRecoveryWithoutDraft = false,
-    this.proxyProgress,
   });
 
   final VotingSessionKey? key;
@@ -132,10 +97,6 @@ class VotingSubmissionJobState {
   final List<VotingDraftVote>? pendingDraftVotes;
   final List<int> pendingProposalIds;
   final bool pendingRecoveryWithoutDraft;
-
-  /// zcash_voting's latest view of the round's delegation, when the job
-  /// has read one.
-  final ApiProxyAllocation? proxyProgress;
 
   bool get hasVisibleJob =>
       key != null && status != VotingSubmissionJobStatus.idle;
@@ -169,8 +130,6 @@ class VotingSubmissionJobState {
     bool clearPendingDraftVotes = false,
     List<int>? pendingProposalIds,
     bool? pendingRecoveryWithoutDraft,
-    ApiProxyAllocation? proxyProgress,
-    bool clearProxyProgress = false,
   }) {
     return VotingSubmissionJobState(
       key: key ?? this.key,
@@ -205,9 +164,6 @@ class VotingSubmissionJobState {
       pendingProposalIds: pendingProposalIds ?? this.pendingProposalIds,
       pendingRecoveryWithoutDraft:
           pendingRecoveryWithoutDraft ?? this.pendingRecoveryWithoutDraft,
-      proxyProgress: clearProxyProgress
-          ? null
-          : proxyProgress ?? this.proxyProgress,
     );
   }
 }
@@ -438,21 +394,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   Future<void>? _expiryConfirmationCheck;
   VotingKeystoneSigningRound? _keystoneSigningRound;
   int _nextGeneration = 0;
-  Timer? _proxyCycleTimer;
-  bool _proxyCycleRunning = false;
-  bool _proxyCycleAgain = false;
-  int _proxyProgressReads = 0;
-
-  /// Whether this job start already sent casts that stopped for a signature
-  /// back to signing (see [_routeCastsToSigning]).
-  bool _castSigningRerouted = false;
 
   @override
   VotingSubmissionJobState build() {
     ref.onDispose(() {
       _completionPollTimer?.cancel();
       _completionPollTimer = null;
-      _cancelProxyCycle();
       _releaseSessionSubscription();
     });
     return VotingSubmissionJobState(key: _key);
@@ -489,7 +436,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       status: VotingSubmissionJobStatus.error,
       generation: generation,
       errorMessage: const VotingNotice(VotingNoticeKind.ledgerCancelled),
-      proxyProgress: current.proxyProgress,
     );
     try {
       await ref.read(ledgerOperationCancellerProvider)();
@@ -501,7 +447,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   void dismiss() {
     if (state.isInFlight) return;
     _cancelCompletionPoll();
-    _cancelProxyCycle();
     _releaseGuard();
     _releaseSessionSubscription();
     _keystoneSigningRound = null;
@@ -510,7 +455,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
 
   void _startJob(VotingSessionKey key) {
     _cancelCompletionPoll();
-    _castSigningRerouted = false;
     _replaceGuard(accountUuid: key.accountUuid, roundId: key.roundId);
     _retainSession(key);
     _keystoneSigningRound = null;
@@ -523,7 +467,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       key: key,
       status: VotingSubmissionJobStatus.running,
       generation: generation,
-      proxyProgress: state.proxyProgress,
     );
     unawaited(_run(key: key, generation: generation));
   }
@@ -643,7 +586,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       }
 
       final proposals = proposalsFromRound(round);
-      VotingDraftState draft;
+      final VotingDraftState draft;
       try {
         draft = await ref
             .read(votingDraftProvider(key).notifier)
@@ -755,31 +698,14 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         }
         activeSession = afterEligibilityCheck ?? activeSession;
       }
-      if (activeSession.roundPlan?.hasUnlandedProxyBatch ?? false) {
-        await _sendProxyBatchesFirst(key: key, generation: generation);
-        return;
-      }
-      final nothingLeftPlan = activeSession.roundPlan;
-      if (roundPlanNothingLeftToVote(nothingLeftPlan) &&
-          !nothingLeftPlan!.nextSteps.any(isVoteNextStep)) {
-        // Delegates took every bundle's weight: no ballot is cast, so the
-        // job only waits, through the completion poll, while share tracking
-        // settles the landed DCs' shares. A vote the chain lifecycle
-        // already owns falls through to be driven as recovery.
-        if (_canCompleteSubmission(activeSession)) {
-          _completeJob(key: key, generation: generation);
-        } else {
-          _scheduleCompletionPoll(key: key, generation: generation);
-        }
-        return;
-      }
       var needsDelegation = _sessionNeedsDelegation(activeSession);
       var needsDelegationSigning = _sessionNeedsDelegationSigning(
         activeSession,
       );
       if (draftVotes.isEmpty &&
           !canRecoverWithoutDraft &&
-          !canPollDelegationWithoutDraft) {
+          !canPollDelegationWithoutDraft &&
+          !_hasProxyWork(activeSession)) {
         _failJob(
           key: key,
           generation: generation,
@@ -836,7 +762,9 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           draftVotes: draftVotes,
           intentProposalIds: intentProposalIds,
           pendingRecoveryWithoutDraft:
-              canRecoverWithoutDraft || canPollDelegationWithoutDraft,
+              canRecoverWithoutDraft ||
+              canPollDelegationWithoutDraft ||
+              _hasProxyWork(activeSession),
         );
         if (activeSession.isLedgerAccount) {
           await _prepareAndSignWithLedger(
@@ -863,7 +791,9 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
             draftVotes: draftVotes,
             intentProposalIds: intentProposalIds,
             pendingRecoveryWithoutDraft:
-                canRecoverWithoutDraft || canPollDelegationWithoutDraft,
+                canRecoverWithoutDraft ||
+                canPollDelegationWithoutDraft ||
+                _hasProxyWork(activeSession),
           );
           await _submitAfterHardwareSignatures(
             sessionNotifier,
@@ -935,6 +865,13 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           );
           return;
         }
+        if (_awaitUnlandedProxyBatch(
+          key: key,
+          generation: generation,
+          session: afterDelegation,
+        )) {
+          return;
+        }
         if (_completeJobIfSubmissionDone(
           key: key,
           generation: generation,
@@ -963,347 +900,40 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     }
   }
 
-  /// Sends the round's proxy batches before the ballot: the job runs proxy
-  /// cycles, which carry the account's signer and collect a hardware
-  /// signature, until no batch is left unlanded (see
-  /// `RoundPlanView.hasUnlandedProxyBatch`); [_settleProxyCycle] then runs the
-  /// ballot again. The SDK withholds a bundle's casts until its batch lands,
-  /// and the casts' own round runs carry no signer that could send it.
-  Future<void> _sendProxyBatchesFirst({
+  /// Sends an unlanded proxy batch again: after a delegation run, a batch is
+  /// left unlanded once the chain refused it. The ballot runs again after
+  /// [_refusedProxyBatchResendDelay], until the batch lands or voting ends,
+  /// when the job ends as an expired one does. Returns false, doing nothing,
+  /// when [session]'s plan has no unlanded batch, as without a proxy
+  /// allocation.
+  bool _awaitUnlandedProxyBatch({
     required VotingSessionKey key,
     required int generation,
-  }) async {
-    if (!_isCurrentJob(key: key, generation: generation)) return;
+    required VotingSessionState? session,
+  }) {
+    if (!(session?.roundPlan?.hasUnlandedProxyBatch ?? false)) return false;
+    // The progress rows show the refusal, which the plan does not.
+    ref.invalidate(proxySubmissionProgressProvider(key));
+    final voteEnd = session!.round?.voteEndTime;
+    bool closed() => voteEnd != null && !DateTime.now().isBefore(voteEnd);
+    if (closed()) {
+      _startExpiryConfirmationCheck(key: key, generation: generation);
+      return true;
+    }
     _cancelCompletionPoll();
-    await _runProxyCycle(key: key, generation: generation);
-  }
-
-  /// Runs one proxy cycle, or marks another to follow the running one.
-  Future<void> _runProxyCycle({
-    required VotingSessionKey key,
-    required int generation,
-  }) async {
-    if (_proxyCycleRunning) {
-      _proxyCycleAgain = true;
-      return;
-    }
-    _proxyCycleRunning = true;
-    try {
-      do {
-        _proxyCycleAgain = false;
-        await _proxyCycle(key: key, generation: generation);
-      } while (_proxyCycleAgain &&
-          _isCurrentJob(key: key, generation: generation) &&
-          state.status == VotingSubmissionJobStatus.running);
-    } catch (error) {
-      if (!_isCurrentJob(key: key, generation: generation)) return;
-      _failJob(
-        key: key,
-        generation: generation,
-        message: _messageFromError(error),
-      );
-    } finally {
-      _proxyCycleRunning = false;
-    }
-  }
-
-  /// One proxy cycle: collect a hardware signature when the plan needs one,
-  /// otherwise drive the round's proxy work once.
-  ///
-  /// A hardware account follows the vote flow's signing: the request is
-  /// built for every bundle whose batch signs its registration, and the
-  /// device's answer comes back through [_submitAfterHardwareSignatures],
-  /// which drives the round. With every signature already stored, signing
-  /// preparation goes straight on to that drive.
-  Future<void> _proxyCycle({
-    required VotingSessionKey key,
-    required int generation,
-  }) async {
-    if (!_isCurrentJob(key: key, generation: generation)) return;
-    final sessionProvider = votingSubmissionSessionProvider(key);
-    final sessionNotifier = ref.read(sessionProvider.notifier);
-    final loaded = await ref.read(sessionProvider.future);
-    if (!_isCurrentJob(key: key, generation: generation)) return;
-    final session = _sessionForJob(key) ?? loaded;
-    if (session.isHardwareAccount &&
-        (session.roundPlan?.needsDelegationSigning ?? false)) {
-      _storePendingHardwareState(
-        key: key,
-        generation: generation,
-        draftVotes: const [],
-        intentProposalIds: const [],
-        pendingRecoveryWithoutDraft: true,
-      );
-      if (session.isLedgerAccount) {
-        await _prepareAndSignWithLedger(
-          sessionNotifier,
-          key: key,
-          generation: generation,
-        );
-      } else {
-        await _prepareKeystoneSigning(
-          sessionNotifier,
-          key: key,
-          generation: generation,
-        );
-      }
-      return;
-    }
-    await _driveProxy(key: key, generation: generation);
-  }
-
-  /// Drives the round's proxy work once, reads zcash_voting's progress and
-  /// decides what the job does next.
-  ///
-  /// A software account hands over its mnemonic only while a batch still
-  /// proves or signs its bundle's registration.
-  Future<void> _driveProxy({
-    required VotingSessionKey key,
-    required int generation,
-  }) async {
-    if (!_isCurrentJob(key: key, generation: generation)) return;
-    final sessionNotifier = ref.read(
-      votingSubmissionSessionProvider(key).notifier,
-    );
-    final session = _sessionForJob(key);
-    if (session == null) return;
-    final plan = session.roundPlan;
-    String? mnemonic;
-    if (!session.isHardwareAccount &&
-        (delegationBundleIndexesNeedingSigning(plan).isNotEmpty ||
-            (plan?.proxyNeedsRegistrationProof ?? false))) {
-      final secretGuard = LinuxSecretOperationGuard(
-        store: ref.read(linuxSecretOperationStoreProvider),
-        coordinator: ref.read(linuxKeyringCoordinatorProvider),
-        isRequestCurrent: () => _isCurrentJob(key: key, generation: generation),
-        readAccounts: () => ref.read(accountProvider).value,
-        accountUuid: key.accountUuid,
-      );
-      final softwareSecret = await ref
-          .read(accountProvider.notifier)
-          .getSoftwareWalletSecretForAccount(key.accountUuid);
-      if (!_isCurrentJob(key: key, generation: generation)) return;
-      secretGuard.check();
-      mnemonic = softwareSecret?.encodeForStorage();
-      if (mnemonic == null || mnemonic.isEmpty) {
-        _failJob(
-          key: key,
-          generation: generation,
-          message: const VotingNotice(VotingNoticeKind.softwareAccountRequired),
-          softwareAccountRequired: true,
-        );
-        return;
-      }
-    }
-    final outcome = await sessionNotifier.driveProxyDelegation(
-      mnemonic: mnemonic,
-      hardwareSigner: session.isHardwareAccount
-          ? session.hardwareSignerKind
-          : null,
-      onStepFinished: () =>
-          unawaited(_refreshProxyProgress(key: key, generation: generation)),
-    );
-    if (!_isCurrentJob(key: key, generation: generation)) return;
-    // The job is settled only by a progress read that answered.
-    await _refreshProxyProgress(
-      key: key,
-      generation: generation,
-      rethrowError: true,
-    );
-    if (!_isCurrentJob(key: key, generation: generation)) return;
-    _settleProxyCycle(key: key, generation: generation, outcome: outcome);
-  }
-
-  /// Decides what follows a drive: the ballot once every batch landed while
-  /// the round is open, or else, from zcash_voting's progress as the
-  /// progress screen reads it, complete, fail, or schedule the next cycle.
-  /// A failed step or a submission left pending fails the job with Retry,
-  /// as a direct vote's does. Only a batch the chain refused is resent on
-  /// its own, at the waiting cadence, until it lands or the round closes.
-  void _settleProxyCycle({
-    required VotingSessionKey key,
-    required int generation,
-    required VotingProxyDriveOutcome outcome,
-  }) {
-    final delays = ref.read(proxyJobCycleDelaysProvider);
-    if (outcome.failures.firstOrNull case final failure?) {
-      _failJob(
-        key: key,
-        generation: generation,
-        message: _messageFromError(failure),
-      );
-      return;
-    }
-    // The drive runs the whole round, so a pending submission can be a kept
-    // cast's: that fails with Retry before the ballot or the delegation's
-    // outcome moves the job on, as a direct vote's does. Only a proxy batch's
-    // is left to the outcome below, which resends one the chain refused.
-    final pending = outcome.chainPending;
-    final batchPending = switch (pending?.step?.kind) {
-      rust_wire.NextStepKind.proxyDelegate ||
-      rust_wire.NextStepKind.advanceProxyBatch => true,
-      _ => false,
-    };
-    if (pending != null && !batchPending) {
-      _failJob(
-        key: key,
-        generation: generation,
-        message: _messageFromError(pending),
-      );
-      return;
-    }
-    final plan = _sessionForJob(key)?.roundPlan;
-    final voteEnd = _sessionForJob(key)?.round?.voteEndTime;
-    final now = ref.read(proxyClockProvider)();
-    final closed = voteEnd != null && !now.isBefore(voteEnd);
-    if (!closed) {
-      // The next cycle collects the signatures the run stopped for.
-      if (outcome.needsSignatures) {
-        _scheduleProxyCycle(
-          key: key,
-          generation: generation,
-          delay: delays.working,
-        );
-        return;
-      }
-      // The batches went first (see [_sendProxyBatchesFirst]): once every
-      // one landed, the ballot follows.
-      if (!(plan?.hasUnlandedProxyBatch ?? false)) {
-        _cancelProxyCycle();
-        unawaited(_run(key: key, generation: generation));
-        return;
-      }
-    }
-    final progress = state.proxyProgress;
-    if (progress == null || voteEnd == null) {
-      _failJob(
-        key: key,
-        generation: generation,
-        message: progress == null
-            ? const VotingNotice(VotingNoticeKind.statusGeneric)
-            : const VotingNotice(VotingNoticeKind.roundEndTimeUnavailable),
-      );
-      return;
-    }
-    // A snapshot read just before `vote_end` can still read as refused or
-    // under way; once the round is closed it ends as an expired one does.
-    final settled = switch (progress.outcome) {
-      ProxyAllocationOutcome.complete ||
-      ProxyAllocationOutcome.notCounted => progress.outcome,
-      _ when closed => ProxyAllocationOutcome.expired,
-      final outcome => outcome,
-    };
-    switch (settled) {
-      case ProxyAllocationOutcome.complete:
-        _cancelProxyCycle();
-        _completeJob(key: key, generation: generation);
-      case ProxyAllocationOutcome.notCounted:
-        _cancelProxyCycle();
-        _failJob(
-          key: key,
-          generation: generation,
-          message: const VotingNotice(VotingNoticeKind.proxyNotCounted),
-        );
-      case ProxyAllocationOutcome.expired:
-        _cancelProxyCycle();
-        _startExpiryConfirmationCheck(key: key, generation: generation);
-      case ProxyAllocationOutcome.refused:
-        _scheduleProxyCycle(
-          key: key,
-          generation: generation,
-          delay: delays.waiting,
-        );
-      case ProxyAllocationOutcome.preparing ||
-          ProxyAllocationOutcome.submitting ||
-          ProxyAllocationOutcome.handingOff:
-        if (outcome.chainPending case final pending?) {
-          _failJob(
-            key: key,
-            generation: generation,
-            message: _messageFromError(pending),
-          );
-          return;
-        }
-        _scheduleProxyCycle(
-          key: key,
-          generation: generation,
-          delay: delays.working,
-        );
-    }
-  }
-
-  /// Runs the next proxy cycle after [delay].
-  void _scheduleProxyCycle({
-    required VotingSessionKey key,
-    required int generation,
-    required Duration delay,
-  }) {
-    _proxyCycleTimer?.cancel();
-    _proxyCycleTimer = Timer(delay, () {
-      _proxyCycleTimer = null;
+    _completionPollTimer = Timer(_refusedProxyBatchResendDelay, () {
+      _completionPollTimer = null;
       if (!_isCurrentJob(key: key, generation: generation) ||
           state.status != VotingSubmissionJobStatus.running) {
         return;
       }
-      unawaited(_runProxyCycle(key: key, generation: generation));
+      if (closed()) {
+        _startExpiryConfirmationCheck(key: key, generation: generation);
+      } else {
+        unawaited(_run(key: key, generation: generation));
+      }
     });
-  }
-
-  /// Stops scheduling proxy cycles.
-  void _cancelProxyCycle() {
-    _proxyCycleTimer?.cancel();
-    _proxyCycleTimer = null;
-    _proxyCycleAgain = false;
-  }
-
-  /// Reads zcash_voting's progress for [key] into the job state, and
-  /// refreshes the round's status when it moved, so a screen still showing
-  /// it reads the same. A failed read keeps the last snapshot, and throws
-  /// only when [rethrowError].
-  Future<void> _refreshProxyProgress({
-    required VotingSessionKey key,
-    required int generation,
-    bool rethrowError = false,
-  }) async {
-    final read = ++_proxyProgressReads;
-    final ApiProxyAllocation? progress;
-    try {
-      progress = await ref.read(proxyJobProgressReaderProvider)(
-        ref.read(votingSubmissionSessionProvider(key).notifier),
-        key,
-        ref.read(proxyClockProvider)(),
-      );
-    } catch (error) {
-      debugPrint(
-        '[zcash] Voting: proxy progress read failed: '
-        '${describeProxyDelegationError(error)}',
-      );
-      if (rethrowError) rethrow;
-      return;
-    }
-    if (!ref.mounted ||
-        read != _proxyProgressReads ||
-        state.generation != generation) {
-      return;
-    }
-    final moved = !_sameProxyProgress(state.proxyProgress, progress);
-    state = state.copyWith(
-      proxyProgress: progress,
-      clearProxyProgress: progress == null,
-    );
-    if (moved) ref.invalidate(proxyAllocationStatusProvider(key));
-  }
-
-  /// Whether [a] and [b] show the same progress: the stages and the
-  /// outcome.
-  static bool _sameProxyProgress(ApiProxyAllocation? a, ApiProxyAllocation? b) {
-    if (a == null || b == null) return a == b;
-    return a.keptBallots == b.keptBallots &&
-        a.outcome == b.outcome &&
-        listEquals(
-          [for (final view in a.delegations) view.stage],
-          [for (final view in b.delegations) view.stage],
-        );
+    return true;
   }
 
   Future<void> _prepareKeystoneSigning(
@@ -1487,13 +1117,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     HardwareSignerKind? signerKind,
   }) async {
     if (!_isCurrentJob(key: key, generation: generation)) return;
-    // The job signed for a batch it sends first (see
-    // [_sendProxyBatchesFirst]).
-    if (_sessionForJob(key)?.roundPlan?.hasUnlandedProxyBatch ?? false) {
-      _setRunning(key: key, generation: generation);
-      await _driveProxy(key: key, generation: generation);
-      return;
-    }
     final draftVotes = state.pendingDraftVotes;
     if (draftVotes == null ||
         (draftVotes.isEmpty && !state.pendingRecoveryWithoutDraft)) {
@@ -1520,6 +1143,13 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           generation: generation,
           session: afterDelegation!,
         );
+        return;
+      }
+      if (_awaitUnlandedProxyBatch(
+        key: key,
+        generation: generation,
+        session: afterDelegation,
+      )) {
         return;
       }
       if (_completeJobIfSubmissionDone(
@@ -1560,17 +1190,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   }) async {
     if (!_isCurrentJob(key: key, generation: generation)) return;
     var votePollingSession = _sessionForJob(key) ?? initialSession;
-    // Casting now would cast nothing in a bundle its batch still holds, and
-    // the confirmation below would then ask about a share never made.
-    if (votePollingSession?.roundPlan?.hasUnlandedProxyBatch ?? false) {
-      await _sendProxyBatchesFirst(key: key, generation: generation);
-      return;
-    }
     final canContinueWithoutDraft =
         votePollingSession != null &&
         (_canRecoverWithoutDraft(votePollingSession) ||
             _canPollDelegationWithoutDraft(votePollingSession) ||
-            _hasCompletedSubmissionArtifacts(votePollingSession));
+            _hasCompletedSubmissionArtifacts(votePollingSession) ||
+            _hasProxyWork(votePollingSession));
     if (draftVotes.isEmpty &&
         (votePollingSession == null || !canContinueWithoutDraft)) {
       _failJob(
@@ -1609,10 +1234,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     var done = _sessionForJob(key);
     if (done?.phase == VotingSessionPhase.error) {
       _failFromSession(key: key, generation: generation, session: done!);
-      return;
-    }
-    if (sessionNotifier.castsAwaitSignatures) {
-      await _routeCastsToSigning(key: key, generation: generation);
       return;
     }
     if (done != null) {
@@ -1668,26 +1289,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       return;
     }
     _completeJob(key: key, generation: generation);
-  }
-
-  /// Sends a ballot whose signerless casts stopped for a signature back
-  /// through [_run], which collects it from the seed or the device. Once per
-  /// job start: casts that stop again fail the job with
-  /// [VotingNoticeKind.castsNeedSignature] instead of ending quietly.
-  Future<void> _routeCastsToSigning({
-    required VotingSessionKey key,
-    required int generation,
-  }) async {
-    if (_castSigningRerouted) {
-      _failJob(
-        key: key,
-        generation: generation,
-        message: const VotingNotice(VotingNoticeKind.castsNeedSignature),
-      );
-      return;
-    }
-    _castSigningRerouted = true;
-    await _run(key: key, generation: generation);
   }
 
   void _storePendingHardwareState({
@@ -1958,8 +1559,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   /// unconfirmed or the round's proxy work unsettled: the immediate share,
   /// or for a round the delegates took whole the DC shares sent at once, are
   /// confirmed if the helpers revealed them, then the job completes, or
-  /// fails as not counted when the round closed before a delegation was
-  /// handed off, or as expired.
+  /// fails as not counted when a delegation was not handed off by the vote
+  /// end, or as expired.
   Future<void> _refreshImmediateShareBeforeExpiryFailure({
     required VotingSessionKey key,
     required int generation,
@@ -1976,20 +1577,13 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       );
     }
     if (!_isCurrentJob(key: key, generation: generation)) return;
-    final plan = _sessionForJob(key)?.roundPlan;
-    if (state.proxyProgress != null ||
-        roundPlanNothingLeftToVote(plan) ||
-        (plan?.hasProxyWork ?? false)) {
-      await _refreshProxyProgress(key: key, generation: generation);
-      if (!_isCurrentJob(key: key, generation: generation)) return;
-    }
     final session = _sessionForJob(key);
-    if ((confirmed && !(session?.roundPlan?.hasProxyWork ?? false)) ||
+    if ((confirmed && !_hasProxyWork(session)) ||
         _canCompleteSubmission(session)) {
       _completeJob(key: key, generation: generation);
       return;
     }
-    if (state.proxyProgress?.outcome == ProxyAllocationOutcome.notCounted) {
+    if (_hasProxyWork(session)) {
       _failJob(
         key: key,
         generation: generation,
@@ -2013,8 +1607,14 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     return session.hasConfirmedVotingEligibility &&
         _hasCompletedSubmissionArtifacts(session) &&
         hasConfirmedImmediateShare(session.roundPlan) &&
-        !(session.roundPlan?.hasProxyWork ?? false);
+        !_hasProxyWork(session);
   }
+
+  /// Whether [session]'s round still owes proxy delegation work: a batch to
+  /// land, or a landed DC's shares to hand off. Only a proxy allocation owes
+  /// any, so for a direct vote this is false.
+  bool _hasProxyWork(VotingSessionState? session) =>
+      session?.roundPlan?.hasProxyWork ?? false;
 
   /// Whether `vote_end` passed with the round's immediate share unconfirmed
   /// or its proxy work unsettled.
@@ -2024,12 +1624,11 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   }) {
     if (session == null ||
         (hasConfirmedImmediateShare(session.roundPlan) &&
-            !(session.roundPlan?.hasProxyWork ?? false))) {
+            !_hasProxyWork(session))) {
       return false;
     }
     final voteEnd = session.round?.voteEndTime;
-    return voteEnd != null &&
-        !(now ?? ref.read(proxyClockProvider)()).isBefore(voteEnd);
+    return voteEnd != null && !(now ?? DateTime.now()).isBefore(voteEnd);
   }
 
   void _failForExpiredImmediateShare({
@@ -2199,10 +1798,14 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   /// [_planNeedsDelegation] true, so it could only ever agree. It answers a
   /// different question — whether work may proceed with no ballot choices —
   /// and is asked where that is what the caller needs to know.
+  ///
+  /// A proxy batch not landed yet is delegation work too: the delegation
+  /// run proves, signs and sends it, and a refused one again after it.
   bool _sessionNeedsDelegation(VotingSessionState? session) {
     final roundPlan = session?.roundPlan;
     return _planNeedsDelegation(roundPlan) ||
-        roundPlanNeedsDraftSetup(roundPlan);
+        roundPlanNeedsDraftSetup(roundPlan) ||
+        (roundPlan?.hasUnlandedProxyBatch ?? false);
   }
 
   bool _sessionNeedsDelegationSigning(VotingSessionState session) {
@@ -2227,7 +1830,14 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     return roundPlan.needsDelegationSigning || roundPlan.hasInFlightDelegation;
   }
 
+  /// Whether vote work remains for the casts to drive. A landed DC's shares
+  /// are share tracking's, so a round with a proxy allocation casts only for
+  /// a vote's own steps.
   bool _planNeedsVotePolling(rust_wire.RoundPlanView? roundPlan) {
+    if (roundPlan?.hasProxyAllocation ?? false) {
+      return roundPlan!.needsVotePolling &&
+          roundPlan.nextSteps.any(isVoteNextStep);
+    }
     return roundPlan?.needsVotePolling ?? false;
   }
 

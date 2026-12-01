@@ -12460,10 +12460,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get votingCastsNeedSignature =>
-      'Your votes are waiting for a signature. Retry to sign and send them.';
-
-  @override
   String votingChoiceFallback(int number) {
     return 'Choice $number';
   }

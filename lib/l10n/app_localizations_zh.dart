@@ -11504,9 +11504,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get votingCastsNeedSignature => '你的投票正在等待签名。请重试以签名并发送。';
-
-  @override
   String votingChoiceFallback(int number) {
     return '选项 $number';
   }

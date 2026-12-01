@@ -3354,7 +3354,6 @@
   "votingBetaSemantics": "베타",
   "votingBundleCount": "투표 묶음 {count}개",
   "votingBundleOf": "{total}개 중 {number}번째 묶음",
-  "votingCastsNeedSignature": "투표가 서명을 기다리고 있어요. 다시 시도해서 서명하고 전송해 주세요.",
   "votingChoiceFallback": "선택 {number}",
   "votingConfigAddCustomSource": "사용자 지정 소스 추가",
   "votingConfigChecksumFormat": "checksum은 소문자 hex 64자여야 해요.",

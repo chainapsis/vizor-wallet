@@ -3354,7 +3354,6 @@
   "votingBetaSemantics": "测试版",
   "votingBundleCount": "{count} 个投票票据包",
   "votingBundleOf": "第 {number}/{total} 个票据包",
-  "votingCastsNeedSignature": "你的投票正在等待签名。请重试以签名并发送。",
   "votingChoiceFallback": "选项 {number}",
   "votingConfigAddCustomSource": "添加自定义来源",
   "votingConfigChecksumFormat": "checksum 必须是 64 个小写十六进制字符。",

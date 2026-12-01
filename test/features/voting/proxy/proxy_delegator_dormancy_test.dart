@@ -4,7 +4,6 @@ import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dar
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
-import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
 /// The round and account every provider here is read for.
 const _key = VotingSessionKey(roundId: 'round-1', accountUuid: 'account-1');
@@ -19,7 +18,7 @@ void main() {
   });
 
   test('with the flag off the delegator entry points read nothing of the '
-      'client library, the job or the registry', () async {
+      'client library or the registry', () async {
     final container = ProviderContainer(
       overrides: [
         proxyDelegationFeatureEnabledProvider.overrideWithValue(false),
@@ -28,9 +27,6 @@ void main() {
         ),
         proxyRegistryClientProvider.overrideWith(
           (_) => _untouchable('the registry client'),
-        ),
-        proxyJobProgressReaderProvider.overrideWith(
-          (_) => _untouchable('the job progress reader'),
         ),
       ],
     );

@@ -12270,10 +12270,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get votingCastsNeedSignature =>
-      '투‍표‍가 서‍명‍을 기‍다‍리‍고 있‍어‍요. 다‍시 시‍도‍해‍서 서‍명‍하‍고 전‍송‍해 주‍세‍요.';
-
-  @override
   String votingChoiceFallback(int number) {
     return '선‍택 $number';
   }

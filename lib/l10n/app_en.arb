@@ -15993,10 +15993,6 @@
       }
     }
   },
-  "votingCastsNeedSignature": "Your votes are waiting for a signature. Retry to sign and send them.",
-  "@votingCastsNeedSignature": {
-    "description": "Vote status message when the votes kept after a delegation stopped for a hardware signature again."
-  },
   "votingChoiceFallback": "Choice {number}",
   "@votingChoiceFallback": {
     "description": "Label of an answer option whose name is unknown; {number} is the option number.",
