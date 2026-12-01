@@ -86,6 +86,7 @@ int _estimateSendMaxCalls = 0;
 String? _lastEstimateSendMaxToAddress;
 String? _lastEstimateSendMaxMemo;
 String? _lastProposeToAddress;
+String? _lastProposeAccountUuid;
 String? _lastProposeMemo;
 _SendMaxEstimateBuilder? _sendMaxEstimateBuilder;
 
@@ -208,6 +209,7 @@ class _RustApiFake implements RustLibApi {
   }) async {
     _proposeCalls++;
     _lastProposeToAddress = toAddress;
+    _lastProposeAccountUuid = accountUuid;
     _lastProposeMemo = memo;
     final completer = _proposeSendCompleter;
     if (completer != null) return completer.future;
@@ -981,6 +983,7 @@ void main() {
     _lastEstimateSendMaxToAddress = null;
     _lastEstimateSendMaxMemo = null;
     _lastProposeToAddress = null;
+    _lastProposeAccountUuid = null;
     _lastProposeMemo = null;
     _sendMaxEstimateBuilder = null;
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -1119,6 +1122,106 @@ void main() {
       }
     },
   );
+
+  for (final switchAtReview in [false, true]) {
+    testWidgets(
+      'transparent input requirement survives account state changes at '
+      '${switchAtReview ? 'review' : 'amount'}',
+      (tester) async {
+        _proposeSendSucceeds = true;
+        _proposalFeeZatoshi = BigInt.from(30000);
+        final accounts = _SwitchableAccountNotifier();
+        final sync = _CancelRecoverySyncNotifier();
+        final newAccountFee = Completer<BigInt>();
+        final estimates = <({String account, String address})>[];
+        await tester.pumpWidget(
+          _sendFlowRouterApp(
+            initialRecipient: _transparentAddress,
+            accountNotifier: () => accounts,
+            syncNotifier: () => sync,
+            accountState: const AccountState(
+              accounts: [
+                AccountInfo(uuid: 'account-1', name: 'First', order: 0),
+                AccountInfo(uuid: 'account-2', name: 'Second', order: 1),
+              ],
+              activeAccountUuid: 'account-1',
+              activeAddress: 'u1activeaddress',
+            ),
+            estimateFee:
+                ({
+                  required dbPath,
+                  required network,
+                  required accountUuid,
+                  required toAddress,
+                  required amountZatoshi,
+                  memo,
+                }) async {
+                  estimates.add((account: accountUuid, address: toAddress));
+                  return accountUuid == 'account-2'
+                      ? newAccountFee.future
+                      : BigInt.from(10000);
+                },
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_open_from_home')),
+        );
+        await tester.pumpAndSettle();
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await tester.pumpAndSettle();
+        await _enterAmount(tester, '1');
+        final review = find.byKey(const ValueKey('mobile_send_review_button'));
+        if (switchAtReview) {
+          await tester.tap(review);
+          await tester.pumpAndSettle();
+          expect(_confirmButton(tester).onPressed, isNotNull);
+        }
+
+        // Sidebar switching is disabled in Send. Exercise an account-state
+        // change directly to protect recipient intent independently of that UI.
+        accounts.selectAccount('account-2');
+        sync.publishAccount('account-2');
+        await tester.pumpAndSettle();
+        expect(option, findsNothing);
+        final newEstimates = estimates
+            .where((estimate) => estimate.account == 'account-2')
+            .toList();
+        expect(newEstimates, isNotEmpty);
+        expect(newEstimates.every((e) => e.address == _texAddress), isTrue);
+        expect(
+          switchAtReview
+              ? _confirmButton(tester).onPressed
+              : tester.widget<AppButton>(review).onPressed,
+          isNull,
+        );
+
+        newAccountFee.complete(BigInt.from(30000));
+        await tester.pumpAndSettle();
+        if (!switchAtReview) {
+          await tester.tap(review);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('mobile_send_fee')))
+              .data,
+          ZecAmount.fromZatoshi(BigInt.from(30000)).fee.toString(),
+        );
+        expect(_confirmButton(tester).onPressed, isNotNull);
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_lastProposeAccountUuid, 'account-2');
+        expect(_lastProposeToAddress, _texAddress);
+        expect(find.text('status can pop'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'expanded recipient requirement fits a narrow screen at large text',

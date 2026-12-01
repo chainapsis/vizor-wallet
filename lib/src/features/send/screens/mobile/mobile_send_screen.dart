@@ -2351,7 +2351,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     ) {
       if (previous == next) return;
       setState(() {
-        _requiresTransparentInputs = false;
+        // This requirement belongs to the recipient, not the sending account.
         _validateSeq++;
         _clearMaxMode();
         _invalidateReviewFeeQuote();
