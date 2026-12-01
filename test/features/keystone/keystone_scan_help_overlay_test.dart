@@ -28,7 +28,7 @@ void main() {
     await Future.wait([regular.load(), medium.load()]);
   });
 
-  testWidgets('anchors the Figma scan-help tooltip beside the QR', (
+  testWidgets('anchors the scan-help tooltip to the left of the QR', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1080, 720));
@@ -49,8 +49,9 @@ void main() {
     } else {
       expect(tooltipRect.height, greaterThanOrEqualTo(72));
     }
-    // Figma: 11px QR-to-pointer gap plus the 8px pointer asset.
-    expect(tooltipRect.left - qrRect.right, 19);
+    // 11px QR-to-pointer gap plus the 8px right-facing pointer.
+    expect(qrRect.left - tooltipRect.right, 19);
+    expect(tooltipRect.left, greaterThanOrEqualTo(0));
     expect(tooltipRect.center.dy, qrRect.center.dy);
     expect(tooltipContainer.padding, const EdgeInsets.all(AppSpacing.s));
     expect(

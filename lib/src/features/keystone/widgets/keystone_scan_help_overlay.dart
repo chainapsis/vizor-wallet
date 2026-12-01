@@ -25,7 +25,7 @@ Future<void> _openKeystoneFirmware() async {
   }
 }
 
-/// Anchors the desktop Keystone scan-help tooltip beside a request QR without
+/// Anchors the desktop Keystone scan-help tooltip left of a request QR without
 /// changing the QR's layout or centering.
 ///
 /// The tooltip is shown when [visible] becomes true and stays dismissed for
@@ -152,13 +152,16 @@ class _KeystoneScanHelpOverlayState extends State<KeystoneScanHelpOverlay> {
       controller: _overlayController,
       overlayChildBuilder: (_) => AppTheme(
         data: context.appTheme,
-        child: CompositedTransformFollower(
-          link: _layerLink,
-          showWhenUnlinked: false,
-          targetAnchor: Alignment.centerRight,
-          followerAnchor: Alignment.centerLeft,
-          offset: const Offset(_tooltipGap, 0),
-          child: _KeystoneScanHelpTooltip(onDismiss: _dismiss),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: CompositedTransformFollower(
+            link: _layerLink,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.centerLeft,
+            followerAnchor: Alignment.centerRight,
+            offset: const Offset(-_tooltipGap, 0),
+            child: _KeystoneScanHelpTooltip(onDismiss: _dismiss),
+          ),
         ),
       ),
       child: CompositedTransformTarget(link: _layerLink, child: widget.child),
@@ -174,22 +177,25 @@ class _KeystoneScanHelpTooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final pointer = Transform.flip(
+      flipX: true,
+      child: SvgPicture.asset(
+        'assets/icons/keystone_scan_help_pointer.svg',
+        width: _tooltipPointerWidth,
+        height: _tooltipPointerHeight,
+        fit: BoxFit.fill,
+        colorFilter: ColorFilter.mode(
+          colors.background.inverse,
+          BlendMode.srcIn,
+        ),
+      ),
+    );
     return DefaultTextStyle.merge(
       style: const TextStyle(decoration: TextDecoration.none),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SvgPicture.asset(
-            'assets/icons/keystone_scan_help_pointer.svg',
-            width: _tooltipPointerWidth,
-            height: _tooltipPointerHeight,
-            fit: BoxFit.fill,
-            colorFilter: ColorFilter.mode(
-              colors.background.inverse,
-              BlendMode.srcIn,
-            ),
-          ),
           Container(
             key: const ValueKey('keystone_scan_help_tooltip'),
             width: _tooltipWidth,
@@ -290,6 +296,7 @@ class _KeystoneScanHelpTooltip extends StatelessWidget {
               ],
             ),
           ),
+          pointer,
         ],
       ),
     );
