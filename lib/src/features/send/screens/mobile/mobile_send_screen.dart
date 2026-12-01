@@ -2417,6 +2417,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final showRecipientFocusOverlay = _showRecipientFocusOverlay;
     final showRecipientFieldLayer =
         _phase == _SendPhase.compose && _step == _SendStep.recipient;
+    final recipientSupportingLine = showRecipientFieldLayer
+        ? _buildAddressSupportingLine(context)
+        : null;
+    final recipientSupportingSpaceHeight = _addressSupportingSpaceHeight(
+      recipientSupportingLine,
+    );
 
     final title = switch (_phase) {
       _SendPhase.compose => switch (_step) {
@@ -2474,6 +2480,20 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     ],
                   ),
                 ),
+                if (showRecipientFieldLayer && recipientSupportingLine != null)
+                  Positioned(
+                    key: const ValueKey(
+                      'mobile_send_recipient_supporting_layer',
+                    ),
+                    top:
+                        safePadding.top +
+                        kMobileTopNavHeight +
+                        AppSpacing.s +
+                        AppInputSizing.height,
+                    left: safePadding.left + kMobilePageMargin,
+                    right: safePadding.right + kMobilePageMargin,
+                    child: _buildAddressErrorSpace(recipientSupportingLine),
+                  ),
                 if (showRecipientFocusOverlay) ...[
                   Positioned.fill(
                     key: const ValueKey(
@@ -2495,7 +2515,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     // backdrop, but its controls share the body's safe bounds.
                     left: safePadding.left + kMobilePageMargin,
                     right: safePadding.right + kMobilePageMargin,
-                    child: _buildAddressFieldGroup(context),
+                    child: _buildAddressFieldGroup(
+                      context,
+                      supportingSpaceHeight: recipientSupportingSpaceHeight,
+                    ),
                   ),
                 if (showRecipientFocusOverlay) ...[
                   if (_showRecipientContinue)
@@ -2760,12 +2783,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     );
   }
 
-  Widget _buildAddressFieldGroup(BuildContext context) {
-    final supportingLine = _buildAddressSupportingLine(context);
-    final showSupportingSurface =
-        _showRecipientFocusOverlay &&
-        (supportingLine != null ||
-            _recipientTarget.canRequireTransparentInputs);
+  Widget _buildAddressFieldGroup(
+    BuildContext context, {
+    required double supportingSpaceHeight,
+  }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _step != _SendStep.recipient) return;
       final box = _recipientFieldMeasureKey.currentContext?.findRenderObject();
@@ -2777,40 +2798,28 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     });
     return KeyedSubtree(
       key: _recipientFieldMeasureKey,
-      child: Stack(
+      child: Column(
+        key: const ValueKey('mobile_send_address_field_group'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                // Supporting content shares the field's foreground plane.
-                // This paint-only surface must not swallow background taps.
-                decoration: BoxDecoration(
-                  color: showSupportingSurface
-                      ? context.colors.background.window
-                      : null,
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(AppInputSizing.radius),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Column(
-            key: const ValueKey('mobile_send_address_field_group'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildAddressField(context),
-              _buildAddressErrorSpace(supportingLine),
-              if (_recipientTarget.canRequireTransparentInputs)
-                TransparentInputsOption(
+          _buildAddressField(context),
+          // The actual supporting line is below the scrim. Reserve its space
+          // here without mounting a second copy or obscuring it.
+          SizedBox(height: supportingSpaceHeight),
+          if (_recipientTarget.canRequireTransparentInputs)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s),
+              child: MobileSurfaceCard(
+                key: const ValueKey('mobile_send_transparent_inputs_card'),
+                child: TransparentInputsOption(
                   value: _requiresTransparentInputs,
                   onChanged: _isConfirmingSend
                       ? null
                       : _setRequiresTransparentInputs,
                 ),
-            ],
-          ),
+              ),
+            ),
         ],
       ),
     );
@@ -2919,12 +2928,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     return line;
   }
 
+  double _addressSupportingSpaceHeight(Widget? line) =>
+      line == null && _recipientTarget.canRequireTransparentInputs
+      ? AppSpacing.xs
+      : _kMobileSendAddressErrorGap + _kMobileSendRecipientLineHeight;
+
   Widget _buildAddressErrorSpace(Widget? line) {
-    if (line == null && _recipientTarget.canRequireTransparentInputs) {
-      return const SizedBox(height: AppSpacing.xs);
-    }
     return SizedBox(
-      height: _kMobileSendAddressErrorGap + _kMobileSendRecipientLineHeight,
+      height: _addressSupportingSpaceHeight(line),
       child: line == null
           ? null
           : Padding(

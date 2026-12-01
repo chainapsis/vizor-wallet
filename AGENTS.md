@@ -1441,10 +1441,12 @@ change. The subsections below this list carry the detailed rules.
   never shows content through it.
 - Toggles have no outline: the off track is `background.overlay` and the thumb
   carries `appSurfaceShadow`.
-- Send's recipient-specific requirement stays inline below the validated
-  address. Align its guidance with its label; explain when an exchange requires
-  the option and keep that guidance unchanged after selection. Mobile
-  supporting copy uses `bodyMedium`, like other readable explanations.
+- Send's recipient-specific requirement stays below the validated address:
+  inline on desktop, in a separate `MobileSurfaceCard` on mobile. During mobile
+  recipient focus, keep account/contact labels below the scrim and the input
+  and option card above it. Align its guidance with its label; explain when an
+  exchange requires the option and keep that guidance unchanged after selection.
+  Mobile supporting copy uses `bodyMedium`, like other readable explanations.
 - Every custom tap target is wrapped in `Semantics(button: true, label: ...)`
   and is at least 24pt.
 - A copy confirms with a toast (`showAppToast`, "... copied"; a failure uses

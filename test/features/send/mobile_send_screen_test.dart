@@ -505,7 +505,7 @@ Widget _app({
   bool useRouteSteps = false,
   SendFlowKind flowKind = SendFlowKind.send,
   ValueChanged<SendReviewArgs>? onStatusRoute,
-  List<AddressBookContact> contacts = const [],
+  FutureOr<List<AddressBookContact>> contacts = const [],
   AccountState? accountState,
   Map<String, AccountInfo> ownAccounts = const {},
   List<SendRecentRecipient> recents = const [],
@@ -3764,7 +3764,7 @@ void main() {
       'invalid',
       'native TEX',
     ]) {
-      testWidgets('recipient focus paints supporting content above the scrim: '
+      testWidgets('recipient focus dims labels below a separate option card: '
           '$recipient, ${dark ? 'dark' : 'light'}', (tester) async {
         final semantics = tester.ensureSemantics();
         try {
@@ -3822,20 +3822,6 @@ void main() {
           final option = find.byKey(
             const ValueKey('send_transparent_inputs_checkbox'),
           );
-          final fieldBefore = tester.getRect(field);
-          final groupBefore = tester.getRect(group);
-          final inputElement = tester.element(input);
-          await tester.tap(field);
-          await tester.pumpAndSettle();
-          expect(tester.element(input), same(inputElement));
-          expect(tester.getRect(field), fieldBefore);
-          expect(tester.getRect(group), groupBefore);
-          expect(
-            find.byKey(const ValueKey('mobile_send_address_contact_match')),
-            hasName ? findsOneWidget : findsNothing,
-          );
-          expect(option, hasOption ? findsOneWidget : findsNothing);
-
           Future<List<int>> pixelsAt(List<Offset> positions) async {
             return (await tester.runAsync(() async {
               final boundary =
@@ -3864,6 +3850,91 @@ void main() {
             }))!;
           }
 
+          final fieldBefore = tester.getRect(field);
+          final groupBefore = tester.getRect(group);
+          final inputElement = tester.element(input);
+          final label = hasName
+              ? find.byKey(const ValueKey('mobile_send_address_contact_match'))
+              : recipient == 'invalid'
+              ? find.text(testL10n.sendInvalidAddress)
+              : null;
+          Offset? labelInkPoint;
+          int? labelInkColor;
+          if (label != null) {
+            final rect = tester.getRect(label);
+            final points = <Offset>[
+              for (var y = rect.top.ceil(); y < rect.bottom; y += 2)
+                for (
+                  var x = (rect.left + (hasName ? 24 : 0)).ceil();
+                  x < rect.right && x < rect.left + 180;
+                  x += 2
+                )
+                  Offset(x.toDouble(), y.toDouble()),
+            ];
+            final pixels = await pixelsAt(points);
+            final background = theme.colors.background.window.toARGB32();
+            var strongestContrast = 0;
+            for (var i = 0; i < pixels.length; i++) {
+              var contrast = 0;
+              for (final shift in [0, 8, 16]) {
+                contrast +=
+                    (((pixels[i] >> shift) & 255) -
+                            ((background >> shift) & 255))
+                        .abs();
+              }
+              if (contrast > strongestContrast) {
+                strongestContrast = contrast;
+                labelInkPoint = points[i];
+                labelInkColor = pixels[i];
+              }
+            }
+            expect(strongestContrast, greaterThan(0));
+          }
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          expect(tester.element(input), same(inputElement));
+          expect(tester.getRect(field), fieldBefore);
+          expect(tester.getRect(group), groupBefore);
+          expect(
+            find.byKey(const ValueKey('mobile_send_address_contact_match')),
+            hasName ? findsOneWidget : findsNothing,
+          );
+          expect(option, hasOption ? findsOneWidget : findsNothing);
+          final card = find.byKey(
+            const ValueKey('mobile_send_transparent_inputs_card'),
+          );
+          expect(card, hasOption ? findsOneWidget : findsNothing);
+          if (hasOption) {
+            final cardRect = tester.getRect(card);
+            expect(cardRect.left, fieldBefore.left);
+            expect(cardRect.right, fieldBefore.right);
+            expect(cardRect.top, greaterThan(fieldBefore.bottom));
+            if (label != null) {
+              expect(cardRect.top, greaterThan(tester.getRect(label).bottom));
+            }
+            expect(
+              tester
+                  .getTopLeft(
+                    find.byKey(const ValueKey('mobile_send_scan_row')),
+                  )
+                  .dy,
+              greaterThanOrEqualTo(cardRect.bottom),
+            );
+          }
+          if (labelInkPoint != null) {
+            final expected = Color.alphaBlend(
+              theme.colors.background.neutralScrim,
+              Color(labelInkColor!),
+            ).toARGB32();
+            final actual = (await pixelsAt([labelInkPoint])).single;
+            for (final shift in [0, 8, 16, 24]) {
+              expect(
+                (actual >> shift) & 255,
+                closeTo((expected >> shift) & 255, 1),
+              );
+            }
+          }
+
           final window = theme.colors.background.window.toARGB32();
           final dimmedWindow = Color.alphaBlend(
             theme.colors.background.neutralScrim,
@@ -3874,8 +3945,7 @@ void main() {
             groupBefore.right - 2,
             fieldBefore.bottom + 2,
           );
-          final hasSupportingContent =
-              hasOption || hasName || recipient == 'invalid';
+          final cardColor = theme.colors.background.ground.toARGB32();
           final positions = [
             outside,
             supportingGap,
@@ -3884,8 +3954,8 @@ void main() {
           ];
           expect(await pixelsAt(positions), [
             dimmedWindow,
-            hasSupportingContent ? window : dimmedWindow,
-            if (hasOption) window,
+            dimmedWindow,
+            if (hasOption) cardColor,
           ]);
 
           if (hasOption) {
@@ -3899,10 +3969,14 @@ void main() {
               tester.getSemantics(option).flagsCollection.isChecked,
               CheckedState.isTrue,
             );
-            expect(await pixelsAt(positions), [dimmedWindow, window, window]);
+            expect(await pixelsAt(positions), [
+              dimmedWindow,
+              dimmedWindow,
+              cardColor,
+            ]);
           }
-          if (!hasSupportingContent) {
-            await tester.tapAt(supportingGap);
+          {
+            await tester.tapAt(labelInkPoint ?? supportingGap);
             await tester.pumpAndSettle();
             expect(
               tester.widget<EditableText>(input).focusNode.hasFocus,
@@ -3926,6 +4000,72 @@ void main() {
       });
     }
   }
+
+  testWidgets(
+    'a late contact label preserves focus and separates the option card',
+    (tester) async {
+      final contacts = Completer<List<AddressBookContact>>();
+      await tester.pumpWidget(
+        _app(initialRecipient: _transparentAddress, contacts: contacts.future),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('mobile_send_address_field'));
+      final input = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      final label = find.byKey(
+        const ValueKey('mobile_send_address_contact_match'),
+      );
+      final card = find.byKey(
+        const ValueKey('mobile_send_transparent_inputs_card'),
+      );
+      final inputElement = tester.element(input);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      final editable = tester.widget<EditableText>(input);
+      editable.controller.selection = const TextSelection.collapsed(offset: 4);
+      final cardBefore = tester.getRect(card);
+      expect(label, findsNothing);
+      contacts.complete(const [
+        AddressBookContact(
+          id: 'late-contact',
+          label: 'Exchange deposit',
+          network: AddressBookNetwork.zcash,
+          address: _transparentAddress,
+          profilePictureId: 'pfp-02',
+          createdAtMs: 0,
+          updatedAtMs: 0,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(label, findsOneWidget);
+      expect(tester.element(input), same(inputElement));
+      expect(editable.focusNode.hasFocus, isTrue);
+      expect(
+        editable.controller.selection,
+        const TextSelection.collapsed(offset: 4),
+      );
+      expect(tester.getRect(card).top, greaterThan(cardBefore.top));
+      expect(
+        tester.getRect(card).top,
+        greaterThan(tester.getRect(label).bottom),
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('mobile_send_scan_row')))
+            .dy,
+        greaterThanOrEqualTo(tester.getRect(card).bottom),
+      );
+      await tester.tapAt(tester.getRect(label).center);
+      await tester.pumpAndSettle();
+      expect(editable.focusNode.hasFocus, isFalse);
+      expect(
+        editable.controller.selection,
+        const TextSelection.collapsed(offset: 4),
+      );
+    },
+  );
 
   for (final (name, padding) in [
     ('ordinary phone', const EdgeInsets.only(top: 55, bottom: 34)),
