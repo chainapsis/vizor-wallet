@@ -122,7 +122,12 @@ class KeystoneSigningModal extends StatelessWidget {
           ),
           child: Container(
             width: width,
-            padding: const EdgeInsets.all(AppSpacing.sm),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.base,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
             decoration: BoxDecoration(
               color: context.colors.background.base,
               borderRadius: BorderRadius.circular(AppRadii.large),
