@@ -148,9 +148,8 @@ pub fn find_proxy_delegates(
 /// `check_delegates`, contracts-v1 §11.11): `evidence` is verified under
 /// `network`'s bundled trust anchor at `now_seconds`, then each choice gets
 /// its verdict and listing, in request order. The evidence is a signed
-/// header, its validators and one proven `abci_query` answer per `vote`
-/// store key of each distinct chosen entry, in request order (zcash_voting
-/// `confirm_proof_requests`), which Rust derives again to verify them.
+/// header, its validators and one proven `abci_query` answer per key of
+/// [`proxy_registry_proof_keys`], which Rust derives again to verify them.
 /// `wallet_list` is the stored list, which only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
@@ -183,6 +182,16 @@ pub fn check_proxy_delegates(
         wallet_list: wallet_list.as_ref(),
     };
     Ok(registry::check_delegates(&context, &request, &proven))
+}
+
+/// The `vote` store keys, lowercase hex, that [`check_proxy_delegates`]
+/// takes the evidence of for `request`: each distinct chosen entry once, in
+/// request order (zcash_voting `confirm_proof_requests`).
+pub fn proxy_registry_proof_keys(request: ProxyAllocationRequest) -> Vec<String> {
+    registry::confirm_proof_requests(&request)
+        .iter()
+        .map(|proof| hex::encode(proof.store_key()))
+        .collect()
 }
 
 /// The delegate indices `request` proves, as

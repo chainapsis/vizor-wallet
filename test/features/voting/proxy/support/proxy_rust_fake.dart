@@ -116,6 +116,17 @@ class ProxyRustFake implements RustLibApi {
     return null;
   }
 
+  /// Each distinct chosen index's store key, in request order.
+  @override
+  Future<List<String>> crateApiProxyRegistryProxyRegistryProofKeys({
+    required ProxyAllocationRequest request,
+  }) async => [
+    for (final index in {
+      for (final choice in request.choices) choice.delegateIndex,
+    })
+      '1a01${index.toRadixString(16).padLeft(8, '0')}',
+  ];
+
   /// An ok verdict per choice, with the listing at its index.
   @override
   Future<List<ConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({

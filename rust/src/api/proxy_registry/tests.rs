@@ -281,6 +281,10 @@ fn the_pre_proving_check_proves_each_chosen_entry_once() {
         round_id: ROUND_ID.to_owned(),
         choices: vec![alice.clone(), alice, choice(&find("dave").unwrap()[0])],
     };
+    assert_eq!(
+        proxy_registry_proof_keys(request.clone()),
+        ["1a0100000001", "1a0100000015"]
+    );
     // Evidence the bundled anchor never signed proves nothing.
     let refused = check_proxy_delegates(
         NETWORK.to_owned(),
