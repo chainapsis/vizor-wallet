@@ -21,7 +21,13 @@ void main() {
     'migration-private',
     'voting',
   ]) {
-    for (final focus in [false, true]) {
+    for (final mode in ['normal', 'help', 'focus']) {
+      final focus = mode == 'focus';
+      final suffix = switch (mode) {
+        'focus' => '-focus',
+        'help' => '-help-open',
+        _ => '',
+      };
       final id = switch (flow) {
         'migration-immediate' =>
           'ironwood-migration-immediate-keystone-request',
@@ -43,8 +49,7 @@ void main() {
             themeMode: theme,
             logicalSize: const Size(1080, 720),
             pixelRatio: 1,
-            outputPath:
-                '$output/desktop/$flow${focus ? '-focus' : ''}-${theme.name}.png',
+            outputPath: '$output/desktop/$flow$suffix-${theme.name}.png',
           ),
           beforeCapture: (tester) async {
             if (flow == 'migration-private') {
@@ -58,6 +63,22 @@ void main() {
                   find.byKey(const ValueKey('keystone_qr_normal')),
                 );
                 await tester.pump();
+              }
+              if (mode == 'help') {
+                final toggle = find.byKey(
+                  ValueKey(
+                    flow == 'voting'
+                        ? 'voting_scan_help'
+                        : 'keystone_scan_help_toggle',
+                  ),
+                );
+                await tester.ensureVisible(toggle);
+                await tester.tap(toggle);
+                await tester.pump();
+                expect(
+                  find.byKey(const ValueKey('keystone_scan_help_details')),
+                  findsOneWidget,
+                );
               }
               return;
             }

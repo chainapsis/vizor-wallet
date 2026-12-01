@@ -1788,13 +1788,17 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           const SizedBox(height: AppSpacing.lg),
           SizedBox(
             width: 520,
-            child: KeystoneScanHelpOverlay(
+            child: KeystoneSigningQr(
+              phase: KeystonePcztQrStagePhase.ready,
+              urParts: _urParts,
+              error: _error,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          SizedBox(
+            width: 360,
+            child: KeystoneScanHelp(
               visible: _urParts.isNotEmpty && !proofFailed,
-              child: KeystoneSigningQr(
-                phase: KeystonePcztQrStagePhase.ready,
-                urParts: _urParts,
-                error: _error,
-              ),
             ),
           ),
           const SizedBox(height: AppSpacing.base),

@@ -6,7 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_modal_card.dart' show appModalShadow;
 import 'keystone_pczt_qr_stage.dart';
-import 'keystone_scan_help_overlay.dart';
+import 'keystone_scan_help.dart';
 import 'keystone_signing_qr.dart';
 
 enum KeystoneSigningModalPhase { preparing, ready, failed }
@@ -96,18 +96,17 @@ class KeystoneSigningModal extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasInstruction = instruction?.isNotEmpty == true;
     final hasActions = primaryLabel != null || secondaryLabel != null;
-    final qr = KeystoneScanHelpOverlay(
-      visible: phase == KeystoneSigningModalPhase.ready && urParts.isNotEmpty,
-      child: KeystoneSigningQr(
-        phase: switch (phase) {
-          KeystoneSigningModalPhase.preparing =>
-            KeystonePcztQrStagePhase.preparing,
-          KeystoneSigningModalPhase.ready => KeystonePcztQrStagePhase.ready,
-          KeystoneSigningModalPhase.failed => KeystonePcztQrStagePhase.failed,
-        },
-        urParts: urParts,
-        error: error,
-      ),
+    final helpVisible =
+        phase == KeystoneSigningModalPhase.ready && urParts.isNotEmpty;
+    final qr = KeystoneSigningQr(
+      phase: switch (phase) {
+        KeystoneSigningModalPhase.preparing =>
+          KeystonePcztQrStagePhase.preparing,
+        KeystoneSigningModalPhase.ready => KeystonePcztQrStagePhase.ready,
+        KeystoneSigningModalPhase.failed => KeystonePcztQrStagePhase.failed,
+      },
+      urParts: urParts,
+      error: error,
     );
     return LayoutBuilder(
       builder: (_, constraints) {
@@ -149,6 +148,10 @@ class KeystoneSigningModal extends StatelessWidget {
                                       const SizedBox(height: AppSpacing.sm),
                                       _instruction(context),
                                     ],
+                                    if (helpVisible) ...[
+                                      const SizedBox(height: AppSpacing.xs),
+                                      const KeystoneScanHelp(visible: true),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -171,6 +174,10 @@ class KeystoneSigningModal extends StatelessWidget {
                       if (hasInstruction) ...[
                         const SizedBox(height: AppSpacing.s),
                         _instruction(context),
+                      ],
+                      if (helpVisible) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        const KeystoneScanHelp(visible: true),
                       ],
                       if (hasActions) ...[
                         const SizedBox(height: AppSpacing.s),

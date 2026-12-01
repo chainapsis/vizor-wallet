@@ -92,6 +92,20 @@ void main() {
         );
       }
 
+      final originalQr = tester.getRect(normal);
+      await tester.tap(find.byKey(const ValueKey('keystone_scan_help_toggle')));
+      await tester.pump();
+      final details = tester.getRect(
+        find.byKey(const ValueKey('keystone_scan_help_details')),
+      );
+      final actions = tester.getRect(
+        find.byKey(const ValueKey('keystone_signing_primary_action')),
+      );
+      expect(tester.getRect(normal), originalQr);
+      expect(details.overlaps(originalQr), isFalse);
+      expect(details.overlaps(actions), isFalse);
+      expect(details.bottom, lessThanOrEqualTo(actions.top));
+
       await checkKeystoneQrFrames(
         tester,
         boundary,
@@ -253,6 +267,8 @@ void main() {
       await tester.ensureVisible(
         find.byKey(const ValueKey('keystone_qr_normal')),
       );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('keystone_scan_help_toggle')));
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(

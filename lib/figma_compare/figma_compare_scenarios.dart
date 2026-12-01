@@ -3754,6 +3754,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'desktop-voting-keystone-request',
     description: 'Desktop coinholder voting Keystone request QR',
     builder: buildDesktopVotingKeystoneRequestUseCase,
+    allowFocus: true,
+    allowPointer: true,
   ),
   FigmaCompareScenario(
     id: 'desktop-voting-review',

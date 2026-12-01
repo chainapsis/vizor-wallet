@@ -326,7 +326,9 @@ Signing request QRs use `KeystonePcztQrStage`'s whole-physical-pixel renderer
 and four-module white quiet zone by default. Pair a renderer change with
 `KeystoneQrSizing` so the wider border and pitch rounding do not shrink the
 existing data pattern. Desktop flows use `KeystoneSigningQr` for sizing and
-shared playback in normal/focus views. Mobile requests reserve at least three
+shared playback in normal/focus views. Desktop scan help starts collapsed and
+expands in the request body when selected; do not float it beside the QR.
+Mobile requests reserve at least three
 physical pixels per module where space permits, scroll details and QR together,
 and dock actions. Disable scroll-edge fades on these request scroll areas so
 they cannot cover QR modules or the white quiet zone. Shield particles and the final QR share `KeystoneQrGrid`.
