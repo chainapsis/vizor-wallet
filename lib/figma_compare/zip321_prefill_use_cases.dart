@@ -93,14 +93,53 @@ const _transparentInputsAddress = 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC';
 const _transparentInputsTex = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 
 Widget buildTransparentInputsDesktopUseCase(BuildContext context) =>
-    const _DesktopSendPrefillHarness(
-      prefill: SendPrefillArgs(
-        id: 'transparent-inputs-capture',
-        source: 'capture',
+    _transparentInputsDesktopCapture();
+
+Widget buildTransparentInputsDesktopContactUseCase(BuildContext context) =>
+    _transparentInputsDesktopCapture(contactName: 'Exchange deposit');
+
+Widget buildTransparentInputsDesktopLongContactUseCase(
+  BuildContext context,
+) => _transparentInputsDesktopCapture(
+  contactName:
+      'Exchange deposit account with a very long saved recipient name that exceeds the input width',
+);
+
+Widget buildTransparentInputsDesktopOwnAccountUseCase(BuildContext context) =>
+    _transparentInputsDesktopCapture(ownAccount: true);
+
+Widget _transparentInputsDesktopCapture({
+  String? contactName,
+  bool ownAccount = false,
+}) => _DesktopSendPrefillHarness(
+  prefill: const SendPrefillArgs(
+    id: 'transparent-inputs-capture',
+    source: 'capture',
+    address: _transparentInputsAddress,
+    amountText: '0.5',
+  ),
+  contacts: [
+    if (contactName != null)
+      AddressBookContact(
+        id: 'capture-contact',
+        label: contactName,
+        network: AddressBookNetwork.zcash,
         address: _transparentInputsAddress,
-        amountText: '0.5',
+        profilePictureId: 'pfp-02',
+        createdAtMs: 0,
+        updatedAtMs: 0,
       ),
-    );
+  ],
+  ownAccounts: {
+    if (ownAccount)
+      _transparentInputsAddress: const AccountInfo(
+        uuid: 'capture-own-recipient',
+        name: 'Loyal Envoy',
+        order: 1,
+        profilePictureId: 'pfp-02',
+      ),
+  },
+);
 
 Widget buildTransparentInputsMobileUseCase(BuildContext context) =>
     _captureScope(
@@ -153,16 +192,22 @@ class _CaptureSyncNotifier extends SyncNotifier {
 }
 
 class _CaptureAddressBookRepository implements AddressBookRepository {
-  const _CaptureAddressBookRepository();
+  const _CaptureAddressBookRepository(this.contacts);
+
+  final List<AddressBookContact> contacts;
 
   @override
-  Future<List<AddressBookContact>> loadContacts() async => const [];
+  Future<List<AddressBookContact>> loadContacts() async => contacts;
 
   @override
   Future<void> saveContacts(List<AddressBookContact> contacts) async {}
 }
 
-Widget _captureScope({required Widget child}) => ProviderScope(
+Widget _captureScope({
+  required Widget child,
+  List<AddressBookContact> contacts = const [],
+  Map<String, AccountInfo> ownAccounts = const {},
+}) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(_bootstrap),
     sendWalletDbPathProvider.overrideWithValue(() async => '/tmp/capture.db'),
@@ -173,9 +218,9 @@ Widget _captureScope({required Widget child}) => ProviderScope(
     zecLiveUsdUnitPriceProvider.overrideWithValue(70),
     syncProvider.overrideWith(_CaptureSyncNotifier.new),
     addressBookRepositoryProvider.overrideWithValue(
-      const _CaptureAddressBookRepository(),
+      _CaptureAddressBookRepository(contacts),
     ),
-    ownAccountAddressesProvider.overrideWith((ref) async => const {}),
+    ownAccountAddressesProvider.overrideWith((ref) async => ownAccounts),
     recentSendRecipientsProvider.overrideWith(
       (ref, accountUuid) async => const [],
     ),
@@ -187,9 +232,15 @@ Widget _captureScope({required Widget child}) => ProviderScope(
 /// injection seam), so the capture installs the same FRB mock the desktop send
 /// widget tests use.
 class _DesktopSendPrefillHarness extends StatefulWidget {
-  const _DesktopSendPrefillHarness({required this.prefill});
+  const _DesktopSendPrefillHarness({
+    required this.prefill,
+    this.contacts = const [],
+    this.ownAccounts = const {},
+  });
 
   final SendPrefillArgs prefill;
+  final List<AddressBookContact> contacts;
+  final Map<String, AccountInfo> ownAccounts;
 
   @override
   State<_DesktopSendPrefillHarness> createState() =>
@@ -228,7 +279,11 @@ class _DesktopSendPrefillHarnessState
 
   @override
   Widget build(BuildContext context) {
-    return _captureScope(child: Router.withConfig(config: _router));
+    return _captureScope(
+      child: Router.withConfig(config: _router),
+      contacts: widget.contacts,
+      ownAccounts: widget.ownAccounts,
+    );
   }
 }
 

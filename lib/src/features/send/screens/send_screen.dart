@@ -1362,6 +1362,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       'error' => context.l10n.sendAddressValidationFailed,
       _ => matchedRecipientName,
     };
+    final hasAddressMessage = addressMessage?.trim().isNotEmpty ?? false;
     final addressMessageIcon = switch (_addressType) {
       'invalid' || 'error' => AppIcon(
         AppIcons.warning,
@@ -1557,7 +1558,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                           ),
                           SizedBox(
                             height: _recipientTarget.canRequireTransparentInputs
-                                ? AppSpacing.xs
+                                ? AppSpacing.xs +
+                                      (hasAddressMessage
+                                          ? _singleLineFieldOverlayReserve
+                                          : 0)
                                 : _singleLineFieldOverlayReserve,
                           ),
                           if (_recipientTarget.canRequireTransparentInputs)

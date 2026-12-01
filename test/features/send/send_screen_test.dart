@@ -110,6 +110,180 @@ void main() {
     },
   );
 
+  for (final (kind, name, ownAccount) in [
+    ('unnamed', null, false),
+    ('contact', 'Exchange deposit', false),
+    ('own account', 'Loyal Envoy', true),
+    (
+      'long contact',
+      'Exchange deposit account with a very long saved recipient name that exceeds the input width',
+      false,
+    ),
+  ]) {
+    testWidgets('transparent input option clears the $kind address message', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'matched-transparent-recipient',
+            source: 'test',
+            address: _transparentAddress,
+          ),
+          addressBookRepository: _FakeAddressBookRepository([
+            if (name != null && !ownAccount)
+              _contact(
+                id: 'recipient',
+                label: name,
+                network: AddressBookNetwork.zcash,
+                address: _transparentAddress,
+              ),
+          ]),
+          ownAccounts: Future.value({
+            if (ownAccount)
+              _transparentAddress: AccountInfo(
+                uuid: 'own-recipient',
+                name: name!,
+                order: 1,
+              ),
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('send_address_field'));
+      final message = find.descendant(
+        of: field,
+        matching: find.byKey(const ValueKey('app-text-field-message-row')),
+      );
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      for (var selected = 0; selected < 2; selected++) {
+        if (name == null) {
+          expect(message, findsNothing);
+          expect(
+            tester.getTopLeft(option).dy - tester.getBottomLeft(field).dy,
+            AppSpacing.xs,
+          );
+        } else {
+          expect(
+            find.descendant(of: field, matching: find.text(name)),
+            findsOneWidget,
+          );
+          expect(
+            tester.getTopLeft(option).dy,
+            greaterThanOrEqualTo(
+              tester.getBottomLeft(message).dy + AppSpacing.xs,
+            ),
+          );
+        }
+        if (selected == 0) {
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final ownAccount in [false, true]) {
+    testWidgets(
+      'transparent input spacing updates when ${ownAccount ? 'own accounts' : 'contacts'} finish loading',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final contacts = _DelayedAddressBookRepository();
+        final accounts = Completer<Map<String, AccountInfo>>();
+        await tester.pumpWidget(
+          _sendHarness(
+            prefill: const SendPrefillArgs(
+              id: 'loading-recipient',
+              source: 'test',
+              address: _transparentAddress,
+            ),
+            addressBookRepository: contacts,
+            ownAccounts: accounts.future,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final field = find.byKey(const ValueKey('send_address_field'));
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        expect(
+          tester.getTopLeft(option).dy - tester.getBottomLeft(field).dy,
+          AppSpacing.xs,
+        );
+        contacts.complete([
+          if (!ownAccount)
+            _contact(
+              id: 'recipient',
+              label: 'Exchange deposit',
+              network: AddressBookNetwork.zcash,
+              address: _transparentAddress,
+            ),
+        ]);
+        accounts.complete({
+          if (ownAccount)
+            _transparentAddress: const AccountInfo(
+              uuid: 'own-recipient',
+              name: 'Loyal Envoy',
+              order: 1,
+            ),
+        });
+        await tester.pumpAndSettle();
+        final message = find.descendant(
+          of: field,
+          matching: find.byKey(const ValueKey('app-text-field-message-row')),
+        );
+        expect(message, findsOneWidget);
+        expect(
+          tester.getTopLeft(option).dy,
+          greaterThanOrEqualTo(
+            tester.getBottomLeft(message).dy + AppSpacing.xs,
+          ),
+        );
+      },
+    );
+  }
+
+  testWidgets('recipient without the option keeps the existing field spacing', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        prefill: const SendPrefillArgs(
+          id: 'shielded-spacing',
+          source: 'test',
+          address: _shieldedAddress,
+        ),
+        addressBookRepository: _FakeAddressBookRepository([
+          _contact(
+            id: 'recipient',
+            label: 'Saved recipient',
+            network: AddressBookNetwork.zcash,
+            address: _shieldedAddress,
+          ),
+        ]),
+        ownAccounts: Future.value(const {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved recipient'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('send_amount_field'))).dy -
+          tester
+              .getBottomLeft(find.byKey(const ValueKey('send_address_field')))
+              .dy,
+      20 + AppSpacing.s,
+    );
+  });
+
   testWidgets(
     'opt-in t1 quotes and proposes TEX while review keeps the original address',
     (tester) async {
@@ -2148,6 +2322,7 @@ MigrationStatus _migrationStatus(String phase) {
 Widget _sendHarness({
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
+  Future<Map<String, AccountInfo>>? ownAccounts,
   AppBootstrapState? bootstrap,
   BigInt? spendableBalance,
   BigInt? displaySpendableBalance,
@@ -2200,8 +2375,10 @@ Widget _sendHarness({
         ),
       if (privacyModeEnabled)
         privacyModeProvider.overrideWith(() => _FixedPrivacy(true)),
-      if (realReview)
-        ownAccountAddressesProvider.overrideWith((ref) async => {}),
+      if (realReview || ownAccounts != null)
+        ownAccountAddressesProvider.overrideWith(
+          (ref) => ownAccounts ?? Future.value(const <String, AccountInfo>{}),
+        ),
       if (realReview)
         zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       sendWalletDbPathProvider.overrideWithValue(() async => '/tmp/test.db'),

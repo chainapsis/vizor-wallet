@@ -130,6 +130,42 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
   ),
   FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-off',
+    description: 'Desktop send option off with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-on',
+    description: 'Desktop send option on with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-off',
+    description: 'Desktop send option off with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-on',
+    description: 'Desktop send option on with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-off',
+    description: 'Desktop send option off with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-on',
+    description: 'Desktop send option on with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
     id: 'mobile-send-transparent-inputs-off',
     description: 'Mobile recipient transparent-input option disabled',
     builder: buildTransparentInputsMobileUseCase,
