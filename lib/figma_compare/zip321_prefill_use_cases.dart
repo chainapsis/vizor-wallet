@@ -142,14 +142,57 @@ Widget _transparentInputsDesktopCapture({
 );
 
 Widget buildTransparentInputsMobileUseCase(BuildContext context) =>
-    _captureScope(
-      child: MobileSendScreen(
-        initialRecipient: _transparentInputsAddress,
-        validateAddress: _captureValidateAddress,
-        estimateFee: _captureEstimateFee,
-        loadWalletDbPath: () async => '/tmp/capture.db',
+    _transparentInputsMobileCapture();
+
+Widget buildTransparentInputsMobileContactUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(contactName: 'Exchange deposit');
+
+Widget buildTransparentInputsMobileOwnAccountUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(ownAccount: true);
+
+Widget buildTransparentInputsMobileErrorUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(invalid: true);
+
+Widget _transparentInputsMobileCapture({
+  String? contactName,
+  bool ownAccount = false,
+  bool invalid = false,
+}) => _captureScope(
+  contacts: [
+    if (contactName != null)
+      AddressBookContact(
+        id: 'capture-mobile-contact',
+        label: contactName,
+        network: AddressBookNetwork.zcash,
+        address: _transparentInputsAddress,
+        profilePictureId: 'pfp-02',
+        createdAtMs: 0,
+        updatedAtMs: 0,
       ),
-    );
+  ],
+  ownAccounts: {
+    if (ownAccount)
+      _transparentInputsAddress: const AccountInfo(
+        uuid: 'capture-account',
+        name: 'Loyal Envoy',
+        order: 0,
+        profilePictureId: 'pfp-01',
+      ),
+  },
+  child: MobileSendScreen(
+    initialRecipient: invalid ? 'not-an-address' : _transparentInputsAddress,
+    validateAddress: invalid
+        ? ({required address, required network}) async =>
+              const rust_sync.AddressValidationResult(
+                isValid: false,
+                addressType: '',
+                wrongNetwork: false,
+              )
+        : _captureValidateAddress,
+    estimateFee: _captureEstimateFee,
+    loadWalletDbPath: () async => '/tmp/capture.db',
+  ),
+);
 
 // --- harnesses --------------------------------------------------------------
 

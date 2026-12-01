@@ -2483,7 +2483,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       key: const ValueKey('mobile_send_recipient_focus_scrim'),
                       behavior: HitTestBehavior.opaque,
                       onTap: _addressFocus.unfocus,
-                      child: const SizedBox.expand(),
+                      child: ColoredBox(color: colors.background.neutralScrim),
                     ),
                   ),
                 ],
@@ -2761,6 +2761,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   }
 
   Widget _buildAddressFieldGroup(BuildContext context) {
+    final supportingLine = _buildAddressSupportingLine(context);
+    final showSupportingSurface =
+        _showRecipientFocusOverlay &&
+        (supportingLine != null ||
+            _recipientTarget.canRequireTransparentInputs);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _step != _SendStep.recipient) return;
       final box = _recipientFieldMeasureKey.currentContext?.findRenderObject();
@@ -2772,20 +2777,40 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     });
     return KeyedSubtree(
       key: _recipientFieldMeasureKey,
-      child: Column(
-        key: const ValueKey('mobile_send_address_field_group'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          _buildAddressField(context),
-          _buildAddressErrorSpace(context),
-          if (_recipientTarget.canRequireTransparentInputs)
-            TransparentInputsOption(
-              value: _requiresTransparentInputs,
-              onChanged: _isConfirmingSend
-                  ? null
-                  : _setRequiresTransparentInputs,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                // Supporting content shares the field's foreground plane.
+                // This paint-only surface must not swallow background taps.
+                decoration: BoxDecoration(
+                  color: showSupportingSurface
+                      ? context.colors.background.window
+                      : null,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(AppInputSizing.radius),
+                  ),
+                ),
+              ),
             ),
+          ),
+          Column(
+            key: const ValueKey('mobile_send_address_field_group'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildAddressField(context),
+              _buildAddressErrorSpace(supportingLine),
+              if (_recipientTarget.canRequireTransparentInputs)
+                TransparentInputsOption(
+                  value: _requiresTransparentInputs,
+                  onChanged: _isConfirmingSend
+                      ? null
+                      : _setRequiresTransparentInputs,
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -2821,16 +2846,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       focusedBorderColor: hasAddressError
           ? colors.border.utilityDestructive
           : const Color(0x00000000),
-      focusedBoxShadow: showAction
-          ? [
-              BoxShadow(
-                color: colors.background.neutralScrim,
-                offset: const Offset(0, 4),
-                blurRadius: 4,
-                spreadRadius: 1000,
-              ),
-            ]
-          : null,
+      focusedBoxShadow: const [],
       trailing: showAction
           ? SizedBox(
               key: const ValueKey('mobile_send_address_action_slot'),
@@ -2853,7 +2869,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     );
   }
 
-  Widget _buildAddressErrorSpace(BuildContext context) {
+  Widget? _buildAddressSupportingLine(BuildContext context) {
     final colors = context.colors;
     final showError = _showAddressError;
     // The reserved line shows the validation error, or — when the address is
@@ -2900,6 +2916,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         );
       }
     }
+    return line;
+  }
+
+  Widget _buildAddressErrorSpace(Widget? line) {
     if (line == null && _recipientTarget.canRequireTransparentInputs) {
       return const SizedBox(height: AppSpacing.xs);
     }

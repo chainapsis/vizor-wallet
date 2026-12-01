@@ -2,12 +2,13 @@
 library;
 
 import 'dart:async';
-import 'dart:ui' show CheckedState;
+import 'dart:ui' show CheckedState, ImageByteFormat;
 
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -529,6 +530,7 @@ Widget _app({
   BigInt? requestedAmountZatoshi,
   PaymentRequestPrecheck? precheck,
   ValueChanged<Object?>? onLedgerRoute,
+  AppThemeData? theme,
 }) {
   final router = GoRouter(
     initialLocation: '/send',
@@ -608,7 +610,7 @@ Widget _app({
           textScaler: TextScaler.linear(textScale),
         );
         return AppTheme(
-          data: AppThemeData.light,
+          data: theme ?? AppThemeData.light,
           child: MediaQuery(
             data: mediaQuery,
             // The scanner can hand back a payment request, which is answered
@@ -3729,14 +3731,7 @@ void main() {
       final focusedDecoration = _fieldDecoration(tester, fieldFinder);
       final focusedBorder = focusedDecoration.border as Border;
       expect(focusedBorder.top.color, const Color(0x00000000));
-      final focusedShadow = focusedDecoration.boxShadow!.single;
-      expect(
-        focusedShadow.color,
-        AppThemeData.light.colors.background.neutralScrim,
-      );
-      expect(focusedShadow.offset, const Offset(0, 4));
-      expect(focusedShadow.blurRadius, 4);
-      expect(focusedShadow.spreadRadius, 1000);
+      expect(focusedDecoration.boxShadow, isEmpty);
       expect(tester.getRect(fieldFinder), rectBeforeFocus);
       expect(tester.getRect(groupFinder), groupRectBeforeFocus);
       expect(tester.getRect(scanRowFinder), scanRowRectBeforeFocus);
@@ -3759,6 +3754,178 @@ void main() {
       expect(scrimRect.bottom, greaterThan(fieldRect.bottom));
     },
   );
+
+  for (final dark in [false, true]) {
+    for (final recipient in [
+      'unnamed',
+      'contact',
+      'own account',
+      'shielded contact',
+      'invalid',
+      'native TEX',
+    ]) {
+      testWidgets('recipient focus paints supporting content above the scrim: '
+          '$recipient, ${dark ? 'dark' : 'light'}', (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final theme = dark ? AppThemeData.dark : AppThemeData.light;
+          final address = switch (recipient) {
+            'shielded contact' => _shieldedAddress,
+            'invalid' => _invalidAddress,
+            'native TEX' => _texAddress,
+            _ => _transparentAddress,
+          };
+          final hasOption = address == _transparentAddress;
+          final hasName =
+              recipient == 'contact' ||
+              recipient == 'own account' ||
+              recipient == 'shielded contact';
+          final captureKey = GlobalKey();
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: captureKey,
+              child: _app(
+                theme: theme,
+                initialRecipient: address,
+                contacts: [
+                  if (recipient == 'contact' || recipient == 'shielded contact')
+                    AddressBookContact(
+                      id: 'focus-contact',
+                      label: 'Exchange deposit',
+                      network: AddressBookNetwork.zcash,
+                      address: address,
+                      profilePictureId: 'pfp-02',
+                      createdAtMs: 0,
+                      updatedAtMs: 0,
+                    ),
+                ],
+                ownAccounts: {
+                  if (recipient == 'own account')
+                    address: const AccountInfo(
+                      uuid: 'account-1',
+                      name: 'First account',
+                      order: 0,
+                    ),
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final field = find.byKey(const ValueKey('mobile_send_address_field'));
+          final input = find.descendant(
+            of: field,
+            matching: find.byType(EditableText),
+          );
+          final group = find.byKey(
+            const ValueKey('mobile_send_address_field_group'),
+          );
+          final option = find.byKey(
+            const ValueKey('send_transparent_inputs_checkbox'),
+          );
+          final fieldBefore = tester.getRect(field);
+          final groupBefore = tester.getRect(group);
+          final inputElement = tester.element(input);
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          expect(tester.element(input), same(inputElement));
+          expect(tester.getRect(field), fieldBefore);
+          expect(tester.getRect(group), groupBefore);
+          expect(
+            find.byKey(const ValueKey('mobile_send_address_contact_match')),
+            hasName ? findsOneWidget : findsNothing,
+          );
+          expect(option, hasOption ? findsOneWidget : findsNothing);
+
+          Future<List<int>> pixelsAt(List<Offset> positions) async {
+            return (await tester.runAsync(() async {
+              final boundary =
+                  captureKey.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 1);
+              try {
+                final data = (await image.toByteData(
+                  format: ImageByteFormat.rawRgba,
+                ))!;
+                return positions.map((position) {
+                  final offset =
+                      (position.dy.floor() * image.width +
+                          position.dx.floor()) *
+                      4;
+                  return Color.fromARGB(
+                    data.getUint8(offset + 3),
+                    data.getUint8(offset),
+                    data.getUint8(offset + 1),
+                    data.getUint8(offset + 2),
+                  ).toARGB32();
+                }).toList();
+              } finally {
+                image.dispose();
+              }
+            }))!;
+          }
+
+          final window = theme.colors.background.window.toARGB32();
+          final dimmedWindow = Color.alphaBlend(
+            theme.colors.background.neutralScrim,
+            theme.colors.background.window,
+          ).toARGB32();
+          final outside = const Offset(1, 500);
+          final supportingGap = Offset(
+            groupBefore.right - 2,
+            fieldBefore.bottom + 2,
+          );
+          final hasSupportingContent =
+              hasOption || hasName || recipient == 'invalid';
+          final positions = [
+            outside,
+            supportingGap,
+            if (hasOption)
+              tester.getRect(option).bottomLeft + const Offset(2, -2),
+          ];
+          expect(await pixelsAt(positions), [
+            dimmedWindow,
+            hasSupportingContent ? window : dimmedWindow,
+            if (hasOption) window,
+          ]);
+
+          if (hasOption) {
+            await tester.tap(option);
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<EditableText>(input).focusNode.hasFocus,
+              isTrue,
+            );
+            expect(
+              tester.getSemantics(option).flagsCollection.isChecked,
+              CheckedState.isTrue,
+            );
+            expect(await pixelsAt(positions), [dimmedWindow, window, window]);
+          }
+          if (!hasSupportingContent) {
+            await tester.tapAt(supportingGap);
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<EditableText>(input).focusNode.hasFocus,
+              isFalse,
+            );
+            await tester.tap(field);
+            await tester.pumpAndSettle();
+          }
+          await tester.tapAt(outside);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<EditableText>(input).focusNode.hasFocus,
+            isFalse,
+          );
+          expect(tester.getRect(field), fieldBefore);
+          expect(tester.getRect(group), groupBefore);
+          expect(await pixelsAt([outside, supportingGap]), [window, window]);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+  }
 
   for (final (name, padding) in [
     ('ordinary phone', const EdgeInsets.only(top: 55, bottom: 34)),
