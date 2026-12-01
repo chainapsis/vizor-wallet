@@ -470,12 +470,17 @@ void main() {
         description: 'the vote receipt',
         timeout: const Duration(minutes: 30),
       );
+      // Held while it settles: the status screen reads only local progress.
+      final statusRead = container.listen(
+        proxyAllocationStatusProvider(draftKey),
+        (_, _) {},
+      );
       final status = await _waitForValue(
         tester,
-        // The status screen watches its own account's allocation.
-        () => container.read(proxyAllocationStatusProvider(draftKey)),
+        statusRead.read,
         description: 'the committed delegation',
       );
+      statusRead.close();
       expect(
         status.delegations.map((view) => view.stage).toSet(),
         {ProxyDelegationStage.handedOff},
