@@ -34,7 +34,7 @@ void main() {
 
   test('deletion clears the stored state only while the flag is on', () async {
     final stored = File(
-      '${root.path}/$kProxyRegistryCacheFolder/main/wallet-list.json',
+      '${root.path}/$kProxyRegistryCacheFolder/main/registry-cache.json',
     );
     await stored.parent.create(recursive: true);
     await stored.writeAsString('');
@@ -54,7 +54,7 @@ void main() {
     () async {
       final stored = File(
         '${root.path}/zcash_wallet.db.voting-cache/'
-        '$kProxyRegistryCacheFolder/main/wallet-list.json',
+        '$kProxyRegistryCacheFolder/main/registry-cache.json',
       );
       await stored.parent.create(recursive: true);
       await stored.writeAsString('');

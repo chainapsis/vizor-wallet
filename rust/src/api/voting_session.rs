@@ -222,11 +222,11 @@ pub struct ApiShareTrackingRunEvent {
 /// SDK-owned execution of one round for one account.
 #[frb(opaque)]
 pub struct VotingRoundSession {
-    executor: RoutedExecutor,
-    inputs: RoundInputs,
-    binding: ApiRoundSessionBinding,
+    pub(super) executor: RoutedExecutor,
+    pub(super) inputs: RoundInputs,
+    pub(super) binding: ApiRoundSessionBinding,
     pir_layout: zcash_voting::config::PirLayout,
-    hotkey_secret: Option<Zeroizing<Vec<u8>>>,
+    pub(super) hotkey_secret: Option<Zeroizing<Vec<u8>>>,
     pipeline: tokio::sync::OnceCell<Arc<VizorDelegationPipeline>>,
     control: ChainSubmissionControl,
     health: HelperHealth,
@@ -729,7 +729,7 @@ impl VotingRoundSession {
 /// The driver reads the context once per dispatch so a long run does not plan
 /// against a frozen clock; a system clock before the epoch is not a reason to
 /// fail a round, so the host's value stands in.
-fn unix_now_seconds(fallback: u64) -> u64 {
+pub(super) fn unix_now_seconds(fallback: u64) -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())

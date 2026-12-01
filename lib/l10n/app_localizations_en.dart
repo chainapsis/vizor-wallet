@@ -8872,10 +8872,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get proxyListUnavailable =>
-      'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or address.';
-
-  @override
   String get proxyLoadError => 'Couldn\'t load delegation details. Try again.';
 
   @override

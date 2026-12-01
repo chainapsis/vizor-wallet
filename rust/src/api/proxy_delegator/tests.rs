@@ -1,6 +1,6 @@
-//! Boundary checks for the delegator bridge on a real voting sidecar: one
-//! happy path per call and the view mapping. zcash_voting's own tests cover
-//! the rules behind each call.
+//! Boundary checks for the delegator bridge on a real voting sidecar,
+//! through a session as Dart opens one: one happy path per call and the
+//! view mapping. zcash_voting's own tests cover the rules behind each call.
 
 use ff::PrimeField;
 use pasta_curves::group::{Group, GroupEncoding};
@@ -12,13 +12,20 @@ use zcash_voting::types::{Network, VotingHotkey};
 use zcash_voting::wire::{ProxyDelegateChoice, ProxyDelegationStage, VotingRoundParams};
 
 use super::*;
+use crate::api::voting::ApiVotingRoundContext;
+use crate::api::voting_session::{
+    open_voting_round_session, ApiProposalRosterEntry, ApiRoundSessionBinding,
+};
 
 /// The round under test.
 const ROUND_ID: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 /// The account whose sidecar is seeded.
 const ACCOUNT: &str = "550e8400-e29b-41d4-a716-446655440000";
-/// The round's vote end.
+/// The round's vote end for status reads.
 const VOTE_END: u64 = 100_000;
+/// How long a session's round runs from now: long enough that a call is
+/// well before the last-moment window.
+const VOTE_WINDOW: u64 = 30 * 24 * 60 * 60;
 /// The round's one proposal, with two options.
 const ROSTER: [ApiProposalRosterEntry; 1] = [ApiProposalRosterEntry {
     proposal_id: 1,
@@ -43,20 +50,7 @@ impl Sidecar {
         let db = db::open_voting_db(&db_path, ACCOUNT).unwrap();
         {
             let conn = db.conn();
-            queries::insert_round(
-                &conn,
-                ACCOUNT,
-                Network::Testnet,
-                &VotingRoundParams {
-                    vote_round_id: ROUND_ID.to_owned(),
-                    snapshot_height: 1_000,
-                    ea_pk: pallas::Point::generator().to_bytes().to_vec(),
-                    nc_root: vec![0xAA; 32],
-                    nullifier_imt_root: vec![0xBB; 32],
-                },
-                None,
-            )
-            .unwrap();
+            queries::insert_round(&conn, ACCOUNT, Network::Testnet, &round_params(), None).unwrap();
             for (bundle_index, _) in weights.iter().enumerate() {
                 queries::insert_bundle(&conn, ROUND_ID, ACCOUNT, bundle_index as u32, &[]).unwrap();
             }
@@ -117,44 +111,65 @@ impl Sidecar {
             .unwrap();
     }
 
-    /// [`preview_proxy_allocation`] of [`request`] at [`early`].
-    fn preview(&self) -> Result<ProxyAllocationPreview, ProxyDelegationError> {
-        let (now, start, end) = early();
-        preview_proxy_allocation(
-            self.db_path.clone(),
-            ACCOUNT.to_owned(),
-            request(),
-            now,
-            start,
-            end,
+    /// A session over the sidecar bound to [`ROSTER`] and the round hotkey,
+    /// in a round that started now and runs for [`VOTE_WINDOW`].
+    fn session(&self) -> VotingRoundSession {
+        let now = unix_now_seconds(0);
+        open_voting_round_session(
+            ApiVotingRoundContext {
+                db_path: self.db_path.clone(),
+                account_uuid: ACCOUNT.to_owned(),
+                network: "test".to_owned(),
+                lightwalletd_url: "http://127.0.0.1:1".to_owned(),
+                round_params: round_params(),
+                round_name: "Proxy test".to_owned(),
+                session_json: Some(round_json()),
+                max_real_notes_per_bundle: None,
+                pir_layout: zcash_voting::config::PirLayout {
+                    pir_depth: 19,
+                    tier0_layers: 12,
+                    tier1_layers: 7,
+                    poly_len: 4096,
+                },
+            },
+            ApiRoundSessionBinding {
+                chain_endpoints: vec!["http://127.0.0.1:1".to_owned()],
+                configured_helper_urls: Vec::new(),
+                vote_tree_node_urls: Vec::new(),
+                pir_server_urls: Vec::new(),
+                proposals: ROSTER.to_vec(),
+                ceremony_start_seconds: Some(now),
+                vote_end_time_seconds: Some(now + VOTE_WINDOW),
+                max_proof_concurrency: 1,
+            },
+            Some(self.hotkey.clone()),
+            1,
         )
+        .unwrap()
     }
 
-    /// [`commit_proxy_allocation`] of [`request`] at [`early`], skipping the
-    /// [`ROSTER`] proposal for the kept share.
+    /// The session's preview of [`request`].
+    fn preview(&self) -> Result<ProxyAllocationPreview, ProxyDelegationError> {
+        futures::executor::block_on(self.session().proxy_preview(request()))
+    }
+
+    /// The session's commit of [`request`], skipping the [`ROSTER`]
+    /// proposal for the kept share.
     fn commit(
         &self,
         confirmed: &ProxyAllocationPreview,
         checks: Vec<DelegateCheck>,
     ) -> Result<(), ProxyDelegationError> {
-        let (now, start, end) = early();
-        commit_proxy_allocation(
-            self.db_path.clone(),
-            ACCOUNT.to_owned(),
+        futures::executor::block_on(self.session().proxy_commit(
             request(),
             confirmed.clone(),
             checks,
-            now,
-            start,
-            end,
-            ROSTER.to_vec(),
             vec![ApiBallotIntent {
                 proposal_id: 1,
                 skipped: true,
                 choice: None,
             }],
-            self.hotkey.clone(),
-        )
+        ))
     }
 
     /// [`proxy_allocation_status`] from the ballot list `ballots`, in a
@@ -164,7 +179,7 @@ impl Sidecar {
         ballots: &[u8],
         round_closed: bool,
     ) -> Result<Option<ApiProxyAllocation>, ProxyDelegationError> {
-        let (now, _, end) = early();
+        let (now, end) = early();
         proxy_allocation_status(
             self.db_path.clone(),
             ACCOUNT.to_owned(),
@@ -177,10 +192,32 @@ impl Sidecar {
     }
 }
 
-/// A timing well before the round's last-moment window: now, the ceremony
-/// start and the vote end.
-fn early() -> (u64, Option<u64>, Option<u64>) {
-    (10, Some(0), Some(VOTE_END))
+/// The round under test's parameters.
+fn round_params() -> VotingRoundParams {
+    VotingRoundParams {
+        vote_round_id: ROUND_ID.to_owned(),
+        snapshot_height: 1_000,
+        ea_pk: pallas::Point::generator().to_bytes().to_vec(),
+        nc_root: vec![0xAA; 32],
+        nullifier_imt_root: vec![0xBB; 32],
+    }
+}
+
+/// The round under test as `GET /round/{id}` holds it, with the proxy
+/// flag.
+fn round_json() -> String {
+    use base64::Engine as _;
+    serde_json::json!({
+        "vote_round_id": base64::engine::general_purpose::STANDARD
+            .encode(hex::decode(ROUND_ID).unwrap()),
+        "proxy_delegation": { "enabled": true },
+    })
+    .to_string()
+}
+
+/// A status read's timing well before the vote end: now and the vote end.
+fn early() -> (u64, Option<u64>) {
+    (10, Some(VOTE_END))
 }
 
 /// Delegate `index`'s address, from fixed bytes.
@@ -256,19 +293,13 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
 #[test]
 fn availability_is_unsupported_while_zcash_voting_is_dormant() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let (now, start, end) = early();
-    let availability = proxy_delegation_availability(
-        sidecar.db_path.clone(),
-        ACCOUNT.to_owned(),
-        ROUND_ID.to_owned(),
+    let session = sidecar.session();
+    assert!(!futures::executor::block_on(session.proxy_offered()).unwrap());
+    let availability = futures::executor::block_on(session.proxy_availability(
         br#"{"proxy_delegation_version":1}"#.to_vec(),
-        br#"{"round":{"proxy_delegation":{"enabled":true}}}"#.to_vec(),
         Some(br#"{"params":{}}"#.to_vec()),
         Some(false),
-        now,
-        start,
-        end,
-    );
+    ));
     assert!(!zcash_voting::proxy::PROXY_DELEGATION_ENABLED);
     assert_eq!(
         availability.unwrap(),

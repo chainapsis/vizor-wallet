@@ -90,6 +90,53 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
   /// Plans the round from durable state.
   Future<RoundPlanView> plan();
 
+  /// Whether the account may preview and commit a new allocation in the
+  /// bound round (`proxy::availability`, contracts-v1 §11.4).
+  ///
+  /// The chain's answers are the bodies Dart fetched of `GET
+  /// /shielded-vote/v1/protocol-capabilities` and `GET
+  /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
+  /// chain answered 404. The round is the one the session binds.
+  /// `gov_nullifier_spent` is what the participation reader proved about
+  /// the account's governance nullifiers: `Some(false)` when none is spent,
+  /// `Some(true)` when one is, `None` when nothing could be proven. The
+  /// wallet capabilities are zcash_voting's defaults, which offer proxy
+  /// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
+  Future<ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  });
+
+  /// Records `request` as the round's one allocation (`proxy::commit`),
+  /// with the bound roster and round hotkey, which the slots derive from.
+  ///
+  /// `confirmed` is the preview the delegator confirmed: a plan that no
+  /// longer splits the same fails with `PlanChanged`. `checks` are the
+  /// confirm-time pre-proving verdicts, one per choice in order, and only
+  /// `Ok` commits. `kept_answers` are the kept share's answers, recorded
+  /// only with the allocation and in its transaction: a plan that keeps
+  /// ballots fails with `KeptShareUnanswered` unless every roster proposal
+  /// then has an intent. Fails without a bound hotkey.
+  Future<void> proxyCommit({
+    required ProxyAllocationRequest request,
+    required ProxyAllocationPreview confirmed,
+    required List<DelegateCheck> checks,
+    required List<ApiBallotIntent> keptAnswers,
+  });
+
+  /// Whether this build and the bound round offer proxy delegation
+  /// (`proxy::offered`): availability's checks that need no chain answer.
+  /// While false, [`Self::proxy_availability`] answers `Unsupported`, so
+  /// Dart fetches its chain answers only once this is true.
+  Future<bool> proxyOffered();
+
+  /// Plans `request` for the account's bundles without recording it
+  /// (`proxy::preview`).
+  Future<ProxyAllocationPreview> proxyPreview({
+    required ProxyAllocationRequest request,
+  });
+
   /// Drives the bound round to quiescence, streaming events then one report.
   ///
   /// Emits exactly one `Result` event for the reason [`Self::advance`]

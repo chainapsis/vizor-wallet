@@ -141,9 +141,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   bool get castsAwaitSignatures => _castsAwaitSignatures;
   bool _castsAwaitSignatures = false;
 
-  /// Bundles the current hardware signing round signs besides the plan's,
-  /// from the last [prepareKeystoneSigning] or [prepareLedgerSigning].
-  List<int> _alsoSignBundles = const [];
   bool _automaticShareTrackingStopped = false;
   String? _sessionAccountUuid;
   bool? _sessionIsHardwareAccount;
@@ -645,27 +642,61 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
 
   /// The round as this session authenticated it, for the proxy delegator
   /// calls: the account's voting context and the round details.
-  Future<VotingProxyRoundAccess> proxyRoundAccess() async {
-    final context = await _loadContext(_roundId, checkStaleAction: false);
-    return VotingProxyRoundAccess(
-      apiContext: _apiRoundContext(context),
-      round: context.round,
-    );
-  }
+  Future<VotingProxyRoundAccess> proxyRoundAccess() async =>
+      _proxyRoundAccess(await _loadContext(_roundId, checkStaleAction: false));
 
-  /// The round hotkey's stored secret for a proxy commit, which its slots
-  /// derive from: the stored hotkey, or a new one while the round has none
-  /// bound.
-  Future<List<int>> proxyHotkeySecret() async {
-    List<int>? secret;
+  /// Runs [body] on a round session for the proxy delegator calls, which
+  /// binds the round's account, roster and timing, and closes it after.
+  /// [body] also gets the round as [proxyRoundAccess] reads it. With
+  /// [withHotkey] the session binds the round hotkey too, which a commit's
+  /// slots derive from, made here while the round has none, and [body]
+  /// runs in the session's queue.
+  Future<T> withProxyRoundSession<T>(
+    Future<T> Function(
+      VotingRoundSession session,
+      VotingProxyRoundAccess access,
+    )
+    body, {
+    bool withHotkey = false,
+  }) async {
+    Future<T> run(_VotingSessionContext context, List<int>? hotkey) async {
+      final session = _openRoundSession(
+        ref.read(votingRustApiProvider),
+        context,
+        storedHotkeySecret: hotkey,
+      );
+      try {
+        return await body(session, _proxyRoundAccess(context));
+      } finally {
+        _closeRoundSession(session);
+      }
+    }
+
+    if (!withHotkey) {
+      return run(await _loadContext(_roundId, checkStaleAction: false), null);
+    }
+    late T result;
+    var ran = false;
     await _enqueue(
-      () async => secret = await _ensureHotkey(await _loadContext(_roundId)),
+      () async {
+        final context = await _loadContext(_roundId);
+        result = await run(context, await _ensureHotkey(context));
+        ran = true;
+      },
       cleanupProcessStateOnError: false,
       publishError: false,
       propagateError: true,
     );
-    return secret ?? (throw StateError('The voting session changed.'));
+    if (!ran) throw StateError('The voting session changed.');
+    return result;
   }
+
+  /// [context]'s round for the proxy delegator calls.
+  VotingProxyRoundAccess _proxyRoundAccess(_VotingSessionContext context) =>
+      VotingProxyRoundAccess(
+        apiContext: _apiRoundContext(context),
+        round: context.round,
+      );
 
   /// Sets up every bundle of the round for delegation, persisting the bundle
   /// plan first when the account has none, so the proxy planner can preview
@@ -1163,22 +1194,14 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     );
   }
 
-  /// Builds the Keystone requests for every bundle the plan still needs
-  /// signed, and for [alsoSign] (see the plan's
-  /// `keptBundlesSigningFirstCast`), so one scan covers the whole Submit.
-  /// Bundles already signed are skipped.
-  Future<void> prepareKeystoneSigning({Iterable<int> alsoSign = const []}) {
-    _alsoSignBundles = alsoSign.toList(growable: false);
+  Future<void> prepareKeystoneSigning() {
     return _enqueue(
       () => _prepareHardwareSigningUnlocked(HardwareSignerKind.keystone),
       cleanupProcessStateOnError: false,
     );
   }
 
-  /// The Ledger form of [prepareKeystoneSigning]: the device approves each
-  /// bundle's request in turn, all before anything is sent.
-  Future<void> prepareLedgerSigning({Iterable<int> alsoSign = const []}) {
-    _alsoSignBundles = alsoSign.toList(growable: false);
+  Future<void> prepareLedgerSigning() {
     return _enqueue(
       () => _prepareHardwareSigningUnlocked(HardwareSignerKind.ledger),
       cleanupProcessStateOnError: false,
@@ -3857,14 +3880,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
 
     var roundPlan = current.roundPlan ?? context.roundPlan;
     var signatures = await _loadHardwareSignatures(context);
-    var unsignedBundleIndexes =
-        {
-              ...delegationBundleIndexesNeedingSigning(roundPlan),
-              ..._alsoSignBundles,
-            }
-            .where((bundleIndex) => !signatures.containsKey(bundleIndex))
-            .toList()
-          ..sort();
+    var unsignedBundleIndexes = delegationBundleIndexesNeedingSigning(
+      roundPlan,
+    ).where((bundleIndex) => !signatures.containsKey(bundleIndex)).toList();
     final existingHotkey = await _readStoredHotkey(context);
     if (existingHotkey == null &&
         (signatures.isNotEmpty || (roundPlan?.hotkeyBound ?? false))) {

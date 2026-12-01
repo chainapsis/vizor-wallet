@@ -1,16 +1,10 @@
-//! Boundary checks for the registry bridge, on documents built the way the
-//! chain and the config repo build them: one happy path per call, the
-//! verdict mapping, and what Vizor owns (list key pinning, the cache's
-//! chain).
-//! zcash_voting's own tests cover the rules behind each call. The tests run
-//! on `regtest`, whose list key a harness pins.
+//! Boundary checks for the registry bridge, on registry answers built the
+//! way the chain builds them: one happy path per call, the verdict mapping,
+//! and what Vizor owns (the cache's chain). zcash_voting's own tests cover
+//! the rules behind each call. The tests run on `regtest`.
 
-use base64::engine::general_purpose::STANDARD as BASE64;
-use ed25519_consensus::SigningKey;
 use serde_json::{json, Value};
-use zcash_vote_delegate::{
-    DelegateAddress, DelegateStatus, ProxyDelegateEntry, WalletList, WalletListRow,
-};
+use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 use zcash_voting::wire::ProxyDelegateChoice;
 
 use super::*;
@@ -21,24 +15,12 @@ const NETWORK: &str = "regtest";
 const CHAIN_ID: &str = "svote-1";
 /// The round under test.
 const ROUND_ID: &str = "0101010101010101010101010101010101010101010101010101010101010101";
-/// When the tests' wallet list was signed.
-const ISSUED_AT: u64 = 1_790_000_000;
-/// The `key_id` the regtest harness signs with.
-const LIST_KEY_ID: &str = "vizor-regtest";
+/// When the tests' evidence is checked.
+const NOW: i64 = 1_790_000_000;
 
-/// The key the regtest list is signed with.
-fn list_signer() -> SigningKey {
-    SigningKey::from([9; 32])
-}
-
-/// Pins [`list_signer`] for regtest on the shared regtest anchor.
+/// Sets the shared regtest anchor.
 fn pin_regtest() {
     participation::configure_test_regtest_trust();
-    configure_regtest_wallet_list_key(&format!(
-        "{LIST_KEY_ID}:{}",
-        BASE64.encode(list_signer().verification_key().to_bytes())
-    ))
-    .unwrap();
 }
 
 /// Delegate address number `seed`.
@@ -106,71 +88,23 @@ fn cache_json() -> String {
     build_proxy_registry_cache(NETWORK.to_owned(), 200, registry_body(&registry())).unwrap()
 }
 
-/// Vizor's row that describes `entry`.
-fn row(entry: &ProxyDelegateEntry) -> WalletListRow {
-    WalletListRow {
-        index: entry.index,
-        handle: entry.handle.clone(),
-        address: entry.address.encode(),
-        name: format!("Delegate {}", entry.index),
-    }
-}
-
-/// Version `version` of Vizor's list: the first three entries of
-/// [`registry`].
-fn wallet_list(version: u64) -> WalletList {
-    WalletList {
-        wallet_id: VIZOR_WALLET_ID.to_owned(),
-        chain_id: CHAIN_ID.to_owned(),
-        version,
-        issued_at: ISSUED_AT,
-        delegates: registry()[..3].iter().map(row).collect(),
-    }
-}
-
-/// `list` as the admin UI publishes it, signed by `signer` under `key_id`.
-fn list_document(list: &WalletList, signer: &SigningKey, key_id: &str) -> Vec<u8> {
-    let payload = list.payload().unwrap();
-    let rows: Vec<Value> = list
-        .delegates
+/// The delegates Vizor features: the first three entries of [`registry`].
+fn featured() -> Vec<FeaturedDelegate> {
+    registry()[..3]
         .iter()
-        .map(|row| {
-            json!({
-                "index": row.index,
-                "handle": row.handle,
-                "address": row.address,
-                "name": row.name,
-            })
+        .map(|entry| FeaturedDelegate {
+            index: entry.index,
+            handle: entry.handle.clone(),
+            address: entry.address.encode(),
+            display_name: format!("Delegate {}", entry.index),
         })
-        .collect();
-    json!({
-        "format": "zcash-vote-wallet-list/v1",
-        "wallet_id": list.wallet_id,
-        "chain_id": list.chain_id,
-        "version": list.version,
-        "issued_at": list.issued_at,
-        "delegates": rows,
-        "signatures": [{
-            "key_id": key_id,
-            "alg": "ed25519",
-            "sig": BASE64.encode(signer.sign(&payload).to_bytes()),
-        }],
-    })
-    .to_string()
-    .into_bytes()
+        .collect()
 }
 
-/// Version `version` of Vizor's list, signed by the pinned key.
-fn signed_list(version: u64) -> Vec<u8> {
-    list_document(&wallet_list(version), &list_signer(), LIST_KEY_ID)
-}
-
-/// [`proxy_browse`] over [`registry`] and version 1 of Vizor's list.
+/// [`proxy_browse`] over [`registry`] and [`featured`].
 fn browse() -> Vec<ProxyDelegateListing> {
     pin_regtest();
-    proxy_browse(NETWORK.to_owned(), cache_json(), Some(signed_list(1)))
-        .unwrap()
-        .unwrap()
+    proxy_browse(NETWORK.to_owned(), cache_json(), featured()).unwrap()
 }
 
 /// [`find_proxy_delegates`] for `text` over what [`browse`] reads.
@@ -179,7 +113,7 @@ fn find(text: &str) -> Option<Vec<ProxyDelegateListing>> {
     find_proxy_delegates(
         NETWORK.to_owned(),
         cache_json(),
-        Some(signed_list(1)),
+        featured(),
         text.to_owned(),
     )
     .unwrap()
@@ -201,52 +135,11 @@ fn the_registry_answer_builds_a_cache_for_its_chain() {
     assert!(build_proxy_registry_cache(NETWORK.to_owned(), 503, Vec::new()).is_err());
     // A cache stored for another chain never backs a view.
     let other = cache_json().replace(CHAIN_ID, "zvote-1");
-    assert!(proxy_browse(NETWORK.to_owned(), other, Some(signed_list(1))).is_err());
+    assert!(proxy_browse(NETWORK.to_owned(), other, featured()).is_err());
 }
 
 #[test]
-fn a_list_signed_by_the_pinned_key_replaces_one_that_no_longer_verifies() {
-    pin_regtest();
-    let resolve = |document: Vec<u8>, stored: Option<Vec<u8>>| {
-        resolve_proxy_wallet_list(NETWORK.to_owned(), document, stored).unwrap()
-    };
-    assert_eq!(resolve(signed_list(1), None), WalletListUpdate::Adopted);
-    assert_eq!(
-        resolve(signed_list(1), Some(b"{}".to_vec())),
-        WalletListUpdate::Adopted
-    );
-}
-
-#[test]
-fn mainnet_and_testnet_pin_only_their_compiled_keys() {
-    pin_regtest();
-    for (network, (key_id, _)) in [("main", MAIN_LIST_KEY), ("test", STAGE_LIST_KEY)] {
-        let pin = wallet_list_pin(network).unwrap();
-        assert_eq!(pin.wallet_id, "vizor");
-        assert_eq!(pin.keys.len(), 1);
-        assert_eq!(pin.keys[0].key_id, key_id);
-        // The regtest harness's key never signs a public network's list.
-        let mut list = wallet_list(1);
-        list.chain_id = pin.chain_id.clone();
-        let adopted = resolve_proxy_wallet_list(
-            network.to_owned(),
-            list_document(&list, &list_signer(), key_id),
-            None,
-        )
-        .unwrap();
-        assert_eq!(adopted, WalletListUpdate::Rejected, "{network}");
-    }
-    assert_eq!(wallet_list_pin("main").unwrap().chain_id, "zvote-1");
-    assert_eq!(wallet_list_pin("test").unwrap().chain_id, "svote-1");
-    assert!(configure_regtest_wallet_list_key(&format!(
-        "{LIST_KEY_ID}:{}",
-        BASE64.encode(SigningKey::from([8; 32]).verification_key().to_bytes())
-    ))
-    .is_err());
-}
-
-#[test]
-fn browse_reads_the_stored_cache_and_list() {
+fn browse_reads_the_stored_cache_and_the_featured_rows() {
     let listed = browse();
     assert_eq!(
         listed
@@ -256,12 +149,7 @@ fn browse_reads_the_stored_cache_and_list() {
         [1, 2, 3]
     );
     assert!(listed[0].reviewed);
-    pin_regtest();
-    assert_eq!(
-        proxy_browse(NETWORK.to_owned(), cache_json(), None).unwrap(),
-        None,
-        "no verified list"
-    );
+    assert_eq!(listed[0].display_name.as_deref(), Some("Delegate 1"));
 }
 
 #[test]
@@ -281,13 +169,17 @@ fn the_pre_proving_check_proves_each_chosen_entry_once() {
         round_id: ROUND_ID.to_owned(),
         choices: vec![alice.clone(), alice, choice(&find("dave").unwrap()[0])],
     };
+    assert_eq!(
+        proxy_registry_proof_keys(request.clone()),
+        ["1a0100000001", "1a0100000015"]
+    );
     // Evidence the bundled anchor never signed proves nothing.
     let refused = check_proxy_delegates(
         NETWORK.to_owned(),
-        Some(signed_list(1)),
+        featured(),
         request,
         "{}".to_owned(),
-        ISSUED_AT as i64,
+        NOW,
     )
     .unwrap_err();
     assert_eq!(refused.kind, ProxyDelegationErrorKind::CannotVerify);

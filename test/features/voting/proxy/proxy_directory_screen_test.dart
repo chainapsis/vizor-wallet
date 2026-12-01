@@ -121,16 +121,6 @@ void main() {
       await _search(tester, 'nobody');
       expect(find.text(testL10n.proxyNoListMatches('nobody')), findsOne);
     });
-
-    testWidgets('without a verified list it says so and the add dialog '
-        'still finds a handle', (tester) async {
-      final scenario = proxyTestScenario()..listUnavailable = true;
-      await pumpProxyRoute(tester, _directory, scenario: scenario);
-      expect(find.byKey(const ValueKey('proxy_list_unavailable')), findsOne);
-      expect(find.byType(ProxyDelegateListRow), findsNothing);
-      await _add(tester, 'alice_votes');
-      expect(_row(proxyEntry(scenario, 'alice_votes').index), findsOne);
-    });
   });
 
   group('PD-2 picker', () {

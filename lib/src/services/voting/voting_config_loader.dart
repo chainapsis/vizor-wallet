@@ -654,33 +654,21 @@ class VotingConfigLoader {
     }
   }
 
-  Future<Uint8List> _fetchBytes(Uri uri) =>
-      fetchVotingConfigBytes(_httpClient, uri, timeout: _timeout);
-}
-
-/// GETs [uri] uncached within [timeout], reading at most [maxBodyBytes]
-/// when given, and returns the body. Any status but 200 throws
-/// [VotingHttpException].
-Future<Uint8List> fetchVotingConfigBytes(
-  VotingHttpClient http,
-  Uri uri, {
-  required Duration timeout,
-  int? maxBodyBytes,
-}) async {
-  final response = await http.get(
-    uri,
-    headers: _configFetchHeaders,
-    timeout: timeout,
-    maxBodyBytes: maxBodyBytes,
-  );
-  if (response.statusCode != 200) {
-    throw VotingHttpException(
-      uri: uri,
-      statusCode: response.statusCode,
-      body: response.bodyText,
+  Future<Uint8List> _fetchBytes(Uri uri) async {
+    final response = await _httpClient.get(
+      uri,
+      headers: _configFetchHeaders,
+      timeout: _timeout,
     );
+    if (response.statusCode != 200) {
+      throw VotingHttpException(
+        uri: uri,
+        statusCode: response.statusCode,
+        body: response.bodyText,
+      );
+    }
+    return response.bodyBytes;
   }
-  return response.bodyBytes;
 }
 
 const _configFetchHeaders = {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'};

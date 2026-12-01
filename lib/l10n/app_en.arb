@@ -11375,10 +11375,6 @@
       }
     }
   },
-  "proxyListUnavailable": "Vizor's delegate list isn't available right now. You can still add a delegate by their handle or address.",
-  "@proxyListUnavailable": {
-    "description": "Message on the choose-delegates directory screen."
-  },
   "proxyLoadError": "Couldn't load delegation details. Try again.",
   "@proxyLoadError": {
     "description": "Message on the delegator's status, progress and error text."

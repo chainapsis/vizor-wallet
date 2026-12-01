@@ -328,6 +328,35 @@ abstract interface class VotingRoundSession {
     required int shareIndex,
     int? dcSlot,
   });
+
+  /// zcash_voting's proxy delegator calls on the bound round (see
+  /// `rust/src/api/proxy_delegator.rs`), which throw `ProxyDelegationError`:
+  /// whether this build and the round offer delegation, with no chain
+  /// answer.
+  Future<bool> proxyOffered();
+
+  /// Whether the account may delegate, given the chain's answers and what
+  /// its governance nullifiers proved.
+  Future<rust_voting.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  });
+
+  /// The planner's split of [request], recording nothing.
+  Future<rust_voting.ProxyAllocationPreview> proxyPreview(
+    rust_voting.ProxyAllocationRequest request,
+  );
+
+  /// Records [request] as the round's one allocation, with the confirmed
+  /// preview, the pre-proving verdicts and the kept share's answers. Needs
+  /// a session opened with the round hotkey.
+  Future<void> proxyCommit({
+    required rust_voting.ProxyAllocationRequest request,
+    required rust_voting.ProxyAllocationPreview confirmed,
+    required List<rust_voting.DelegateCheck> checks,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
+  });
 }
 
 /// Narrow interface over Rust voting work used by the session state machine.
@@ -562,6 +591,38 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
       shareIndex: shareIndex,
       dcSlot: dcSlot,
     ),
+  );
+
+  @override
+  Future<bool> proxyOffered() => inner.proxyOffered();
+
+  @override
+  Future<rust_voting.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  }) => inner.proxyAvailability(
+    protocolCapabilities: protocolCapabilities,
+    proxyDelegationParams: proxyDelegationParams,
+    govNullifierSpent: govNullifierSpent,
+  );
+
+  @override
+  Future<rust_voting.ProxyAllocationPreview> proxyPreview(
+    rust_voting.ProxyAllocationRequest request,
+  ) => inner.proxyPreview(request: request);
+
+  @override
+  Future<void> proxyCommit({
+    required rust_voting.ProxyAllocationRequest request,
+    required rust_voting.ProxyAllocationPreview confirmed,
+    required List<rust_voting.DelegateCheck> checks,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
+  }) => inner.proxyCommit(
+    request: request,
+    confirmed: confirmed,
+    checks: checks,
+    keptAnswers: keptAnswers,
   );
 }
 

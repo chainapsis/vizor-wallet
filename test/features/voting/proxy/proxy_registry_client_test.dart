@@ -10,7 +10,6 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
-import 'package:zcash_wallet/src/services/voting/voting_http.dart';
 
 import 'support/proxy_registry_fakes.dart';
 import 'support/proxy_rust_fake.dart';
@@ -22,53 +21,12 @@ const _roundId =
 /// The device time.
 final _now = DateTime.fromMillisecondsSinceEpoch(1790259200 * 1000);
 
-/// The two wallet list mirrors the build names.
-const _listA = 'https://lists-a.example/prod/wallets/vizor/list.json';
-const _listB = 'https://lists-b.example/prod/wallets/vizor/list.json';
-
-/// Registry mirrors answering from a URL map, recording each request.
-class _Mirrors implements VotingHttpClient {
-  /// The answer per URL: bytes, a status code, or an error to throw.
-  final answers = <String, Object>{};
-
-  /// Every request, in order.
-  final requests = <String>[];
-
-  @override
-  Future<VotingHttpResponse> get(
-    Uri uri, {
-    Map<String, String>? headers,
-    Duration? timeout,
-    Future<void>? cancelSignal,
-    int? maxBodyBytes,
-  }) async {
-    requests.add(uri.toString());
-    final answer = answers[uri.toString()];
-    if (answer is Uint8List) {
-      return VotingHttpResponse(statusCode: 200, bodyBytes: answer);
-    }
-    if (answer is int) {
-      return VotingHttpResponse(statusCode: answer, bodyBytes: Uint8List(0));
-    }
-    throw answer ?? const SocketException('no route to mirror');
-  }
-
-  @override
-  Future<VotingHttpResponse> postJson(
-    Uri uri,
-    Map<String, dynamic> body, {
-    Duration? timeout,
-    int? maxBodyBytes,
-  }) => throw UnsupportedError('Registry mirrors are only read');
-}
-
 void main() {
   useProxyRustFake();
   late Directory root;
   late VotingFileCache cache;
   late ProxyRustFake bridge;
   late VotingShareTrackingRegistry drain;
-  late _Mirrors mirrors;
   late FakeRegistryEvidence evidence;
   late VotingChainAnswer registryAnswer;
   late List<String> chainPaths;
@@ -89,11 +47,6 @@ void main() {
         ),
       });
     drain = VotingShareTrackingRegistry();
-    mirrors = _Mirrors()
-      ..answers.addAll({
-        _listA: fakeWalletList(2, rows: [17, 18], signed: false),
-        _listB: fakeWalletList(1, rows: [17, 18]),
-      });
     evidence = FakeRegistryEvidence();
     registryAnswer = VotingChainAnswer(
       200,
@@ -110,13 +63,11 @@ void main() {
   Future<String?> stored(String name) =>
       cache.read('$kProxyRegistryCacheFolder/main/$name');
 
-  /// The client under test on mainnet.
-  ProxyRegistryClient client({
-    List<String> walletListUrls = const [_listA, _listB],
-  }) => ProxyRegistryClient(
+  /// The client under test on mainnet, featuring delegates 17 and 18.
+  ProxyRegistryClient client() => ProxyRegistryClient(
     network: 'main',
+    featured: [bridge.listings[17]!.row, bridge.listings[18]!.row],
     cache: cache,
-    http: mirrors,
     participation: evidence,
     chainGet: (path, query) async {
       chainPaths.add(
@@ -125,25 +76,19 @@ void main() {
       return registryAnswer;
     },
     beginWork: drain.beginBackgroundWork,
-    walletListUrls: walletListUrls,
     clock: () => now,
   );
 
   group('browse', () {
-    test('downloads the whole registry in one answer, keeps the newest '
-        'signed list, and shows its rows in list order', () async {
+    test('downloads the whole registry in one answer and shows the '
+        'featured rows', () async {
       final browse = await client().browse();
 
       expect(chainPaths, ['delegates?limit=$kProxyListLimit']);
-      expect(browse!.map((entry) => entry.index), [17, 18]);
-      expect(mirrors.requests, [
-        _listA,
-        _listB,
-      ], reason: 'an unsigned list is passed over like a down mirror');
-      expect(
-        base64Decode((await stored('wallet-list.json'))!),
-        mirrors.answers[_listB],
-      );
+      expect(browse.map((entry) => (entry.index, entry.reviewed)), [
+        (17, true),
+        (18, true),
+      ]);
       expect(jsonDecode((await stored('registry-cache.json'))!)['entries'], [
         17,
         18,
@@ -152,58 +97,16 @@ void main() {
       ]);
     });
 
-    test('a later browse within the max ages fetches nothing, and a lower '
-        'version never replaces the stored list', () async {
+    test('a later browse within the max age downloads nothing', () async {
       final registry = client();
       await registry.browse();
-      mirrors.requests.clear();
       chainPaths.clear();
       await registry.browse();
-      expect(mirrors.requests, isEmpty);
       expect(chainPaths, isEmpty);
 
       now = now.add(const Duration(hours: 2));
-      mirrors.answers[_listA] = fakeWalletList(3, rows: [18]);
-      final newer = await registry.browse();
-      expect(newer!.map((entry) => entry.index), [18]);
-      expect(chainPaths, isNotEmpty, reason: 'the cache was stale too');
-
-      now = now.add(const Duration(hours: 2));
-      mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
-      mirrors.answers[_listB] = fakeWalletList(2, rows: [17]);
-      final kept = await registry.browse();
-      expect(kept!.map((entry) => entry.index), [18]);
-    });
-
-    test('an unchanged first mirror ends the walk, and an older one passes '
-        'over to a newer second one', () async {
-      final registry = client();
-      mirrors.answers[_listA] = fakeWalletList(3, rows: [17]);
       await registry.browse();
-
-      // The stored list is version 3.
-      now = now.add(const Duration(hours: 2));
-      mirrors.answers[_listB] = fakeWalletList(4, rows: [18]);
-      mirrors.requests.clear();
-      final unchanged = await registry.browse();
-      expect(mirrors.requests, [_listA]);
-      expect(unchanged!.map((entry) => entry.index), [17]);
-
-      now = now.add(const Duration(hours: 2));
-      mirrors.answers[_listA] = fakeWalletList(2, rows: [17]);
-      mirrors.requests.clear();
-      final older = await registry.browse();
-      expect(mirrors.requests, [_listA, _listB]);
-      expect(older!.map((entry) => entry.index), [18]);
-    });
-
-    test('a walk that verified no list runs again on the next read', () async {
-      mirrors.answers[_listB] = 503;
-      final registry = client();
-      await registry.browse();
-      mirrors.requests.clear();
-      await registry.browse();
-      expect(mirrors.requests, [_listA, _listB]);
+      expect(chainPaths, isNotEmpty);
     });
 
     test('a failed download keeps the stored cache, and without one browse '
@@ -213,7 +116,7 @@ void main() {
       now = now.add(const Duration(hours: 2));
       registryAnswer = VotingChainAnswer(503, Uint8List(0));
       final browse = await registry.browse();
-      expect(browse!.map((entry) => entry.index), [17, 18]);
+      expect(browse.map((entry) => entry.index), [17, 18]);
 
       await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
@@ -221,18 +124,6 @@ void main() {
         throwsA(isA<ProxyDelegationError>()),
       );
     });
-  });
-
-  test('a wallet list mirror must be HTTPS, without credentials', () async {
-    final public = Uri.parse(_listA);
-    await client(
-      walletListUrls: [
-        public.replace(scheme: 'http').toString(),
-        public.replace(userInfo: 'user:secret').toString(),
-        'not a url',
-      ],
-    ).browse();
-    expect(mirrors.requests, isEmpty);
   });
 
   group('paste or scan', () {
@@ -309,7 +200,6 @@ void main() {
     final draining = drain.quiesceAndDrain(accountUuid: 'account-1');
     await expectLater(client().browse(), throwsA(isA<ProxyDelegationError>()));
     await draining;
-    expect(mirrors.requests, isEmpty);
     expect(chainPaths, isEmpty);
     expect(await stored('registry-cache.json'), isNull);
     drain.resume(accountUuid: 'account-1');

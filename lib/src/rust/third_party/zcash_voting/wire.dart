@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 /// How a confirmation was established.
@@ -431,6 +431,46 @@ class DelegationSubmissionWire {
           voteRoundId == other.voteRoundId;
 }
 
+/// One delegate a wallet features on a network, shipped as app data
+/// (contract §11.10). Changing who is featured takes an app release.
+class FeaturedDelegate {
+  /// The registry index.
+  final int index;
+
+  /// The entry's X handle, without `@`.
+  final String handle;
+
+  /// The entry's address, `sv1…`.
+  final String address;
+
+  /// The name the wallet shows for this delegate.
+  final String displayName;
+
+  const FeaturedDelegate({
+    required this.index,
+    required this.handle,
+    required this.address,
+    required this.displayName,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      handle.hashCode ^
+      address.hashCode ^
+      displayName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FeaturedDelegate &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          handle == other.handle &&
+          address == other.address &&
+          displayName == other.displayName;
+}
+
 class KeystoneSignatureRecord {
   final int bundleIndex;
   final Uint8List sig;
@@ -787,11 +827,11 @@ class ProxyDelegateListing {
   /// The address's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
   final String fingerprint;
 
-  /// A label: the wallet's list has a row for this index with the entry's
-  /// handle and address, and the entry is active.
+  /// A label: the wallet features this entry and it is active.
   final bool reviewed;
 
-  /// The name in the wallet list's row for this index, if it has one.
+  /// The featured row's name, while the wallet features this entry: a
+  /// row names its index, handle and address.
   final String? displayName;
 
   /// Whether the entry is active, suspended or retired.
@@ -1120,10 +1160,6 @@ class RoundPlanView {
 
   /// A proxy batch still proves its bundle's registration (ZKP1).
   final bool proxyNeedsRegistrationProof;
-
-  /// Bundles, ascending, whose first cast signs the bundle's delegation
-  /// once the round's proxy batches land.
-  final Uint32List keptBundlesSigningFirstCast;
   final String roundId;
   final bool pendingRecovery;
   final bool blockingRecovery;
@@ -1206,7 +1242,6 @@ class RoundPlanView {
     required this.hasProxyWork,
     required this.hasUnlandedProxyBatch,
     required this.proxyNeedsRegistrationProof,
-    required this.keptBundlesSigningFirstCast,
     required this.roundId,
     required this.pendingRecovery,
     required this.blockingRecovery,
@@ -1245,7 +1280,6 @@ class RoundPlanView {
       hasProxyWork.hashCode ^
       hasUnlandedProxyBatch.hashCode ^
       proxyNeedsRegistrationProof.hashCode ^
-      keptBundlesSigningFirstCast.hashCode ^
       roundId.hashCode ^
       pendingRecovery.hashCode ^
       blockingRecovery.hashCode ^
@@ -1286,7 +1320,6 @@ class RoundPlanView {
           hasProxyWork == other.hasProxyWork &&
           hasUnlandedProxyBatch == other.hasUnlandedProxyBatch &&
           proxyNeedsRegistrationProof == other.proxyNeedsRegistrationProof &&
-          keptBundlesSigningFirstCast == other.keptBundlesSigningFirstCast &&
           roundId == other.roundId &&
           pendingRecovery == other.pendingRecovery &&
           blockingRecovery == other.blockingRecovery &&
@@ -2306,26 +2339,6 @@ class VotingRoundParams {
           eaPk == other.eaPk &&
           ncRoot == other.ncRoot &&
           nullifierImtRoot == other.nullifierImtRoot;
-}
-
-/// What one fetched wallet list document did to the stored list (contract
-/// §12.3).
-enum WalletListUpdate {
-  /// No list was stored or the version is higher. The host stores its bytes.
-  adopted,
-
-  /// The document repeats the stored list.
-  unchanged,
-
-  /// A lower version, as a stale mirror serves. The stored list is kept.
-  older,
-
-  /// The stored version with another payload, which an honest wallet team
-  /// never signs. The stored list is kept and the host reports it.
-  conflictingPayload,
-
-  /// The document failed verification. The stored list is kept.
-  rejected,
 }
 
 /// Cross-stage workflow phase of a delegation, vote, or share record.

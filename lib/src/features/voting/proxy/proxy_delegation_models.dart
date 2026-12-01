@@ -18,6 +18,7 @@ export '../../../rust/third_party/zcash_voting/wire.dart'
         DelegateBallotView,
         DelegateCheck,
         DelegateEntryStatus,
+        FeaturedDelegate,
         ProxyAllocationOutcome,
         ProxyAllocationPreview,
         ProxyAllocationRequest,

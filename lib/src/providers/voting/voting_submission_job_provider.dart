@@ -447,10 +447,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   /// back to signing (see [_routeCastsToSigning]).
   bool _castSigningRerouted = false;
 
-  /// Bundles the job's batch signing also signs, for the casts that
-  /// follow the batches (see `RoundPlanView.keptBundlesSigningFirstCast`).
-  List<int> _keptCastSigningBundles = const [];
-
   @override
   VotingSubmissionJobState build() {
     ref.onDispose(() {
@@ -515,7 +511,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   void _startJob(VotingSessionKey key) {
     _cancelCompletionPoll();
     _castSigningRerouted = false;
-    _keptCastSigningBundles = const [];
     _replaceGuard(accountUuid: key.accountUuid, roundId: key.roundId);
     _retainSession(key);
     _keystoneSigningRound = null;
@@ -761,10 +756,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         activeSession = afterEligibilityCheck ?? activeSession;
       }
       if (activeSession.roundPlan?.hasUnlandedProxyBatch ?? false) {
-        // One hardware signing covers the batches and the casts after them.
-        _keptCastSigningBundles = draftVotes.isEmpty
-            ? const []
-            : activeSession.roundPlan?.keptBundlesSigningFirstCast ?? const [];
         await _sendProxyBatchesFirst(key: key, generation: generation);
         return;
       }
@@ -1048,14 +1039,12 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           sessionNotifier,
           key: key,
           generation: generation,
-          alsoSign: _keptCastSigningBundles,
         );
       } else {
         await _prepareKeystoneSigning(
           sessionNotifier,
           key: key,
           generation: generation,
-          alsoSign: _keptCastSigningBundles,
         );
       }
       return;
@@ -1321,9 +1310,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     VotingSessionNotifier sessionNotifier, {
     required VotingSessionKey key,
     required int generation,
-    List<int> alsoSign = const [],
   }) async {
-    await sessionNotifier.prepareKeystoneSigning(alsoSign: alsoSign);
+    await sessionNotifier.prepareKeystoneSigning();
     if (!_isCurrentJob(key: key, generation: generation)) return;
     final session = _sessionForJob(key);
     if (session == null) return;
@@ -1351,9 +1339,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     VotingSessionNotifier sessionNotifier, {
     required VotingSessionKey key,
     required int generation,
-    List<int> alsoSign = const [],
   }) => LedgerConnectionScope().run(() async {
-    await sessionNotifier.prepareLedgerSigning(alsoSign: alsoSign);
+    await sessionNotifier.prepareLedgerSigning();
     if (!_isCurrentJob(key: key, generation: generation)) return;
 
     int? rebuiltBundle;
