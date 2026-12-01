@@ -262,8 +262,8 @@ cmd_up() {
     >"$LOG_DIR/voting-config-build.log" 2>&1 ||
     { tail -n 30 "$LOG_DIR/voting-config-build.log" >&2; die "the voting-config build failed"; }
 
-  # svoted and a fresh PROXY=1 localnet, whose genesis opens registration
-  # and names two vote managers, which an empty VM_PRIVKEYS has init make.
+  # svoted and a fresh PROXY=1 localnet, whose genesis names two vote
+  # managers, which an empty VM_PRIVKEYS has init make.
   log "initializing the PROXY=1 vote chain in $LOCALNET_DIR"
   PROXY=1 VM_PRIVKEYS='' \
     LOCALNET_API_PORT="$VOTE_PORT" LOCALNET_RPC_PORT="$VOTE_RPC_PORT" \
