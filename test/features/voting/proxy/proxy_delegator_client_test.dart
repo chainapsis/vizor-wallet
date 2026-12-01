@@ -99,6 +99,9 @@ class _Session extends VotingSubmissionSessionNotifier {
 
   final _RoundSession _rustSession;
 
+  /// How many times the round was read for its access.
+  int accessReads = 0;
+
   /// Whether each round session bound the round hotkey.
   final hotkeyBound = <bool>[];
 
@@ -110,7 +113,10 @@ class _Session extends VotingSubmissionSessionNotifier {
       VotingSessionState(roundId: _key.roundId, accountUuid: _key.accountUuid);
 
   @override
-  Future<VotingProxyRoundAccess> proxyRoundAccess() async => _access;
+  Future<VotingProxyRoundAccess> proxyRoundAccess() async {
+    accessReads++;
+    return _access;
+  }
 
   @override
   Future<T> withProxyRoundSession<T>(
@@ -376,6 +382,7 @@ void main() {
     expect(await client.status(), isNotNull);
     expect(chain.reads, ['delegate-ballots']);
     expect(bridge.statusReads, [false, false, true]);
+    expect(session.accessReads, 2, reason: 'one round read per status');
   });
 
   test('a round reads as active or closed from its status', () {

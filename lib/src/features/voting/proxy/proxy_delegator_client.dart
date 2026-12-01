@@ -226,13 +226,9 @@ class ProxyDelegatorClient {
   /// lack.
   Future<ApiProxyAllocation?> status() async {
     final now = _now();
-    if (await readProxyAllocation(_session, key, now) == null) return null;
-    return readProxyAllocation(
-      _session,
-      key,
-      now,
-      ballots: await _ballotList(),
-    );
+    final access = await _session.proxyRoundAccess();
+    if (await _allocationAt(access, key, now) == null) return null;
+    return _allocationAt(access, key, now, ballots: await _ballotList());
   }
 
   /// The body of the round's whole delegate ballot list (contract §8
@@ -256,29 +252,35 @@ class ProxyDelegatorClient {
 }
 
 /// [key]'s committed allocation from local state, read through [session],
-/// with its outcome at [now], or null before the account delegates. Each
-/// delegate shows the ballot [ballots] (the round's whole delegate ballot
-/// list) holds for it, or none without a list.
+/// with its outcome at [now], or null before the account delegates. No
+/// delegation carries a ballot.
 Future<ApiProxyAllocation?> readProxyAllocation(
   VotingSessionNotifier session,
   VotingSessionKey key,
+  DateTime now,
+) async => _allocationAt(await session.proxyRoundAccess(), key, now);
+
+/// [key]'s committed allocation in [access]'s round, with its outcome at
+/// [now], or null before the account delegates. Each delegate shows the
+/// ballot [ballots] (the round's whole delegate ballot list) holds for it,
+/// or none without a list.
+Future<ApiProxyAllocation?> _allocationAt(
+  VotingProxyRoundAccess access,
+  VotingSessionKey key,
   DateTime now, {
   Uint8List? ballots,
-}) async {
-  final access = await session.proxyRoundAccess();
-  return rust.proxyAllocationStatus(
-    dbPath: access.apiContext.dbPath,
-    accountUuid: key.accountUuid,
-    roundId: key.roundId,
-    ballots: ballots,
-    roundClosed: proxyRoundClosed(access.round.status),
-    nowSeconds: proxyUnixSeconds(now),
-    voteEndTimeSeconds: switch (access.round.voteEndTime) {
-      final end? => proxyUnixSeconds(end),
-      null => null,
-    },
-  );
-}
+}) => rust.proxyAllocationStatus(
+  dbPath: access.apiContext.dbPath,
+  accountUuid: key.accountUuid,
+  roundId: key.roundId,
+  ballots: ballots,
+  roundClosed: proxyRoundClosed(access.round.status),
+  nowSeconds: proxyUnixSeconds(now),
+  voteEndTimeSeconds: switch (access.round.voteEndTime) {
+    final end? => proxyUnixSeconds(end),
+    null => null,
+  },
+);
 
 /// Whether a vote server [status] says the round closed: `TALLYING` and
 /// `FINALIZED` are closed, `PENDING` and `ACTIVE` not. Statuses arrive as
