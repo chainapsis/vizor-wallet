@@ -79,11 +79,13 @@ class KeystoneSigningModal extends StatelessWidget {
           child: Text(label),
         );
     if (primary != null && secondary != null) {
-      return Row(
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: button(secondary, onSecondary, ghost: true)),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(child: button(primary, onPrimary)),
+          button(primary, onPrimary),
+          const SizedBox(height: AppSpacing.xs),
+          button(secondary, onSecondary, ghost: true),
         ],
       );
     }
