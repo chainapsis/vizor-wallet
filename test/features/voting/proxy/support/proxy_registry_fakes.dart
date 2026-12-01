@@ -9,16 +9,6 @@ import 'package:zcash_wallet/src/services/voting/voting_participation_client.dar
 Uint8List fakeRegistryAnswer(List<int> indices) =>
     Uint8List.fromList(utf8.encode(jsonEncode({'delegates': indices})));
 
-/// A fake wallet list of [version] naming [rows] by index, signed by the
-/// pinned key unless [signed] is false.
-Uint8List fakeWalletList(
-  int version, {
-  List<int> rows = const [],
-  bool signed = true,
-}) => Uint8List.fromList(
-  utf8.encode(jsonEncode({'version': version, 'rows': rows, 'signed': signed})),
-);
-
 /// One registered delegate the fake registry describes.
 class FakeListing {
   /// Creates the delegate.
@@ -35,7 +25,7 @@ class FakeListing {
   /// The entry's handle.
   final String handle;
 
-  /// The wallet list's name.
+  /// The featured row's name.
   final String? name;
 
   /// Whether the entry is active, suspended or retired.
@@ -47,19 +37,27 @@ class FakeListing {
   /// Its fingerprint.
   String get fingerprint => 'fp$index-aaaa-bbbb-cccc';
 
-  /// The listing as the bridge returns it, with the wallet list's content
-  /// when [inList].
-  rust_wire.ProxyDelegateListing toApi({bool inList = false}) {
+  /// The listing as the bridge returns it, with the featured row's name
+  /// when [featured].
+  rust_wire.ProxyDelegateListing toApi({bool featured = false}) {
     return rust_wire.ProxyDelegateListing(
       index: index,
       handle: handle,
       address: address,
       fingerprint: fingerprint,
-      reviewed: inList && status == rust_wire.DelegateEntryStatus.active,
-      displayName: inList ? name : null,
+      reviewed: featured && status == rust_wire.DelegateEntryStatus.active,
+      displayName: featured ? name : null,
       status: status,
     );
   }
+
+  /// The featured row naming this delegate.
+  rust_wire.FeaturedDelegate get row => rust_wire.FeaturedDelegate(
+    index: index,
+    handle: handle,
+    address: address,
+    displayName: name ?? handle,
+  );
 }
 
 /// The participation reader's registry evidence without a host: the keys

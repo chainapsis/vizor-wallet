@@ -49,9 +49,12 @@ class _Chain implements VotingApiClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The round session the proxy calls run on: availability answers as
-/// [availabilityFor] says, and a commit is recorded.
+/// The round session the proxy calls run on: the round offers delegation
+/// while [offered], availability answers as [availabilityFor] says, and a
+/// commit is recorded.
 class _RoundSession implements VotingRoundSession {
+  bool offered = true;
+
   /// Availability's answer for what the gov nullifiers proof says, null
   /// when it proves nothing; throwing is allowed.
   rust_wire.ProxyAvailability Function(bool? spent) availabilityFor = (_) =>
@@ -67,9 +70,11 @@ class _RoundSession implements VotingRoundSession {
   ({List<DelegateCheck> checks, List<ApiBallotIntent> keptAnswers})? committed;
 
   @override
+  Future<bool> proxyOffered() async => offered;
+
+  @override
   Future<rust_wire.ProxyAvailability> proxyAvailability({
     required List<int> protocolCapabilities,
-    required List<int> voteRound,
     Uint8List? proxyDelegationParams,
     bool? govNullifierSpent,
   }) async {
@@ -268,8 +273,18 @@ void main() {
     shareTracking = container.read(votingShareTrackingRegistryProvider);
   });
 
-  test('availability reads the chain in zcash_voting\'s order and proves '
-      'the gov nullifiers only once it asks for them', () async {
+  test('availability fetches the chain only for a round that offers '
+      'delegation, and proves the gov nullifiers only once it asks for '
+      'them', () async {
+    rustSession.offered = false;
+    expect(
+      (await client.availability()).kind,
+      ProxyAvailabilityKind.unsupported,
+    );
+    expect(chain.reads, isEmpty);
+    expect(rustSession.availabilityCalls, isEmpty);
+
+    rustSession.offered = true;
     rustSession.availabilityFor = (spent) => switch (spent) {
       null => throw const rust_wire.ProxyDelegationError(
         kind: rust_wire.ProxyDelegationErrorKind.cannotVerify,
@@ -280,11 +295,7 @@ void main() {
       ),
     };
     expect((await client.availability()).kind, ProxyAvailabilityKind.available);
-    expect(chain.reads, [
-      'protocol-capabilities',
-      'round',
-      'proxy-delegation-params',
-    ]);
+    expect(chain.reads, ['protocol-capabilities', 'proxy-delegation-params']);
     expect(rustSession.availabilityCalls, [null, false]);
 
     participation.used = 1;

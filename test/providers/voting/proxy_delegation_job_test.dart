@@ -322,9 +322,7 @@ class _ProxySession extends _FakeSession {
   }
 
   @override
-  Future<void> prepareKeystoneSigning({
-    Iterable<int> alsoSign = const [],
-  }) async => script.signingPrepared++;
+  Future<void> prepareKeystoneSigning() async => script.signingPrepared++;
 
   @override
   Future<void> castVotes({
@@ -391,10 +389,13 @@ class _Sdk {
   /// Whether the kept cast signs its bundle's delegation.
   bool get _castSigns => keptBundle == 1;
 
-  /// Bundles the plan lists as needing a signature now.
+  /// Bundles the plan lists as needing a signature now: the batch's
+  /// bundle before its first attempt, and the kept bundle's first cast,
+  /// whose answers the allocation recorded, so one signing covers both
+  /// before any proving.
   Set<int> get planSigning => {
-    if (batch == _Batch.proved) 0,
-    if (_castSigns && intents && !cast) 1,
+    if (batch == _Batch.planned || batch == _Batch.proved) 0,
+    if (_castSigns && !cast) 1,
   };
 
   /// One round run, with or without the account's signer, and why it
@@ -498,10 +499,11 @@ class _Sdk {
             ),
       immediateShareConfirmed: confirmed,
       delegationStatuses: [status(0, landed), if (_castSigns) status(1, cast)],
-      proxySigningBundles: batch == _Batch.proved ? const {0} : const {},
-      castSigningBundles: _castSigns && intents && !cast ? const {1} : const {},
+      proxySigningBundles: batch == _Batch.planned || batch == _Batch.proved
+          ? const {0}
+          : const {},
+      castSigningBundles: _castSigns && !cast ? const {1} : const {},
       nothingLeftToVote: kept == null,
-      keptBundlesSigningFirstCast: _castSigns && !cast ? const [1] : const [],
     );
   }
 
@@ -552,11 +554,10 @@ class _SdkSession extends _FakeSession {
     );
   }
 
-  /// The bundles a signing round asks for: the plan's and [alsoSign], less
-  /// those already signed.
-  List<int> _unsigned(Iterable<int> alsoSign) =>
-      ({...sdk.planSigning, ...alsoSign}..removeAll(sdk.signed)).toList()
-        ..sort();
+  /// The bundles a signing round asks for: the plan's, less those already
+  /// signed.
+  List<int> _unsigned() =>
+      (sdk.planSigning..removeAll(sdk.signed)).toList()..sort();
 
   @override
   Future<VotingProxyDriveOutcome> driveProxyDelegation({
@@ -579,18 +580,16 @@ class _SdkSession extends _FakeSession {
   }
 
   @override
-  Future<void> prepareKeystoneSigning({
-    Iterable<int> alsoSign = const [],
-  }) async {
-    final bundles = _unsigned(alsoSign);
+  Future<void> prepareKeystoneSigning() async {
+    final bundles = _unsigned();
     if (bundles.isEmpty) return;
     sdk.signed.addAll(bundles);
     sdk.log.add('keystone scan $bundles');
   }
 
   @override
-  Future<void> prepareLedgerSigning({Iterable<int> alsoSign = const []}) async {
-    _publishLedgerRequests(_unsigned(alsoSign));
+  Future<void> prepareLedgerSigning() async {
+    _publishLedgerRequests(_unsigned());
   }
 
   @override
@@ -1398,8 +1397,8 @@ void main() {
 
       expect(done.status, VotingSubmissionJobStatus.complete);
       expect(sdk.log, [
-        'prove',
         'keystone scan [0, 1]',
+        'prove',
         'broadcast',
         'land',
         'cast',
@@ -1419,9 +1418,9 @@ void main() {
 
       expect(done.status, VotingSubmissionJobStatus.complete);
       expect(sdk.log, [
-        'prove',
         'ledger approval 0',
         'ledger approval 1',
+        'prove',
         'broadcast',
         'land',
         'cast',

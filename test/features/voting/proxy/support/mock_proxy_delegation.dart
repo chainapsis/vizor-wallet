@@ -22,7 +22,6 @@ class ProxyMockScenario {
       usedElsewhere: false,
     ),
     this.availabilityCannotVerify = false,
-    this.listUnavailable = false,
     Set<int>? listed,
     Map<int, DelegateCheck>? checks,
     this.status,
@@ -61,7 +60,7 @@ class ProxyMockScenario {
   /// [listed], in order; search and paste find any of them.
   List<ProxyDelegateListing> delegates;
 
-  /// The indices Vizor's wallet list has a row for.
+  /// The indices Vizor features.
   Set<int> listed;
 
   /// Result of [MockProxyDelegation.availability].
@@ -69,9 +68,6 @@ class ProxyMockScenario {
 
   /// Makes availability fail as a trust-anchor verification failure.
   bool availabilityCannotVerify;
-
-  /// Browse has no verified wallet list.
-  bool listUnavailable;
 
   /// Pre-proving check per delegate index; missing means ok.
   Map<int, DelegateCheck> checks;
@@ -125,12 +121,10 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   }
 
   @override
-  Future<List<ProxyDelegateListing>?> browse() async => scenario.listUnavailable
-      ? null
-      : [
-          for (final entry in scenario.delegates)
-            if (scenario.listed.contains(entry.index)) entry,
-        ];
+  Future<List<ProxyDelegateListing>> browse() async => [
+    for (final entry in scenario.delegates)
+      if (scenario.listed.contains(entry.index)) entry,
+  ];
 
   /// Paste or scan of the first word of [text] that is a mock `sv1…`
   /// address, or else exact handle search over the live entries: the

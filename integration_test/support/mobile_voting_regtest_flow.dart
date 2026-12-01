@@ -7,7 +7,6 @@ import 'package:zcash_wallet/src/providers/voting/voting_home_cache_provider.dar
 import 'package:zcash_wallet/src/providers/voting/voting_home_entry_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_config_source_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_participation_provider.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/proxy_wallet_list_source.dart';
 import 'package:zcash_wallet/src/features/voting/voting_poll_ordering.dart';
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_http.dart';
@@ -34,9 +33,6 @@ Future<void> initializeMobileVotingRegtestRuntime() async {
     validatorHash: const String.fromEnvironment(
       'ZCASH_E2E_VOTE_VALIDATOR_HASH',
     ),
-    walletListKey: kVizorProxyWalletListKey.isEmpty
-        ? null
-        : kVizorProxyWalletListKey,
   );
 }
 

@@ -2380,7 +2380,6 @@
   "proxyListCount": "{count, plural, =1{{count} 位代理人} other{{count} 位代理人}}",
   "proxyListLabel": "Vizor 列表",
   "proxyListMatches": "{matches}/{total}",
-  "proxyListUnavailable": "Vizor 的代理人列表目前不可用。你仍可通过用户名或地址添加代理人。",
   "proxyLoadError": "无法加载委托详情。请重试。",
   "proxyLookupNotFound": "没有代理人使用该地址注册。",
   "proxyManualFieldHint": "X 用户名，或 sv1...",

@@ -606,6 +606,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FeaturedDelegate dco_decode_featured_delegate(dynamic raw);
+
+  @protected
   GeneratedSoftwareAccount dco_decode_generated_software_account(dynamic raw);
 
   @protected
@@ -791,6 +794,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DelegationStatusView> dco_decode_list_delegation_status_view(
     dynamic raw,
   );
+
+  @protected
+  List<FeaturedDelegate> dco_decode_list_featured_delegate(dynamic raw);
 
   @protected
   List<KeystoneAccountInfo> dco_decode_list_keystone_account_info(dynamic raw);
@@ -1645,9 +1651,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WalletImportResult dco_decode_wallet_import_result(dynamic raw);
 
   @protected
-  WalletListUpdate dco_decode_wallet_list_update(dynamic raw);
-
-  @protected
   WorkflowPhaseView dco_decode_workflow_phase_view(dynamic raw);
 
   @protected
@@ -2385,6 +2388,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FeaturedDelegate sse_decode_featured_delegate(SseDeserializer deserializer);
+
+  @protected
   GeneratedSoftwareAccount sse_decode_generated_software_account(
     SseDeserializer deserializer,
   );
@@ -2630,6 +2636,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DelegationStatusView> sse_decode_list_delegation_status_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FeaturedDelegate> sse_decode_list_featured_delegate(
     SseDeserializer deserializer,
   );
 
@@ -3726,9 +3737,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  WalletListUpdate sse_decode_wallet_list_update(SseDeserializer deserializer);
-
-  @protected
   WorkflowPhaseView sse_decode_workflow_phase_view(
     SseDeserializer deserializer,
   );
@@ -4625,6 +4633,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_featured_delegate(
+    FeaturedDelegate self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_generated_software_account(
     GeneratedSoftwareAccount self,
     SseSerializer serializer,
@@ -4930,6 +4944,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_delegation_status_view(
     List<DelegationStatusView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_featured_delegate(
+    List<FeaturedDelegate> self,
     SseSerializer serializer,
   );
 
@@ -6247,12 +6267,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_wallet_import_result(
     WalletImportResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_wallet_list_update(
-    WalletListUpdate self,
     SseSerializer serializer,
   );
 

@@ -14,9 +14,9 @@ import 'proxy_registry_fakes.dart';
 /// Rust as the proxy client tests see it, since Dart tests cannot load
 /// zcash_voting: the registry calls and the delegator's status read in
 /// miniature, recording what each was given. The registry reads the fake
-/// documents of `proxy_registry_fakes.dart`: only a signed list of a higher
-/// version is adopted, paste reads the cache, and the check finds every
-/// choice ok.
+/// answers of `proxy_registry_fakes.dart`: browse shows the featured rows
+/// the cache holds, paste reads the cache, and the check finds every choice
+/// ok.
 /// The Dart plumbing around the bridge is what it tests; the rules are
 /// tested in Rust. Every other Rust call fails the test.
 ///
@@ -58,38 +58,17 @@ class ProxyRustFake implements RustLibApi {
     return jsonEncode({'chain': chains[network], 'entries': indices});
   }
 
-  /// Whether [document] is signed and newer than [stored].
   @override
-  Future<WalletListUpdate> crateApiProxyRegistryResolveProxyWalletList({
-    required String network,
-    required List<int> document,
-    Uint8List? stored,
-  }) async {
-    final storedVersion = _listVersion(stored);
-    final json = _json(document);
-    if (json == null || json['signed'] != true) {
-      return WalletListUpdate.rejected;
-    }
-    final version = json['version'] as int;
-    if (storedVersion == null || version > storedVersion) {
-      return WalletListUpdate.adopted;
-    }
-    return version == storedVersion
-        ? WalletListUpdate.unchanged
-        : WalletListUpdate.older;
-  }
-
-  @override
-  Future<List<ProxyDelegateListing>?> crateApiProxyRegistryProxyBrowse({
+  Future<List<ProxyDelegateListing>> crateApiProxyRegistryProxyBrowse({
     required String network,
     required String registryCache,
-    Uint8List? walletList,
+    required List<FeaturedDelegate> featured,
   }) async {
     final cached = _cached(network, registryCache);
-    if (walletList == null) return null;
     return [
-      for (final index in _rows(walletList))
-        if (cached.contains(index)) ?listings[index]?.toApi(inList: true),
+      for (final row in featured)
+        if (cached.contains(row.index))
+          ?listings[row.index]?.toApi(featured: true),
     ];
   }
 
@@ -98,7 +77,7 @@ class ProxyRustFake implements RustLibApi {
   Future<List<ProxyDelegateListing>?> crateApiProxyRegistryFindProxyDelegates({
     required String network,
     required String registryCache,
-    Uint8List? walletList,
+    required List<FeaturedDelegate> featured,
     required String text,
   }) async {
     final address = text
@@ -109,7 +88,9 @@ class ProxyRustFake implements RustLibApi {
     for (final listing in listings.values) {
       if (cached.contains(listing.index) && listing.address == address) {
         return [
-          listing.toApi(inList: _rows(walletList).contains(listing.index)),
+          listing.toApi(
+            featured: featured.any((row) => row.index == listing.index),
+          ),
         ];
       }
     }
@@ -131,19 +112,18 @@ class ProxyRustFake implements RustLibApi {
   @override
   Future<List<ConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({
     required String network,
-    Uint8List? walletList,
+    required List<FeaturedDelegate> featured,
     required ProxyAllocationRequest request,
     required String evidence,
     required PlatformInt64 nowSeconds,
   }) async {
     checked.add((request: request, evidence: evidence));
-    final rows = _rows(walletList);
     return [
       for (final choice in request.choices)
         ConfirmedDelegate(
           check: DelegateCheck.ok,
           listing: listings[choice.delegateIndex]?.toApi(
-            inList: rows.contains(choice.delegateIndex),
+            featured: featured.any((row) => row.index == choice.delegateIndex),
           ),
         ),
     ];
@@ -175,13 +155,6 @@ class ProxyRustFake implements RustLibApi {
     }
     return (json['entries'] as List).cast<int>();
   }
-
-  /// The rows of a stored fake list.
-  static List<int> _rows(List<int>? list) =>
-      ((_json(list)?['rows'] as List?) ?? const []).cast<int>();
-
-  /// The version of a stored fake list.
-  static int? _listVersion(List<int>? list) => _json(list)?['version'] as int?;
 
   /// [bytes] as a JSON object, or null.
   static Map? _json(List<int>? bytes) {

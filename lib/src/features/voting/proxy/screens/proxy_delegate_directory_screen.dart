@@ -82,17 +82,17 @@ class _ProxyDelegateDirectoryViewState
     );
   }
 
-  /// The directory's body once [browse], Vizor's list or null without a
-  /// verified one, has loaded.
+  /// The directory's body once [browse], the delegates Vizor features, has
+  /// loaded.
   Widget _content(
     BuildContext context,
     VotingSessionKey key,
-    List<ProxyDelegateListing>? browse,
+    List<ProxyDelegateListing> browse,
     ProxyAllocationDraft draft,
   ) {
     final l10n = context.l10n;
     final colors = context.colors;
-    final listed = proxyListMatches(browse ?? const [], '');
+    final listed = proxyListMatches(browse, '');
     final query = _searchController.text;
     final matches = proxyListMatches(listed, query);
     final labelStyle = AppTypography.bodySmall.copyWith(
@@ -120,49 +120,41 @@ class _ProxyDelegateDirectoryViewState
           onClear: () => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.sm),
-        if (browse == null)
-          ProxyNotice(
-            key: const ValueKey('proxy_list_unavailable'),
-            message: l10n.proxyListUnavailable,
-            tone: ProxyNoticeTone.warning,
+        Row(
+          children: [
+            Expanded(child: Text(l10n.proxyListLabel, style: labelStyle)),
+            Text(
+              proxyHandleQuery(query).isEmpty
+                  ? l10n.proxyListCount(listed.length)
+                  : l10n.proxyListMatches(matches.length, listed.length),
+              key: const ValueKey('proxy_directory_count'),
+              style: labelStyle,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (listed.isEmpty)
+          ProxyBodyText(l10n.proxyBrowseEmpty)
+        else if (matches.isEmpty)
+          ProxyCard(
+            key: const ValueKey('proxy_directory_no_matches'),
+            child: ProxyBodyText(l10n.proxyNoListMatches(query.trim())),
           )
-        else ...[
-          Row(
-            children: [
-              Expanded(child: Text(l10n.proxyListLabel, style: labelStyle)),
-              Text(
-                proxyHandleQuery(query).isEmpty
-                    ? l10n.proxyListCount(listed.length)
-                    : l10n.proxyListMatches(matches.length, listed.length),
-                key: const ValueKey('proxy_directory_count'),
-                style: labelStyle,
-              ),
+        else
+          ProxyDelegateGroup(
+            rows: [
+              for (final entry in matches)
+                ProxyDelegateListRow(
+                  entry: entry,
+                  selected: draft.contains(entry.index),
+                  onToggle: draft.contains(entry.index) || !draft.isFull
+                      ? () => ref
+                            .read(proxyAllocationDraftProvider(key).notifier)
+                            .toggle(entry)
+                      : null,
+                ),
             ],
           ),
-          const SizedBox(height: AppSpacing.xs),
-          if (listed.isEmpty)
-            ProxyBodyText(l10n.proxyBrowseEmpty)
-          else if (matches.isEmpty)
-            ProxyCard(
-              key: const ValueKey('proxy_directory_no_matches'),
-              child: ProxyBodyText(l10n.proxyNoListMatches(query.trim())),
-            )
-          else
-            ProxyDelegateGroup(
-              rows: [
-                for (final entry in matches)
-                  ProxyDelegateListRow(
-                    entry: entry,
-                    selected: draft.contains(entry.index),
-                    onToggle: draft.contains(entry.index) || !draft.isFull
-                        ? () => ref
-                              .read(proxyAllocationDraftProvider(key).notifier)
-                              .toggle(entry)
-                        : null,
-                  ),
-              ],
-            ),
-        ],
         const SizedBox(height: AppSpacing.s),
         Center(
           child: AppButton(

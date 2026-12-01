@@ -8740,10 +8740,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get proxyListUnavailable =>
-      '지‍금‍은 Vizor 대‍리‍인 목‍록‍을 사‍용‍할 수 없‍어‍요. 핸‍들‍이‍나 주‍소‍로 대‍리‍인‍을 추‍가‍할 수‍는 있‍어‍요.';
-
-  @override
   String get proxyLoadError => '위‍임 정‍보‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override

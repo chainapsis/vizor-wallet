@@ -14,18 +14,14 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PirSnapshotProbeAttempt`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
-/// Supplies the disposable local chain anchor for regtest integration tests,
-/// and the key a proxy harness signs Vizor's test wallet list with when given
-/// (see `proxy_registry::configure_regtest_wallet_list_key`).
+/// Supplies the disposable local chain anchor for regtest integration tests.
 /// This does not change mainnet/testnet trust or verification rules.
 Future<void> configureRegtestVotingParticipation({
   required String chainId,
   required String validatorHash,
-  String? walletListKey,
 }) => RustLib.instance.api.crateApiVotingConfigureRegtestVotingParticipation(
   chainId: chainId,
   validatorHash: validatorHash,
-  walletListKey: walletListKey,
 );
 
 /// UFVK-only preparation for read-only participation discovery (also Keystone).

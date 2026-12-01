@@ -78,10 +78,14 @@ _PlanWork _planWork(
         hasRecoverable = true;
         // A DC's reveal is confirmed in the foreground, so it always blocks.
         if (blockingShareWork || step.dcSlot != null) hasRemaining = true;
-      // A proxy batch owes work; its submission signs only when its first
-      // attempt carries the bundle's registration.
+      // A proxy batch owes work, and signs from its planning until its
+      // first attempt when that attempt carries the bundle's registration.
       case rust_wire.NextStepKind.proxyDelegate:
         needingWork.add(step.bundleIndex);
+        if (proxySigningBundles.contains(step.bundleIndex)) {
+          needsDelegationSigning = true;
+          needingSigning.add(step.bundleIndex);
+        }
       case rust_wire.NextStepKind.advanceProxyBatch:
         needingWork.add(step.bundleIndex);
         if (proxySigningBundles.contains(step.bundleIndex)) {
@@ -162,7 +166,6 @@ rust_wire.RoundPlanView apiRoundPlan({
   Set<int> castSigningBundles = const {},
   bool hasProxyAllocation = false,
   bool nothingLeftToVote = false,
-  List<int> keptBundlesSigningFirstCast = const [],
   List<rust_wire.ShareKeyView> immediateDcShares = const [],
 }) {
   final resolvedDelegationWork =
@@ -221,9 +224,6 @@ rust_wire.RoundPlanView apiRoundPlan({
       (step) =>
           step.kind == rust_wire.NextStepKind.proxyDelegate &&
           !confirmed.contains(step.bundleIndex),
-    ),
-    keptBundlesSigningFirstCast: Uint32List.fromList(
-      keptBundlesSigningFirstCast,
     ),
     roundId: roundId,
     pendingRecovery: pendingRecovery,

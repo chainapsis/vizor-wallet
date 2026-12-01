@@ -7,8 +7,7 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `chain_id`, `configure_regtest_wallet_list_key`, `invalid_input`, `new`, `parse_cache`, `pinned_key`, `proof_indices`, `registry_error`, `verified_list`, `view`, `wallet_list_pin`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ViewParts`
+// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `parse_cache`, `proof_indices`
 
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET
@@ -24,36 +23,18 @@ Future<String> buildProxyRegistryCache({
   body: body,
 );
 
-/// What a fetched Vizor wallet list for `network` does to `stored`, the
-/// bytes Dart stored for the last adopted list (zcash_voting
-/// `resolve_wallet_list`): Dart stores it on `Adopted`, when it verifies
-/// against the pinned signer and is newer. A stored list that no longer
-/// verifies counts as none. A document that conflicts with the stored list
-/// or fails verification is logged.
-Future<WalletListUpdate> resolveProxyWalletList({
-  required String network,
-  required List<int> document,
-  Uint8List? stored,
-}) => RustLib.instance.api.crateApiProxyRegistryResolveProxyWalletList(
-  network: network,
-  document: document,
-  stored: stored,
-);
-
-/// Browse: Vizor's list rows in list order (zcash_voting
-/// `RegistryView::browse`), or `None` while no verified wallet list is
-/// available. `registry_cache` is the stored cache as
-/// [`build_proxy_registry_cache`] wrote it for `network`, and `wallet_list`
-/// the newest wallet list that verified: without one, nothing shows as
-/// reviewed.
-Future<List<ProxyDelegateListing>?> proxyBrowse({
+/// Browse: the rows of `featured`, the delegates Vizor features on
+/// `network`, whose cached entries they still name, in their order
+/// (zcash_voting `RegistryView::browse`). `registry_cache` is the stored
+/// cache as [`build_proxy_registry_cache`] wrote it for `network`.
+Future<List<ProxyDelegateListing>> proxyBrowse({
   required String network,
   required String registryCache,
-  Uint8List? walletList,
+  required List<FeaturedDelegate> featured,
 }) => RustLib.instance.api.crateApiProxyRegistryProxyBrowse(
   network: network,
   registryCache: registryCache,
-  walletList: walletList,
+  featured: featured,
 );
 
 /// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
@@ -65,12 +46,12 @@ Future<List<ProxyDelegateListing>?> proxyBrowse({
 Future<List<ProxyDelegateListing>?> findProxyDelegates({
   required String network,
   required String registryCache,
-  Uint8List? walletList,
+  required List<FeaturedDelegate> featured,
   required String text,
 }) => RustLib.instance.api.crateApiProxyRegistryFindProxyDelegates(
   network: network,
   registryCache: registryCache,
-  walletList: walletList,
+  featured: featured,
   text: text,
 );
 
@@ -80,18 +61,18 @@ Future<List<ProxyDelegateListing>?> findProxyDelegates({
 /// its verdict and listing, in request order. The evidence is a signed
 /// header, its validators and one proven `abci_query` answer per key of
 /// [`proxy_registry_proof_keys`], which Rust derives again to verify them.
-/// `wallet_list` is the stored list, which only labels the listings.
+/// `featured` only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 Future<List<ConfirmedDelegate>> checkProxyDelegates({
   required String network,
-  Uint8List? walletList,
+  required List<FeaturedDelegate> featured,
   required ProxyAllocationRequest request,
   required String evidence,
   required PlatformInt64 nowSeconds,
 }) => RustLib.instance.api.crateApiProxyRegistryCheckProxyDelegates(
   network: network,
-  walletList: walletList,
+  featured: featured,
   request: request,
   evidence: evidence,
   nowSeconds: nowSeconds,

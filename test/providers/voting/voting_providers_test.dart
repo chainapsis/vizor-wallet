@@ -4015,54 +4015,6 @@ void main() {
     expect(rust.keystoneDelegationRequestCalls, [0, 0]);
   });
 
-  test('hardware signing also signs the bundles its caller adds', () async {
-    // Bundle 1's first cast will sign its delegation once the ballot's
-    // intents are recorded, which the plan cannot list yet.
-    final rust = FakeVotingRustApi(bundleCount: 2);
-    final recoveryApi = FakeVotingRecoveryApi(
-      state: recoveryState(bundleCount: 2),
-      roundPlan: apiRoundPlan(
-        roundId: kRoundId,
-        pendingRecovery: false,
-        nextSteps: const [],
-        openProposals: Uint32List.fromList(const [7]),
-        allDecided: false,
-        delegationStatuses: const [
-          rust_wire.DelegationStatusView(
-            bundleIndex: 0,
-            phase: rust_wire.WorkflowPhaseView.prepared,
-            terminal: false,
-          ),
-          rust_wire.DelegationStatusView(
-            bundleIndex: 1,
-            phase: rust_wire.WorkflowPhaseView.confirmed,
-            terminal: false,
-          ),
-        ],
-      ),
-    );
-    final container = _sessionContainer(
-      rust: rust,
-      recoveryApi: recoveryApi,
-      accountIsHardware: true,
-      hotkeyStore: FakeVotingHotkeyStore(null),
-    );
-    addTearDown(container.dispose);
-
-    await container.read(votingSessionProvider(kRoundId).future);
-    await container
-        .read(votingSessionProvider(kRoundId).notifier)
-        .prepareKeystoneSigning(alsoSign: const [1]);
-    final state = container.read(votingSessionProvider(kRoundId)).value!;
-
-    expect(state.phase, VotingSessionPhase.keystoneSigning);
-    expect(
-      state.keystoneSigningRequests.map((request) => request.bundleIndex),
-      [0, 1],
-    );
-    expect(rust.keystoneDelegationRequestCalls, [0, 1]);
-  });
-
   test(
     'hardware voting surfaces setup errors without resetting durable state',
     () async {
@@ -14469,7 +14421,6 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     hasProxyWork: plan.hasProxyWork,
     hasUnlandedProxyBatch: plan.hasUnlandedProxyBatch,
     proxyNeedsRegistrationProof: plan.proxyNeedsRegistrationProof,
-    keptBundlesSigningFirstCast: plan.keptBundlesSigningFirstCast,
     roundId: plan.roundId,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,

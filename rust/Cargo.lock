@@ -990,20 +990,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ed25519-zebra"
-version = "4.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "775765289f7c6336c18d3d66127527820dd45ffd9eb3b6b8ee4708590e6c20f5"
-dependencies = [
- "curve25519-dalek",
- "ed25519",
- "rand_core 0.6.4",
- "sha2 0.10.9",
- "subtle",
- "zeroize",
-]
-
-[[package]]
 name = "either"
 version = "1.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4257,7 +4243,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.9.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380#da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380"
+source = "git+https://github.com/valargroup/zcash_voting?rev=7161777830c008680a96debe38a6ee8eea48b0d9#7161777830c008680a96debe38a6ee8eea48b0d9"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4268,7 +4254,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.11.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380#da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380"
+source = "git+https://github.com/valargroup/zcash_voting?rev=7161777830c008680a96debe38a6ee8eea48b0d9#7161777830c008680a96debe38a6ee8eea48b0d9"
 dependencies = [
  "base64",
  "hex",
@@ -6421,22 +6407,17 @@ dependencies = [
 [[package]]
 name = "zcash_vote_delegate"
 version = "0.1.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380#da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380"
+source = "git+https://github.com/valargroup/zcash_voting?rev=7161777830c008680a96debe38a6ee8eea48b0d9#7161777830c008680a96debe38a6ee8eea48b0d9"
 dependencies = [
- "base64",
  "bech32",
  "blake2b_simd",
- "ed25519-zebra",
  "prost 0.14.4",
- "serde",
- "serde_json",
- "unicode-normalization",
 ]
 
 [[package]]
 name = "zcash_voting"
 version = "5.4.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380#da3a36e07acbdcf0355fc9ee5cc4e910b0e7b380"
+source = "git+https://github.com/valargroup/zcash_voting?rev=7161777830c008680a96debe38a6ee8eea48b0d9#7161777830c008680a96debe38a6ee8eea48b0d9"
 dependencies = [
  "anyhow",
  "base64",

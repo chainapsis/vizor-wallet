@@ -1880,9 +1880,12 @@ class FakeVotingRoundSession implements VotingRoundSession {
   }
 
   @override
+  Future<bool> proxyOffered() =>
+      throw UnimplementedError('proxy calls are not scripted');
+
+  @override
   Future<rust_wire.ProxyAvailability> proxyAvailability({
     required List<int> protocolCapabilities,
-    required List<int> voteRound,
     Uint8List? proxyDelegationParams,
     bool? govNullifierSpent,
   }) => throw UnimplementedError('proxy calls are not scripted');

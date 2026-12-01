@@ -141,9 +141,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   bool get castsAwaitSignatures => _castsAwaitSignatures;
   bool _castsAwaitSignatures = false;
 
-  /// Bundles the current hardware signing round signs besides the plan's,
-  /// from the last [prepareKeystoneSigning] or [prepareLedgerSigning].
-  List<int> _alsoSignBundles = const [];
   bool _automaticShareTrackingStopped = false;
   String? _sessionAccountUuid;
   bool? _sessionIsHardwareAccount;
@@ -1197,22 +1194,14 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     );
   }
 
-  /// Builds the Keystone requests for every bundle the plan still needs
-  /// signed, and for [alsoSign] (see the plan's
-  /// `keptBundlesSigningFirstCast`), so one scan covers the whole Submit.
-  /// Bundles already signed are skipped.
-  Future<void> prepareKeystoneSigning({Iterable<int> alsoSign = const []}) {
-    _alsoSignBundles = alsoSign.toList(growable: false);
+  Future<void> prepareKeystoneSigning() {
     return _enqueue(
       () => _prepareHardwareSigningUnlocked(HardwareSignerKind.keystone),
       cleanupProcessStateOnError: false,
     );
   }
 
-  /// The Ledger form of [prepareKeystoneSigning]: the device approves each
-  /// bundle's request in turn, all before anything is sent.
-  Future<void> prepareLedgerSigning({Iterable<int> alsoSign = const []}) {
-    _alsoSignBundles = alsoSign.toList(growable: false);
+  Future<void> prepareLedgerSigning() {
     return _enqueue(
       () => _prepareHardwareSigningUnlocked(HardwareSignerKind.ledger),
       cleanupProcessStateOnError: false,
@@ -3891,14 +3880,9 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
 
     var roundPlan = current.roundPlan ?? context.roundPlan;
     var signatures = await _loadHardwareSignatures(context);
-    var unsignedBundleIndexes =
-        {
-              ...delegationBundleIndexesNeedingSigning(roundPlan),
-              ..._alsoSignBundles,
-            }
-            .where((bundleIndex) => !signatures.containsKey(bundleIndex))
-            .toList()
-          ..sort();
+    var unsignedBundleIndexes = delegationBundleIndexesNeedingSigning(
+      roundPlan,
+    ).where((bundleIndex) => !signatures.containsKey(bundleIndex)).toList();
     final existingHotkey = await _readStoredHotkey(context);
     if (existingHotkey == null &&
         (signatures.isNotEmpty || (roundPlan?.hotkeyBound ?? false))) {

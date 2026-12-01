@@ -330,12 +330,15 @@ abstract interface class VotingRoundSession {
   });
 
   /// zcash_voting's proxy delegator calls on the bound round (see
-  /// `rust/src/api/proxy_delegator.rs`): whether the account may delegate,
-  /// given the chain's answers and what its governance nullifiers proved.
-  /// The proxy calls throw `ProxyDelegationError`.
+  /// `rust/src/api/proxy_delegator.rs`), which throw `ProxyDelegationError`:
+  /// whether this build and the round offer delegation, with no chain
+  /// answer.
+  Future<bool> proxyOffered();
+
+  /// Whether the account may delegate, given the chain's answers and what
+  /// its governance nullifiers proved.
   Future<rust_voting.ProxyAvailability> proxyAvailability({
     required List<int> protocolCapabilities,
-    required List<int> voteRound,
     Uint8List? proxyDelegationParams,
     bool? govNullifierSpent,
   });
@@ -591,14 +594,15 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
   );
 
   @override
+  Future<bool> proxyOffered() => inner.proxyOffered();
+
+  @override
   Future<rust_voting.ProxyAvailability> proxyAvailability({
     required List<int> protocolCapabilities,
-    required List<int> voteRound,
     Uint8List? proxyDelegationParams,
     bool? govNullifierSpent,
   }) => inner.proxyAvailability(
     protocolCapabilities: protocolCapabilities,
-    voteRound: voteRound,
     proxyDelegationParams: proxyDelegationParams,
     govNullifierSpent: govNullifierSpent,
   );

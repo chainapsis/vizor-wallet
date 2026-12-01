@@ -123,7 +123,7 @@ impl Sidecar {
                 lightwalletd_url: "http://127.0.0.1:1".to_owned(),
                 round_params: round_params(),
                 round_name: "Proxy test".to_owned(),
-                session_json: None,
+                session_json: Some(round_json()),
                 max_real_notes_per_bundle: None,
                 pir_layout: zcash_voting::config::PirLayout {
                     pir_depth: 19,
@@ -201,6 +201,18 @@ fn round_params() -> VotingRoundParams {
         nc_root: vec![0xAA; 32],
         nullifier_imt_root: vec![0xBB; 32],
     }
+}
+
+/// The round under test as `GET /round/{id}` holds it, with the proxy
+/// flag.
+fn round_json() -> String {
+    use base64::Engine as _;
+    serde_json::json!({
+        "vote_round_id": base64::engine::general_purpose::STANDARD
+            .encode(hex::decode(ROUND_ID).unwrap()),
+        "proxy_delegation": { "enabled": true },
+    })
+    .to_string()
 }
 
 /// A status read's timing well before the vote end: now and the vote end.
@@ -281,9 +293,10 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
 #[test]
 fn availability_is_unsupported_while_zcash_voting_is_dormant() {
     let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let availability = futures::executor::block_on(sidecar.session().proxy_availability(
+    let session = sidecar.session();
+    assert!(!futures::executor::block_on(session.proxy_offered()).unwrap());
+    let availability = futures::executor::block_on(session.proxy_availability(
         br#"{"proxy_delegation_version":1}"#.to_vec(),
-        br#"{"round":{"proxy_delegation":{"enabled":true}}}"#.to_vec(),
         Some(br#"{"params":{}}"#.to_vec()),
         Some(false),
     ));

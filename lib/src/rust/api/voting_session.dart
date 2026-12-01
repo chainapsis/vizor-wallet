@@ -94,17 +94,16 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
   /// bound round (`proxy::availability`, contracts-v1 §11.4).
   ///
   /// The chain's answers are the bodies Dart fetched of `GET
-  /// /shielded-vote/v1/protocol-capabilities`, `GET
-  /// /shielded-vote/v1/round/{round_id}` and `GET
+  /// /shielded-vote/v1/protocol-capabilities` and `GET
   /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
-  /// chain answered 404. `gov_nullifier_spent` is what the participation
-  /// reader proved about the account's governance nullifiers: `Some(false)`
-  /// when none is spent, `Some(true)` when one is, `None` when nothing could
-  /// be proven. The wallet capabilities are zcash_voting's defaults, which
-  /// offer proxy delegation only once its `PROXY_DELEGATION_ENABLED` is set.
+  /// chain answered 404. The round is the one the session binds.
+  /// `gov_nullifier_spent` is what the participation reader proved about
+  /// the account's governance nullifiers: `Some(false)` when none is spent,
+  /// `Some(true)` when one is, `None` when nothing could be proven. The
+  /// wallet capabilities are zcash_voting's defaults, which offer proxy
+  /// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
   Future<ProxyAvailability> proxyAvailability({
     required List<int> protocolCapabilities,
-    required List<int> voteRound,
     Uint8List? proxyDelegationParams,
     bool? govNullifierSpent,
   });
@@ -125,6 +124,12 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
     required List<DelegateCheck> checks,
     required List<ApiBallotIntent> keptAnswers,
   });
+
+  /// Whether this build and the bound round offer proxy delegation
+  /// (`proxy::offered`): availability's checks that need no chain answer.
+  /// While false, [`Self::proxy_availability`] answers `Unsupported`, so
+  /// Dart fetches its chain answers only once this is true.
+  Future<bool> proxyOffered();
 
   /// Plans `request` for the account's bundles without recording it
   /// (`proxy::preview`).

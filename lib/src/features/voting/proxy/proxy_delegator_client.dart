@@ -71,8 +71,10 @@ class ProxyDelegatorClient {
   }
 
   /// The first availability result that applies (contracts-v1 §11.4),
-  /// decided by zcash_voting from the chain's answers fetched in the order
-  /// it reads them: protocol capabilities, the round, then the proxy params.
+  /// decided by zcash_voting from the round as [key]'s session binds it and
+  /// the chain's answers. Those are fetched only once zcash_voting says this
+  /// build and the round offer delegation: protocol capabilities, then the
+  /// proxy params.
   ///
   /// The participation reader runs only when zcash_voting needs its proof:
   /// the first evaluation says the proof is unavailable, which zcash_voting
@@ -81,46 +83,49 @@ class ProxyDelegatorClient {
   ///
   /// With [fresh], the participation reader reads notes it cached as
   /// unspent again, as a commit needs: the seed may have voted elsewhere.
-  /// zcash_voting reads the round's timing as [key]'s session binds it.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.cannotVerify] when the participation reader
   /// cannot verify the chain against its bundled anchor.
-  Future<ProxyAvailability> availability({bool fresh = false}) async {
+  Future<ProxyAvailability> availability({
+    bool fresh = false,
+  }) => _session.withProxyRoundSession((session, access) async {
+    if (!await session.proxyOffered()) {
+      return const ProxyAvailability(
+        kind: ProxyAvailabilityKind.unsupported,
+        usedElsewhere: false,
+      );
+    }
     final config = await _ref.read(votingConfigProvider.future);
     final api = _ref.read(votingApiClientProvider(config.apiServers));
     final protocolCapabilities = (await api.getChainBody([
       'protocol-capabilities',
     ]))!;
-    final voteRound = (await api.getChainBody(['round', _roundPath]))!;
     final proxyDelegationParams = await api.getChainBody([
       'proxy-delegation-params',
     ], allowNotFound: true);
-    return _session.withProxyRoundSession((session, access) async {
-      Future<ProxyAvailability> evaluate(bool? govNullifierSpent) =>
-          session.proxyAvailability(
-            protocolCapabilities: protocolCapabilities,
-            voteRound: voteRound,
-            proxyDelegationParams: proxyDelegationParams,
-            govNullifierSpent: govNullifierSpent,
-          );
-
-      try {
-        return await evaluate(null);
-      } on ProxyDelegationError catch (error) {
-        if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
-      }
-      final spent = await _govNullifierSpent(access, fresh: fresh);
-      if (spent == null) {
-        throw const ProxyDelegationError(
-          kind: ProxyDelegationErrorKind.cannotVerify,
-          detail:
-              "the account's governance nullifiers could not be proven unspent",
+    Future<ProxyAvailability> evaluate(bool? govNullifierSpent) =>
+        session.proxyAvailability(
+          protocolCapabilities: protocolCapabilities,
+          proxyDelegationParams: proxyDelegationParams,
+          govNullifierSpent: govNullifierSpent,
         );
-      }
-      return evaluate(spent);
-    });
-  }
+
+    try {
+      return await evaluate(null);
+    } on ProxyDelegationError catch (error) {
+      if (error.kind != ProxyDelegationErrorKind.cannotVerify) rethrow;
+    }
+    final spent = await _govNullifierSpent(access, fresh: fresh);
+    if (spent == null) {
+      throw const ProxyDelegationError(
+        kind: ProxyDelegationErrorKind.cannotVerify,
+        detail:
+            "the account's governance nullifiers could not be proven unspent",
+      );
+    }
+    return evaluate(spent);
+  });
 
   /// The participation reader's check of the account's notes: any proven or
   /// locally confirmed use is spent (true); a check that could not finish,

@@ -8208,9 +8208,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyListUnavailable => 'Vizor 的代理人列表目前不可用。你仍可通过用户名或地址添加代理人。';
-
-  @override
   String get proxyLoadError => '无法加载委托详情。请重试。';
 
   @override

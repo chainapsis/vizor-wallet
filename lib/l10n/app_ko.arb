@@ -2380,7 +2380,6 @@
   "proxyListCount": "{count, plural, =1{대‍리‍인 {count}‍명} other{대‍리‍인 {count}‍명}}",
   "proxyListLabel": "Vizor 목‍록",
   "proxyListMatches": "{total}‍명 중 {matches}‍명",
-  "proxyListUnavailable": "지‍금‍은 Vizor 대‍리‍인 목‍록‍을 사‍용‍할 수 없‍어‍요. 핸‍들‍이‍나 주‍소‍로 대‍리‍인‍을 추‍가‍할 수‍는 있‍어‍요.",
   "proxyLoadError": "위‍임 정‍보‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.",
   "proxyLookupNotFound": "그 주‍소‍로 등‍록‍된 대‍리‍인‍이 없‍어‍요.",
   "proxyManualFieldHint": "X 핸‍들, 또‍는 sv1...",

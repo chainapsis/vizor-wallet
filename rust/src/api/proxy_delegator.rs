@@ -31,22 +31,33 @@ use crate::api::voting_session::{unix_now_seconds, ApiBallotIntent, VotingRoundS
 use crate::wallet::voting::db;
 
 impl VotingRoundSession {
+    /// Whether this build and the bound round offer proxy delegation
+    /// (`proxy::offered`): availability's checks that need no chain answer.
+    /// While false, [`Self::proxy_availability`] answers `Unsupported`, so
+    /// Dart fetches its chain answers only once this is true.
+    pub async fn proxy_offered(&self) -> Result<bool, ProxyDelegationError> {
+        proxy::offered(
+            &WalletCapabilities::default(),
+            self.proxy_round()?,
+            &self.inputs.round_params.vote_round_id,
+        )
+    }
+
     /// Whether the account may preview and commit a new allocation in the
     /// bound round (`proxy::availability`, contracts-v1 §11.4).
     ///
     /// The chain's answers are the bodies Dart fetched of `GET
-    /// /shielded-vote/v1/protocol-capabilities`, `GET
-    /// /shielded-vote/v1/round/{round_id}` and `GET
+    /// /shielded-vote/v1/protocol-capabilities` and `GET
     /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
-    /// chain answered 404. `gov_nullifier_spent` is what the participation
-    /// reader proved about the account's governance nullifiers: `Some(false)`
-    /// when none is spent, `Some(true)` when one is, `None` when nothing could
-    /// be proven. The wallet capabilities are zcash_voting's defaults, which
-    /// offer proxy delegation only once its `PROXY_DELEGATION_ENABLED` is set.
+    /// chain answered 404. The round is the one the session binds.
+    /// `gov_nullifier_spent` is what the participation reader proved about
+    /// the account's governance nullifiers: `Some(false)` when none is spent,
+    /// `Some(true)` when one is, `None` when nothing could be proven. The
+    /// wallet capabilities are zcash_voting's defaults, which offer proxy
+    /// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
     pub async fn proxy_availability(
         &self,
         protocol_capabilities: Vec<u8>,
-        vote_round: Vec<u8>,
         proxy_delegation_params: Option<Vec<u8>>,
         gov_nullifier_spent: Option<bool>,
     ) -> Result<ProxyAvailability, ProxyDelegationError> {
@@ -54,7 +65,7 @@ impl VotingRoundSession {
         let inputs = ProxyAvailabilityInputs {
             wallet_capabilities: &capabilities,
             protocol_capabilities: &protocol_capabilities,
-            vote_round: &vote_round,
+            vote_round: self.proxy_round()?,
             proxy_delegation_params: proxy_delegation_params.as_deref(),
             gov_nullifiers: match gov_nullifier_spent {
                 Some(false) => GovNullifierProof::Unspent,
@@ -128,6 +139,15 @@ impl VotingRoundSession {
             &kept_answers,
             hotkey_secret,
         )
+    }
+
+    /// The bound round's JSON, the `round` object of `GET /round/{id}`.
+    fn proxy_round(&self) -> Result<&[u8], ProxyDelegationError> {
+        self.inputs
+            .session_json
+            .as_deref()
+            .map(str::as_bytes)
+            .ok_or_else(|| other("the session binds no round JSON"))
     }
 
     /// The bound round's timing at the wall clock, as the proxy calls take

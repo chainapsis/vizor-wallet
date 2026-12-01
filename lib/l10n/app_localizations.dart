@@ -14450,12 +14450,6 @@ abstract class AppLocalizations {
   /// **'{matches} of {total}'**
   String proxyListMatches(int matches, int total);
 
-  /// Message on the choose-delegates directory screen.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor\'s delegate list isn\'t available right now. You can still add a delegate by their handle or address.'**
-  String get proxyListUnavailable;
-
   /// Message on the delegator's status, progress and error text.
   ///
   /// In en, this message translates to:
