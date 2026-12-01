@@ -147,6 +147,7 @@ class _CaptureSyncNotifier extends SyncNotifier {
     hasAccountScopedData: true,
     spendableBalance: BigInt.from(500000000),
     totalBalance: BigInt.from(500000000),
+    ironwoodBalance: BigInt.from(500000000),
     percentage: 1,
   );
 }
