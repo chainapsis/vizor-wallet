@@ -3190,15 +3190,16 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         confirmed = hasConfirmedImmediateShare(roundPlan);
         final immediateShare = roundPlan.immediateShareKey;
         final shares = [
-          // The key is derived from the choices before any cast is made.
-          // With no unconfirmed share row, the designated share has not been
-          // submitted yet: not confirmed, and nothing the helpers can answer.
-          // A key with no proposal names the DC shares sent at once,
-          // listed below.
+          // The key is derived from the choices before any cast is made, and
+          // a proxy batch can hold the casts: in a round with a proxy
+          // allocation and no unconfirmed share row, the designated share is
+          // not submitted yet, so nothing the helpers can answer. In a round
+          // the delegates took whole, the key names the DC shares sent at
+          // once, listed below.
           if (!confirmed &&
               immediateShare != null &&
-              immediateShare.proposalId != 0 &&
-              roundPlan.hasUnconfirmedShares)
+              !roundPlan.nothingLeftToVote &&
+              (roundPlan.hasUnconfirmedShares || !roundPlan.hasProxyAllocation))
             (
               bundleIndex: immediateShare.bundleIndex,
               proposalId: immediateShare.proposalId,

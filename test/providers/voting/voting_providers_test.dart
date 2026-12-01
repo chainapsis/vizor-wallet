@@ -6461,8 +6461,8 @@ void main() {
     },
   );
 
-  test('focused confirmation asks nothing before the designated share '
-      'exists', () async {
+  test('focused confirmation in a round with a proxy allocation asks '
+      'nothing before the designated share exists', () async {
     // The SDK designates the immediate share from the choices before any
     // cast, as when a proxy batch still holds the kept share's casts, and
     // refuses to confirm a share it has no row for.
@@ -6478,6 +6478,7 @@ void main() {
           openProposals: Uint32List.fromList(const [7]),
           allDecided: false,
           needsDraftSetup: false,
+          hasProxyAllocation: true,
           immediateShareKey: const rust_share_policy.ImmediateShareKey(
             bundleIndex: 0,
             proposalId: 7,
