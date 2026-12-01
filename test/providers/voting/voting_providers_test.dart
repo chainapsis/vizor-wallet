@@ -2678,6 +2678,61 @@ void main() {
     expect(observer.disposed, isTrue);
   });
 
+  test('rounds provider shows a fully delegated round in progress until its '
+      'batch lands', () async {
+    final roundStatus = roundStatusJson(roundId: kRoundId)
+      ..['proposals'] = [
+        {
+          'id': 7,
+          'title': 'Question',
+          'options': [
+            {'index': 0, 'label': 'Yes'},
+            {'index': 1, 'label': 'No'},
+          ],
+        },
+      ];
+    for (final landed in [false, true]) {
+      final http = FakeVotingHttpClient(
+        responses: {
+          ...votingHttpResponses(roundStatus: roundStatus),
+          '/shielded-vote/v1/rounds': {
+            'rounds': [
+              {'vote_round_id': kRoundId, 'title': 'Poll', 'status': 'active'},
+            ],
+          },
+        },
+      );
+      final recoveryApi = FakeVotingRecoveryApi(
+        state: recoveryState(),
+        roundPlan: apiRoundPlan(
+          roundId: kRoundId,
+          pendingRecovery: !landed,
+          nextSteps: [
+            if (!landed)
+              const rust_wire.NextStepView(
+                kind: rust_frb_types.NextStepKind.proxyDelegate,
+                bundleIndex: 0,
+                proposalId: 0,
+                choice: 0,
+                shareIndex: 0,
+              ),
+          ],
+          openProposals: Uint32List(0),
+          allDecided: false,
+          hasProxyAllocation: true,
+          nothingLeftToVote: true,
+        ),
+      );
+      final container = _sessionContainer(http: http, recoveryApi: recoveryApi);
+      addTearDown(container.dispose);
+
+      final round = (await container.read(votingRoundsProvider.future)).single;
+
+      expect(round.inProgress, !landed, reason: 'landed: $landed');
+      expect(round.delegated, landed, reason: 'landed: $landed');
+    }
+  });
+
   test(
     'rounds provider loads planner state when summaries omit proposals',
     () async {
