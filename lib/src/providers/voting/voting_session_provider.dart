@@ -2891,7 +2891,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     // read, a corrupt one say, must not stop the round's tracking. A session
     // change still ends this start, as an account switch or lock does.
     List<int>? storedHotkeySecret;
-    if (plan?.proxyBatches.isNotEmpty ?? false) {
+    if (plan?.hasProxyAllocation ?? false) {
       try {
         storedHotkeySecret = await _readStoredHotkey(context);
       } on SecureStorageSessionChangedException {
@@ -3225,11 +3225,14 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   ) async {
     if (event.kind != rust_wire.ShareTrackingEventKind.passFinished) return;
     final pass = event.report;
-    // Only a durable confirmation or hand-off changes what the UI shows
-    // mid-run: the last DC hand-off clears the plan's proxy work, which
-    // completes the job. A resubmission leaves the share pending and looks
+    // Only a durable confirmation or a DC share's resend changes what the UI
+    // shows mid-run: a resend a helper accepted hands its DC share off, and
+    // the last DC hand-off clears the plan's proxy work, which completes the
+    // job. A vote share's resubmission leaves it pending and looks
     // identical, so it does not pay for a plan read.
-    if (pass == null || (pass.confirmed.isEmpty && pass.handedOff.isEmpty)) {
+    if (pass == null ||
+        (pass.confirmed.isEmpty &&
+            !pass.resubmitted.any((sent) => sent.share.dcSlot != null))) {
       return;
     }
     if (!_isCurrentContext(context)) return;

@@ -1747,7 +1747,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     ref.invalidate(votingSessionProvider(key.roundId));
     // Share tracking may have moved the round's committed delegation on
     // since any read of it, so the round's status reads it again.
-    if (_sessionForJob(key)?.roundPlan?.proxyBatches.isNotEmpty ?? false) {
+    if (_sessionForJob(key)?.roundPlan?.hasProxyAllocation ?? false) {
       ref.invalidate(proxyAllocationStatusProvider(key));
     }
     _keystoneSigningRound = null;

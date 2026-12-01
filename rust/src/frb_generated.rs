@@ -11900,11 +11900,6 @@ const _: fn() = || {
         let _: bool = ProxyAvailability.used_elsewhere;
     }
     {
-        let ProxyBatchStatusView = None::<zcash_voting::wire::ProxyBatchStatusView>.unwrap();
-        let _: u32 = ProxyBatchStatusView.bundle_index;
-        let _: zcash_voting::wire::ProxyBatchStageView = ProxyBatchStatusView.stage;
-    }
-    {
         let ProxyDelegateChoice = None::<zcash_voting::wire::ProxyDelegateChoice>.unwrap();
         let _: u32 = ProxyDelegateChoice.delegate_index;
         let _: u16 = ProxyDelegateChoice.percent_bps;
@@ -11980,8 +11975,7 @@ const _: fn() = || {
     }
     {
         let RoundPlanView = None::<zcash_voting::wire::RoundPlanView>.unwrap();
-        let _: Vec<zcash_voting::wire::ProxyBatchStatusView> = RoundPlanView.proxy_batches;
-        let _: Vec<u32> = RoundPlanView.fully_delegated_bundles;
+        let _: bool = RoundPlanView.has_proxy_allocation;
         let _: bool = RoundPlanView.nothing_left_to_vote;
         let _: bool = RoundPlanView.has_proxy_work;
         let _: bool = RoundPlanView.has_unlanded_proxy_batch;
@@ -12137,7 +12131,6 @@ const _: fn() = || {
             None::<zcash_voting::wire::ShareTrackingPassReportView>.unwrap();
         let _: Option<u32> = ShareTrackingPassReportView.unconfirmed_at_entry;
         let _: Vec<zcash_voting::wire::ShareKeyView> = ShareTrackingPassReportView.confirmed;
-        let _: Vec<zcash_voting::wire::ShareKeyView> = ShareTrackingPassReportView.handed_off;
         let _: Vec<zcash_voting::wire::ResubmittedShareView> =
             ShareTrackingPassReportView.resubmitted;
         let _: Vec<zcash_voting::wire::ResubmittedShareView> =
@@ -14909,20 +14902,6 @@ impl SseDecode for Vec<u8> {
     }
 }
 
-impl SseDecode for Vec<zcash_voting::wire::ProxyBatchStatusView> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = vec![];
-        for idx_ in 0..len_ {
-            ans_.push(<zcash_voting::wire::ProxyBatchStatusView>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<zcash_voting::wire::ProxyDelegateChoice> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -16574,33 +16553,6 @@ impl SseDecode for zcash_voting::wire::ProxyAvailabilityKind {
     }
 }
 
-impl SseDecode for zcash_voting::wire::ProxyBatchStageView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => zcash_voting::wire::ProxyBatchStageView::Planned,
-            1 => zcash_voting::wire::ProxyBatchStageView::Proved,
-            2 => zcash_voting::wire::ProxyBatchStageView::Dispatched,
-            3 => zcash_voting::wire::ProxyBatchStageView::Refused,
-            4 => zcash_voting::wire::ProxyBatchStageView::Landed,
-            _ => unreachable!("Invalid variant for ProxyBatchStageView: {}", inner),
-        };
-    }
-}
-
-impl SseDecode for zcash_voting::wire::ProxyBatchStatusView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_bundleIndex = <u32>::sse_decode(deserializer);
-        let mut var_stage = <zcash_voting::wire::ProxyBatchStageView>::sse_decode(deserializer);
-        return zcash_voting::wire::ProxyBatchStatusView {
-            bundle_index: var_bundleIndex,
-            stage: var_stage,
-        };
-    }
-}
-
 impl SseDecode for zcash_voting::wire::ProxyDelegateChoice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -16885,9 +16837,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanActionKind {
 impl SseDecode for zcash_voting::wire::RoundPlanView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_proxyBatches =
-            <Vec<zcash_voting::wire::ProxyBatchStatusView>>::sse_decode(deserializer);
-        let mut var_fullyDelegatedBundles = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_hasProxyAllocation = <bool>::sse_decode(deserializer);
         let mut var_nothingLeftToVote = <bool>::sse_decode(deserializer);
         let mut var_hasProxyWork = <bool>::sse_decode(deserializer);
         let mut var_hasUnlandedProxyBatch = <bool>::sse_decode(deserializer);
@@ -16930,8 +16880,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
             <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
         let mut var_allDecided = <bool>::sse_decode(deserializer);
         return zcash_voting::wire::RoundPlanView {
-            proxy_batches: var_proxyBatches,
-            fully_delegated_bundles: var_fullyDelegatedBundles,
+            has_proxy_allocation: var_hasProxyAllocation,
             nothing_left_to_vote: var_nothingLeftToVote,
             has_proxy_work: var_hasProxyWork,
             has_unlanded_proxy_batch: var_hasUnlandedProxyBatch,
@@ -17337,7 +17286,6 @@ impl SseDecode for zcash_voting::wire::ShareTrackingPassReportView {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_unconfirmedAtEntry = <Option<u32>>::sse_decode(deserializer);
         let mut var_confirmed = <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
-        let mut var_handedOff = <Vec<zcash_voting::wire::ShareKeyView>>::sse_decode(deserializer);
         let mut var_resubmitted =
             <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_decode(deserializer);
         let mut var_ambiguous =
@@ -17349,7 +17297,6 @@ impl SseDecode for zcash_voting::wire::ShareTrackingPassReportView {
         return zcash_voting::wire::ShareTrackingPassReportView {
             unconfirmed_at_entry: var_unconfirmedAtEntry,
             confirmed: var_confirmed,
-            handed_off: var_handedOff,
             resubmitted: var_resubmitted,
             ambiguous: var_ambiguous,
             unrecoverable: var_unrecoverable,
@@ -22357,51 +22304,6 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ProxyAvail
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyBatchStageView> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self.0 {
-            zcash_voting::wire::ProxyBatchStageView::Planned => 0.into_dart(),
-            zcash_voting::wire::ProxyBatchStageView::Proved => 1.into_dart(),
-            zcash_voting::wire::ProxyBatchStageView::Dispatched => 2.into_dart(),
-            zcash_voting::wire::ProxyBatchStageView::Refused => 3.into_dart(),
-            zcash_voting::wire::ProxyBatchStageView::Landed => 4.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<zcash_voting::wire::ProxyBatchStageView>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ProxyBatchStageView>>
-    for zcash_voting::wire::ProxyBatchStageView
-{
-    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ProxyBatchStageView> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyBatchStatusView> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.0.bundle_index.into_into_dart().into_dart(),
-            self.0.stage.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<zcash_voting::wire::ProxyBatchStatusView>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ProxyBatchStatusView>>
-    for zcash_voting::wire::ProxyBatchStatusView
-{
-    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ProxyBatchStatusView> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyDelegateChoice> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -22794,8 +22696,7 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::RoundPlanA
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::RoundPlanView> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.0.proxy_batches.into_into_dart().into_dart(),
-            self.0.fully_delegated_bundles.into_into_dart().into_dart(),
+            self.0.has_proxy_allocation.into_into_dart().into_dart(),
             self.0.nothing_left_to_vote.into_into_dart().into_dart(),
             self.0.has_proxy_work.into_into_dart().into_dart(),
             self.0.has_unlanded_proxy_batch.into_into_dart().into_dart(),
@@ -23352,7 +23253,6 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ShareTrack
         [
             self.0.unconfirmed_at_entry.into_into_dart().into_dart(),
             self.0.confirmed.into_into_dart().into_dart(),
-            self.0.handed_off.into_into_dart().into_dart(),
             self.0.resubmitted.into_into_dart().into_dart(),
             self.0.ambiguous.into_into_dart().into_dart(),
             self.0.unrecoverable.into_into_dart().into_dart(),
@@ -26694,16 +26594,6 @@ impl SseEncode for Vec<u8> {
     }
 }
 
-impl SseEncode for Vec<zcash_voting::wire::ProxyBatchStatusView> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <zcash_voting::wire::ProxyBatchStatusView>::sse_encode(item, serializer);
-        }
-    }
-}
-
 impl SseEncode for Vec<zcash_voting::wire::ProxyDelegateChoice> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -27968,33 +27858,6 @@ impl SseEncode for zcash_voting::wire::ProxyAvailabilityKind {
     }
 }
 
-impl SseEncode for zcash_voting::wire::ProxyBatchStageView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                zcash_voting::wire::ProxyBatchStageView::Planned => 0,
-                zcash_voting::wire::ProxyBatchStageView::Proved => 1,
-                zcash_voting::wire::ProxyBatchStageView::Dispatched => 2,
-                zcash_voting::wire::ProxyBatchStageView::Refused => 3,
-                zcash_voting::wire::ProxyBatchStageView::Landed => 4,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
-    }
-}
-
-impl SseEncode for zcash_voting::wire::ProxyBatchStatusView {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <u32>::sse_encode(self.bundle_index, serializer);
-        <zcash_voting::wire::ProxyBatchStageView>::sse_encode(self.stage, serializer);
-    }
-}
-
 impl SseEncode for zcash_voting::wire::ProxyDelegateChoice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -28225,8 +28088,7 @@ impl SseEncode for zcash_voting::wire::RoundPlanActionKind {
 impl SseEncode for zcash_voting::wire::RoundPlanView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<zcash_voting::wire::ProxyBatchStatusView>>::sse_encode(self.proxy_batches, serializer);
-        <Vec<u32>>::sse_encode(self.fully_delegated_bundles, serializer);
+        <bool>::sse_encode(self.has_proxy_allocation, serializer);
         <bool>::sse_encode(self.nothing_left_to_vote, serializer);
         <bool>::sse_encode(self.has_proxy_work, serializer);
         <bool>::sse_encode(self.has_unlanded_proxy_batch, serializer);
@@ -28597,7 +28459,6 @@ impl SseEncode for zcash_voting::wire::ShareTrackingPassReportView {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<u32>>::sse_encode(self.unconfirmed_at_entry, serializer);
         <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.confirmed, serializer);
-        <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.handed_off, serializer);
         <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_encode(self.resubmitted, serializer);
         <Vec<zcash_voting::wire::ResubmittedShareView>>::sse_encode(self.ambiguous, serializer);
         <Vec<zcash_voting::wire::ShareKeyView>>::sse_encode(self.unrecoverable, serializer);
