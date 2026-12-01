@@ -350,25 +350,39 @@ pub(crate) fn plan_external_utxo_refresh(
 ) -> Result<Vec<TransparentUtxoRefreshBatch>, String> {
     let discovery_addresses = all_external_addresses(addresses);
     let cached_external_addresses = projected_external_addresses(addresses);
-    let mut record = read_compatible_record(db_path, network, account_uuid)?
-        .unwrap_or_else(|| empty_record(network, None));
-    record.version = CACHE_VERSION;
-    record.network = network_cache_key(network).to_string();
-    record.dirty = false;
-    record.utxo_checked_heights = preserved_utxo_checked_heights(&record, &discovery_addresses);
-    record.external_addresses = cached_external_addresses;
+    with_cache_lock(|| {
+        let path = sidecar_path(db_path);
+        // Keep the handle through the existing planning commit. The read
+        // transaction ends before that commit, and the handle is dropped
+        // before any network work starts.
+        let db = path.exists().then(|| open_existing_db(&path)).transpose()?;
+        let existing = match &db {
+            Some(db) => compatible_record(read_open_record(db, account_uuid)?, network),
+            None => None,
+        };
+        let mut record = existing.unwrap_or_else(|| empty_record(network, None));
+        record.version = CACHE_VERSION;
+        record.network = network_cache_key(network).to_string();
+        record.dirty = false;
+        record.utxo_checked_heights = preserved_utxo_checked_heights(&record, &discovery_addresses);
+        record.external_addresses = cached_external_addresses;
 
-    let batches = external_utxo_refresh_batches(
-        &discovery_addresses,
-        &record.utxo_checked_heights,
-        record.utxo_sweep_next_offset,
-        account_birthday_height,
-        safety_start_height,
-        recent_limit,
-        sweep_limit,
-    );
-    write_record(db_path, account_uuid, &record)?;
-    Ok(batches)
+        let batches = external_utxo_refresh_batches(
+            &discovery_addresses,
+            &record.utxo_checked_heights,
+            record.utxo_sweep_next_offset,
+            account_birthday_height,
+            safety_start_height,
+            recent_limit,
+            sweep_limit,
+        );
+        let db = match db {
+            Some(db) => db,
+            None => open_or_create_db(&path)?,
+        };
+        write_open_record(&db, account_uuid, &record)?;
+        Ok(batches)
+    })
 }
 
 pub(crate) fn mark_utxo_refresh_batch_complete(
@@ -764,26 +778,33 @@ fn empty_record(network: WalletNetwork, scanned_height: Option<u64>) -> CacheRec
 }
 
 fn write_record(db_path: &str, account_uuid: &str, record: &CacheRecord) -> Result<(), String> {
+    with_cache_lock(|| {
+        let db = open_or_create_db(&sidecar_path(db_path))?;
+        write_open_record(&db, account_uuid, record)
+    })
+}
+
+fn write_open_record(
+    db: &Database,
+    account_uuid: &str,
+    record: &CacheRecord,
+) -> Result<(), String> {
     let encoded = serde_json::to_string(record)
         .map_err(|e| format!("transparent receive cache encode: {e}"))?;
-    with_cache_lock(|| {
-        let path = sidecar_path(db_path);
-        let db = open_or_create_db(&path)?;
-        let write_txn = db
-            .begin_write()
-            .map_err(|e| format!("transparent receive cache write txn: {e}"))?;
-        {
-            let mut table = write_txn
-                .open_table(CACHE_TABLE)
-                .map_err(|e| format!("transparent receive cache open table: {e}"))?;
-            table
-                .insert(account_uuid, encoded.as_str())
-                .map_err(|e| format!("transparent receive cache insert: {e}"))?;
-        }
-        write_txn
-            .commit()
-            .map_err(|e| format!("transparent receive cache commit: {e}"))
-    })
+    let write_txn = db
+        .begin_write()
+        .map_err(|e| format!("transparent receive cache write txn: {e}"))?;
+    {
+        let mut table = write_txn
+            .open_table(CACHE_TABLE)
+            .map_err(|e| format!("transparent receive cache open table: {e}"))?;
+        table
+            .insert(account_uuid, encoded.as_str())
+            .map_err(|e| format!("transparent receive cache insert: {e}"))?;
+    }
+    write_txn
+        .commit()
+        .map_err(|e| format!("transparent receive cache commit: {e}"))
 }
 
 fn open_existing_db(path: &Path) -> Result<Database, String> {
@@ -826,14 +847,19 @@ fn read_compatible_record(
     network: WalletNetwork,
     account_uuid: &str,
 ) -> Result<Option<CacheRecord>, String> {
-    let Some(mut record) = read_record(db_path, account_uuid)? else {
-        return Ok(None);
-    };
+    Ok(compatible_record(
+        read_record(db_path, account_uuid)?,
+        network,
+    ))
+}
+
+fn compatible_record(record: Option<CacheRecord>, network: WalletNetwork) -> Option<CacheRecord> {
+    let mut record = record?;
     if record.version == CACHE_VERSION && record.network == network_cache_key(network) {
         retire_legacy_completion(&mut record);
-        Ok(Some(record))
+        Some(record)
     } else {
-        Ok(None)
+        None
     }
 }
 
@@ -845,24 +871,28 @@ fn read_record(db_path: &str, account_uuid: &str) -> Result<Option<CacheRecord>,
         }
 
         let db = open_existing_db(&path)?;
-        let read_txn = db
-            .begin_read()
-            .map_err(|e| format!("transparent receive cache read txn: {e}"))?;
-        let table = match read_txn.open_table(CACHE_TABLE) {
-            Ok(table) => table,
-            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-            Err(e) => return Err(format!("transparent receive cache open table: {e}")),
-        };
-        let Some(value) = table
-            .get(account_uuid)
-            .map_err(|e| format!("transparent receive cache get: {e}"))?
-        else {
-            return Ok(None);
-        };
-        serde_json::from_str(value.value())
-            .map(Some)
-            .map_err(|e| format!("transparent receive cache decode: {e}"))
+        read_open_record(&db, account_uuid)
     })
+}
+
+fn read_open_record(db: &Database, account_uuid: &str) -> Result<Option<CacheRecord>, String> {
+    let read_txn = db
+        .begin_read()
+        .map_err(|e| format!("transparent receive cache read txn: {e}"))?;
+    let table = match read_txn.open_table(CACHE_TABLE) {
+        Ok(table) => table,
+        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
+        Err(e) => return Err(format!("transparent receive cache open table: {e}")),
+    };
+    let Some(value) = table
+        .get(account_uuid)
+        .map_err(|e| format!("transparent receive cache get: {e}"))?
+    else {
+        return Ok(None);
+    };
+    serde_json::from_str(value.value())
+        .map(Some)
+        .map_err(|e| format!("transparent receive cache decode: {e}"))
 }
 
 fn clean_record_from_json(
@@ -926,6 +956,25 @@ mod tests {
                 has_received: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn external_utxo_planning_cleans_dirty_record_without_advancing_completion() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("wallet.db");
+        let path = db_path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+        let addresses = test_addresses(2);
+        let plan =
+            || plan_external_utxo_refresh(path, network, "a", &addresses, 0, 0, 2, 0).unwrap();
+        assert_eq!(plan()[0].start_height, 0);
+        mark_utxo_refresh_batch_complete(path, network, "a", &[0, 1], 2_001, None).unwrap();
+        let checked = read_cached_record(path, "a");
+        mark_account_dirty(path, "a").unwrap();
+        assert!(read_cached_record(path, "a").dirty);
+
+        assert_eq!(plan()[0].start_height, 1_901);
+        assert_eq!(read_cached_record(path, "a"), checked);
     }
 
     #[test]
