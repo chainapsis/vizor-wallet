@@ -1,5 +1,5 @@
 // Proxy delegation through the real app on a full local stack: Ironwood
-// regtest, a PIR server and a PROXY=1 vote chain with two registered
+// regtest, a PIR server and a vote chain with two registered
 // delegates. Run it with scripts/e2e/flutter-macos-regtest-proxy-delegation.sh,
 // which brings the stack up, funds this wallet through the real migration
 // and passes every define read here.

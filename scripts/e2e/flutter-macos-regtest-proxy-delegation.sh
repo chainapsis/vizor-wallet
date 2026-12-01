@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proxy delegation through the real Vizor app on a local stack: Ironwood
 # regtest with a wallet funded through the real migration, a PIR server,
-# vote-sdk's isolated PROXY=1 localnet with two registered delegates and a
+# vote-sdk's isolated localnet with two registered delegates and a
 # proxy round, the signed voting config and wallet list, and the voting
 # gateway. See scripts/e2e/README.md, "Proxy delegation".
 #
@@ -262,10 +262,10 @@ cmd_up() {
     >"$LOG_DIR/voting-config-build.log" 2>&1 ||
     { tail -n 30 "$LOG_DIR/voting-config-build.log" >&2; die "the voting-config build failed"; }
 
-  # svoted and a fresh PROXY=1 localnet, whose genesis names two vote
+  # svoted and a fresh localnet, whose genesis names two vote
   # managers, which an empty VM_PRIVKEYS has init make.
-  log "initializing the PROXY=1 vote chain in $LOCALNET_DIR"
-  PROXY=1 VM_PRIVKEYS='' \
+  log "initializing the vote chain in $LOCALNET_DIR"
+  VM_PRIVKEYS='' \
     LOCALNET_API_PORT="$VOTE_PORT" LOCALNET_RPC_PORT="$VOTE_RPC_PORT" \
     LOCALNET_P2P_PORT="$VOTE_P2P_PORT" LOCALNET_ABCI_PORT="$VOTE_ABCI_PORT" \
     LOCALNET_PROMETHEUS_PORT="$VOTE_PROMETHEUS_PORT" LOCALNET_GRPC_PORT="$VOTE_GRPC_PORT" \
