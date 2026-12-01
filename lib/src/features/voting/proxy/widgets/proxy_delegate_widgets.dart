@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/layout/app_form_factor.dart';
@@ -14,7 +13,6 @@ import '../../../../core/widgets/app_tooltip.dart';
 import '../../../address_scan/domain/address_scan_payload.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanOutcome;
-import '../delegate_picture.dart';
 import '../proxy_delegation_presentation.dart';
 import '../proxy_delegation_models.dart';
 
@@ -215,52 +213,6 @@ class _IdenticonPainter extends CustomPainter {
       oldDelegate.color != color || oldDelegate.bytes != bytes;
 }
 
-/// A delegate's bundled picture ([delegatePicturesProvider]) when
-/// [pictureAddress] names one, and its identicon otherwise. Pass a
-/// [pictureAddress] only for a delegate Vizor's current list names.
-/// Decorative, like the identicon.
-class ProxyDelegateAvatar extends ConsumerWidget {
-  /// Creates the avatar.
-  const ProxyDelegateAvatar({
-    required this.fingerprint,
-    this.pictureAddress,
-    this.size = 40,
-    super.key,
-  });
-
-  /// Fingerprint the identicon is drawn from.
-  final String fingerprint;
-
-  /// The delegate's `sv1…` address when Vizor's list names it, or null.
-  final String? pictureAddress;
-
-  /// Edge length.
-  final double size;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final identicon = ProxyIdenticon(fingerprint: fingerprint, size: size);
-    final pictureAddress = this.pictureAddress;
-    final path = pictureAddress == null
-        ? null
-        : ref.watch(delegatePicturesProvider).value?[pictureAddress];
-    if (path == null) return identicon;
-    return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size / 4),
-        child: Image.asset(
-          path,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (_, _, _) => identicon,
-        ),
-      ),
-    );
-  }
-}
-
 /// A round check: empty while not chosen, filled with a tick once chosen,
 /// and greyed out when it can't be chosen.
 class ProxyCheckCircle extends StatelessWidget {
@@ -393,7 +345,7 @@ class ProxyDelegateGroup extends StatelessWidget {
   }
 }
 
-/// Identity block for a delegate: picture or identicon, Vizor's list name
+/// Identity block for a delegate: identicon, Vizor's list name
 /// with a reviewed check or a not-reviewed warning, and the handle. The
 /// number and fingerprint wait behind an info icon
 /// ([ProxyDelegateDetailsTip]) unless [showKey] puts them inline. A delegate
@@ -411,7 +363,7 @@ class ProxyDelegateSummary extends StatelessWidget {
   /// Delegate to show.
   final ProxyDelegateListing entry;
 
-  /// Edge length of the picture or identicon.
+  /// Edge length of the identicon.
   final double identiconSize;
 
   /// Widget after the text, for example a selection control.
@@ -433,11 +385,7 @@ class ProxyDelegateSummary extends StatelessWidget {
     final tip = showKey ? null : ProxyDelegateDetailsTip(entry: entry);
     return Row(
       children: [
-        ProxyDelegateAvatar(
-          fingerprint: entry.fingerprint,
-          pictureAddress: entry.reviewed ? entry.address : null,
-          size: identiconSize,
-        ),
+        ProxyIdenticon(fingerprint: entry.fingerprint, size: identiconSize),
         const SizedBox(width: AppSpacing.s),
         Expanded(
           child: Column(

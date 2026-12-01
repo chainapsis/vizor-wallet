@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/features/voting/proxy/delegate_picture.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_allocation_screen.dart';
@@ -102,8 +101,7 @@ Future<ProviderContainer> pumpProxyApp(
 
 /// Pumps [location] in a router holding every delegator view and a poll
 /// route with the round screen's delegation line, without the desktop
-/// shell. [pictures] maps delegate addresses to bundled pictures. [backing]
-/// replaces the mock behind every screen.
+/// shell. [backing] replaces the mock behind every screen.
 Future<ProxyTestHarness> pumpProxyRoute(
   WidgetTester tester,
   String location, {
@@ -112,7 +110,6 @@ Future<ProxyTestHarness> pumpProxyRoute(
   List<RouteBase> extraRoutes = const [],
   List<RouteBase>? routes,
   double textScale = 1,
-  Map<String, String> pictures = const {},
   MockProxyDelegation? backing,
   VotingDraftState answers = const VotingDraftState(),
 }) async {
@@ -189,7 +186,6 @@ Future<ProxyTestHarness> pumpProxyRoute(
       ),
       ...mockProxyClients(backing ?? mock),
       proxyClockProvider.overrideWithValue(() => kProxyTestNow),
-      delegatePicturesProvider.overrideWith((ref) async => pictures),
       votingSessionProvider(kProxyTestRoundId).overrideWith(
         () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
       ),
