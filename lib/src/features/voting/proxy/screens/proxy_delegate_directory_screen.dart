@@ -181,7 +181,7 @@ class _ProxyDelegateDirectoryViewState
   }
 }
 
-/// Picker footer: the chosen delegates' pictures, how many are chosen, and
+/// Picker footer: the chosen delegates' identicons, how many are chosen, and
 /// Continue. The subtitle already says the cap, so the count names it only
 /// once it is reached.
 class ProxyPickerFooter extends StatelessWidget {
@@ -254,7 +254,7 @@ class ProxyPickerFooter extends StatelessWidget {
   }
 }
 
-/// The chosen delegates' pictures, overlapping.
+/// The chosen delegates' identicons, overlapping.
 class _StackedAvatars extends StatelessWidget {
   const _StackedAvatars({required this.chosen});
 
@@ -281,9 +281,8 @@ class _StackedAvatars extends StatelessWidget {
                     borderRadius: BorderRadius.circular(_size / 4 + _ring),
                     border: Border.all(color: ring, width: _ring),
                   ),
-                  child: ProxyDelegateAvatar(
+                  child: ProxyIdenticon(
                     fingerprint: entry.fingerprint,
-                    pictureAddress: entry.reviewed ? entry.address : null,
                     size: _size,
                   ),
                 ),

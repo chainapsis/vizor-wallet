@@ -16355,16 +16355,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<ProxyBatchStatusView> dco_decode_list_proxy_batch_status_view(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_proxy_batch_status_view)
-        .toList();
-  }
-
-  @protected
   List<ProxyDelegateChoice> dco_decode_list_proxy_delegate_choice(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>)
@@ -17492,24 +17482,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ProxyBatchStageView dco_decode_proxy_batch_stage_view(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ProxyBatchStageView.values[raw as int];
-  }
-
-  @protected
-  ProxyBatchStatusView dco_decode_proxy_batch_status_view(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return ProxyBatchStatusView(
-      bundleIndex: dco_decode_u_32(arr[0]),
-      stage: dco_decode_proxy_batch_stage_view(arr[1]),
-    );
-  }
-
-  @protected
   ProxyDelegateChoice dco_decode_proxy_delegate_choice(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -17707,52 +17679,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoundPlanView dco_decode_round_plan_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 36)
-      throw Exception('unexpected arr length: expect 36 but see ${arr.length}');
+    if (arr.length != 35)
+      throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
     return RoundPlanView(
-      proxyBatches: dco_decode_list_proxy_batch_status_view(arr[0]),
-      fullyDelegatedBundles: dco_decode_list_prim_u_32_strict(arr[1]),
-      nothingLeftToVote: dco_decode_bool(arr[2]),
-      hasProxyWork: dco_decode_bool(arr[3]),
-      hasUnlandedProxyBatch: dco_decode_bool(arr[4]),
-      proxyNeedsRegistrationProof: dco_decode_bool(arr[5]),
-      keptBundlesSigningFirstCast: dco_decode_list_prim_u_32_strict(arr[6]),
-      roundId: dco_decode_String(arr[7]),
-      pendingRecovery: dco_decode_bool(arr[8]),
-      blockingRecovery: dco_decode_bool(arr[9]),
-      blockingShareWork: dco_decode_bool(arr[10]),
-      hasUnconfirmedShares: dco_decode_bool(arr[11]),
-      hotkeyBound: dco_decode_bool(arr[12]),
-      completedVoteArtifact: dco_decode_bool(arr[13]),
-      completedForDisplay: dco_decode_bool(arr[14]),
+      hasProxyAllocation: dco_decode_bool(arr[0]),
+      nothingLeftToVote: dco_decode_bool(arr[1]),
+      hasProxyWork: dco_decode_bool(arr[2]),
+      hasUnlandedProxyBatch: dco_decode_bool(arr[3]),
+      proxyNeedsRegistrationProof: dco_decode_bool(arr[4]),
+      keptBundlesSigningFirstCast: dco_decode_list_prim_u_32_strict(arr[5]),
+      roundId: dco_decode_String(arr[6]),
+      pendingRecovery: dco_decode_bool(arr[7]),
+      blockingRecovery: dco_decode_bool(arr[8]),
+      blockingShareWork: dco_decode_bool(arr[9]),
+      hasUnconfirmedShares: dco_decode_bool(arr[10]),
+      hotkeyBound: dco_decode_bool(arr[11]),
+      completedVoteArtifact: dco_decode_bool(arr[12]),
+      completedForDisplay: dco_decode_bool(arr[13]),
       completedVoteDisplay:
-          dco_decode_opt_box_autoadd_completed_vote_display_view(arr[15]),
-      needsDraftSetup: dco_decode_bool(arr[16]),
-      needsBundleSetup: dco_decode_bool(arr[17]),
-      needsDelegationSigning: dco_decode_bool(arr[18]),
-      hasInFlightDelegation: dco_decode_bool(arr[19]),
-      delegationBundlesNeedingWork: dco_decode_list_prim_u_32_strict(arr[20]),
+          dco_decode_opt_box_autoadd_completed_vote_display_view(arr[14]),
+      needsDraftSetup: dco_decode_bool(arr[15]),
+      needsBundleSetup: dco_decode_bool(arr[16]),
+      needsDelegationSigning: dco_decode_bool(arr[17]),
+      hasInFlightDelegation: dco_decode_bool(arr[18]),
+      delegationBundlesNeedingWork: dco_decode_list_prim_u_32_strict(arr[19]),
       delegationBundlesNeedingSigning: dco_decode_list_prim_u_32_strict(
-        arr[21],
+        arr[20],
       ),
-      needsVotePolling: dco_decode_bool(arr[22]),
-      hasRemainingVoteOrShareWork: dco_decode_bool(arr[23]),
-      hasRecoverableVoteOrShareWork: dco_decode_bool(arr[24]),
-      primaryAction: dco_decode_round_plan_action_kind(arr[25]),
-      nextSteps: dco_decode_list_next_step_view(arr[26]),
-      delegationStatuses: dco_decode_list_delegation_status_view(arr[27]),
+      needsVotePolling: dco_decode_bool(arr[21]),
+      hasRemainingVoteOrShareWork: dco_decode_bool(arr[22]),
+      hasRecoverableVoteOrShareWork: dco_decode_bool(arr[23]),
+      primaryAction: dco_decode_round_plan_action_kind(arr[24]),
+      nextSteps: dco_decode_list_next_step_view(arr[25]),
+      delegationStatuses: dco_decode_list_delegation_status_view(arr[26]),
       recoveredDelegationWork: dco_decode_list_delegation_recovery_work_view(
-        arr[28],
+        arr[27],
       ),
-      recoveredVoteWork: dco_decode_list_vote_recovery_work_view(arr[29]),
-      openProposals: dco_decode_list_prim_u_32_strict(arr[30]),
-      unrosteredIntents: dco_decode_list_prim_u_32_strict(arr[31]),
+      recoveredVoteWork: dco_decode_list_vote_recovery_work_view(arr[28]),
+      openProposals: dco_decode_list_prim_u_32_strict(arr[29]),
+      unrosteredIntents: dco_decode_list_prim_u_32_strict(arr[30]),
       immediateShareKey: dco_decode_opt_box_autoadd_immediate_share_key(
-        arr[32],
+        arr[31],
       ),
-      immediateShareConfirmed: dco_decode_bool(arr[33]),
-      immediateDcShares: dco_decode_list_share_key_view(arr[34]),
-      allDecided: dco_decode_bool(arr[35]),
+      immediateShareConfirmed: dco_decode_bool(arr[32]),
+      immediateDcShares: dco_decode_list_share_key_view(arr[33]),
+      allDecided: dco_decode_bool(arr[34]),
     );
   }
 
@@ -18024,17 +17995,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ShareTrackingPassReportView(
       unconfirmedAtEntry: dco_decode_opt_box_autoadd_u_32(arr[0]),
       confirmed: dco_decode_list_share_key_view(arr[1]),
-      handedOff: dco_decode_list_share_key_view(arr[2]),
-      resubmitted: dco_decode_list_resubmitted_share_view(arr[3]),
-      ambiguous: dco_decode_list_resubmitted_share_view(arr[4]),
-      unrecoverable: dco_decode_list_share_key_view(arr[5]),
-      cancelled: dco_decode_bool(arr[6]),
-      nextDelaySeconds: dco_decode_opt_box_autoadd_u_64(arr[7]),
+      resubmitted: dco_decode_list_resubmitted_share_view(arr[2]),
+      ambiguous: dco_decode_list_resubmitted_share_view(arr[3]),
+      unrecoverable: dco_decode_list_share_key_view(arr[4]),
+      cancelled: dco_decode_bool(arr[5]),
+      nextDelaySeconds: dco_decode_opt_box_autoadd_u_64(arr[6]),
     );
   }
 
@@ -21878,20 +21848,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<ProxyBatchStatusView> sse_decode_list_proxy_batch_status_view(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <ProxyBatchStatusView>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_proxy_batch_status_view(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<ProxyDelegateChoice> sse_decode_list_proxy_delegate_choice(
     SseDeserializer deserializer,
   ) {
@@ -23577,25 +23533,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ProxyBatchStageView sse_decode_proxy_batch_stage_view(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return ProxyBatchStageView.values[inner];
-  }
-
-  @protected
-  ProxyBatchStatusView sse_decode_proxy_batch_status_view(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_bundleIndex = sse_decode_u_32(deserializer);
-    var var_stage = sse_decode_proxy_batch_stage_view(deserializer);
-    return ProxyBatchStatusView(bundleIndex: var_bundleIndex, stage: var_stage);
-  }
-
-  @protected
   ProxyDelegateChoice sse_decode_proxy_delegate_choice(
     SseDeserializer deserializer,
   ) {
@@ -23837,12 +23774,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   RoundPlanView sse_decode_round_plan_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_proxyBatches = sse_decode_list_proxy_batch_status_view(
-      deserializer,
-    );
-    var var_fullyDelegatedBundles = sse_decode_list_prim_u_32_strict(
-      deserializer,
-    );
+    var var_hasProxyAllocation = sse_decode_bool(deserializer);
     var var_nothingLeftToVote = sse_decode_bool(deserializer);
     var var_hasProxyWork = sse_decode_bool(deserializer);
     var var_hasUnlandedProxyBatch = sse_decode_bool(deserializer);
@@ -23892,8 +23824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_immediateDcShares = sse_decode_list_share_key_view(deserializer);
     var var_allDecided = sse_decode_bool(deserializer);
     return RoundPlanView(
-      proxyBatches: var_proxyBatches,
-      fullyDelegatedBundles: var_fullyDelegatedBundles,
+      hasProxyAllocation: var_hasProxyAllocation,
       nothingLeftToVote: var_nothingLeftToVote,
       hasProxyWork: var_hasProxyWork,
       hasUnlandedProxyBatch: var_hasUnlandedProxyBatch,
@@ -24265,7 +24196,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_unconfirmedAtEntry = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_confirmed = sse_decode_list_share_key_view(deserializer);
-    var var_handedOff = sse_decode_list_share_key_view(deserializer);
     var var_resubmitted = sse_decode_list_resubmitted_share_view(deserializer);
     var var_ambiguous = sse_decode_list_resubmitted_share_view(deserializer);
     var var_unrecoverable = sse_decode_list_share_key_view(deserializer);
@@ -24274,7 +24204,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ShareTrackingPassReportView(
       unconfirmedAtEntry: var_unconfirmedAtEntry,
       confirmed: var_confirmed,
-      handedOff: var_handedOff,
       resubmitted: var_resubmitted,
       ambiguous: var_ambiguous,
       unrecoverable: var_unrecoverable,
@@ -27880,18 +27809,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_proxy_batch_status_view(
-    List<ProxyBatchStatusView> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_proxy_batch_status_view(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_proxy_delegate_choice(
     List<ProxyDelegateChoice> self,
     SseSerializer serializer,
@@ -29305,25 +29222,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_proxy_batch_stage_view(
-    ProxyBatchStageView self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_proxy_batch_status_view(
-    ProxyBatchStatusView self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.bundleIndex, serializer);
-    sse_encode_proxy_batch_stage_view(self.stage, serializer);
-  }
-
-  @protected
   void sse_encode_proxy_delegate_choice(
     ProxyDelegateChoice self,
     SseSerializer serializer,
@@ -29518,8 +29416,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_proxy_batch_status_view(self.proxyBatches, serializer);
-    sse_encode_list_prim_u_32_strict(self.fullyDelegatedBundles, serializer);
+    sse_encode_bool(self.hasProxyAllocation, serializer);
     sse_encode_bool(self.nothingLeftToVote, serializer);
     sse_encode_bool(self.hasProxyWork, serializer);
     sse_encode_bool(self.hasUnlandedProxyBatch, serializer);
@@ -29839,7 +29736,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_u_32(self.unconfirmedAtEntry, serializer);
     sse_encode_list_share_key_view(self.confirmed, serializer);
-    sse_encode_list_share_key_view(self.handedOff, serializer);
     sse_encode_list_resubmitted_share_view(self.resubmitted, serializer);
     sse_encode_list_resubmitted_share_view(self.ambiguous, serializer);
     sse_encode_list_share_key_view(self.unrecoverable, serializer);

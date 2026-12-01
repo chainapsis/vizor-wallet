@@ -1116,7 +1116,6 @@ void main() {
                 nextSteps: const [],
                 openProposals: Uint32List(0),
                 allDecided: false,
-                fullyDelegatedBundles: const [0],
                 nothingLeftToVote: true,
               ),
               eligibleWeightZatoshi: BigInt.from(100),
@@ -2851,7 +2850,6 @@ void main() {
         ],
         openProposals: Uint32List(0),
         allDecided: false,
-        fullyDelegatedBundles: const [0],
         nothingLeftToVote: true,
       );
     final container = _statusContainer(
@@ -2926,7 +2924,6 @@ void main() {
         ],
         openProposals: Uint32List(0),
         allDecided: false,
-        fullyDelegatedBundles: const [0],
         nothingLeftToVote: true,
       );
     final container = _statusContainer(
@@ -2974,7 +2971,6 @@ void main() {
         nextSteps: const [],
         openProposals: Uint32List(0),
         allDecided: false,
-        fullyDelegatedBundles: const [0],
         nothingLeftToVote: true,
       );
     final container = _statusContainer(
@@ -7433,7 +7429,6 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
     }
     return rust_wire.ShareTrackingPassReportView(
       confirmed: confirmed,
-      handedOff: const [],
       resubmitted: const [],
       ambiguous: const [],
       unrecoverable: const [],
@@ -7711,7 +7706,6 @@ class _GatedShareVotingHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {

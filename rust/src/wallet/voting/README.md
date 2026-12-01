@@ -350,8 +350,7 @@ reads, and Vizor's wallet list URLs from the build. Proofs and the signed list
 count only after verification; the registry cache is display data that the
 pre-proving check proves again at confirm. A client may fail over to the next
 host in its list, never to another route.
-`proxy_network_roles_test.dart` checks that the proxy feature opens no socket
-or HTTP client of its own.
+The proxy feature opens no socket or HTTP client of its own.
 
 `cargo test --lib` includes real socket-blocking tests for the service wiring,
 a route-switch/cache test, and `sdk_network_construction_stays_in_the_factory`.

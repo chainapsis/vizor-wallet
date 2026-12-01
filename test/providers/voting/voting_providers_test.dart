@@ -13103,7 +13103,6 @@ class _GatedSharePostVotingHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
@@ -14410,8 +14409,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
   rust_wire.RoundPlanView plan,
 ) {
   return rust_wire.RoundPlanView(
-    proxyBatches: plan.proxyBatches,
-    fullyDelegatedBundles: plan.fullyDelegatedBundles,
+    hasProxyAllocation: plan.hasProxyAllocation,
     nothingLeftToVote: plan.nothingLeftToVote,
     hasProxyWork: plan.hasProxyWork,
     hasUnlandedProxyBatch: plan.hasUnlandedProxyBatch,
@@ -14622,12 +14620,7 @@ rust_wire.RoundPlanView _landedDcSharePlan() => apiRoundPlan(
   openProposals: Uint32List(0),
   allDecided: false,
   hasUnconfirmedShares: true,
-  proxyBatches: const [
-    rust_wire.ProxyBatchStatusView(
-      bundleIndex: 0,
-      stage: rust_wire.ProxyBatchStageView.landed,
-    ),
-  ],
+  hasProxyAllocation: true,
 );
 
 class FakeVotingHotkeyStore implements VotingHotkeyStore {
@@ -14907,7 +14900,6 @@ class _DelegationConcurrencyHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
@@ -14985,7 +14977,6 @@ class _UniqueVoteTxHttpClient extends FakeVotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
@@ -16576,7 +16567,6 @@ class FakeVotingRustApi
     if (recovery == null || transport == null) {
       return rust_wire.ShareTrackingPassReportView(
         confirmed: const [],
-        handedOff: const [],
         resubmitted: const [],
         ambiguous: const [],
         unrecoverable: const [],
@@ -16720,7 +16710,6 @@ class FakeVotingRustApi
 
     return rust_wire.ShareTrackingPassReportView(
       confirmed: durablyConfirmed,
-      handedOff: const [],
       resubmitted: resubmitted,
       ambiguous: const [],
       unrecoverable: const [],

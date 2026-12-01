@@ -579,22 +579,6 @@ void main() {
         );
       }
     });
-
-    test('every read asks for the codespace, on every server tried', () async {
-      final http = FakeVotingHttpClient(
-        responses: {
-          'https://vote-primary.example/api/shielded-vote/v1/delegates':
-              jsonResponse({'error': 'down'}, statusCode: 503),
-          'https://vote-secondary.example/shielded-vote/v1/delegates':
-              jsonResponse({'delegates': <Object>[]}),
-        },
-      );
-      await client(http).getChainAnswer(['delegates']);
-      expect(http.requests.map((request) => request.method), ['GET', 'GET']);
-      for (final request in http.requests) {
-        expect(request.headers, {'x-svote-codespace': '1'});
-      }
-    });
   });
 
   group('over Tor', () {

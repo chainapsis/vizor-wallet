@@ -44,18 +44,11 @@ class FakeVotingHttpClient implements VotingHttpClient {
   Future<VotingHttpResponse> postJson(
     Uri uri,
     Map<String, dynamic> body, {
-    Map<String, String>? headers,
     Duration? timeout,
     int? maxBodyBytes,
   }) async {
     requests.add(
-      FakeVotingHttpRequest(
-        'POST',
-        uri,
-        body: body,
-        headers: headers,
-        timeout: timeout,
-      ),
+      FakeVotingHttpRequest('POST', uri, body: body, timeout: timeout),
     );
     return _responseFor(uri);
   }

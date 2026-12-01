@@ -350,7 +350,6 @@ void main() {
         ],
         openProposals: Uint32List(0),
         allDecided: false,
-        fullyDelegatedBundles: const [0],
         nothingLeftToVote: true,
       ),
     );

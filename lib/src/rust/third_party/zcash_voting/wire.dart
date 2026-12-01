@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'share_policy.dart';
 
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BoundedU32`, `DelegateAndVoteBatchWire`, `DelegateLookupKind`, `DelegateLookup`, `DelegationPirPrecomputeResultView`, `DelegationRecoveryView`, `DraftVote`, `GovNullifierProof`, `PendingShareRoundView`, `ProxyAllocationStatus`, `ProxyDelegateBrowse`, `ProxyRoundPhase`, `RecoverableCommitmentBundle`, `RoundRecoveryStateView`, `RoundStepOutcomeView`, `ShareDelegationRecordView`, `ShareWorkflowRecoveryView`, `SignedVoteBatchView`, `SignedVoteCommitmentView`, `SignedVoteCommitmentsView`, `VoteCommitmentBatchWire`, `VoteCommitmentWire`, `VoteRecord`, `VoteRecoveryView`, `VoteShareWire`, `VotingHotkeyTargetV1`, `VotingNoteRefView`, `VotingNoteSelectionResultView`, `WalletListResolution`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `hash`, `try_from`, `try_from`
 
 /// How a confirmation was established.
 enum ChainConfirmationSourceView { hash, tree }
@@ -727,29 +727,6 @@ enum ProxyAvailabilityKind {
   voteEnded,
 }
 
-/// Where one bundle's proxy delegation batch stands; see
-/// [`crate::session::ProxyBatchStage`].
-enum ProxyBatchStageView { planned, proved, dispatched, refused, landed }
-
-/// One bundle's proxy delegation batch in a [`RoundPlanView`].
-class ProxyBatchStatusView {
-  final int bundleIndex;
-  final ProxyBatchStageView stage;
-
-  const ProxyBatchStatusView({required this.bundleIndex, required this.stage});
-
-  @override
-  int get hashCode => bundleIndex.hashCode ^ stage.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ProxyBatchStatusView &&
-          runtimeType == other.runtimeType &&
-          bundleIndex == other.bundleIndex &&
-          stage == other.stage;
-}
-
 /// One delegate the delegator chose and its share of the round's weight.
 ///
 /// `handle` and `address` are the listing's the delegator picked. An entry
@@ -1126,20 +1103,16 @@ class RoundDriveEventView {
 enum RoundPlanActionKind { idle, delegate, vote, submitShares, done }
 
 class RoundPlanView {
-  /// Every bundle the committed proxy allocation places DCs on, with where
-  /// its batch stands.
-  final List<ProxyBatchStatusView> proxyBatches;
-
-  /// Bundles whose proxy DCs took their whole weight, ascending. They cast
-  /// nothing and owe no ballot.
-  final Uint32List fullyDelegatedBundles;
+  /// The round has a committed proxy allocation, so some bundle carries a
+  /// proxy batch, whatever its stage.
+  final bool hasProxyAllocation;
 
   /// Every bundle is fully delegated, so no ballot is owed.
   final bool nothingLeftToVote;
 
   /// Some proxy delegation is not handed off yet: a batch is still proved
-  /// or submitted, or a landed DC's shares are not yet held at their
-  /// target, by delivery or background tracking.
+  /// or submitted, or a landed DC has a share no helper definitely
+  /// accepted yet.
   final bool hasProxyWork;
 
   /// A proxy batch the plan proves or submits has not landed.
@@ -1228,8 +1201,7 @@ class RoundPlanView {
   final bool allDecided;
 
   const RoundPlanView({
-    required this.proxyBatches,
-    required this.fullyDelegatedBundles,
+    required this.hasProxyAllocation,
     required this.nothingLeftToVote,
     required this.hasProxyWork,
     required this.hasUnlandedProxyBatch,
@@ -1268,8 +1240,7 @@ class RoundPlanView {
 
   @override
   int get hashCode =>
-      proxyBatches.hashCode ^
-      fullyDelegatedBundles.hashCode ^
+      hasProxyAllocation.hashCode ^
       nothingLeftToVote.hashCode ^
       hasProxyWork.hashCode ^
       hasUnlandedProxyBatch.hashCode ^
@@ -1310,8 +1281,7 @@ class RoundPlanView {
       identical(this, other) ||
       other is RoundPlanView &&
           runtimeType == other.runtimeType &&
-          proxyBatches == other.proxyBatches &&
-          fullyDelegatedBundles == other.fullyDelegatedBundles &&
+          hasProxyAllocation == other.hasProxyAllocation &&
           nothingLeftToVote == other.nothingLeftToVote &&
           hasProxyWork == other.hasProxyWork &&
           hasUnlandedProxyBatch == other.hasUnlandedProxyBatch &&
@@ -1913,10 +1883,8 @@ class ShareTrackingPassReportView {
   final int? unconfirmedAtEntry;
   final List<ShareKeyView> confirmed;
 
-  /// DC shares the pass recorded as handed off. The last one can clear the
-  /// plan's `has_proxy_work` with nothing confirmed, so a host reloads its
-  /// plan on these as on `confirmed`.
-  final List<ShareKeyView> handedOff;
+  /// A host reloads its plan on a DC share here, as on `confirmed` (see
+  /// `ShareTrackingReport::resubmitted`).
   final List<ResubmittedShareView> resubmitted;
   final List<ResubmittedShareView> ambiguous;
 
@@ -1932,7 +1900,6 @@ class ShareTrackingPassReportView {
   const ShareTrackingPassReportView({
     this.unconfirmedAtEntry,
     required this.confirmed,
-    required this.handedOff,
     required this.resubmitted,
     required this.ambiguous,
     required this.unrecoverable,
@@ -1947,7 +1914,6 @@ class ShareTrackingPassReportView {
   int get hashCode =>
       unconfirmedAtEntry.hashCode ^
       confirmed.hashCode ^
-      handedOff.hashCode ^
       resubmitted.hashCode ^
       ambiguous.hashCode ^
       unrecoverable.hashCode ^
@@ -1961,7 +1927,6 @@ class ShareTrackingPassReportView {
           runtimeType == other.runtimeType &&
           unconfirmedAtEntry == other.unconfirmedAtEntry &&
           confirmed == other.confirmed &&
-          handedOff == other.handedOff &&
           resubmitted == other.resubmitted &&
           ambiguous == other.ambiguous &&
           unrecoverable == other.unrecoverable &&

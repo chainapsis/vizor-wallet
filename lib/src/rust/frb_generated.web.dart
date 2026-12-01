@@ -909,11 +909,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
-  List<ProxyBatchStatusView> dco_decode_list_proxy_batch_status_view(
-    dynamic raw,
-  );
-
-  @protected
   List<ProxyDelegateChoice> dco_decode_list_proxy_delegate_choice(dynamic raw);
 
   @protected
@@ -1345,12 +1340,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyAvailabilityKind dco_decode_proxy_availability_kind(dynamic raw);
-
-  @protected
-  ProxyBatchStageView dco_decode_proxy_batch_stage_view(dynamic raw);
-
-  @protected
-  ProxyBatchStatusView dco_decode_proxy_batch_status_view(dynamic raw);
 
   @protected
   ProxyDelegateChoice dco_decode_proxy_delegate_choice(dynamic raw);
@@ -2791,11 +2780,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
-  List<ProxyBatchStatusView> sse_decode_list_proxy_batch_status_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<ProxyDelegateChoice> sse_decode_list_proxy_delegate_choice(
     SseDeserializer deserializer,
   );
@@ -3333,16 +3317,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProxyAvailabilityKind sse_decode_proxy_availability_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ProxyBatchStageView sse_decode_proxy_batch_stage_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ProxyBatchStatusView sse_decode_proxy_batch_status_view(
     SseDeserializer deserializer,
   );
 
@@ -5139,12 +5113,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_proxy_batch_status_view(
-    List<ProxyBatchStatusView> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_proxy_delegate_choice(
     List<ProxyDelegateChoice> self,
     SseSerializer serializer,
@@ -5774,18 +5742,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proxy_availability_kind(
     ProxyAvailabilityKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proxy_batch_stage_view(
-    ProxyBatchStageView self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proxy_batch_status_view(
-    ProxyBatchStatusView self,
     SseSerializer serializer,
   );
 

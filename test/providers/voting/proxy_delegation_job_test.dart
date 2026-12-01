@@ -63,15 +63,8 @@ rust_wire.RoundPlanView _proxyPlan(
     ),
   ],
   proxySigningBundles: signing,
-  fullyDelegatedBundles: nothingLeft ? const [0] : const [],
   nothingLeftToVote: nothingLeft,
-  // The committed allocation's batch.
-  proxyBatches: const [
-    rust_wire.ProxyBatchStatusView(
-      bundleIndex: 0,
-      stage: rust_wire.ProxyBatchStageView.landed,
-    ),
-  ],
+  hasProxyAllocation: true,
   immediateShareKey: revealConfirmed == null
       ? null
       : const rust_share_policy.ImmediateShareKey(
@@ -507,7 +500,6 @@ class _Sdk {
       delegationStatuses: [status(0, landed), if (_castSigns) status(1, cast)],
       proxySigningBundles: batch == _Batch.proved ? const {0} : const {},
       castSigningBundles: _castSigns && intents && !cast ? const {1} : const {},
-      fullyDelegatedBundles: kept == 0 ? const [] : const [0],
       nothingLeftToVote: kept == null,
       keptBundlesSigningFirstCast: _castSigns && !cast ? const [1] : const [],
     );

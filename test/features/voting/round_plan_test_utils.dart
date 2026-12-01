@@ -160,8 +160,7 @@ rust_wire.RoundPlanView apiRoundPlan({
   bool immediateShareConfirmed = false,
   Set<int> proxySigningBundles = const {},
   Set<int> castSigningBundles = const {},
-  List<int> fullyDelegatedBundles = const [],
-  List<rust_wire.ProxyBatchStatusView> proxyBatches = const [],
+  bool hasProxyAllocation = false,
   bool nothingLeftToVote = false,
   List<int> keptBundlesSigningFirstCast = const [],
   List<rust_wire.ShareKeyView> immediateDcShares = const [],
@@ -208,8 +207,7 @@ rust_wire.RoundPlanView apiRoundPlan({
         status.bundleIndex,
   };
   return rust_wire.RoundPlanView(
-    proxyBatches: proxyBatches,
-    fullyDelegatedBundles: Uint32List.fromList(fullyDelegatedBundles),
+    hasProxyAllocation: hasProxyAllocation,
     nothingLeftToVote: nothingLeftToVote,
     hasProxyWork:
         unlandedBatch ||
@@ -781,8 +779,7 @@ rust_wire.RoundPlanView withDelegationStatusesFrom(
     immediateShareKey: plan.immediateShareKey,
     immediateShareConfirmed: plan.immediateShareConfirmed,
     allDecided: plan.allDecided,
-    fullyDelegatedBundles: plan.fullyDelegatedBundles,
-    proxyBatches: plan.proxyBatches,
+    hasProxyAllocation: plan.hasProxyAllocation,
     nothingLeftToVote: plan.nothingLeftToVote,
   );
 }
