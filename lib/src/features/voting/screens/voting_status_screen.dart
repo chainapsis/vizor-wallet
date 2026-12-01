@@ -73,11 +73,20 @@ class VotingSubmissionProgressPresentation {
     this.activeStepProgress,
     this.activeStepDetail,
     this.warning,
+    this.rows,
+    this.activeRow,
   });
 
   final VotingSubmissionProgressStep activeStep;
   final double? activeStepProgress;
   final String? activeStepDetail;
+
+  /// The step labels of a ballot carrying a delegation, which replace the
+  /// vote's three; null for a vote of its own.
+  final List<String>? rows;
+
+  /// The row under way in [rows].
+  final int? activeRow;
 
   /// Something the round cannot recover from that is still not a failure of
   /// the submission — today, a delegation the SDK ended while other bundles
@@ -208,6 +217,10 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   /// session reloads so the rows do not blink out.
   Widget? _heldDelegationContent;
 
+  /// The platform screen's last view of a delegation's rows, held for the
+  /// same reason as [_heldDelegationContent].
+  VotingSubmissionProgressPresentation? _heldDelegationPresentation;
+
   @override
   void initState() {
     super.initState();
@@ -268,6 +281,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _progressRatchet.reset();
     _heldTerminalNotice = null;
     _heldDelegationContent = null;
+    _heldDelegationPresentation = null;
     _jobKey = widget.accountUuid == null
         ? null
         : VotingSessionKey(
@@ -378,29 +392,60 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   ///
   /// Only the active step has a ring and a line of its own, and each step
   /// reads the projection it owns.
+  ///
+  /// With a [delegation], the rows are its rows, and only its proving and
+  /// casting rows carry the vote's ring and line, as on desktop.
   VotingSubmissionProgressPresentation _submissionPresentation(
     VotingProgressView progress, {
     VotingMessage? warning,
+    ProxyBallotProgress? delegation,
   }) {
+    final row = delegation?.steps.elementAtOrNull(delegation.current);
+    final ownsActiveRow =
+        delegation == null ||
+        switch (row) {
+          ProxyBallotStep.proving =>
+            progress.step == VotingSubmissionProgressStep.provingAuthority,
+          ProxyBallotStep.casting =>
+            progress.step == VotingSubmissionProgressStep.castingVotes,
+          _ => false,
+        };
     // Null until the delegation step has bundles to count.
     final authority = progress.authorityOrNull;
     return VotingSubmissionProgressPresentation(
       activeStep: progress.step,
-      activeStepProgress: switch (progress.step) {
-        VotingSubmissionProgressStep.provingAuthority => authority?.fraction,
-        VotingSubmissionProgressStep.castingVotes => progress.ballot.fraction,
-        VotingSubmissionProgressStep.finalizing => null,
-      },
-      activeStepDetail: switch (progress.step) {
-        VotingSubmissionProgressStep.provingAuthority => authority?.detail(
-          context.l10n,
-        ),
-        VotingSubmissionProgressStep.castingVotes => progress.ballot.detail(
-          context.l10n,
-        ),
-        VotingSubmissionProgressStep.finalizing => null,
-      },
-      warning: warning?.text(context.l10n),
+      activeStepProgress: !ownsActiveRow
+          ? null
+          : switch (progress.step) {
+              VotingSubmissionProgressStep.provingAuthority =>
+                authority?.fraction,
+              VotingSubmissionProgressStep.castingVotes =>
+                progress.ballot.fraction,
+              VotingSubmissionProgressStep.finalizing => null,
+            },
+      activeStepDetail: !ownsActiveRow
+          ? null
+          : switch (progress.step) {
+              VotingSubmissionProgressStep.provingAuthority =>
+                authority?.detail(context.l10n),
+              VotingSubmissionProgressStep.castingVotes =>
+                progress.ballot.detail(context.l10n),
+              VotingSubmissionProgressStep.finalizing => null,
+            },
+      warning:
+          switch (delegation?.outcome) {
+            ProxyAllocationOutcome.refused => context.l10n.proxyRefused,
+            ProxyAllocationOutcome.notCounted => context.l10n.proxyNotCounted,
+            _ => null,
+          } ??
+          warning?.text(context.l10n),
+      rows: delegation == null
+          ? null
+          : [
+              for (final step in delegation.steps)
+                proxyBallotStepLabel(context.l10n, step, delegation.names),
+            ],
+      activeRow: delegation?.current,
     );
   }
 
@@ -500,10 +545,17 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             onClear: _clearError,
           );
         }
+        final progressBuilder = widget.submissionProgressBuilder;
+        final heldPresentation = _heldDelegationPresentation;
+        if (allocation != null &&
+            progressBuilder != null &&
+            heldPresentation != null) {
+          usesPlatformScreen = true;
+          return progressBuilder(context, heldPresentation);
+        }
         if (allocation != null && _heldDelegationContent != null) {
           return _heldDelegationContent!;
         }
-        final progressBuilder = widget.submissionProgressBuilder;
         if (progressBuilder != null && allocation == null) {
           usesPlatformScreen = true;
           // The session provider refreshes without skipping its loading state,
@@ -608,6 +660,12 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             : null;
         final delegationProgress = authority?.fraction;
         final delegationDetail = authority?.detail(context.l10n);
+        final delegation = _delegationProgress(
+          allocation: allocation,
+          job: job,
+          ballotStep: progress.step,
+          ballotComplete: voteStepComplete,
+        );
         final ledgerBuilder = widget.ledgerStatusBuilder;
         if (ledgerBuilder != null &&
             state.isLedgerAccount &&
@@ -620,6 +678,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             _submissionPresentation(
               progress,
               warning: state.terminalDelegationNotice,
+              delegation: delegation,
             ),
             LedgerVotingSigningPanel(
               accountUuid: job!.key?.accountUuid,
@@ -631,27 +690,20 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             ),
           );
         }
-        final delegation = _delegationProgress(
-          allocation: allocation,
-          job: job,
-          ballotStep: progress.step,
-          ballotComplete: voteStepComplete,
-        );
         final progressBuilder = widget.submissionProgressBuilder;
         if (progressBuilder != null &&
-            delegation == null &&
             phase != VotingSessionPhase.error &&
             phase != VotingSessionPhase.keystoneSigning &&
             phase != VotingSessionPhase.ledgerSigning &&
             !(job?.softwareAccountRequired ?? false)) {
           usesPlatformScreen = true;
-          return progressBuilder(
-            context,
-            _submissionPresentation(
-              progress,
-              warning: state.terminalDelegationNotice,
-            ),
+          final presentation = _submissionPresentation(
+            progress,
+            warning: state.terminalDelegationNotice,
+            delegation: delegation,
           );
+          if (delegation != null) _heldDelegationPresentation = presentation;
+          return progressBuilder(context, presentation);
         }
         final statusContent = VotingStatusContent(
           phase: _phaseForStep(phase, progress.step),
@@ -818,6 +870,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _progressRatchet.reset();
     _heldTerminalNotice = null;
     _heldDelegationContent = null;
+    _heldDelegationPresentation = null;
     final key = _selectedJobKey();
     if (key == null) {
       _startScheduled = false;
@@ -831,6 +884,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _progressRatchet.reset();
     _heldTerminalNotice = null;
     _heldDelegationContent = null;
+    _heldDelegationPresentation = null;
     final key = _selectedJobKey();
     if (key != null) {
       ref.read(votingSubmissionJobsProvider.notifier).dismiss(key);

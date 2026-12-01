@@ -205,6 +205,8 @@ class MobileVotingStatusScreen extends StatelessWidget {
             activeStepProgress: presentation.activeStepProgress,
             activeStepDetail: presentation.activeStepDetail,
             warning: presentation.warning,
+            rows: presentation.rows,
+            activeRow: presentation.activeRow,
           ),
       contentWrapper: (_, content) => MobileVotingScaffold(
         title: context.l10n.votingMobileSubmitTitle,
@@ -218,6 +220,8 @@ class MobileVotingStatusScreen extends StatelessWidget {
             activeStepProgress: presentation.activeStepProgress,
             activeStepDetail: presentation.activeStepDetail,
             warning: presentation.warning,
+            rows: presentation.rows,
+            activeRow: presentation.activeRow,
           ),
           MobileLedgerSigningSurface(
             canLeave: panel.onCancel != null,
