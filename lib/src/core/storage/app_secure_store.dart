@@ -468,15 +468,23 @@ class AppSecureStore {
     );
   }
 
-  Future<void> writeSecretString(String key, String value) {
+  Future<void> writeSecretString(
+    String key,
+    String value, {
+    void Function()? validateBeforeWrite,
+  }) {
     final generation = sessionGeneration;
     return _secretMutationLock.run(() async {
       _checkSessionGeneration(generation);
+      validateBeforeWrite?.call();
       final payload = await _encryptSecretString(value, generation);
       final label =
           'write secret "$key"'; // l10n-ignore: storage diagnostic label
       await _runStorageOperation(label, () async {
         _checkSessionGeneration(generation);
+        // Encryption and keyring coordination may yield after the caller's
+        // storage queue. Validate the creation again at the native write edge.
+        validateBeforeWrite?.call();
         await _writeValue(_storage, key, payload);
       });
     });

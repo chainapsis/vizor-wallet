@@ -170,7 +170,9 @@ class PaymentLinkRecoveryStoreFormatException implements Exception {
 abstract interface class PaymentLinkRecoveryStorage {
   Future<String?> read();
 
-  Future<void> write(String value);
+  /// Guarded creations must revalidate after any internal asynchronous work,
+  /// immediately before dispatching the durable write.
+  Future<void> write(String value, {void Function()? validateBeforeWrite});
 
   Future<void> delete();
 }
@@ -190,8 +192,12 @@ class AppSecureStorePaymentLinkRecoveryStorage
   }
 
   @override
-  Future<void> write(String value) {
-    return _store.writeSecretString(kPaymentLinkRecoveryStorageKey, value);
+  Future<void> write(String value, {void Function()? validateBeforeWrite}) {
+    return _store.writeSecretString(
+      kPaymentLinkRecoveryStorageKey,
+      value,
+      validateBeforeWrite: validateBeforeWrite,
+    );
   }
 
   @override
@@ -225,8 +231,10 @@ class PaymentLinkRecoveryStore {
     required String sourceAccountUuid,
     required BigInt claimFeeReserveZatoshi,
     DateTime? updatedAt,
+    void Function()? validateCreation,
   }) {
     return _runExclusive(() async {
+      validateCreation?.call();
       if (sourceAccountUuid.isEmpty) {
         throw ArgumentError.value(
           sourceAccountUuid,
@@ -249,7 +257,10 @@ class PaymentLinkRecoveryStore {
         state: PaymentLinkRecoveryState.draft,
         updatedAt: (updatedAt ?? DateTime.now()).toUtc(),
       );
-      await _writeRecords(_replaceByAddress(records, record));
+      await _writeRecords(
+        _replaceByAddress(records, record),
+        validateBeforeWrite: validateCreation,
+      );
       return record;
     });
   }
@@ -261,7 +272,9 @@ class PaymentLinkRecoveryStore {
     required List<VizorPaymentLink> links,
     required String sourceAccountUuid,
     required BigInt claimFeeReserveZatoshi,
+    void Function()? validateCreation,
   }) => _runExclusive(() async {
+    validateCreation?.call();
     if (batchId.isEmpty ||
         sourceAccountUuid.isEmpty ||
         links.length < kPaymentLinkBatchMinCount ||
@@ -296,7 +309,10 @@ class PaymentLinkRecoveryStore {
           batchCount: links.length,
         ),
     ];
-    await _writeRecords([...records, ...drafts]);
+    await _writeRecords([
+      ...records,
+      ...drafts,
+    ], validateBeforeWrite: validateCreation);
     return drafts;
   });
 
@@ -872,7 +888,11 @@ class PaymentLinkRecoveryStore {
     }
   }
 
-  Future<void> _writeRecords(List<PaymentLinkRecoveryRecord> records) async {
+  Future<void> _writeRecords(
+    List<PaymentLinkRecoveryRecord> records, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     if (records.isEmpty) {
       await _storage.delete();
       _onRecordsChanged?.call();
@@ -883,7 +903,10 @@ class PaymentLinkRecoveryStore {
       records,
       inBackground: records.length >= paymentLinkCodecBackgroundRecords,
     );
-    await _storage.write(encoded);
+    // Reading and background encoding can yield after a creation was queued.
+    // This synchronous check is the last step before dispatching the write.
+    validateBeforeWrite?.call();
+    await _storage.write(encoded, validateBeforeWrite: validateBeforeWrite);
     _onRecordsChanged?.call();
   }
 
@@ -939,11 +962,13 @@ class PaymentLinkFundingRecovery {
     createTransaction,
     required Future<int> Function() currentChainHeight,
     required String Function(T result) fundingTxids,
+    void Function()? validateCreation,
   }) async {
     await _store.saveDraft(
       link: link,
       sourceAccountUuid: sourceAccountUuid,
       claimFeeReserveZatoshi: claimFeeReserveZatoshi,
+      validateCreation: validateCreation,
     );
     late final T result;
     try {

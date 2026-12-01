@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/automatic_rpc_endpoint_selection.dart';
+import 'package:zcash_wallet/src/providers/gift_card_birthday_verifier.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
@@ -41,6 +42,404 @@ Future<void> _flush() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('mandatory Gift Card birthdays', () {
+    final activation = BigInt.from(3428143);
+    for (final tor in [false, true]) {
+      test(
+        'Gift request budgets are separate from Automatic selection (tor=$tor)',
+        () async {
+          final h = _Harness(
+            route: tor ? _torReady : const NetworkPrivacyState.off(),
+            settings: const AutomaticRpcEndpointSettings(
+              directBudget: Duration(milliseconds: 1),
+              torBudget: Duration(milliseconds: 1),
+              directProbeTimeout: Duration(milliseconds: 1),
+              torProbeTimeout: Duration(milliseconds: 1),
+            ),
+          );
+          final pending =
+              <(_Call, Completer<List<RpcEndpointCandidateSample>>)>[];
+          h.fullRespond = (call) {
+            final gate = Completer<List<RpcEndpointCandidateSample>>();
+            pending.add((call, gate));
+            return gate.future;
+          };
+          final result = h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          );
+          await _flush();
+          expect(pending, hasLength(tor ? 2 : 3));
+          for (final (call, _) in pending) {
+            expect(call.probeTimeout, Duration(seconds: tor ? 20 : 10));
+            expect(call.totalTimeout, call.probeTimeout);
+          }
+          for (final (call, gate) in pending) {
+            gate.complete([
+              for (final url in call.urls)
+                RpcEndpointCandidateSample(
+                  url: url,
+                  height: BigInt.from(3620254),
+                  latency: Duration.zero,
+                  observedAt: h.now,
+                ),
+            ]);
+          }
+          expect(await result, BigInt.from(3620244));
+        },
+      );
+    }
+
+    test('Gift defaults preserve independent Automatic budgets', () {
+      const gift = GiftCardBirthdaySettings();
+      const automatic = AutomaticRpcEndpointSettings();
+      expect(gift.directBudget, const Duration(seconds: 30));
+      expect(gift.torBudget, const Duration(seconds: 60));
+      expect(gift.observationMaxAge, const Duration(seconds: 5));
+      expect(automatic.directBudget, const Duration(seconds: 6));
+      expect(automatic.torBudget, const Duration(seconds: 15));
+    });
+
+    _Harness giftHarness() {
+      final h = _Harness();
+      h.fullRespond = (call) async => [
+        for (final url in call.urls)
+          RpcEndpointCandidateSample(
+            url: url,
+            height: BigInt.from(3620254),
+            latency: Duration.zero,
+            observedAt: h.now,
+          ),
+      ];
+      return h;
+    }
+
+    test(
+      'coalesces requests and reuses completed proof for one minute',
+      () async {
+        final h = giftHarness();
+        final results = await Future.wait(
+          List.generate(
+            5,
+            (_) => h.notifier.getGiftCardBirthdayHeight(
+              activationHeight: activation,
+            ),
+          ),
+        );
+        expect(results.toSet(), {BigInt.from(3620244)});
+        final calls = h.fullCalls.length;
+        expect(calls, 3);
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        expect(h.fullCalls.length, calls);
+        // Reuse after the separate five-second observation window has closed.
+        h.now = h.now.add(const Duration(seconds: 30));
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        expect(h.fullCalls.length, calls);
+        h.now = h.now.add(const Duration(seconds: 29));
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        expect(h.fullCalls.length, calls);
+        // Reads do not renew the original agreement's receipt time.
+        h.now = h.now.add(const Duration(seconds: 1));
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        expect(h.fullCalls.length, greaterThan(calls));
+      },
+    );
+
+    test(
+      'unverified six-second-old observations cannot form a new proof',
+      () async {
+        final h = giftHarness();
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now.subtract(const Duration(seconds: 6)),
+            ),
+        ];
+        await expectLater(
+          h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+          throwsStateError,
+        );
+      },
+    );
+
+    test(
+      'regional fallback is cached when other operators are unavailable',
+      () async {
+        final h = giftHarness();
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            if (automaticRpcEndpointOperatorForUrl(url) == 'stardust')
+              RpcEndpointCandidateSample(
+                url: url,
+                height: BigInt.from(3620254),
+                latency: Duration.zero,
+                observedAt: h.now,
+              ),
+        ];
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        final calls = h.fullCalls.length;
+        h.now = h.now.add(const Duration(seconds: 30));
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        expect(h.fullCalls.length, calls);
+      },
+    );
+
+    test('a higher wallet scan floor cannot reuse an older proof', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+          scannedHeight: BigInt.from(3621000),
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('lock cancels proof collection and rejects late responses', () async {
+      final h = giftHarness();
+      final gates = <(_Call, Completer<List<RpcEndpointCandidateSample>>)>[];
+      h.fullRespond = (call) {
+        final gate = Completer<List<RpcEndpointCandidateSample>>();
+        gates.add((call, gate));
+        return gate.future;
+      };
+      final result = h.notifier.getGiftCardBirthdayHeight(
+        activationHeight: activation,
+      );
+      final checked = expectLater(result, throwsStateError);
+      await _flush();
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: false),
+      );
+      await checked;
+      expect(h.cancelled, isNotEmpty);
+      for (final (call, gate) in gates) {
+        gate.complete([
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now,
+            ),
+        ]);
+      }
+      await _flush();
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: false, isUnlocked: false),
+      );
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test('lock revokes completed proof before its one-minute expiry', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      h.now = h.now.add(const Duration(seconds: 30));
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: false),
+      );
+      h.security.publish(
+        const AppSecurityState(isPasswordConfigured: true, isUnlocked: true),
+      );
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test('route change revokes cached proof', () async {
+      final h = giftHarness();
+      await h.notifier.getGiftCardBirthdayHeight(activationHeight: activation);
+      h.privacy.publish(_torReady);
+      h.fullRespond = (_) async => [];
+      await expectLater(
+        h.notifier.getGiftCardBirthdayHeight(activationHeight: activation),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'preference change revokes cached proof and custom remains isolated',
+      () async {
+        final h = giftHarness();
+        await h.notifier.getGiftCardBirthdayHeight(
+          activationHeight: activation,
+        );
+        final before = h.fullCalls.length;
+        h.endpoint.publish(_custom);
+        expect(await h.notifier.getGiftCardBirthdayHeight(), BigInt.from(100));
+        expect(h.heightReads, [(_custom.normalizedLightwalletdUrl, 'main')]);
+        expect(h.fullCalls.length, before);
+      },
+    );
+
+    test(
+      'manual preset can use its already allowed independent fallbacks',
+      () async {
+        final h = _Harness(
+          endpoint: const RpcEndpointConfig(
+            networkName: 'main',
+            lightwalletdUrl: _eu,
+            presetId: 'eu-zec-stardust',
+          ),
+        );
+        h.fullRespond = (call) async => [
+          for (final url in call.urls)
+            RpcEndpointCandidateSample(
+              url: url,
+              height: BigInt.from(3620254),
+              latency: Duration.zero,
+              observedAt: h.now,
+            ),
+        ];
+        expect(
+          await h.notifier.getGiftCardBirthdayHeight(
+            activationHeight: activation,
+          ),
+          BigInt.from(3620244),
+        );
+        expect(h.calls, isEmpty);
+      },
+    );
+  });
+
+  group('Custom Gift Card birthday privacy', () {
+    void onlyCustom(_Harness h, RpcEndpointConfig endpoint, {int reads = 1}) {
+      expect(
+        h.heightReads,
+        List.filled(reads, (endpoint.normalizedLightwalletdUrl, 'main')),
+      );
+      expect(h.calls, isEmpty);
+      expect(h.birthdayCalls, isEmpty);
+      expect(h.fullCalls, isEmpty);
+      expect(h.notifier.currentEndpoint, endpoint);
+    }
+
+    for (final endpoint in [_custom, _custom.copyWith(lightwalletdUrl: _us)]) {
+      test(
+        'trusts the exact configured URL even when it is a known public host: ${endpoint.lightwalletdUrl}',
+        () async {
+          final h = _Harness(endpoint: endpoint);
+          h.readHeight = () async => BigInt.from(908431);
+          expect(
+            await h.notifier.getGiftCardBirthdayHeight(
+              activationHeight: BigInt.from(3428143),
+              scannedHeight: BigInt.from(3620254),
+            ),
+            BigInt.from(908431),
+          );
+          onlyCustom(h, endpoint);
+        },
+      );
+    }
+
+    test('does not subtract lookback or reuse an agreement cache', () async {
+      final h = _Harness(endpoint: _custom, route: _torReady);
+      var tip = 3620254;
+      h.readHeight = () async => BigInt.from(tip++);
+      expect(
+        await h.notifier.getGiftCardBirthdayHeight(),
+        BigInt.from(3620254),
+      );
+      expect(
+        await h.notifier.getGiftCardBirthdayHeight(),
+        BigInt.from(3620255),
+      );
+      onlyCustom(h, _custom, reads: 2);
+    });
+
+    for (final error in [
+      TimeoutException('custom endpoint timed out'),
+      StateError('network: unavailable'),
+    ]) {
+      test('propagates $error without fallback', () async {
+        final h = _Harness(endpoint: _custom);
+        h.readHeight = () async => throw error;
+        await expectLater(
+          h.notifier.getGiftCardBirthdayHeight(),
+          throwsA(same(error)),
+        );
+        onlyCustom(h, _custom);
+      });
+    }
+
+    for (final invalid in [
+      BigInt.zero,
+      -BigInt.one,
+      BigInt.from(0x100000000),
+    ]) {
+      test('retains basic birthday range validation for $invalid', () async {
+        final h = _Harness(endpoint: _custom);
+        h.readHeight = () async => invalid;
+        await expectLater(
+          h.notifier.getGiftCardBirthdayHeight(),
+          throwsStateError,
+        );
+        onlyCustom(h, _custom);
+      });
+    }
+
+    for (final revoke in ['lock', 'route', 'preference']) {
+      test('$revoke aborts the pinned read without retargeting it', () async {
+        final h = _Harness(endpoint: _custom);
+        final pending = Completer<BigInt>();
+        h.readHeight = () => pending.future;
+        final result = h.notifier.getGiftCardBirthdayHeight();
+        final rejected = expectLater(result, throwsStateError);
+        await _flush();
+        switch (revoke) {
+          case 'lock':
+            h.security.publish(
+              const AppSecurityState(
+                isPasswordConfigured: true,
+                isUnlocked: false,
+              ),
+            );
+          case 'route':
+            h.privacy.publish(_torReady);
+          default:
+            h.endpoint.publish(defaultRpcEndpointConfig('main'));
+        }
+        await rejected;
+        pending.complete(BigInt.from(3620254));
+        await _flush();
+        expect(h.heightReads, [(_custom.normalizedLightwalletdUrl, 'main')]);
+        expect(h.calls, isEmpty);
+        expect(h.birthdayCalls, isEmpty);
+        expect(h.fullCalls, isEmpty);
+      });
+    }
+  });
 
   test('custom and manual selections never start automatic probes', () async {
     for (final endpoint in [
@@ -100,9 +499,9 @@ void main() {
   test('every automatic candidate starts in one wave', () async {
     final harness = _Harness()
       ..respond = (call) async => [
-          for (var i = 0; i < call.urls.length; i++)
-            _sample(call.urls[i], i == call.urls.length - 1 ? 20 : 200),
-        ];
+        for (var i = 0; i < call.urls.length; i++)
+          _sample(call.urls[i], i == call.urls.length - 1 ? 20 : 200),
+      ];
     final selected = await harness.notifier.ensureReady();
     final call = harness.calls.single;
     expect(call.urls, hasLength(13));
@@ -118,10 +517,8 @@ void main() {
       ),
     );
 
-    String current(_Harness h) => h.container
-        .read(rpcEndpointFailoverProvider)
-        .current
-        .lightwalletdUrl;
+    String current(_Harness h) =>
+        h.container.read(rpcEndpointFailoverProvider).current.lightwalletdUrl;
 
     test('a candidate a quarter faster replaces a healthy server', () async {
       final harness = fastRecheck()
@@ -1321,10 +1718,7 @@ void main() {
         harness.fullCalls.single.maxConcurrency,
         harness.fullCalls.single.urls.length,
       );
-      expect(
-        harness.fullCalls.single.totalTimeout,
-        const Duration(seconds: 4),
-      );
+      expect(harness.fullCalls.single.totalTimeout, const Duration(seconds: 4));
       // The foreground operation is independent of the complete-pool future.
       expect((await harness.notifier.ensureReady()).lightwalletdUrl, _eu);
       const tail = 'https://sa.zec.rocks:443';
@@ -2366,9 +2760,13 @@ class _Harness {
         rpcEndpointFailoverChainNameGetterProvider.overrideWithValue(
           (_) async => throw StateError('Unexpected manual-primary probe'),
         ),
-        rpcEndpointFailoverLatestBlockHeightGetterProvider.overrideWithValue(
-          (_, _) => readHeight(),
-        ),
+        rpcEndpointFailoverLatestBlockHeightGetterProvider.overrideWithValue((
+          url,
+          network,
+        ) {
+          heightReads.add((url, network));
+          return readHeight();
+        }),
         rpcEndpointCandidatesProbeProvider.overrideWithValue(({
           required urls,
           required network,
@@ -2421,6 +2819,7 @@ class _Harness {
   Future<List<RpcEndpointCandidateSample>> Function(_Call) fullRespond =
       (_) async => [_sample(_eu), _sample(_kr, 300)];
   final List<String> cancelled = [];
+  final List<(String, String)> heightReads = [];
   DateTime now = DateTime.utc(2026, 11, 5);
   Future<BigInt> Function() readHeight = () async => BigInt.from(100);
   Future<List<RpcEndpointCandidateSample>> Function(_Call) respond =

@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/security/password_policy.dart';
 import 'package:zcash_wallet/src/core/security/software_wallet_secret.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import '../../support/test_l10n.dart';
@@ -31,15 +32,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late AppSecureStore store;
+  final api = _RustSecretApiFake();
   TargetPlatform? previousTargetPlatform;
 
   setUpAll(() {
-    RustLib.initMock(api: _RustSecretApiFake());
+    RustLib.initMock(api: api);
   });
 
   tearDownAll(RustLib.dispose);
 
   setUp(() async {
+    api.encryptGate = null;
+    api.encryptStarted = null;
     previousTargetPlatform = debugDefaultTargetPlatformOverride;
     FlutterSecureStorage.setMockInitialValues({});
     store = AppSecureStore.testing(storage: const FlutterSecureStorage());
@@ -1088,6 +1092,58 @@ void main() {
     },
   );
 
+  test(
+    'Gift creation guard reaches the native write edge after encryption',
+    () async {
+      await store.configurePassword(_oldPassword);
+      api.encryptGate = Completer<void>();
+      api.encryptStarted = Completer<void>();
+      var revoked = false;
+      final backend = AppSecureStorePaymentLinkRecoveryStorage(store);
+      final write = backend.write(
+        'public test recovery payload',
+        validateBeforeWrite: () {
+          if (revoked) throw StateError('creation revoked during encryption');
+        },
+      );
+      final rejected = expectLater(write, throwsStateError);
+      await api.encryptStarted!.future;
+      revoked = true;
+      api.encryptGate!.complete();
+      await rejected;
+      expect(await store.readPlain(kPaymentLinkRecoveryStorageKey), isNull);
+    },
+  );
+
+  test(
+    'Gift creation guard is rechecked after the secure mutation queue',
+    () async {
+      const blockerKey = 'public-blocker';
+      final blocking = _BlockingWriteStorage(blockKey: blockerKey);
+      store = AppSecureStore.testing(storage: blocking);
+      await store.configurePassword(_oldPassword);
+      blocking.blockNextWrite = true;
+      final blocker = store.writeSecretString(
+        blockerKey,
+        'public blocker value',
+      );
+      await blocking.writeStarted.future;
+      var revoked = false;
+      final write = AppSecureStorePaymentLinkRecoveryStorage(store).write(
+        'public test recovery payload',
+        validateBeforeWrite: () {
+          if (revoked) throw StateError('creation revoked in secure queue');
+        },
+      );
+      final rejected = expectLater(write, throwsStateError);
+      revoked = true;
+      blocking.release();
+      await blocker;
+      await rejected;
+      expect(await store.readPlain(kPaymentLinkRecoveryStorageKey), isNull);
+    },
+  );
+
   test('deleteAll waits for concurrent mnemonic writes', () async {
     const lateMnemonicKey = 'zcash_account_mnemonic_delete-all-account';
     const lateMnemonic = 'legal winner thank year wave sausage worth useful';
@@ -1548,6 +1604,8 @@ class _CountingFailingWriteStorage extends FlutterSecureStorage {
 }
 
 class _RustSecretApiFake implements RustLibApi {
+  Completer<void>? encryptGate;
+  Completer<void>? encryptStarted;
   @override
   Future<Uint8List> crateApiSecretDecryptSecretPayload({
     required String payloadJson,
@@ -1577,6 +1635,12 @@ class _RustSecretApiFake implements RustLibApi {
     required String password,
     required String saltBase64,
   }) async {
+    if (encryptGate case final gate?) {
+      if (encryptStarted case final started? when !started.isCompleted) {
+        started.complete();
+      }
+      await gate.future;
+    }
     final cipherText = base64Encode(plainBytes);
     return jsonEncode({
       'v': 1,

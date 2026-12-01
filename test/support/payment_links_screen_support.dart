@@ -79,6 +79,7 @@ Future<void> pumpPaymentLinksScreen(
   GlobalKey? captureBoundaryKey,
   NetworkUpgradeWindowState? upgradeWindow,
   BlockSpacing? feeSchedule,
+  Future<int> Function()? fundingBirthday,
 }) async {
   if (!RustLib.instance.initialized) {
     RustLib.initMock(api: FakeGiftLinkRustApi());
@@ -100,6 +101,13 @@ Future<void> pumpPaymentLinksScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (fundingBirthday != null)
+          giftCardFundingBirthdayGetterProvider.overrideWithValue(
+            () async => GiftCardFundingBirthday(
+              height: await fundingBirthday(),
+              requireCurrent: () {},
+            ),
+          ),
         if (feeSchedule != null)
           blockSpacingProvider.overrideWithValue(feeSchedule),
         if (upgradeWindow != null)

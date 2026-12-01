@@ -492,6 +492,46 @@ built (Tony Yoon’s version). Integrate it at `TODO(backup-reminder)` in
 `mobile_home_screen.dart`, beside the NU7 announcement host, and record its
 rules here when it lands.
 
+### Gift Card Birthday Verification
+
+New mainnet Gift Cards retain the `getGiftCardBirthday` result through
+`giftCardFundingBirthdayGetterProvider`; the height-only
+`getGiftCardBirthdayHeight` wrapper must not be used for funding persistence.
+Automatic and public presets require agreement rather than ordinary
+`getLatestBlockHeight` or
+best-effort account-creation birthday. Prefer fresh agreement within five blocks
+from distinct operators. Only when independent
+operators are unavailable may two explicit regions of one operator agree;
+global aliases and duplicate URLs do not count as different regions. Positive
+operator conflicts cannot be bypassed by regional fallback, even after aging.
+Candidate order uses recent health/current server plus rotation, with fair
+per-request scheduling. Gift-specific settings allow 30 seconds direct / 60 on
+Tor, with request caps of 10 / 20 seconds. Ordinary Automatic settings stay
+unchanged. Regional fallback opens after half the budget or exhausted independent
+work; preserve in-flight requests and deadlines across that transition. Drain
+received replies before fallback and refresh expired receipts while peers are
+pending, without timestamp renewal or unbounded stale-response retries.
+Use the lower tip minus ten blocks, clamped to Rust's Ironwood activation, and
+exclude tips more than ten blocks behind actual wallet scanning. Review may
+prefetch a one-minute route-scoped proof; individual observations stay within
+five seconds when compared. Proofs retain their independent/regional evidence.
+All funding signers and batch creation retain a creation context with the epoch
+and actual agreeing tip (never reverse-derived from the clamped birthday).
+Revalidate cancellation and the latest scanned-height floor after verification,
+through account generation/fee estimation, inside the storage queue after reads
+and encoding, and at the native secure-store write edge after encryption and
+keyring waits. Guards protect first secret persistence only; never block recovery
+metadata for an already submitted transaction. Public presets never fall back to
+a singleton.
+Custom is a separate user-trust policy (including a preset URL entered as
+Custom): at actual creation, read only the pinned configured URL and use its
+raw positive-u32 tip. Do not prefetch, reuse public agreement, subtract lookback,
+apply activation/scanned-height floors, probe peers, retry another URL or change
+endpoints on failure. Keep Tor routing and lifecycle revocation. The explicitly
+enabled regtest lane retains its controlled single-node behavior. See
+`docs/automatic-rpc-endpoints.md` for lifecycle, budgets, region metadata and
+cache rules.
+
 ### Mobile Screen Privacy
 
 Mobile screen privacy applies only while secret material is visible. Keep
