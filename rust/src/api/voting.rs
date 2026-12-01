@@ -700,10 +700,12 @@ pub async fn precompute_delegation_proof(
     stored_hotkey_secret: Vec<u8>,
     bundle_index: u32,
 ) -> Result<bool, VotingErrorView> {
+    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     let inputs = round_inputs(&ctx).map_err(view)?;
     let voting_hotkey =
-        hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret, inputs.network)
+        hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret.as_slice(), inputs.network)
             .map_err(view)?;
+    drop(stored_hotkey_secret);
     delegation::precompute_delegation_proof(
         inputs,
         &pir_server_urls,
@@ -797,6 +799,7 @@ pub async fn build_keystone_delegation_requests(
     stored_hotkey_secret: Vec<u8>,
     bundle_indices: Vec<u32>,
 ) -> Result<Vec<zcash_voting::wire::KeystoneSigningRequest>, VotingErrorView> {
+    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     if bundle_indices.is_empty() {
         return Err(view(invalid_input(
             "Keystone delegation bundle indexes must not be empty",
@@ -814,8 +817,9 @@ pub async fn build_keystone_delegation_requests(
     }
     let inputs = round_inputs(&ctx).map_err(view)?;
     let voting_hotkey =
-        hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret, inputs.network)
+        hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret.as_slice(), inputs.network)
             .map_err(view)?;
+    drop(stored_hotkey_secret);
     let pipeline = delegation::open_pipeline(&inputs, Some(voting_hotkey))
         .await
         .map_err(view)?;
@@ -838,12 +842,15 @@ pub async fn recover_rejected_ledger_delegation(
     bundle_index: u32,
     rejected_sighash: Vec<u8>,
 ) -> Result<zcash_voting::wire::KeystoneSigningRequest, VotingErrorView> {
+    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     let hash: [u8; 32] = rejected_sighash
         .try_into()
         .map_err(|_| view(invalid_input("Expected a 32-byte Ledger signing hash")))?;
     let inputs = round_inputs(&ctx).map_err(view)?;
-    let hotkey = hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret, inputs.network)
-        .map_err(view)?;
+    let hotkey =
+        hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret.as_slice(), inputs.network)
+            .map_err(view)?;
+    drop(stored_hotkey_secret);
     let pipeline = delegation::open_pipeline_with_snapshot_error(&inputs, Some(hotkey), |error| {
         // The snapshot fetch precedes the SDK transaction that spends the retry.
         VotingErrorView {
