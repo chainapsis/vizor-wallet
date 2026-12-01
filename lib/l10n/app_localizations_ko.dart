@@ -2608,6 +2608,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get keystoneConfirmSelection => '선‍택 확‍인';
 
   @override
+  String get keystoneEnlargeQr => 'QR 코‍드 확‍대';
+
+  @override
   String get keystoneFirmwareBody =>
       'Keystone‍이 최‍신 Cypherpunk 펌‍웨‍어‍인‍지 확‍인‍해 주‍세‍요. ';
 

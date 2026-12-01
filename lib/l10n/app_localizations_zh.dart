@@ -2504,6 +2504,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneConfirmSelection => '确认选择';
 
   @override
+  String get keystoneEnlargeQr => '放大二维码';
+
+  @override
   String get keystoneFirmwareBody => '请确认你的 Keystone 已升级到最新的 Cypherpunk 固件。 ';
 
   @override

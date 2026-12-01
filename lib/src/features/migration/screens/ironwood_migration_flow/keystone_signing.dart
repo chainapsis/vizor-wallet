@@ -1448,12 +1448,13 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
       round: round,
       signingRoundLabel: _signingRoundLabel(context.l10n),
       signingMessageCountLabel: _signingMessageCountLabel(context.l10n),
-      qrCode: KeystonePcztQrStage(
+      qrParts: _urParts,
+      qrBuilder: (size) => KeystonePcztQrStage(
         key: const ValueKey('mobile_ironwood_keystone_qr'),
         phase: KeystonePcztQrStagePhase.ready,
         urParts: _urParts,
         error: _error,
-        size: 305,
+        size: size,
         scanOptimized: true,
       ),
       onNext: _urParts.isEmpty || proofFailed
@@ -1565,42 +1566,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
       _scannerControls = null;
       _scanProgress = 0;
     });
-  }
-
-  Future<void> _showEnlargedRequestQr() async {
-    final urParts = List<String>.of(_urParts);
-    if (urParts.isEmpty) return;
-
-    await showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.82),
-      builder: (dialogContext) {
-        final viewport = MediaQuery.sizeOf(dialogContext);
-        final availableSize = math.min(
-          viewport.width - AppSpacing.xl * 2,
-          viewport.height - AppSpacing.xl * 2,
-        );
-        final qrSize = math
-            .min(520.0, availableSize)
-            .clamp(264.0, 520.0)
-            .toDouble();
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          insetPadding: EdgeInsets.zero,
-          child: Semantics(
-            label: context.l10n.migrationKeystoneEnlargedQr,
-            child: KeystonePcztQrStage(
-              key: const ValueKey('keystone_migration_enlarged_qr'),
-              phase: KeystonePcztQrStagePhase.ready,
-              urParts: urParts,
-              error: null,
-              size: qrSize,
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Widget _buildMobileFailureContent(BuildContext context) {
@@ -1821,35 +1786,23 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          Semantics(
-            label: context.l10n.migrationKeystoneEnlargeQr,
-            button: true,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                key: const ValueKey('keystone_migration_enlarge_qr'),
-                onTap: () => unawaited(_showEnlargedRequestQr()),
-                behavior: HitTestBehavior.opaque,
-                child: KeystoneScanHelpOverlay(
-                  visible: _urParts.isNotEmpty && !proofFailed,
-                  child: KeystonePcztQrStage(
-                    phase: KeystonePcztQrStagePhase.ready,
-                    urParts: _urParts,
-                    error: _error,
-                    size: 264,
-                  ),
-                ),
-              ),
+          SizedBox(
+            width: 520,
+            child: KeystoneSigningQr(
+              phase: KeystonePcztQrStagePhase.ready,
+              urParts: _urParts,
+              error: _error,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          SizedBox(
+            width: 360,
+            child: KeystoneScanHelp(
+              visible: _urParts.isNotEmpty && !proofFailed,
+              urParts: _urParts,
             ),
           ),
           const SizedBox(height: AppSpacing.base),
-          Text(
-            context.l10n.migrationKeystoneClickToEnlarge,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodyMedium.copyWith(
-              color: colors.text.secondary,
-            ),
-          ),
           if (proofStatusText != null) ...[
             const SizedBox(height: AppSpacing.xs),
             SizedBox(

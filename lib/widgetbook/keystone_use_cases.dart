@@ -15,7 +15,9 @@ import '../src/app_bootstrap.dart';
 import '../src/core/config/rpc_endpoint_config.dart';
 import '../src/core/layout/mobile/app_mobile_sheet.dart';
 import '../src/core/theme/app_theme.dart';
+import '../src/core/l10n/l10n.dart';
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
+import '../src/features/keystone/widgets/keystone_signing_modal.dart';
 import '../src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../src/features/address_scan/widgets/address_qr_scan_modal.dart';
 import '../src/features/address_scan/widgets/mobile_address_scan_card.dart';
@@ -63,7 +65,7 @@ Widget buildMobileKeystonePcztQrDefaultUseCase(BuildContext context) {
   return _MobileKeystonePcztQrFrame(
     child: KeystonePcztQrStage(
       phase: KeystonePcztQrStagePhase.ready,
-      urParts: _pcztPreviewUrParts(),
+      urParts: keystonePreviewUrParts(),
       error: null,
     ),
   );
@@ -73,13 +75,28 @@ Widget buildMobileKeystonePcztQrOptimizedUseCase(BuildContext context) {
   return _MobileKeystonePcztQrFrame(
     child: KeystonePcztQrStage(
       phase: KeystonePcztQrStagePhase.ready,
-      urParts: _pcztPreviewUrParts(),
+      urParts: keystonePreviewUrParts(),
       error: null,
       size: 280,
       scanOptimized: true,
     ),
   );
 }
+
+Widget buildDesktopKeystoneSigningReadyUseCase(BuildContext context) => Center(
+  child: KeystoneSigningModal(
+    phase: KeystoneSigningModalPhase.ready,
+    urParts: keystonePreviewUrParts(),
+    error: null,
+    title: context.l10n.commonConfirmWithKeystone,
+    subtitle: context.l10n.commonScanWithKeystone,
+    instruction: context.l10n.commonKeystoneScanTransaction,
+    primaryLabel: context.l10n.commonNextStep,
+    onPrimary: _noop,
+    secondaryLabel: context.l10n.commonCancel,
+    onSecondary: _noop,
+  ),
+);
 
 Widget buildMobileKeystoneSigningLoadingUseCase(BuildContext context) {
   return const _MobileKeystoneSigningFrame(phase: _SigningPreviewPhase.loading);
@@ -376,7 +393,7 @@ class _MobileKeystoneSigningFrame extends StatelessWidget {
       return Completer<MobileKeystonePcztSigningPayload>().future;
     }
     return MobileKeystonePcztSigningPayload(
-      urParts: _pcztPreviewUrParts(),
+      urParts: keystonePreviewUrParts(),
       pcztWithProofs: Future.value(const [1, 2, 3]),
     );
   }
@@ -584,15 +601,10 @@ class _MobileKeystoneScanCameraPreview extends StatelessWidget {
   }
 }
 
-List<String> _pcztPreviewUrParts() {
+List<String> keystonePreviewUrParts() {
   const payload =
-      'lpadaxcsfwdmfwfwhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcx'
-      'hdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcx'
-      'hdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcxfwcxhdcxhdcx';
-  return [
-    for (var i = 1; i <= 12; i++)
-      'ur:zcash-pczt/$i-12/$payload${i.toString().padLeft(2, '0')}',
-  ];
+      'LPADAHCFAORFCYEMVEFRSGHDLKAXBBDAENFLHDINKNLUNSPMRNTKVTWNAOBWDKECFGHGISKKLENDPSRYTOURWTADBGCNEEFEHFIOKSLDNYPYRFSNUEWSAEBYCPEOFYGOIYKTLONLPKRKSFUTWYZMBECLEYFXGHIHKOLTMKPTRDSBUOWEZEBSCXEHFWGUIEKPLNMSPDRHSGUYWPZCBACTDYFPGMIAJYLPMTOSROSOTNWMZTBTCKDLFZGYIDJKLRMDOLRLSPTAWDZOBNCADMFHGDHSJPLSMWONRPSTTPWLZSBDCEDPFMGRBTDRID';
+  return [for (var i = 1; i <= 12; i++) 'UR:ZCASH-PCZT/$i-12/$payload'];
 }
 
 void _noop() {}

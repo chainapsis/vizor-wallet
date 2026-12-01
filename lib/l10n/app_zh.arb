@@ -734,6 +734,7 @@
   "keystoneCameraWide": "广角",
   "keystoneCameraZoom": "变焦",
   "keystoneConfirmSelection": "确认选择",
+  "keystoneEnlargeQr": "放大二维码",
   "keystoneFirmwareBody": "请确认你的 Keystone 已升级到最新的 Cypherpunk 固件。 ",
   "keystoneFirmwareDownloadSemantics": "下载 Keystone 固件",
   "keystoneFirmwareLinkLabel": "链接",

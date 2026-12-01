@@ -161,7 +161,7 @@ void main() {
           const ValueKey('mobile_keystone_signing_widgetbook_qr_frame'),
         ),
       ),
-      const Size(320, 320),
+      const Size(345, 345),
     );
 
     await tester.tap(

@@ -3462,6 +3462,10 @@
   "@keystoneConfirmSelection": {
     "description": "Button that confirms the chosen Keystone account and continues the import."
   },
+  "keystoneEnlargeQr": "Enlarge QR",
+  "@keystoneEnlargeQr": {
+    "description": "Button below a Keystone signing request QR, opens a larger QR for the hardware wallet to scan."
+  },
   "keystoneFirmwareBody": "Make sure your Keystone is on the latest Cypherpunk firmware. ",
   "@keystoneFirmwareBody": {
     "description": "Sentence ending in a trailing space, followed by an inline link button labelled 'link' that opens the firmware download page. Keep the trailing space."

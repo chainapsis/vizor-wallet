@@ -1,3 +1,4 @@
+import 'keystone_signing_capture.dart';
 import 'endpoint_selection_capture.dart';
 import 'deferred_creation_capture.dart';
 import 'near_intents_service_notice_capture.dart';
@@ -112,6 +113,146 @@ class FigmaCompareScenario {
 /// storage, network, wallet, and Rust state. Widgetbook fixtures are preferred
 /// because they are already used to review the same UI states.
 const figmaCompareScenarios = <FigmaCompareScenario>[
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-send',
+    description: 'Keystone send signing',
+    builder: buildCaptureDesktopKeystoneSend,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-send-focus',
+    description: 'Keystone send signing focus',
+    builder: buildCaptureDesktopKeystoneSend,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-one',
+    description: 'Keystone tex-one signing',
+    builder: buildCaptureDesktopKeystoneTexOne,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-one-focus',
+    description: 'Keystone tex-one signing focus',
+    builder: buildCaptureDesktopKeystoneTexOne,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-two',
+    description: 'Keystone tex-two signing',
+    builder: buildCaptureDesktopKeystoneTexTwo,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-two-focus',
+    description: 'Keystone tex-two signing focus',
+    builder: buildCaptureDesktopKeystoneTexTwo,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-shield',
+    description: 'Keystone shield signing',
+    builder: buildCaptureDesktopKeystoneShield,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-shield-focus',
+    description: 'Keystone shield signing focus',
+    builder: buildCaptureDesktopKeystoneShield,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-swap',
+    description: 'Keystone swap signing',
+    builder: buildCaptureDesktopKeystoneSwap,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-swap-focus',
+    description: 'Keystone swap signing focus',
+    builder: buildCaptureDesktopKeystoneSwap,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-gift',
+    description: 'Keystone gift signing',
+    builder: buildCaptureDesktopKeystoneGift,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-gift-focus',
+    description: 'Keystone gift signing focus',
+    builder: buildCaptureDesktopKeystoneGift,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-send',
+    description: 'Keystone send signing',
+    builder: buildCaptureMobileKeystoneSend,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-tex-one',
+    description: 'Keystone tex-one signing',
+    builder: buildCaptureMobileKeystoneTexOne,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-tex-two',
+    description: 'Keystone tex-two signing',
+    builder: buildCaptureMobileKeystoneTexTwo,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-shield',
+    description: 'Keystone shield signing',
+    builder: buildCaptureMobileKeystoneShield,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-swap',
+    description: 'Keystone swap signing',
+    builder: buildCaptureMobileKeystoneSwap,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-gift',
+    description: 'Keystone gift signing',
+    builder: buildCaptureMobileKeystoneGift,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-migration-prep',
+    description: 'Keystone migration-prep signing',
+    builder: buildCaptureMobileKeystoneMigrationPrep,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-migration-batch',
+    description: 'Keystone migration-batch signing',
+    builder: buildCaptureMobileKeystoneMigrationBatch,
+    desktop: false,
+    mobile: true,
+  ),
   FigmaCompareScenario(
     id: 'copy-desktop-reset-countdown',
     description: 'Localized reset button before the safety delay expires',
@@ -1863,6 +2004,11 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     allowFocus: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-keystone-signing-ready',
+    description: 'Shared Keystone signing QR with enlargement',
+    builder: buildDesktopKeystoneSigningReadyUseCase,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-gift-card-keystone-loading',
     description: 'Shared Keystone signing loading',
     builder: buildMobileKeystoneSigningLoadingUseCase,
@@ -3608,6 +3754,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'desktop-voting-keystone-request',
     description: 'Desktop coinholder voting Keystone request QR',
     builder: buildDesktopVotingKeystoneRequestUseCase,
+    allowFocus: true,
+    allowPointer: true,
   ),
   FigmaCompareScenario(
     id: 'desktop-voting-review',
@@ -3851,6 +3999,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'ironwood-migration-immediate-keystone-request',
     description: 'Immediate migration Keystone request modal',
     builder: buildIronwoodMigrationImmediateKeystoneRequestUseCase,
+    allowPointer: true,
+    allowFocus: true,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-immediate-keystone-scanner',
@@ -3861,6 +4011,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'ironwood-migration-private-keystone-request',
     description: 'Private migration Keystone request QR',
     builder: buildIronwoodMigrationPrivateKeystoneRequestUseCase,
+    allowPointer: true,
+    allowFocus: true,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-analyzing',

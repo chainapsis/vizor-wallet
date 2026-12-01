@@ -63,6 +63,16 @@ class KeystoneQrSizing {
         );
       });
 
+  /// A surface which already reserved four modules, such as shield particles.
+  double sizePreservingFourModuleSurface(double previousSize, double ratio) =>
+      _moduleCounts.fold(
+        previousSize,
+        (size, count) => math.max(
+          size,
+          (count + 8) * (previousSize * ratio / (count + 8)).ceil() / ratio,
+        ),
+      );
+
   /// Avoid unused white space when a bounded focus view cannot reach its
   /// preferred size. Different QR versions have no common surface grid.
   double fitWithin(double maximumSize, double pixelRatio) {

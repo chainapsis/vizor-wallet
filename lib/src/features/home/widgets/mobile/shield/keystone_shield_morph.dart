@@ -8,6 +8,8 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 import '../../../../address_scan/widgets/mobile_scan_viewfinder_geometry.dart';
 import '../../../../keystone/services/keystone_qr_encoder.dart';
+import '../../../../keystone/services/keystone_qr_grid.dart';
+import '../../../../keystone/services/keystone_qr_sizing.dart';
 import '../../../../keystone/widgets/keystone_pczt_qr_stage.dart'
     show keystoneQrFrameInterval;
 import 'particles/particle_field.dart';
@@ -33,7 +35,9 @@ class KeystoneShieldFocus {
 
 /// One matrix supplies both the scan surface and the particle destinations.
 class KeystoneShieldQrFrames {
-  KeystoneShieldQrFrames(this.parts);
+  KeystoneShieldQrFrames(this.parts)
+    : sizing = KeystoneQrSizing.fromParts(parts);
+  final KeystoneQrSizing sizing;
   final List<String> parts;
   final Map<int, QrImage> _frames = {};
 
@@ -60,6 +64,26 @@ class KeystoneShieldQrFrames {
         );
       }
     }
+    final surface = grid.surface;
+    final outer = grid.background;
+    for (final rect in [
+      Rect.fromLTRB(outer.left, outer.top, outer.right, surface.top),
+      Rect.fromLTRB(outer.left, surface.bottom, outer.right, outer.bottom),
+      Rect.fromLTRB(outer.left, surface.top, surface.left, surface.bottom),
+      Rect.fromLTRB(surface.right, surface.top, outer.right, surface.bottom),
+    ]) {
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      points.add(
+        ShieldParticleSample(
+          position: rect.center,
+          size: math.max(rect.width, rect.height),
+          extent: rect.size,
+          alpha: 1,
+          square: 1,
+          arrival: 0.62,
+        ),
+      );
+    }
     return points;
   }
 
@@ -69,7 +93,7 @@ class KeystoneShieldQrFrames {
     final paint = Paint()
       ..isAntiAlias = false
       ..color = const Color(0xFFFFFFFF);
-    canvas.drawRect(grid.surface, paint);
+    canvas.drawRect(grid.background, paint);
     paint.color = const Color(0xFF000000);
     for (var y = 0; y < grid.count; y++) {
       for (var x = 0; x < grid.count; x++) {
@@ -86,8 +110,17 @@ class _KeystoneQrGrid {
   final double dpr;
   final int quiet = 4;
   int get count => image.moduleCount;
-  double get pitch => bounds.width / (count + quiet * 2);
-  double _edge(double value) => (value * dpr).round() / dpr;
+  late final grid = KeystoneQrGrid(count, bounds, dpr);
+  Rect get background => Rect.fromLTRB(
+    (bounds.left * dpr).round() / dpr,
+    (bounds.top * dpr).round() / dpr,
+    (bounds.right * dpr).round() / dpr,
+    (bounds.bottom * dpr).round() / dpr,
+  );
+  Rect get surface => Rect.fromPoints(
+    cell(-quiet, -quiet).topLeft,
+    cell(count + quiet - 1, count + quiet - 1).bottomRight,
+  );
   bool isDark(int x, int y) =>
       x >= 0 && y >= 0 && x < count && y < count && image.isDark(y, x);
   double arrival(int x, int y) {
@@ -105,16 +138,7 @@ class _KeystoneQrGrid {
     return 0.80 + 0.16 * (1 - radius) + 0.04 * sweep;
   }
 
-  Rect cell(int x, int y) => Rect.fromLTRB(
-    _edge(bounds.left + (x + quiet) * pitch),
-    _edge(bounds.top + (y + quiet) * pitch),
-    _edge(bounds.left + (x + quiet + 1) * pitch),
-    _edge(bounds.top + (y + quiet + 1) * pitch),
-  );
-  Rect get surface => Rect.fromPoints(
-    cell(-quiet, -quiet).topLeft,
-    cell(count + quiet - 1, count + quiet - 1).bottomRight,
-  );
+  Rect cell(int x, int y) => grid.cell(x, y);
 }
 
 /// Retargets the visible particles without restarting the cloud or transaction.
@@ -194,6 +218,14 @@ class KeystoneShieldMorph {
   bool get active =>
       _goal != KeystoneShieldFocusStage.cloud || _pending || _start != null;
   bool get cloudReady => !active;
+  double qrSurfaceSize(double maximumSize, double pixelRatio) {
+    final preferred =
+        _qr?.sizing.minimumSize(pixelRatio, pixelsPerModule: 3) ?? 312.0;
+    final preserved =
+        _qr?.sizing.sizePreservingFourModuleSurface(312, pixelRatio) ?? 312.0;
+    return math.min(maximumSize, math.max(preferred, preserved));
+  }
+
   bool get qrReady =>
       !_pending && _start == null && _settled == KeystoneShieldFocusStage.qr;
   bool get scannerVisible =>

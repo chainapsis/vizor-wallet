@@ -726,12 +726,12 @@ class _MobileShieldSceneState extends State<MobileShieldScene>
                                 child: SizedBox.square(
                                   dimension: math.max(
                                     1,
-                                    math.min(
-                                      312,
+                                    morph.qrSurfaceSize(
                                       math.min(
                                         available.maxWidth,
                                         available.maxHeight,
                                       ),
+                                      MediaQuery.devicePixelRatioOf(context),
                                     ),
                                   ),
                                   child: Semantics(
