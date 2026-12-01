@@ -128,7 +128,6 @@ class _KeystoneSigningQrState extends State<KeystoneSigningQr> {
                       const SizedBox(height: AppSpacing.sm),
                       AppButton(
                         key: const ValueKey('keystone_qr_close_focus'),
-                        autofocus: true,
                         variant: AppButtonVariant.ghost,
                         constrainContent: true,
                         growWithContent: true,

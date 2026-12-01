@@ -85,6 +85,39 @@ Future<void> _openClose(WidgetTester tester, {bool keyboard = false}) async {
 
 void main() {
   setUpAll(loadAppTestFonts);
+  testWidgets('enlarged Close receives focus only after keyboard navigation', (
+    tester,
+  ) async {
+    final enlargeFocus = await _pump(tester);
+    await tester.tap(find.byKey(_enlarge), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final close = find.byKey(const ValueKey('keystone_qr_close_focus'));
+    final closeFocus = Focus.of(
+      tester.element(
+        find.descendant(of: close, matching: find.byType(MouseRegion)).first,
+      ),
+    );
+    expect(closeFocus.hasFocus, isFalse);
+    expect(enlargeFocus.hasFocus, isFalse);
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.descendant(of: close, matching: find.byType(AnimatedOpacity)),
+          )
+          .opacity,
+      0,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(closeFocus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(_focusedQr), findsNothing);
+    expect(enlargeFocus.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final target in ['title', 'instruction', 'QR']) {
     testWidgets(
       '$target click clears restored button focus and preserves Escape',
