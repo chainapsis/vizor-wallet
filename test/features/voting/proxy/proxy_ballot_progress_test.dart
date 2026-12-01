@@ -225,12 +225,15 @@ void main() {
   group('the vote status screen with a committed delegation', () {
     /// Pumps the status screen for a [job] carrying [scenario]'s committed
     /// delegation, with the flag [enabled]. Only [_key]'s repository may be
-    /// read.
+    /// read. With [platformScreen], a stand-in phone progress screen prints
+    /// what it is handed, the row under way marked "(under way)"; without
+    /// it the screen draws desktop's step list.
     Future<ProviderContainer> pumpStatus(
       WidgetTester tester, {
       required ProxyMockScenario scenario,
       VotingSubmissionJobState? job,
       bool enabled = true,
+      bool platformScreen = true,
     }) async {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1;
@@ -272,8 +275,23 @@ void main() {
               body: VotingStatusView(
                 roundId: state.pathParameters['roundId']!,
                 accountUuid: state.uri.queryParameters['account'],
-                submissionProgressBuilder: (_, _) =>
-                    const Text('platform progress'),
+                submissionProgressBuilder: platformScreen
+                    ? (_, presentation) => Column(
+                        children: [
+                          const Text('platform progress'),
+                          if (presentation.warning case final warning?)
+                            Text(warning),
+                          for (final (i, row)
+                              in (presentation.rows ?? const <String>[])
+                                  .indexed)
+                            Text(
+                              i == presentation.activeRow
+                                  ? '$row (under way)'
+                                  : row,
+                            ),
+                        ],
+                      )
+                    : null,
               ),
             ),
           ),
@@ -309,8 +327,9 @@ void main() {
       return scenario;
     }
 
-    testWidgets('shows the delegation\'s rows in place of the platform '
-        'progress', (tester) async {
+    testWidgets('hands the platform progress screen the delegation\'s rows', (
+      tester,
+    ) async {
       await pumpStatus(
         tester,
         scenario: committed(),
@@ -319,12 +338,41 @@ void main() {
           status: VotingSubmissionJobStatus.running,
         ),
       );
-      expect(find.text('platform progress'), findsNothing);
+      expect(find.text('platform progress'), findsOne);
       expect(
-        find.text('Delegating to @alice_votes and @dana_research'),
+        tester
+            .widgetList<Text>(find.byType(Text))
+            .skip(1)
+            .map((text) => text.data),
+        [
+          'Proving voting authority',
+          'Delegating to @alice_votes and @dana_research (under way)',
+          'Casting votes and submitting shares',
+          'Finalizing submission',
+        ],
+      );
+    });
+
+    testWidgets('a refused delegation warns on the platform screen that it '
+        'keeps trying', (tester) async {
+      final scenario = committed();
+      await pumpStatus(
+        tester,
+        scenario: scenario,
+        job: VotingSubmissionJobState(
+          key: _key,
+          status: VotingSubmissionJobStatus.running,
+          proxyProgress: proxyProgress(
+            delegations: scenario.status!.delegations,
+            refusedByChain: true,
+          ),
+        ),
+      );
+      expect(find.text(testL10n.proxyRefused), findsOne);
+      expect(
+        find.text('Delegating to @alice_votes and @dana_research (under way)'),
         findsOne,
       );
-      expect(find.text('Casting votes and submitting shares'), findsOne);
     });
 
     testWidgets('a refused delegation shows one notice that it keeps '
@@ -332,6 +380,7 @@ void main() {
       final scenario = committed();
       await pumpStatus(
         tester,
+        platformScreen: false,
         scenario: scenario,
         job: VotingSubmissionJobState(
           key: _key,
