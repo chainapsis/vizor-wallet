@@ -181,7 +181,8 @@ class ProxyDelegatorClient {
   /// share's answers, every other roster proposal skipped, which zcash_voting
   /// records only with the allocation: a plan that keeps ballots needs
   /// them, and one that delegates everything takes none. The caller starts
-  /// the job that carries it (see `submitProxyBallot`).
+  /// the job that carries it (see
+  /// `VotingSubmissionJobsNotifier.submitProxyBallot`).
   ///
   /// Throws [ProxyReviewChangedException], having committed nothing, unless
   /// every verdict is ok, so the review shows the new check;
@@ -236,6 +237,12 @@ class ProxyDelegatorClient {
     return _allocationAt(access, key, now, ballots: await _ballotList());
   }
 
+  /// The committed allocation from local state alone, with no delegate's
+  /// ballot, as a submission's progress shows it, or null before the
+  /// account delegates.
+  Future<ApiProxyAllocation?> progress() async =>
+      _allocationAt(await _session.proxyRoundAccess(), key, _now());
+
   /// The body of the round's whole delegate ballot list (contract §8
   /// `DelegateBallots`), in one response, fetched again once older than
   /// [ballotListMaxAge].
@@ -255,15 +262,6 @@ class ProxyDelegatorClient {
     return body;
   }
 }
-
-/// [key]'s committed allocation from local state, read through [session],
-/// with its outcome at [now], or null before the account delegates. No
-/// delegation carries a ballot.
-Future<ApiProxyAllocation?> readProxyAllocation(
-  VotingSessionNotifier session,
-  VotingSessionKey key,
-  DateTime now,
-) async => _allocationAt(await session.proxyRoundAccess(), key, now);
 
 /// [key]'s committed allocation in [access]'s round, with its outcome at
 /// [now], or null before the account delegates. Each delegate shows the

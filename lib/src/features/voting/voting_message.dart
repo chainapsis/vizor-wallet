@@ -52,7 +52,6 @@ enum VotingNoticeKind {
   chainRecoveryPending,
   chainCancelled,
   proxyNotCounted,
-  castsNeedSignature,
 }
 
 /// A message voting state keeps. It records what happened; [text] builds the
@@ -146,7 +145,6 @@ final class VotingNotice extends VotingMessage {
       l10n.votingErrorChainRecoveryPending,
     VotingNoticeKind.chainCancelled => l10n.votingErrorChainCancelled,
     VotingNoticeKind.proxyNotCounted => l10n.proxyNotCounted,
-    VotingNoticeKind.castsNeedSignature => l10n.votingCastsNeedSignature,
   };
 
   @override

@@ -134,13 +134,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   Future<void>? _focusedConfirmation;
   VotingRoundSession? _focusedConfirmationSession;
   final Set<VotingRoundSession> _activeRoundSessions = {};
-
-  /// Whether the last [castVotes] run stopped because a cast signs its
-  /// bundle's delegation, which a signerless run cannot do. The submission
-  /// job then routes the ballot to the signing path.
-  bool get castsAwaitSignatures => _castsAwaitSignatures;
-  bool _castsAwaitSignatures = false;
-
   bool _automaticShareTrackingStopped = false;
   String? _sessionAccountUuid;
   bool? _sessionIsHardwareAccount;
@@ -749,149 +742,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   /// The round's one delegation setup run for a proxy preview and commit.
   Future<void>? _proxyBundleSetup;
 
-  /// Drives the round's proxy delegation work once to quiescence: proving
-  /// and submitting each bundle's proxy batch, then delivering every landed
-  /// DC's shares (plan section 4.4). Share tracking owns a landed DC's shares
-  /// from then on, as a cast's.
-  ///
-  /// The session always binds the round hotkey, which every DC's secrets
-  /// derive from. [mnemonic] (software) or [hardwareSigner] supplies the
-  /// signer a batch proving or carrying its bundle's registration needs.
-  /// [onStepFinished] runs after every finished proxy step, so the caller
-  /// can read progress. Step failures and a pending submission come back in
-  /// the outcome; anything else throws, a chain-terminal batch included.
-  Future<VotingProxyDriveOutcome> driveProxyDelegation({
-    String? mnemonic,
-    HardwareSignerKind? hardwareSigner,
-    void Function()? onStepFinished,
-  }) async {
-    final secretGuard = _secretGuardFor(mnemonic);
-    var outcome = const VotingProxyDriveOutcome();
-    await _enqueue(
-      () async {
-        secretGuard?.check();
-        final context = await _loadContext(_roundId);
-        final roundPlan = context.roundPlan;
-        // has_proxy_work also covers shares only tracking places, on which a
-        // run would stop at once, so only a step this drive runs counts.
-        if (!(roundPlan?.nextSteps.any(isProxyNextStep) ?? false)) return;
-        if (hardwareSigner != null &&
-            !(context.isHardwareAccount &&
-                context.hardwareSignerKind == hardwareSigner)) {
-          throw StateError(
-            'Proxy delegation signs with this account\'s own signer.',
-          );
-        }
-        var current = await future;
-        if ((roundPlan?.proxyNeedsRegistrationProof ?? false) &&
-            current.pirEndpoint == null) {
-          await _waitUntilWalletReadyForVoting(context);
-          final pirEndpoint = await _resolvePirEndpoint(context);
-          _throwIfContextStale(context, 'proxy-pir-resolution');
-          if (pirEndpoint == null) {
-            throw StateError('PIR endpoint has not been resolved.');
-          }
-          current = (state.value ?? current).copyWith(pirEndpoint: pirEndpoint);
-          _setStateForContext(context, current);
-        }
-        final signatures = hardwareSigner == null
-            ? const <int, rust_wire.KeystoneSignatureRecord>{}
-            : await _loadHardwareSignatures(context);
-        final storedHotkeySecret = await _ensureHotkey(
-          context,
-          alreadyBound: signatures.isNotEmpty,
-        );
-        final signer = mnemonic == null && hardwareSigner == null
-            ? null
-            : _signerInput(mnemonic: mnemonic);
-        secretGuard?.check();
-        final rust = ref.read(votingRustApiProvider);
-        final session = _openRoundSession(
-          rust,
-          context,
-          storedHotkeySecret: storedHotkeySecret,
-          pirServerUrls: _delegationPirTransportUrls(state.value ?? current),
-        );
-        // A landed DC's shares are tracked in the background, as a cast's
-        // shares are, from the batch's landing. Only a drive that added DC
-        // share work restarts a sleeping run: a landing, even with every first
-        // delivery refused, or a hand-off. Proxy cycles repeat every few
-        // seconds, and most add none.
-        Set<(rust_wire.NextStepKind, int, int, int)> dcShareWork(
-          rust_wire.RoundPlanView? plan,
-        ) => {
-          for (final step
-              in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
-            if (step.dcSlot != null &&
-                (step.kind == rust_wire.NextStepKind.confirmShare ||
-                    step.kind == rust_wire.NextStepKind.submitShares))
-              (step.kind, step.bundleIndex, step.dcSlot!, step.shareIndex),
-        };
-        Future<void> publishAndTrack() async {
-          final refreshedRoundPlan = await _loadRoundPlan(context);
-          _setStateForContext(
-            context,
-            (state.value ?? current).copyWith(roundPlan: refreshedRoundPlan),
-          );
-          final added = !dcShareWork(
-            roundPlan,
-          ).containsAll(dcShareWork(refreshedRoundPlan));
-          if (_ownsAutomaticShareTracking) {
-            unawaited(
-              _startAutomaticShareTracking(context, sharesAdded: added),
-            );
-          }
-        }
-
-        try {
-          final report = await _runRound(
-            session,
-            context,
-            signer: signer,
-            label: 'proxy', // l10n-ignore: log label
-            onEvent: (event) {
-              final step = event.step;
-              if (event.kind == rust_wire.RoundDriveEventKind.stepFinished &&
-                  step != null &&
-                  isProxyNextStep(step)) {
-                onStepFinished?.call();
-              }
-            },
-          );
-          outcome = VotingProxyDriveOutcome(
-            quiescence: report.quiescence.kind,
-            failures: [
-              for (final record in report.failures)
-                // The job's progress read decides what the vote end means.
-                if (record.failure.kind !=
-                    rust_wire.RoundStepFailureKindView.voteEnded)
-                  _failureFromRecord(record),
-            ],
-          );
-        } on VotingChainPendingOutcome catch (pending) {
-          // Also how a batch the chain refused ends the run, which the job
-          // resends (see `ProxyAllocationOutcome.refused`).
-          outcome = VotingProxyDriveOutcome(chainPending: pending);
-        } on _StaleVotingSessionAction {
-          rethrow;
-        } catch (_) {
-          // A batch can land before the run ends on this error, a kept
-          // cast's rejection say, so its shares go to tracking all the same,
-          // as on a cast's error path.
-          await publishAndTrack();
-          rethrow;
-        } finally {
-          _closeRoundSession(session);
-        }
-        await publishAndTrack();
-      },
-      cleanupProcessStateOnError: false,
-      publishError: false,
-      propagateError: true,
-    );
-    return outcome;
-  }
-
   /// Runs the delegation round for whichever signer this account uses.
   ///
   /// The two entry points differ only in how a bundle is signed and in what
@@ -910,7 +760,15 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     HardwareSignerKind? signerKind,
     String? mnemonic,
   }) {
-    final secretGuard = _secretGuardFor(mnemonic);
+    final secretGuard = mnemonic == null
+        ? null
+        : LinuxSecretOperationGuard(
+            store: ref.read(linuxSecretOperationStoreProvider),
+            coordinator: ref.read(linuxKeyringCoordinatorProvider),
+            isRequestCurrent: () => !_isDisposed && ref.mounted,
+            readAccounts: () => ref.read(accountProvider).value,
+            accountUuid: _sessionAccountUuid,
+          );
     return _enqueue(() async {
       secretGuard?.check();
       var current = await future;
@@ -986,25 +844,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
           return;
         }
         if (hardware) {
-          // A bundle owing only proxy steps that sign nothing (proving the
-          // batch, or advancing one without its registration) needs no device
-          // signature; with no proxy allocation this is every bundle.
-          final signing = delegationBundleIndexesNeedingSigning(
-            roundPlan,
-          ).toSet();
-          final proxyOnly =
-              {
-                for (final step in roundPlan?.nextSteps ?? const [])
-                  if (isProxyNextStep(step)) step.bundleIndex,
-              }..removeAll({
-                for (final step in roundPlan?.nextSteps ?? const [])
-                  if (!isProxyNextStep(step)) step.bundleIndex,
-              });
           for (final bundleIndex in delegationBundleIndexes) {
-            if (proxyOnly.contains(bundleIndex) &&
-                !signing.contains(bundleIndex)) {
-              continue;
-            }
             if (!signatures.containsKey(bundleIndex)) {
               _setError(
                 VotingSignerNotice(
@@ -1074,7 +914,19 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
               session: session,
               context: context,
               fallbackState: current,
-              signer: _signerInput(mnemonic: hardware ? null : mnemonic),
+              signer: hardware
+                  ? const rust_session.ApiDelegationSignerInput(
+                      kind: rust_session.ApiDelegationSignerKind.keystoneStored,
+                      mnemonic: null,
+                      keystoneSig: null,
+                      keystoneSighash: null,
+                    )
+                  : rust_session.ApiDelegationSignerInput(
+                      kind: rust_session.ApiDelegationSignerKind.mnemonic,
+                      mnemonic: mnemonic,
+                      keystoneSig: null,
+                      keystoneSighash: null,
+                    ),
               progress: progress,
               logLabel: hardware ? context.hardwareSignerLabel : 'software',
             ),
@@ -1082,12 +934,17 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         } on _StaleVotingSessionAction {
           rethrow;
         } catch (error, stackTrace) {
-          await _refreshDelegationPlansAfterBatchFailure(
-            context: context,
-            fallbackState: current,
-            progress: progress,
-          );
-          Error.throwWithStackTrace(error, stackTrace);
+          // A batch the chain refused ends the run without an error: the
+          // submission job sends it again until it lands or voting ends.
+          if (!_isRefusedProxyBatch(error)) {
+            await _refreshDelegationPlansAfterBatchFailure(
+              context: context,
+              fallbackState: current,
+              progress: progress,
+            );
+            _trackProxyShares(context, roundPlan, state.value?.roundPlan);
+            Error.throwWithStackTrace(error, stackTrace);
+          }
         } finally {
           _closeRoundSession(session);
         }
@@ -1138,34 +995,39 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         state.value ?? current,
         refreshedRoundPlan,
       );
+      _trackProxyShares(context, roundPlan, refreshedRoundPlan);
     }, cleanupProcessStateOnError: false);
   }
 
-  /// A guard that checks the account's secret is still current each time
-  /// [mnemonic] is about to be used, or null without one.
-  LinuxSecretOperationGuard? _secretGuardFor(String? mnemonic) =>
-      mnemonic == null
-      ? null
-      : LinuxSecretOperationGuard(
-          store: ref.read(linuxSecretOperationStoreProvider),
-          coordinator: ref.read(linuxKeyringCoordinatorProvider),
-          isRequestCurrent: () => !_isDisposed && ref.mounted,
-          readAccounts: () => ref.read(accountProvider).value,
-          accountUuid: _sessionAccountUuid,
-        );
-
-  /// The signer a round run signs bundles with: [mnemonic] for a software
-  /// account, or the device signatures stored for a hardware one.
-  static rust_session.ApiDelegationSignerInput _signerInput({
-    String? mnemonic,
-  }) => rust_session.ApiDelegationSignerInput(
-    kind: mnemonic == null
-        ? rust_session.ApiDelegationSignerKind.keystoneStored
-        : rust_session.ApiDelegationSignerKind.mnemonic,
-    mnemonic: mnemonic,
-    keystoneSig: null,
-    keystoneSighash: null,
-  );
+  /// Starts share tracking after a delegation run in a round with a proxy
+  /// allocation: a landed DC's shares are tracked in the background from its
+  /// batch's landing, as a cast's are. A run that added DC share work, a
+  /// landing or a hand-off, also restarts a sleeping run (see
+  /// [_startAutomaticShareTracking]). Any other round's run starts nothing.
+  void _trackProxyShares(
+    _VotingSessionContext context,
+    rust_wire.RoundPlanView? before,
+    rust_wire.RoundPlanView? after,
+  ) {
+    if (!_ownsAutomaticShareTracking || !(after?.hasProxyAllocation ?? false)) {
+      return;
+    }
+    Set<(rust_wire.NextStepKind, int, int, int)> dcShareWork(
+      rust_wire.RoundPlanView? plan,
+    ) => {
+      for (final step in plan?.nextSteps ?? const <rust_wire.NextStepView>[])
+        if (step.dcSlot != null &&
+            (step.kind == rust_wire.NextStepKind.confirmShare ||
+                step.kind == rust_wire.NextStepKind.submitShares))
+          (step.kind, step.bundleIndex, step.dcSlot!, step.shareIndex),
+    };
+    unawaited(
+      _startAutomaticShareTracking(
+        context,
+        sharesAdded: !dcShareWork(before).containsAll(dcShareWork(after)),
+      ),
+    );
+  }
 
   /// Records a delegation the SDK ended, without failing the round.
   ///
@@ -1620,7 +1482,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
   }) {
-    _castsAwaitSignatures = false;
     final operation = _enqueue(() async {
       final current = await future;
       final context = await _loadContext(_roundId);
@@ -1883,9 +1744,6 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         tally = _mergeTally(tally, report.tally);
         publishState();
         if (failures.isNotEmpty) throw _VoteBundleBatchException(failures);
-        _castsAwaitSignatures =
-            report.quiescence.kind ==
-            rust_wire.RoundQuiescenceKind.needsDelegationSignatures;
       } on _StaleVotingSessionAction {
         rethrow;
       } catch (_) {
@@ -1928,8 +1786,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       );
       final refreshedRoundPlan = await _loadRoundPlan(context);
       final hasBlockingWork = hasBlockingRoundRecoveryWork(refreshedRoundPlan);
-      // Casts still waiting for a signature keep the answers they carry.
-      if (!hasBlockingWork && !_castsAwaitSignatures) {
+      if (!hasBlockingWork) {
         await _clearPersistedDraftChoices(context);
       }
       debugPrint(
@@ -2291,7 +2148,16 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         if (event.kind == rust_wire.RoundDriveEventKind.planRefreshed) {
           roundPlan = event.plan ?? roundPlan;
           tally = _mergeTally(tally, event.tally);
-          if (castingVotes) publishVotes();
+          if (castingVotes) {
+            publishVotes();
+          } else if (roundPlan?.hasProxyAllocation ?? false) {
+            // A delegation's progress rows follow its plan through the run
+            // (see `proxySubmissionProgressProvider`).
+            _setStateForContext(
+              context,
+              (state.value ?? fallbackState).copyWith(roundPlan: roundPlan),
+            );
+          }
           return;
         }
         final step = event.step;
@@ -2331,7 +2197,13 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         }
         // Chain outcomes are attributed to a step, not just a bundle: a vote
         // confirmation must never overwrite that bundle's delegation state.
-        if (!_isDelegationStep(step)) return;
+        // A proxy batch proves and lands its bundle's registration, so its
+        // progress is the bundle's delegation progress.
+        if (!_isDelegationStep(step) &&
+            step.kind != rust_wire.NextStepKind.proxyDelegate &&
+            step.kind != rust_wire.NextStepKind.advanceProxyBatch) {
+          return;
+        }
         switch (event.kind) {
           case rust_wire.RoundDriveEventKind.stepProgress:
             final update = event.progress;
@@ -2420,6 +2292,20 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     if (failures.isNotEmpty) throw _DelegationBundleBatchException(failures);
     return completed;
   }
+
+  /// Whether [error] stopped a run on a proxy batch the chain refused:
+  /// paused, rejected, or with its nullifiers spent and no landing found,
+  /// zcash_voting's `ProxyBatchStage::Refused`. Such a batch stays pending
+  /// and is sent again until it lands or voting ends.
+  static bool _isRefusedProxyBatch(Object error) =>
+      error is VotingChainPendingOutcome &&
+      error.step?.kind == rust_wire.NextStepKind.advanceProxyBatch &&
+      switch (error.chainOutcome?.diagnostic?.kind) {
+        rust_wire.ChainDiagnosticKindView.proxyBatchPaused ||
+        rust_wire.ChainDiagnosticKindView.chainRejected ||
+        rust_wire.ChainDiagnosticKindView.nullifierAlreadySpent => true,
+        _ => false,
+      };
 
   /// The typed error a host raises for one isolated step failure.
   ///
@@ -2805,8 +2691,8 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   // Automatic callers consume the error after startup schedules recovery.
   // Explicit callers still receive it so a waiting submission cannot hang.
   //
-  // [sharesAdded] says a proxy drive just added DC shares to track. A live run
-  // sleeps until the earliest check time its last pass saw, so it is
+  // [sharesAdded] says a delegation run just added DC shares to track. A live
+  // run sleeps until the earliest check time its last pass saw, so it is
   // cancelled, and the restart this start records begins a run that reads
   // the new rows. A cast only records the restart, as on main.
   Future<void> _startAutomaticShareTracking(
@@ -2907,7 +2793,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       return;
     }
     // A handed-off DC share is derived again from the round hotkey to be
-    // resent, as the job's proxy drive derives it to deliver it. Only a round
+    // resent, as the delegation run derives it to deliver it. Only a round
     // with a committed proxy allocation has DC shares, so any other round
     // opens tracking without reading the hotkey. Without one, tracking still
     // confirms DC shares but never resends them, so a hotkey that cannot be
@@ -3304,15 +3190,16 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         confirmed = hasConfirmedImmediateShare(roundPlan);
         final immediateShare = roundPlan.immediateShareKey;
         final shares = [
-          // The key is derived from the choices before any cast is made.
-          // With no unconfirmed share row, the designated share has not been
-          // submitted yet: not confirmed, and nothing the helpers can answer.
-          // A key with no proposal names the DC shares sent at once,
-          // listed below.
+          // The key is derived from the choices before any cast is made, and
+          // a proxy batch can hold the casts: in a round with a proxy
+          // allocation and no unconfirmed share row, the designated share is
+          // not submitted yet, so nothing the helpers can answer. In a round
+          // the delegates took whole, the key names the DC shares sent at
+          // once, listed below.
           if (!confirmed &&
               immediateShare != null &&
-              immediateShare.proposalId != 0 &&
-              roundPlan.hasUnconfirmedShares)
+              !roundPlan.nothingLeftToVote &&
+              (roundPlan.hasUnconfirmedShares || !roundPlan.hasProxyAllocation))
             (
               bundleIndex: immediateShare.bundleIndex,
               proposalId: immediateShare.proposalId,
@@ -4977,37 +4864,6 @@ class VotingProxyRoundAccess {
 
   /// The authenticated round details.
   final VotingRoundDetails round;
-}
-
-/// What one proxy delegation drive did (see
-/// [VotingSessionNotifier.driveProxyDelegation]).
-@immutable
-class VotingProxyDriveOutcome {
-  /// Creates the outcome.
-  const VotingProxyDriveOutcome({
-    this.quiescence,
-    this.failures = const [],
-    this.chainPending,
-  });
-
-  /// Why the run stopped, when it ran to a report.
-  final rust_wire.RoundQuiescenceKind? quiescence;
-
-  /// What the run isolated, in dispatch order, as main's runs report it: a
-  /// step's failure as a [VotingRoundStepFailure], a round-level one, such
-  /// as a plan it could not read, as a [StateError]. A vote end is left out
-  /// for the job's progress read to decide.
-  final List<Object> failures;
-
-  /// A submission's outcome is not known yet: its recovery stalled, the
-  /// chain refused a proxy batch, or no vote-chain replica reached the
-  /// height its pass needs, such as a proxy batch's code 2 pass. Nothing
-  /// ended; a later drive resumes it.
-  final VotingChainPendingOutcome? chainPending;
-
-  /// Whether the run stopped for hardware signatures it does not hold.
-  bool get needsSignatures =>
-      quiescence == rust_wire.RoundQuiescenceKind.needsDelegationSignatures;
 }
 
 class _StaleVotingSessionAction implements Exception {

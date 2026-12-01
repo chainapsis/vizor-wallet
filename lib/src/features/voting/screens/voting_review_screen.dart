@@ -17,6 +17,9 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_state.dart';
+import '../../../providers/voting/voting_submission_job_provider.dart';
+import '../proxy/proxy_delegation_models.dart';
+import '../proxy/proxy_delegation_presentation.dart';
 import '../proxy/proxy_delegation_providers.dart';
 import '../proxy/screens/proxy_ballot_review.dart';
 import '../proxy/screens/proxy_round_delegation.dart';
@@ -225,14 +228,25 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
       _submittingDelegation = true;
       _delegationError = null;
     });
-    final error = await submitProxyBallot(
-      context.l10n,
-      ProviderScope.containerOf(context, listen: false),
-      key: key,
-      answers: answers,
-    );
+    final refusal = await ref
+        .read(votingSubmissionJobsProvider.notifier)
+        .submitProxyBallot(key: key, answers: answers);
     // A review that moved to another round meanwhile shows nothing of it.
     if (!mounted || widget.roundId != key.roundId) return;
+    final l10n = context.l10n;
+    final error = switch (refusal) {
+      null => null,
+      ProxySubmitBlocked(:final availability) => proxyAvailabilityBlockCopy(
+        l10n,
+        availability,
+      ),
+      ProxySubmitFailed(:final error?) => proxyErrorCopy(
+        l10n,
+        error,
+        fallback: l10n.proxyCommitError,
+      ),
+      ProxySubmitFailed() => l10n.proxyCommitError,
+    };
     if (error != null) {
       setState(() {
         _submittingDelegation = false;

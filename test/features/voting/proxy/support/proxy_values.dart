@@ -51,8 +51,8 @@ ProxyAllocationOutcome proxyOutcome(
   return ProxyAllocationOutcome.handingOff;
 }
 
-/// The delegation job's snapshot, keeping nothing, with its outcome as
-/// [proxyOutcome] reads it.
+/// A delegation's progress from local state, keeping nothing, with its
+/// outcome as [proxyOutcome] reads it.
 ApiProxyAllocation proxyProgress({
   required List<ProxyDelegationView> delegations,
   bool refusedByChain = false,

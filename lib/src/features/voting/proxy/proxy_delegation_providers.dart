@@ -8,17 +8,18 @@ import '../../../providers/voting/voting_home_cache_provider.dart';
 import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
+import '../../../providers/voting/voting_submission_job_provider.dart';
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_api_client.dart';
 import '../voting_flow_models.dart';
+import '../voting_resume_plan.dart';
 import 'proxy_delegation_models.dart';
 import 'proxy_delegation_presentation.dart';
 import 'proxy_delegator_client.dart';
 import 'proxy_featured_delegates.dart';
 import 'proxy_registry_client.dart';
 
-/// Clock for every delegator screen and the vote job's `vote_end` checks,
-/// so timing states are testable.
+/// Clock for every delegator screen, so timing states are testable.
 final proxyClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 /// The round's key for the active account, or null while none is active.
@@ -103,6 +104,29 @@ final proxyRoundContextProvider = FutureProvider.autoDispose
 final proxyAllocationStatusProvider = FutureProvider.autoDispose
     .family<ApiProxyAllocation?, VotingSessionKey>((ref, key) {
       return ref.watch(proxyDelegatorClientProvider(key)).status();
+    }, retry: proxyNoRetry);
+
+/// The round's committed allocation as a submission's progress rows show
+/// it: from local state alone, so no delegate ballot list is fetched while
+/// the ballot is submitted. It reads again each time the submission's plan
+/// moves its proxy work, and when the vote job finds a batch refused.
+final proxySubmissionProgressProvider = FutureProvider.autoDispose
+    .family<ApiProxyAllocation?, VotingSessionKey>((ref, key) {
+      ref.watch(
+        votingSubmissionJobSessionProvider(key).select((session) {
+          final plan = session.value?.roundPlan;
+          return (
+            plan?.hasProxyWork,
+            plan?.immediateDcShares.length,
+            [
+              for (final step in plan?.nextSteps ?? const [])
+                if (isProxyNextStep(step))
+                  '${step.kind.name}:${step.bundleIndex}:${step.dcSlot}',
+            ].join(','),
+          );
+        }),
+      );
+      return ref.watch(proxyDelegatorClientProvider(key)).progress();
     }, retry: proxyNoRetry);
 
 /// Availability for new allocations in the round.

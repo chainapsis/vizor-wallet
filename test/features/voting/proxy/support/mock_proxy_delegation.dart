@@ -219,6 +219,9 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   Future<ApiProxyAllocation?> status() async => scenario.status;
 
   @override
+  Future<ApiProxyAllocation?> progress() async => scenario.status;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

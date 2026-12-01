@@ -20303,12 +20303,6 @@ abstract class AppLocalizations {
   /// **'Bundle {number} of {total}'**
   String votingBundleOf(int number, int total);
 
-  /// Vote status message when the votes kept after a delegation stopped for a hardware signature again.
-  ///
-  /// In en, this message translates to:
-  /// **'Your votes are waiting for a signature. Retry to sign and send them.'**
-  String get votingCastsNeedSignature;
-
   /// Label of an answer option whose name is unknown; {number} is the option number.
   ///
   /// In en, this message translates to:
