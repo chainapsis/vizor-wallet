@@ -92,8 +92,8 @@ pub(crate) use lwd::{
     transparent_lookup::TransparentLookupGate,
 };
 use lwd::{
-    download_blocks, download_subtree_roots, get_tree_state, get_tree_state_for_block,
-    open_block_download_lwd_transport, open_isolated_lwd_transport_until,
+    download_blocks, get_tree_state, get_tree_state_for_block, open_block_download_lwd_transport,
+    open_isolated_lwd_transport_until,
 };
 use progress_work::{JobProgress, WorkModel};
 #[cfg(test)]
@@ -4190,10 +4190,17 @@ async fn run_sync_impl(
         .await;
     }
 
-    // 3. Download subtree roots (incremental)
+    // 3. Refresh subtree roots unless the stored roots are settled.
     let Some(subtree_roots) = unless_exiting(
         &should_exit,
-        download_subtree_roots(&mut client, &mut db, network, tip_height),
+        lwd::sync_subtree_roots(
+            &mut client,
+            db_data_path,
+            &mut db,
+            network,
+            tip_height,
+            fresh_circuit,
+        ),
     )
     .await
     else {
