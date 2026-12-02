@@ -8000,14 +8000,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyAddAnotherDelegateLabel => '再添加一位代理人';
 
   @override
-  String get proxyAddDialogBody =>
-      '用于添加不在 Vizor 列表中的代理人。请输入其 X 用户名，或粘贴其代理人地址或包含该地址的帖子。';
+  String get proxyAddDialogBody => '请输入其 X 用户名，或粘贴其代理人地址或包含该地址的帖子。';
 
   @override
   String get proxyAddDialogTitle => '添加代理人';
 
   @override
-  String get proxyAddUnlistedLabel => '添加列表外的代理人';
+  String get proxyAddUnlistedLabel => '通过用户名或地址添加';
 
   @override
   String get proxyAllocationTitle => '分配你的投票权';
@@ -8148,7 +8147,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyDirectorySubtitle => '最多选择 8 位代理人。此列表中的代理人均已经过 Vizor 审核。';
+  String get proxyDirectorySubtitle => '最多选择 8 位代理人。';
 
   @override
   String get proxyDirectoryTitle => '选择代理人';
@@ -8265,12 +8264,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get proxyNotReviewed => '未审核。Vizor 尚未检查此代理人。委托前，请将指纹与对方帖子中的指纹进行核对。';
-
-  @override
-  String get proxyNotReviewedByVizor => '未经 Vizor 审核';
-
-  @override
   String get proxyNothingLeftToVote => '你已在本轮委托了全部投票权，因此没有剩余可投的部分。由你的代理人代为投票。';
 
   @override
@@ -8309,13 +8302,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get proxyReviewDelegatesTitle => '你的代理人';
 
   @override
-  String get proxyReviewedByVizor => '已通过 Vizor 审核';
-
-  @override
   String get proxyScanTitle => '扫描代理人二维码';
 
   @override
-  String get proxySearchHint => '按名称或用户名搜索';
+  String get proxySearchHint => '按用户名搜索';
 
   @override
   String get proxySearchLabel => '搜索 Vizor 列表';

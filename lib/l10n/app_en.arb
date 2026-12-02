@@ -11029,17 +11029,17 @@
   "@proxyAddAnotherDelegateLabel": {
     "description": "Quiet button under the split screen's delegates, back to choosing delegates."
   },
-  "proxyAddDialogBody": "For someone who isn't on Vizor's list. Enter their X handle, or paste their delegate address or a post that shows it.",
+  "proxyAddDialogBody": "Enter their X handle, or paste their delegate address or a post that shows it.",
   "@proxyAddDialogBody": {
-    "description": "Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list."
+    "description": "Explanation at the top of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address."
   },
   "proxyAddDialogTitle": "Add a delegate",
   "@proxyAddDialogTitle": {
-    "description": "Title of the dialog that adds a delegate who isn't on Vizor's list."
+    "description": "Title of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address."
   },
-  "proxyAddUnlistedLabel": "Add someone not on the list",
+  "proxyAddUnlistedLabel": "Add by handle or address",
   "@proxyAddUnlistedLabel": {
-    "description": "Quiet button under Vizor's list on the choose-delegates screen. Opens a dialog to add a delegate Vizor hasn't reviewed."
+    "description": "Quiet button under the list on the choose-delegates screen. Opens a dialog to add a delegate by exact X handle, or by a pasted or scanned delegate address."
   },
   "proxyAllocationTitle": "Split your voting power",
   "@proxyAllocationTitle": {
@@ -11293,7 +11293,7 @@
       }
     }
   },
-  "proxyDirectorySubtitle": "Pick up to 8 delegates. Everyone here was reviewed by Vizor.",
+  "proxyDirectorySubtitle": "Pick up to 8 delegates.",
   "@proxyDirectorySubtitle": {
     "description": "Message on the choose-delegates directory screen."
   },
@@ -11359,7 +11359,7 @@
   },
   "proxyListLabel": "Vizor's list",
   "@proxyListLabel": {
-    "description": "Small label above the list of delegates Vizor reviewed, on the choose-delegates screen."
+    "description": "Small label above the list of registered delegates, on the choose-delegates screen."
   },
   "proxyListMatches": "{matches} of {total}",
   "@proxyListMatches": {
@@ -11475,14 +11475,6 @@
       }
     }
   },
-  "proxyNotReviewed": "Not reviewed. Vizor hasn't checked this delegate. Compare the fingerprint with the one in their post before you delegate.",
-  "@proxyNotReviewed": {
-    "description": "Message on shared delegator widgets (delegate rows and notices)."
-  },
-  "proxyNotReviewedByVizor": "Not reviewed by Vizor",
-  "@proxyNotReviewedByVizor": {
-    "description": "A delegate's review state when Vizor hasn't reviewed them: first line of the info bubble beside the handle, and the screen reader label of the warning icon after the name."
-  },
   "proxyNothingLeftToVote": "You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.",
   "@proxyNothingLeftToVote": {
     "description": "Message on the vote review screen."
@@ -11531,15 +11523,11 @@
   "@proxyReviewDelegatesTitle": {
     "description": "Title on the vote review's delegation section. The review screen's section titles."
   },
-  "proxyReviewedByVizor": "Reviewed by Vizor",
-  "@proxyReviewedByVizor": {
-    "description": "A delegate's review state: first line of the info bubble beside a delegate's handle, and the screen reader label of the green check after its name."
-  },
   "proxyScanTitle": "Scan a delegate's QR code",
   "@proxyScanTitle": {
     "description": "Title on the choose-delegates directory screen."
   },
-  "proxySearchHint": "Search by name or handle",
+  "proxySearchHint": "Search by handle",
   "@proxySearchHint": {
     "description": "Input placeholder on the choose-delegates directory screen."
   },

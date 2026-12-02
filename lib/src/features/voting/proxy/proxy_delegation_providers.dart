@@ -16,7 +16,6 @@ import '../voting_resume_plan.dart';
 import 'proxy_delegation_models.dart';
 import 'proxy_delegation_presentation.dart';
 import 'proxy_delegator_client.dart';
-import 'proxy_featured_delegates.dart';
 import 'proxy_registry_client.dart';
 
 /// Whether [round] was created with proxy delegation: its
@@ -60,18 +59,6 @@ final proxyRegistryDeletionProvider = Provider<Future<void> Function()>(
           .removeFolder(kProxyRegistryCacheFolder),
 );
 
-/// The delegates Vizor features on the wallet network (see
-/// [kProxyFeaturedDelegates]).
-final proxyFeaturedDelegatesProvider = Provider<List<FeaturedDelegate>>(
-  (ref) =>
-      kProxyFeaturedDelegates[ref.watch(
-        rpcEndpointFailoverProvider.select(
-          (state) => state.current.networkName,
-        ),
-      )] ??
-      const [],
-);
-
 /// zcash_voting's registry client for the delegator screens, on the wallet
 /// network's registry state.
 final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
@@ -84,7 +71,6 @@ final proxyRegistryClientProvider = Provider<ProxyRegistryClient>((ref) {
     network: ref.watch(
       rpcEndpointFailoverProvider.select((state) => state.current.networkName),
     ),
-    featured: ref.watch(proxyFeaturedDelegatesProvider),
     cache: ref.watch(votingFileCacheProvider),
     participation: ref.watch(votingParticipationClientProvider),
     chainGet: (path, query) async =>
@@ -160,7 +146,8 @@ final proxyEntryKindProvider = FutureProvider.autoDispose
       }
     }, retry: proxyNoRetry);
 
-/// PD-2 directory: the delegates Vizor features.
+/// PD-2 directory: every active registered delegate (see
+/// [ProxyRegistryClient.browse]).
 final proxyDirectoryProvider =
     FutureProvider.autoDispose<List<ProxyDelegateListing>>(
       (ref) => ref.watch(proxyRegistryClientProvider).browse(),

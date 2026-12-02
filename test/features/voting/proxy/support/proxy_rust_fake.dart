@@ -14,9 +14,9 @@ import 'proxy_registry_fakes.dart';
 /// Rust as the proxy client tests see it, since Dart tests cannot load
 /// zcash_voting: the registry calls and the delegator's status read in
 /// miniature, recording what each was given. The registry reads the fake
-/// answers of `proxy_registry_fakes.dart`: browse shows the featured rows
-/// the cache holds, paste reads the cache, and the check finds every choice
-/// ok.
+/// answers of `proxy_registry_fakes.dart`: browse shows the active entries
+/// the cache holds in handle order, paste reads the cache, and the check
+/// finds every choice ok.
 /// The Dart plumbing around the bridge is what it tests; the rules are
 /// tested in Rust. Every other Rust call fails the test.
 ///
@@ -66,10 +66,11 @@ class ProxyRustFake implements RustLibApi {
   }) async {
     final cached = _cached(network, registryCache);
     return [
-      for (final row in featured)
-        if (cached.contains(row.index))
-          ?listings[row.index]?.toApi(featured: true),
-    ];
+      for (final listing in listings.values)
+        if (cached.contains(listing.index) &&
+            listing.status == DelegateEntryStatus.active)
+          listing.toApi(),
+    ]..sort((a, b) => a.handle.compareTo(b.handle));
   }
 
   /// Finds the first `sv1` word of [text] in the cache.
@@ -87,11 +88,7 @@ class ProxyRustFake implements RustLibApi {
     final cached = _cached(network, registryCache);
     for (final listing in listings.values) {
       if (cached.contains(listing.index) && listing.address == address) {
-        return [
-          listing.toApi(
-            featured: featured.any((row) => row.index == listing.index),
-          ),
-        ];
+        return [listing.toApi()];
       }
     }
     return null;
@@ -122,9 +119,7 @@ class ProxyRustFake implements RustLibApi {
       for (final choice in request.choices)
         ConfirmedDelegate(
           check: DelegateCheck.ok,
-          listing: listings[choice.delegateIndex]?.toApi(
-            featured: featured.any((row) => row.index == choice.delegateIndex),
-          ),
+          listing: listings[choice.delegateIndex]?.toApi(),
         ),
     ];
   }

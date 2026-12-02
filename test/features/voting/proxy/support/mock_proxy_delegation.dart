@@ -22,11 +22,9 @@ class ProxyMockScenario {
       usedElsewhere: false,
     ),
     this.availabilityCannotVerify = false,
-    Set<int>? listed,
     Map<int, DelegateCheck>? checks,
     this.status,
-  }) : listed = listed ?? {for (final entry in delegates) entry.index},
-       checks = checks ?? {};
+  }) : checks = checks ?? {};
 
   /// The shared test round: the delegates and questions below.
   factory ProxyMockScenario.development({required DateTime now}) {
@@ -40,10 +38,6 @@ class ProxyMockScenario {
         eligibleBallots: BigInt.from(400),
       ),
       delegates: delegates,
-      listed: {
-        for (final (i, seed) in _developmentDelegates.indexed)
-          if (seed.listed) i + 1,
-      },
     );
   }
 
@@ -56,12 +50,9 @@ class ProxyMockScenario {
   /// The round's proposals in id order, as its session shows them.
   final List<VotingProposalView> proposals = _developmentProposals;
 
-  /// Every registered delegate the mock knows. Browse shows the ones in
-  /// [listed], in order; search and paste find any of them.
+  /// Every registered delegate the mock knows. Browse shows the active
+  /// ones in handle order; search and paste find any of them.
   List<ProxyDelegateListing> delegates;
-
-  /// The indices Vizor features.
-  Set<int> listed;
 
   /// Result of [MockProxyDelegation.availability].
   ProxyAvailability availability;
@@ -123,8 +114,8 @@ class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
   @override
   Future<List<ProxyDelegateListing>> browse() async => [
     for (final entry in scenario.delegates)
-      if (scenario.listed.contains(entry.index)) entry,
-  ];
+      if (entry.status == DelegateEntryStatus.active) entry,
+  ]..sort((a, b) => a.handle.compareTo(b.handle));
 
   /// Paste or scan of the first word of [text] that is a mock `sv1…`
   /// address, or else exact handle search over the live entries: the
@@ -282,26 +273,21 @@ ProxyAllocationPreview planMockProxyAllocation(
   return (address: 'sv1${chars.substring(0, 38)}', fingerprint: fingerprint);
 }
 
-typedef _DevelopmentDelegate = ({
-  String handle,
-  String? name,
-  bool listed,
-  bool retired,
-});
+typedef _DevelopmentDelegate = ({String handle, bool retired});
 
 const List<_DevelopmentDelegate> _developmentDelegates = [
-  (handle: 'alice_votes', name: 'Alice Moreau', listed: true, retired: false),
-  (handle: 'bjorn_dev', name: 'Bjorn Lindqvist', listed: true, retired: false),
-  (handle: 'chidi_node', name: 'Chidi Okafor', listed: true, retired: false),
-  (handle: 'dana_research', name: 'Dana Reyes', listed: true, retired: false),
-  (handle: 'emeka', name: 'Emeka Nwosu', listed: true, retired: false),
-  (handle: 'freya_z', name: 'Freya Holm', listed: true, retired: false),
-  (handle: 'gustavo', name: 'Gustavo Prado', listed: true, retired: false),
-  (handle: 'hana_k', name: 'Hana Kobayashi', listed: true, retired: false),
-  (handle: 'ines_p', name: 'Ines Pereira', listed: true, retired: false),
-  (handle: 'jonas_vote', name: 'Jonas Weber', listed: true, retired: false),
-  (handle: 'kofi_m', name: null, listed: false, retired: false),
-  (handle: 'lena_old', name: 'Lena Fischer', listed: true, retired: true),
+  (handle: 'alice_votes', retired: false),
+  (handle: 'bjorn_dev', retired: false),
+  (handle: 'chidi_node', retired: false),
+  (handle: 'dana_research', retired: false),
+  (handle: 'emeka', retired: false),
+  (handle: 'freya_z', retired: false),
+  (handle: 'gustavo', retired: false),
+  (handle: 'hana_k', retired: false),
+  (handle: 'ines_p', retired: false),
+  (handle: 'jonas_vote', retired: false),
+  (handle: 'kofi_m', retired: false),
+  (handle: 'lena_old', retired: true),
 ];
 
 /// Builds the test entry at [index] from [seed].
@@ -311,9 +297,8 @@ ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
     index: index,
     address: address.address,
     fingerprint: address.fingerprint,
-    reviewed: seed.listed && !seed.retired,
+    reviewed: false,
     handle: seed.handle,
-    displayName: seed.listed ? seed.name : null,
     status: seed.retired
         ? DelegateEntryStatus.retired
         : DelegateEntryStatus.active,

@@ -8653,13 +8653,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address or a post that shows it.';
+      'Enter their X handle, or paste their delegate address or a post that shows it.';
 
   @override
   String get proxyAddDialogTitle => 'Add a delegate';
 
   @override
-  String get proxyAddUnlistedLabel => 'Add someone not on the list';
+  String get proxyAddUnlistedLabel => 'Add by handle or address';
 
   @override
   String get proxyAllocationTitle => 'Split your voting power';
@@ -8809,8 +8809,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get proxyDirectorySubtitle =>
-      'Pick up to 8 delegates. Everyone here was reviewed by Vizor.';
+  String get proxyDirectorySubtitle => 'Pick up to 8 delegates.';
 
   @override
   String get proxyDirectoryTitle => 'Choose delegates';
@@ -8933,13 +8932,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get proxyNotReviewed =>
-      'Not reviewed. Vizor hasn\'t checked this delegate. Compare the fingerprint with the one in their post before you delegate.';
-
-  @override
-  String get proxyNotReviewedByVizor => 'Not reviewed by Vizor';
-
-  @override
   String get proxyNothingLeftToVote =>
       'You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.';
 
@@ -8984,13 +8976,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get proxyReviewDelegatesTitle => 'Your delegates';
 
   @override
-  String get proxyReviewedByVizor => 'Reviewed by Vizor';
-
-  @override
   String get proxyScanTitle => 'Scan a delegate\'s QR code';
 
   @override
-  String get proxySearchHint => 'Search by name or handle';
+  String get proxySearchHint => 'Search by handle';
 
   @override
   String get proxySearchLabel => 'Search Vizor\'s list';

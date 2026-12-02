@@ -370,38 +370,6 @@ void main() {
       );
     });
 
-    testWidgets('an unreviewed delegate shows its number and fingerprint '
-        'inline, a reviewed one keeps them in the bubble', (tester) async {
-      final scenario = proxyTestScenario();
-      await pumpConfirm(
-        tester,
-        scenario: scenario,
-        shares: const {'alice_votes': 5000, 'kofi_m': 2500},
-      );
-      for (final (handle, inline) in [
-        ('alice_votes', false),
-        ('kofi_m', true),
-      ]) {
-        final entry = proxyEntry(scenario, handle);
-        Finder inRow(Finder matching) => find.descendant(
-          of: find.byKey(ValueKey('proxy_review_row_${entry.index}')),
-          matching: matching,
-        );
-        expect(
-          inRow(
-            find.text(formatProxyDelegateId(entry.index, entry.fingerprint)),
-          ),
-          inline ? findsOne : findsNothing,
-          reason: handle,
-        );
-        expect(
-          inRow(find.byKey(ValueKey('proxy_delegate_details_${entry.index}'))),
-          inline ? findsNothing : findsOne,
-          reason: handle,
-        );
-      }
-    });
-
     testWidgets('everything delegated asks for no answers and drops any', (
       tester,
     ) async {

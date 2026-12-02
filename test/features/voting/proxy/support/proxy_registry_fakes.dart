@@ -15,7 +15,6 @@ class FakeListing {
   FakeListing(
     this.index,
     this.handle, {
-    this.name,
     this.status = rust_wire.DelegateEntryStatus.active,
   });
 
@@ -24,9 +23,6 @@ class FakeListing {
 
   /// The entry's handle.
   final String handle;
-
-  /// The featured row's name.
-  final String? name;
 
   /// Whether the entry is active, suspended or retired.
   final rust_wire.DelegateEntryStatus status;
@@ -37,26 +33,14 @@ class FakeListing {
   /// Its fingerprint.
   String get fingerprint => 'fp$index-aaaa-bbbb-cccc';
 
-  /// The listing as the bridge returns it, with the featured row's name
-  /// when [featured].
-  rust_wire.ProxyDelegateListing toApi({bool featured = false}) {
-    return rust_wire.ProxyDelegateListing(
-      index: index,
-      handle: handle,
-      address: address,
-      fingerprint: fingerprint,
-      reviewed: featured && status == rust_wire.DelegateEntryStatus.active,
-      displayName: featured ? name : null,
-      status: status,
-    );
-  }
-
-  /// The featured row naming this delegate.
-  rust_wire.FeaturedDelegate get row => rust_wire.FeaturedDelegate(
+  /// The listing as the bridge returns it.
+  rust_wire.ProxyDelegateListing toApi() => rust_wire.ProxyDelegateListing(
     index: index,
     handle: handle,
     address: address,
-    displayName: name ?? handle,
+    fingerprint: fingerprint,
+    reviewed: false,
+    status: status,
   );
 }
 

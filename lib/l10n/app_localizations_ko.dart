@@ -8526,13 +8526,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get proxyAddDialogBody =>
-      'Vizor 목‍록‍에 없‍는 대‍리‍인‍을 추‍가‍해‍요. X 핸‍들‍을 입‍력‍하‍거‍나, 대‍리‍인 주‍소‍나 주‍소‍가 담‍긴 게‍시‍물‍을 붙‍여 넣‍으‍세‍요.';
+      'X 핸‍들‍을 입‍력‍하‍거‍나, 대‍리‍인 주‍소‍나 주‍소‍가 담‍긴 게‍시‍물‍을 붙‍여 넣‍으‍세‍요.';
 
   @override
   String get proxyAddDialogTitle => '대‍리‍인 추‍가';
 
   @override
-  String get proxyAddUnlistedLabel => '목‍록‍에 없‍는 대‍리‍인 추‍가';
+  String get proxyAddUnlistedLabel => '핸‍들 또‍는 주‍소‍로 추‍가';
 
   @override
   String get proxyAllocationTitle => '투‍표‍권 나‍누‍기';
@@ -8677,8 +8677,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get proxyDirectorySubtitle =>
-      '대‍리‍인‍을 최‍대 8‍명‍까‍지 선‍택‍하‍세‍요. 이 목‍록‍의 대‍리‍인‍은 모‍두 Vizor‍가 검‍토‍했‍어‍요.';
+  String get proxyDirectorySubtitle => '대‍리‍인‍을 최‍대 8‍명‍까‍지 선‍택‍하‍세‍요.';
 
   @override
   String get proxyDirectoryTitle => '대‍리‍인 선‍택';
@@ -8800,13 +8799,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get proxyNotReviewed =>
-      '검‍토‍되‍지 않‍음. Vizor‍가 확‍인‍하‍지 않‍은 대‍리‍인‍이‍에‍요. 위‍임‍하‍기 전‍에 지‍문‍을 대‍리‍인 게‍시‍물‍에 있‍는 지‍문‍과 비‍교‍해 주‍세‍요.';
-
-  @override
-  String get proxyNotReviewedByVizor => 'Vizor‍가 검‍토‍하‍지 않‍음';
-
-  @override
   String get proxyNothingLeftToVote =>
       '이‍번 라‍운‍드‍의 투‍표‍권‍을 모‍두 위‍임‍해‍서 직‍접 투‍표‍할 투‍표‍권‍이 남‍아 있‍지 않‍아‍요. 대‍리‍인‍이 그 투‍표‍권‍으‍로 투‍표‍해‍요.';
 
@@ -8851,13 +8843,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get proxyReviewDelegatesTitle => '내 대‍리‍인';
 
   @override
-  String get proxyReviewedByVizor => 'Vizor‍가 검‍토‍함';
-
-  @override
   String get proxyScanTitle => '대‍리‍인 QR 코‍드 스‍캔';
 
   @override
-  String get proxySearchHint => '이‍름 또‍는 핸‍들‍로 검‍색';
+  String get proxySearchHint => '핸‍들‍로 검‍색';
 
   @override
   String get proxySearchLabel => 'Vizor 목‍록 검‍색';

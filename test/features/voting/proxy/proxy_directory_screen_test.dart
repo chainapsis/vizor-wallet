@@ -6,6 +6,7 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.d
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_add_delegate_dialog.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/widgets/proxy_delegate_widgets.dart';
 
 import '../../../support/test_l10n.dart';
@@ -14,8 +15,14 @@ import 'support/proxy_test_harness.dart';
 
 final _directory = proxyDelegateDirectoryRoute(kProxyTestRoundId);
 
-/// The row of delegate [index], in the list or the add dialog.
+/// The row of delegate [index] in the list.
 Finder _row(int index) => find.byKey(ValueKey('proxy_delegate_row_$index'));
+
+/// The row of delegate [index] in the add dialog.
+Finder _dialogRow(int index) => find.descendant(
+  of: find.byType(ProxyAddDelegateForm),
+  matching: _row(index),
+);
 
 /// Whether delegate [index]'s row can be tapped.
 bool _enabled(WidgetTester tester, int index) => tester
@@ -60,15 +67,15 @@ Future<void> _add(WidgetTester tester, String text) async {
   await settleProxy(tester);
 }
 
-/// Vizor's reviewed delegates, in list order.
+/// Every active delegate, in handle order.
 List<ProxyDelegateListing> _choosable(ProxyMockScenario scenario) => [
   for (final entry in scenario.delegates)
-    if (scenario.listed.contains(entry.index) && entry.reviewed) entry,
-];
+    if (!entry.blocked) entry,
+]..sort((a, b) => a.handle.compareTo(b.handle));
 
 void main() {
   group('PD-2 list', () {
-    testWidgets("shows Vizor's reviewed delegates in list order", (
+    testWidgets('shows every active registered delegate in list order', (
       tester,
     ) async {
       final scenario = proxyTestScenario();
@@ -103,16 +110,15 @@ void main() {
         find.byKey(ValueKey('proxy_delegate_details_${alice.index}')),
       );
       final bubble = tip.richMessage!.toPlainText();
-      expect(bubble, contains(testL10n.proxyReviewedByVizor));
       expect(bubble, contains(testL10n.proxyDelegateNumber(alice.index)));
       expect(bubble, contains(alice.fingerprint));
     });
 
-    testWidgets('search filters by name or handle as you type', (tester) async {
+    testWidgets('search filters by handle as you type', (tester) async {
       final scenario = proxyTestScenario();
       await pumpProxyRoute(tester, _directory, scenario: scenario);
       final total = _choosable(scenario).length;
-      await _search(tester, 'moreau');
+      await _search(tester, 'alice');
       expect(_row(proxyEntry(scenario, 'alice_votes').index), findsOne);
       expect(_row(proxyEntry(scenario, 'bjorn_dev').index), findsNothing);
       expect(find.text(testL10n.proxyListMatches(1, total)), findsOne);
@@ -166,9 +172,9 @@ void main() {
     });
   });
 
-  group('PD-2 add someone not on the list', () {
-    testWidgets('a handle finds an unlisted delegate with its fingerprint '
-        'and a not-reviewed warning, and checking adds them', (tester) async {
+  group('PD-2 add by handle or address', () {
+    testWidgets('a handle finds its delegate with its fingerprint, and '
+        'checking adds them', (tester) async {
       final scenario = proxyTestScenario();
       final harness = await pumpProxyRoute(
         tester,
@@ -181,15 +187,15 @@ void main() {
         find.text(formatProxyDelegateId(kofi.index, kofi.fingerprint)),
         findsOne,
       );
-      expect(find.text(testL10n.proxyNotReviewed), findsOne);
       expect(
         find.descendant(
-          of: _row(kofi.index),
+          of: _dialogRow(kofi.index),
           matching: find.byType(ProxyIdenticon),
         ),
         findsOne,
       );
-      await _toggle(tester, kofi.index);
+      await tester.tap(_dialogRow(kofi.index));
+      await settleProxy(tester);
       final draft = harness.container.read(
         proxyAllocationDraftProvider(kProxyTestKey),
       );
@@ -209,7 +215,7 @@ void main() {
       final scenario = proxyTestScenario();
       await pumpProxyRoute(tester, _directory, scenario: scenario);
       await _add(tester, mockProxyDelegateAddress('kofi_m').address);
-      expect(_row(proxyEntry(scenario, 'kofi_m').index), findsOne);
+      expect(_dialogRow(proxyEntry(scenario, 'kofi_m').index), findsOne);
     });
 
     testWidgets('an unknown handle says so', (tester) async {

@@ -14144,22 +14144,22 @@ abstract class AppLocalizations {
   /// **'Add another delegate'**
   String get proxyAddAnotherDelegateLabel;
 
-  /// Explanation at the top of the dialog that adds a delegate who isn't on Vizor's list.
+  /// Explanation at the top of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address.
   ///
   /// In en, this message translates to:
-  /// **'For someone who isn\'t on Vizor\'s list. Enter their X handle, or paste their delegate address or a post that shows it.'**
+  /// **'Enter their X handle, or paste their delegate address or a post that shows it.'**
   String get proxyAddDialogBody;
 
-  /// Title of the dialog that adds a delegate who isn't on Vizor's list.
+  /// Title of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address.
   ///
   /// In en, this message translates to:
   /// **'Add a delegate'**
   String get proxyAddDialogTitle;
 
-  /// Quiet button under Vizor's list on the choose-delegates screen. Opens a dialog to add a delegate Vizor hasn't reviewed.
+  /// Quiet button under the list on the choose-delegates screen. Opens a dialog to add a delegate by exact X handle, or by a pasted or scanned delegate address.
   ///
   /// In en, this message translates to:
-  /// **'Add someone not on the list'**
+  /// **'Add by handle or address'**
   String get proxyAddUnlistedLabel;
 
   /// Title on the mobile delegator screens and the split screen, where the user divides voting power between delegates.
@@ -14363,7 +14363,7 @@ abstract class AppLocalizations {
   /// Message on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
-  /// **'Pick up to 8 delegates. Everyone here was reviewed by Vizor.'**
+  /// **'Pick up to 8 delegates.'**
   String get proxyDirectorySubtitle;
 
   /// Title on the choose-delegates directory screen and the mobile delegator screens.
@@ -14438,7 +14438,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 delegate} other{{count} delegates}}'**
   String proxyListCount(int count);
 
-  /// Small label above the list of delegates Vizor reviewed, on the choose-delegates screen.
+  /// Small label above the list of registered delegates, on the choose-delegates screen.
   ///
   /// In en, this message translates to:
   /// **'Vizor\'s list'**
@@ -14540,18 +14540,6 @@ abstract class AppLocalizations {
   /// **'Vizor couldn\'t find {name} on the voting chain.'**
   String proxyNotOnChain(String name);
 
-  /// Message on shared delegator widgets (delegate rows and notices).
-  ///
-  /// In en, this message translates to:
-  /// **'Not reviewed. Vizor hasn\'t checked this delegate. Compare the fingerprint with the one in their post before you delegate.'**
-  String get proxyNotReviewed;
-
-  /// A delegate's review state when Vizor hasn't reviewed them: first line of the info bubble beside the handle, and the screen reader label of the warning icon after the name.
-  ///
-  /// In en, this message translates to:
-  /// **'Not reviewed by Vizor'**
-  String get proxyNotReviewedByVizor;
-
   /// Message on the vote review screen.
   ///
   /// In en, this message translates to:
@@ -14624,12 +14612,6 @@ abstract class AppLocalizations {
   /// **'Your delegates'**
   String get proxyReviewDelegatesTitle;
 
-  /// A delegate's review state: first line of the info bubble beside a delegate's handle, and the screen reader label of the green check after its name.
-  ///
-  /// In en, this message translates to:
-  /// **'Reviewed by Vizor'**
-  String get proxyReviewedByVizor;
-
   /// Title on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
@@ -14639,7 +14621,7 @@ abstract class AppLocalizations {
   /// Input placeholder on the choose-delegates directory screen.
   ///
   /// In en, this message translates to:
-  /// **'Search by name or handle'**
+  /// **'Search by handle'**
   String get proxySearchHint;
 
   /// Label or button on the choose-delegates directory screen.

@@ -17,8 +17,9 @@ import '../proxy_delegation_routes.dart';
 import '../widgets/proxy_delegate_widgets.dart';
 import 'proxy_add_delegate_dialog.dart';
 
-/// PD-2: Vizor's reviewed list, filtered as the user types, with a quiet
-/// way to add someone not on it. Shared by both form factors.
+/// PD-2: every active registered delegate, filtered by handle as the user
+/// types, with a quiet way to add one by exact handle or address. Shared by
+/// both form factors.
 class ProxyDelegateDirectoryView extends ConsumerStatefulWidget {
   /// Creates the view for [roundId].
   const ProxyDelegateDirectoryView({
@@ -82,8 +83,8 @@ class _ProxyDelegateDirectoryViewState
     );
   }
 
-  /// The directory's body once [browse], the delegates Vizor features, has
-  /// loaded.
+  /// The directory's body once [browse], every active registered delegate,
+  /// has loaded.
   Widget _content(
     BuildContext context,
     VotingSessionKey key,
