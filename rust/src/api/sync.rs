@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use flutter_rust_bridge::frb;
 use zeroize::Zeroizing;
 
-use super::secret::SecretString;
 use crate::frb_generated::StreamSink;
 use crate::wallet::failure::{FailureCode, WalletFailure};
 use crate::wallet::{keys, network::WalletNetwork, secret_store, sync as wallet_sync, sync_engine};
@@ -2725,40 +2724,44 @@ fn to_wallet_signed_messages(
         .collect()
 }
 
-pub async fn complete_orchard_migration_denominations_pczt(
+pub fn complete_orchard_migration_denominations_pczt(
     db_path: String,
     lightwalletd_url: String,
     network: String,
     account_uuid: String,
     request_id: String,
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
-    password: SecretString,
+    password: String,
     salt_base64: String,
     approved_schedule: Vec<MigrationScheduledTransfer>,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let signed_messages = to_wallet_signed_messages(signed_messages)?;
-    let r = wallet_sync::complete_orchard_migration_denominations_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        signed_messages,
-        password.as_bytes(),
-        &salt_base64,
-        to_wallet_migration_schedule(approved_schedule),
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
+) -> impl std::future::Future<Output = Result<IronwoodMigrationResult, String>> {
+    // Protect the owned input now, before the returned future can be dropped.
+    let password = zeroize::Zeroizing::new(password);
+    async move {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let signed_messages = to_wallet_signed_messages(signed_messages)?;
+        let r = wallet_sync::complete_orchard_migration_denominations_pczt(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            signed_messages,
+            password.as_bytes(),
+            &salt_base64,
+            to_wallet_migration_schedule(approved_schedule),
+        )
+        .await?;
+        Ok(IronwoodMigrationResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            fee_zatoshi: r.fee_zatoshi,
+            migrated_zatoshi: r.migrated_zatoshi,
+        })
+    }
 }
 
 /// Prepares the split and migration PCZTs for one Keystone signing session.
@@ -2799,38 +2802,42 @@ pub fn prepare_orchard_migration_single_qr_pczt(
     })
 }
 
-pub async fn complete_orchard_migration_single_qr_pczt(
+pub fn complete_orchard_migration_single_qr_pczt(
     db_path: String,
     lightwalletd_url: String,
     network: String,
     account_uuid: String,
     request_id: String,
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
-    password: SecretString,
+    password: String,
     salt_base64: String,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let signed_messages = to_wallet_signed_messages(signed_messages)?;
-    let r = wallet_sync::complete_orchard_migration_single_qr_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        signed_messages,
-        password.as_bytes(),
-        &salt_base64,
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
+) -> impl std::future::Future<Output = Result<IronwoodMigrationResult, String>> {
+    // Protect the owned input now, before the returned future can be dropped.
+    let password = zeroize::Zeroizing::new(password);
+    async move {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let signed_messages = to_wallet_signed_messages(signed_messages)?;
+        let r = wallet_sync::complete_orchard_migration_single_qr_pczt(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            signed_messages,
+            password.as_bytes(),
+            &salt_base64,
+        )
+        .await?;
+        Ok(IronwoodMigrationResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            fee_zatoshi: r.fee_zatoshi,
+            migrated_zatoshi: r.migrated_zatoshi,
+        })
+    }
 }
 
 pub fn prepare_orchard_migration_batch_pczt(

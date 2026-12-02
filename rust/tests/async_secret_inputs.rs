@@ -6,7 +6,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use rust_lib_zcash_wallet::api::{secret, sync, voting};
+use rust_lib_zcash_wallet::api::{sync, voting};
 
 struct ObservingAllocator;
 
@@ -78,16 +78,16 @@ fn check_future<T, E>(future: impl Future<Output = Result<T, E>>, poll: bool) {
     assert_erased();
 }
 
-fn hotkey() -> secret::SecretBytes {
+fn hotkey() -> Vec<u8> {
     let bytes = vec![9; 64];
     watch(&bytes);
-    secret::decode_secret_bytes(bytes)
+    bytes
 }
 
-fn password() -> secret::SecretString {
+fn password() -> String {
     let password = "synthetic-password".to_owned();
     watch(password.as_bytes());
-    secret::decode_secret_string(password)
+    password
 }
 
 fn round_context(db_path: &str) -> voting::ApiVotingRoundContext {
@@ -127,18 +127,18 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
     drop(original_pattern(raw));
     assert_eq!(OBSERVED.load(Ordering::SeqCst), 2);
 
-    // A decoded owner also survives FRB's outer queued-closure boundary.
-    let queued_hotkey = hotkey();
+    // The generated prepare step guards each input before the queued closure.
+    let queued_hotkey = zeroize::Zeroizing::new(hotkey());
     let queued = move || async move { drop(queued_hotkey) };
     drop(queued);
     assert_erased();
-    let queued_password = password();
+    let queued_password = zeroize::Zeroizing::new(password());
     let queued = move || async move { drop(queued_password) };
     drop(queued);
     assert_erased();
 
     // Once polled, a pending task still retires its owner on cancellation.
-    let pending_input = hotkey();
+    let pending_input = zeroize::Zeroizing::new(hotkey());
     let mut pending = Box::pin(async move {
         let _input = pending_input;
         std::future::pending::<()>().await;
@@ -199,4 +199,54 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
         );
     }
     assert!(!std::path::Path::new(db_path).exists());
+}
+
+/// A bare codegen run must fail the normal Cargo test lane rather than silently
+/// remove the queue guards. The authoritative wrapper also checks these shapes.
+#[test]
+fn generated_bridge_keeps_primitive_inputs_guarded_before_queueing() {
+    let source: String = include_str!("../src/frb_generated.rs")
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    for (namespace, name, parameter) in [
+        (
+            "voting",
+            "precompute_delegation_proof",
+            "stored_hotkey_secret",
+        ),
+        (
+            "voting",
+            "build_keystone_delegation_requests",
+            "stored_hotkey_secret",
+        ),
+        (
+            "voting",
+            "recover_rejected_ledger_delegation",
+            "stored_hotkey_secret",
+        ),
+        (
+            "sync",
+            "complete_orchard_migration_denominations_pczt",
+            "password",
+        ),
+        (
+            "sync",
+            "complete_orchard_migration_single_qr_pczt",
+            "password",
+        ),
+    ] {
+        let signature = format!("fnwire__crate__api__{namespace}__{name}_impl(");
+        let block = source
+            .split_once(&signature)
+            .unwrap()
+            .1
+            .split("fnwire__")
+            .next()
+            .unwrap();
+        let variable = format!("api_{parameter}");
+        let guard = format!("letmut{variable}=zeroize::Zeroizing::new(");
+        assert!(block.find(&guard).unwrap() < block.find("move|context|asyncmove").unwrap());
+        assert!(block.contains(&format!("std::mem::take(&mut*{variable}),")));
+    }
 }

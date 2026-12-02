@@ -2664,10 +2664,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_api_voting_round_context(ctx, serializer);
-          sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-            storedHotkeySecret,
-            serializer,
-          );
+          sse_encode_list_prim_u_8_loose(storedHotkeySecret, serializer);
           sse_encode_list_prim_u_32_loose(bundleIndices, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -3071,10 +3068,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             signedMessages,
             serializer,
           );
-          sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretString(
-            password,
-            serializer,
-          );
+          sse_encode_String(password, serializer);
           sse_encode_String(saltBase64, serializer);
           sse_encode_list_migration_scheduled_transfer(
             approvedSchedule,
@@ -3213,10 +3207,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             signedMessages,
             serializer,
           );
-          sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretString(
-            password,
-            serializer,
-          );
+          sse_encode_String(password, serializer);
           sse_encode_String(saltBase64, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -9293,10 +9284,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_api_voting_round_context(ctx, serializer);
           sse_encode_list_String(pirServerUrls, serializer);
-          sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-            storedHotkeySecret,
-            serializer,
-          );
+          sse_encode_list_prim_u_8_loose(storedHotkeySecret, serializer);
           sse_encode_u_32(bundleIndex, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -10522,10 +10510,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_api_voting_round_context(ctx, serializer);
-          sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-            storedHotkeySecret,
-            serializer,
-          );
+          sse_encode_list_prim_u_8_loose(storedHotkeySecret, serializer);
           sse_encode_u_32(bundleIndex, serializer);
           sse_encode_list_prim_u_8_loose(rejectedSighash, serializer);
           pdeCallFfi(
@@ -13377,28 +13362,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return VotingRoundSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
-  }
-
-  @protected
-  List<int>
-  dco_decode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    throw UnimplementedError(
-      'Not implemented in this codec, please use the other one',
-    );
-  }
-
-  @protected
-  String
-  dco_decode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretString(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    throw UnimplementedError(
-      'Not implemented in this codec, please use the other one',
-    );
   }
 
   @protected
@@ -17924,26 +17887,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
-  }
-
-  @protected
-  List<int>
-  sse_decode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_list_prim_u_8_strict(deserializer);
-    return inner;
-  }
-
-  @protected
-  String
-  sse_decode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretString(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_String(deserializer);
-    return inner;
   }
 
   @protected
@@ -23898,29 +23841,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       (self as VotingRoundSessionImpl).frbInternalSseEncode(move: false),
       serializer,
     );
-  }
-
-  @protected
-  void
-  sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretBytes(
-    List<int> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_prim_u_8_strict(
-      (self is Uint8List ? self : Uint8List.fromList(self)),
-      serializer,
-    );
-  }
-
-  @protected
-  void
-  sse_encode_CustomSerializer_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretString(
-    String self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self, serializer);
   }
 
   @protected
