@@ -102,7 +102,7 @@ final proxyAllocationStatusProvider = FutureProvider.autoDispose
 /// The round's committed allocation as a submission's progress rows show
 /// it: from local state alone, so no delegate ballot list is fetched while
 /// the ballot is submitted. It reads again each time the submission's plan
-/// moves its proxy work, and when the vote job finds a batch refused.
+/// moves its proxy work or finds a batch refused.
 final proxySubmissionProgressProvider = FutureProvider.autoDispose
     .family<ApiProxyAllocation?, VotingSessionKey>((ref, key) {
       ref.watch(
@@ -110,6 +110,7 @@ final proxySubmissionProgressProvider = FutureProvider.autoDispose
           final plan = session.value?.roundPlan;
           return (
             plan?.hasProxyWork,
+            plan?.hasRefusedProxyBatch,
             plan?.immediateDcShares.length,
             [
               for (final step in plan?.nextSteps ?? const [])

@@ -6068,8 +6068,8 @@ void main() {
     expect(progress?.proofProgress, 0.5);
   });
 
-  test('a delegation run stopped by a proxy batch the chain refused ends '
-      'without an error, unlike one stalled otherwise', () async {
+  test('a delegation run stopped on a proxy batch its plan shows refused '
+      'ends without an error, unlike one stalled otherwise', () async {
     const advance = rust_wire.NextStepView(
       kind: rust_wire.NextStepKind.advanceProxyBatch,
       bundleIndex: 0,
@@ -6077,18 +6077,17 @@ void main() {
       choice: 0,
       shareIndex: 0,
     );
-    final plan = apiRoundPlan(
-      roundId: kRoundId,
-      pendingRecovery: true,
-      nextSteps: const [advance],
-      openProposals: Uint32List(0),
-      allDecided: true,
-      hasProxyAllocation: true,
-    );
-    for (final (diagnostic, refused) in const [
-      (rust_wire.ChainDiagnosticKindView.proxyBatchPaused, true),
-      (rust_wire.ChainDiagnosticKindView.reconciliationPending, false),
-    ]) {
+    for (final refused in const [true, false]) {
+      final plan = apiRoundPlan(
+        roundId: kRoundId,
+        pendingRecovery: true,
+        nextSteps: const [advance],
+        openProposals: Uint32List(0),
+        allDecided: true,
+        hasProxyAllocation: true,
+        hasRefusedProxyBatch: refused,
+      );
+      const diagnostic = rust_wire.ChainDiagnosticKindView.chainRejected;
       final rust = FakeVotingRustApi()
         ..scriptedRoundRuns.add([
           roundRunReport(
@@ -6123,7 +6122,7 @@ void main() {
       expect(
         state.phase == VotingSessionPhase.error,
         !refused,
-        reason: diagnostic.name,
+        reason: 'refused: $refused',
       );
     }
   });
