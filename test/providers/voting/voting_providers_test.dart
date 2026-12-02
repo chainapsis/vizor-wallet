@@ -5791,10 +5791,78 @@ void main() {
         reason: 'the live run still holds the round',
       );
 
-      trackingGate.complete();
+      // The request also cancels the run's session, which unblocks a gated
+      // pass, so the gate may already be open.
+      if (!trackingGate.isCompleted) trackingGate.complete();
       await firstRun;
       await _waitForShareTrackingSessionCount(rust, 2);
 
+      expect(rust.shareTrackingSessions, hasLength(2));
+    },
+  );
+
+  test(
+    'a tracking start made behind a sleeping run wakes it to track the new shares',
+    () async {
+      // The live run can be asleep for hours, waiting on the submit time of a
+      // share it already knew about. A cast that persists new share rows
+      // changes neither the cancellation nor the operation epoch that end that
+      // wait, so the request has to end it, or nothing tracks the new shares
+      // until the run wakes by itself.
+      final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final pendingShare = FakeShareDelegationRecord(
+        roundId: kRoundId,
+        bundleIndex: 0,
+        proposalId: 7,
+        shareIndex: 0,
+        sentToUrls: const ['https://helper-a.example'],
+        ambiguousUrls: const [],
+        targetCount: 1,
+        nullifier: Uint8List.fromList(List.filled(32, 5)),
+        phase: rust_wire.WorkflowPhaseView.submittedShare,
+        confirmed: false,
+        submitAt: BigInt.zero,
+        createdAt: BigInt.from(nowSeconds - 100),
+      );
+      // Never completed by the test: only a cancellation unblocks this pass.
+      final sleepingPass = Completer<void>();
+      final rust = FakeVotingRustApi()..trackPendingSharesGate = sleepingPass;
+      final container = _sessionContainer(
+        rust: rust,
+        recoveryApi: FakeVotingRecoveryApi(
+          state: recoveryState(
+            shareDelegations: [pendingShare],
+            unconfirmedShareDelegations: [pendingShare],
+          ),
+        ),
+      );
+      addTearDown(container.dispose);
+      const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+
+      await container.read(votingSubmissionSessionProvider(key).future);
+      final notifier = container.read(
+        votingSubmissionSessionProvider(key).notifier,
+      );
+      final firstRun = notifier.startShareTracking();
+      await rust.trackPendingSharesStarted.future.timeout(
+        const Duration(seconds: 1),
+        onTimeout: () => throw StateError('share tracking did not start'),
+      );
+      expect(rust.shareTrackingSessions, hasLength(1));
+
+      // The cast's request, arriving while the run sleeps.
+      await notifier.startShareTracking();
+      expect(
+        rust.shareTrackingSessions.first.isCancelled,
+        isTrue,
+        reason: 'the request must end the sleeping run',
+      );
+
+      await firstRun.timeout(
+        const Duration(seconds: 1),
+        onTimeout: () => throw StateError('the sleeping run never ended'),
+      );
+      await _waitForShareTrackingSessionCount(rust, 2);
       expect(rust.shareTrackingSessions, hasLength(2));
     },
   );
