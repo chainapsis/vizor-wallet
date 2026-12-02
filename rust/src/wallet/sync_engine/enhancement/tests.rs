@@ -126,6 +126,132 @@ mod tests {
         );
     }
 
+    #[test]
+    fn queue_stored_transactions_on_conn_reuses_open_db_fast_path_and_rarray() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let db_path = file.path().to_str().unwrap();
+        let mut db = crate::wallet::sync_engine::open_db(db_path, WalletNetwork::Regtest).unwrap();
+        zcash_client_sqlite::wallet::init::init_wallet_db(&mut db, None).unwrap();
+
+        let txid = [0xAAu8; 32];
+        let blocks = MemoryBlockSource::new(vec![CompactBlock {
+            height: 10,
+            vtx: vec![CompactTx {
+                txid: txid.to_vec(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }]);
+
+        // No stored raw transaction yet: hits the EXISTS fast path and queues nothing.
+        queue_stored_transactions_on_conn(db.conn(), &blocks).unwrap();
+        let queued_before: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM tx_retrieval_queue", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(queued_before, 0);
+
+        // Insert a stored raw tx with mined_height = NULL so matching must go through rarray(?1).
+        db.conn()
+            .execute(
+                "INSERT INTO transactions (txid, mined_height, raw, min_observed_height)
+                 VALUES (?1, NULL, X'AB', 10)",
+                rusqlite::params![txid.as_slice()],
+            )
+            .unwrap();
+
+        // Calling again on the same connection must not observe stale prepare_cached results
+        // and must execute rarray(?1) cleanly on the connection returned by open_db().
+        queue_stored_transactions_on_conn(db.conn(), &blocks).unwrap();
+        let rows: Vec<(Vec<u8>, i64, Option<i64>)> = db
+            .conn()
+            .prepare(
+                "SELECT txid, query_type, dependent_transaction_id
+                 FROM tx_retrieval_queue
+                 ORDER BY txid, query_type",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, vec![(txid.to_vec(), 1, None)]);
+    }
+
+    #[test]
+    fn queue_stored_transactions_on_conn_participates_in_wallet_db_transaction() {
+        #[derive(Debug)]
+        #[allow(dead_code)]
+        enum TxErr {
+            Db(rusqlite::Error),
+            Sync(SyncError),
+            ForceRollback,
+        }
+        impl From<rusqlite::Error> for TxErr {
+            fn from(err: rusqlite::Error) -> Self {
+                Self::Db(err)
+            }
+        }
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let db_path = file.path().to_str().unwrap();
+        let mut db = crate::wallet::sync_engine::open_db(db_path, WalletNetwork::Regtest).unwrap();
+        zcash_client_sqlite::wallet::init::init_wallet_db(&mut db, None).unwrap();
+
+        let txid = [0xBBu8; 32];
+        db.conn()
+            .execute(
+                "INSERT INTO transactions (txid, mined_height, raw, min_observed_height)
+                 VALUES (?1, NULL, X'CD', 10)",
+                rusqlite::params![txid.as_slice()],
+            )
+            .unwrap();
+        let blocks = MemoryBlockSource::new(vec![CompactBlock {
+            height: 10,
+            vtx: vec![CompactTx {
+                txid: txid.to_vec(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }]);
+
+        // Rollback path: queued row must be rolled back with the enclosing transaction.
+        let rollback_res: Result<(), TxErr> = db.transactionally(|wdb| {
+            queue_stored_transactions_on_conn(wdb.conn(), &blocks).map_err(TxErr::Sync)?;
+            Err(TxErr::ForceRollback)
+        });
+        assert!(matches!(rollback_res, Err(TxErr::ForceRollback)));
+        let count_after_rollback: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM tx_retrieval_queue", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count_after_rollback, 0);
+
+        // Commit path: queued row must be persisted when the enclosing transaction commits.
+        let commit_res: Result<(), TxErr> = db.transactionally(|wdb| {
+            queue_stored_transactions_on_conn(wdb.conn(), &blocks).map_err(TxErr::Sync)?;
+            Ok(())
+        });
+        commit_res.unwrap();
+        let rows: Vec<(Vec<u8>, i64, Option<i64>)> = db
+            .conn()
+            .prepare(
+                "SELECT txid, query_type, dependent_transaction_id
+                 FROM tx_retrieval_queue
+                 ORDER BY txid, query_type",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, vec![(txid.to_vec(), 1, None)]);
+    }
+
     fn scanned_transaction_missing_fee_test_db(
         mined_height: BlockHeight,
         wallet_funded: bool,
