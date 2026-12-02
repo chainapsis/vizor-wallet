@@ -88,35 +88,16 @@ fn cache_json() -> String {
     build_proxy_registry_cache(NETWORK.to_owned(), 200, registry_body(&registry())).unwrap()
 }
 
-/// The delegates Vizor features: the first three entries of [`registry`].
-fn featured() -> Vec<FeaturedDelegate> {
-    registry()[..3]
-        .iter()
-        .map(|entry| FeaturedDelegate {
-            index: entry.index,
-            handle: entry.handle.clone(),
-            address: entry.address.encode(),
-            display_name: format!("Delegate {}", entry.index),
-        })
-        .collect()
-}
-
-/// [`proxy_browse`] over [`registry`] and [`featured`].
+/// [`proxy_browse`] over [`registry`].
 fn browse() -> Vec<ProxyDelegateListing> {
     pin_regtest();
-    proxy_browse(NETWORK.to_owned(), cache_json(), featured()).unwrap()
+    proxy_browse(NETWORK.to_owned(), cache_json()).unwrap()
 }
 
 /// [`find_proxy_delegates`] for `text` over what [`browse`] reads.
 fn find(text: &str) -> Option<Vec<ProxyDelegateListing>> {
     pin_regtest();
-    find_proxy_delegates(
-        NETWORK.to_owned(),
-        cache_json(),
-        featured(),
-        text.to_owned(),
-    )
-    .unwrap()
+    find_proxy_delegates(NETWORK.to_owned(), cache_json(), text.to_owned()).unwrap()
 }
 
 /// The choice of `listing` as the delegator picked it.
@@ -135,21 +116,13 @@ fn the_registry_answer_builds_a_cache_for_its_chain() {
     assert!(build_proxy_registry_cache(NETWORK.to_owned(), 503, Vec::new()).is_err());
     // A cache stored for another chain never backs a view.
     let other = cache_json().replace(CHAIN_ID, "zvote-1");
-    assert!(proxy_browse(NETWORK.to_owned(), other, featured()).is_err());
+    assert!(proxy_browse(NETWORK.to_owned(), other).is_err());
 }
 
 #[test]
-fn browse_reads_the_stored_cache_and_the_featured_rows() {
-    let listed = browse();
-    assert_eq!(
-        listed
-            .iter()
-            .map(|listing| listing.index)
-            .collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
-    assert!(listed[0].reviewed);
-    assert_eq!(listed[0].display_name.as_deref(), Some("Delegate 1"));
+fn browse_reads_the_active_entries_of_the_stored_cache() {
+    let listed: Vec<_> = browse().iter().map(|listing| listing.index).collect();
+    assert_eq!(listed, [1, 21]);
 }
 
 #[test]
@@ -174,13 +147,7 @@ fn the_pre_proving_check_proves_each_chosen_entry_once() {
         ["1a0100000001", "1a0100000015"]
     );
     // Evidence the bundled anchor never signed proves nothing.
-    let refused = check_proxy_delegates(
-        NETWORK.to_owned(),
-        featured(),
-        request,
-        "{}".to_owned(),
-        NOW,
-    )
-    .unwrap_err();
+    let refused =
+        check_proxy_delegates(NETWORK.to_owned(), request, "{}".to_owned(), NOW).unwrap_err();
     assert_eq!(refused.kind, ProxyDelegationErrorKind::CannotVerify);
 }

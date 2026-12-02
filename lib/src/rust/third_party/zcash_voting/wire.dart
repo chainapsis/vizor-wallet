@@ -431,46 +431,6 @@ class DelegationSubmissionWire {
           voteRoundId == other.voteRoundId;
 }
 
-/// One delegate a wallet features on a network, shipped as app data
-/// (contract §11.10). Changing who is featured takes an app release.
-class FeaturedDelegate {
-  /// The registry index.
-  final int index;
-
-  /// The entry's X handle, without `@`.
-  final String handle;
-
-  /// The entry's address, `sv1…`.
-  final String address;
-
-  /// The name the wallet shows for this delegate.
-  final String displayName;
-
-  const FeaturedDelegate({
-    required this.index,
-    required this.handle,
-    required this.address,
-    required this.displayName,
-  });
-
-  @override
-  int get hashCode =>
-      index.hashCode ^
-      handle.hashCode ^
-      address.hashCode ^
-      displayName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is FeaturedDelegate &&
-          runtimeType == other.runtimeType &&
-          index == other.index &&
-          handle == other.handle &&
-          address == other.address &&
-          displayName == other.displayName;
-}
-
 class KeystoneSignatureRecord {
   final int bundleIndex;
   final Uint8List sig;
@@ -827,13 +787,6 @@ class ProxyDelegateListing {
   /// The address's fingerprint, grouped as `xxxx-xxxx-xxxx-xxxx`.
   final String fingerprint;
 
-  /// A label: the wallet features this entry and it is active.
-  final bool reviewed;
-
-  /// The featured row's name, while the wallet features this entry: a
-  /// row names its index, handle and address.
-  final String? displayName;
-
   /// Whether the entry is active, suspended or retired.
   final DelegateEntryStatus status;
 
@@ -842,8 +795,6 @@ class ProxyDelegateListing {
     required this.handle,
     required this.address,
     required this.fingerprint,
-    required this.reviewed,
-    this.displayName,
     required this.status,
   });
 
@@ -853,8 +804,6 @@ class ProxyDelegateListing {
       handle.hashCode ^
       address.hashCode ^
       fingerprint.hashCode ^
-      reviewed.hashCode ^
-      displayName.hashCode ^
       status.hashCode;
 
   @override
@@ -866,8 +815,6 @@ class ProxyDelegateListing {
           handle == other.handle &&
           address == other.address &&
           fingerprint == other.fingerprint &&
-          reviewed == other.reviewed &&
-          displayName == other.displayName &&
           status == other.status;
 }
 
@@ -1158,6 +1105,11 @@ class RoundPlanView {
   /// A proxy batch the plan proves or submits has not landed.
   final bool hasUnlandedProxyBatch;
 
+  /// An unlanded proxy batch's last attempt was refused (the chain paused
+  /// DCs, rejected it, or found its nullifiers spent with no landing) and
+  /// waits to be sent again. False in a round without a proxy allocation.
+  final bool hasRefusedProxyBatch;
+
   /// A proxy batch still proves its bundle's registration (ZKP1).
   final bool proxyNeedsRegistrationProof;
   final String roundId;
@@ -1241,6 +1193,7 @@ class RoundPlanView {
     required this.nothingLeftToVote,
     required this.hasProxyWork,
     required this.hasUnlandedProxyBatch,
+    required this.hasRefusedProxyBatch,
     required this.proxyNeedsRegistrationProof,
     required this.roundId,
     required this.pendingRecovery,
@@ -1279,6 +1232,7 @@ class RoundPlanView {
       nothingLeftToVote.hashCode ^
       hasProxyWork.hashCode ^
       hasUnlandedProxyBatch.hashCode ^
+      hasRefusedProxyBatch.hashCode ^
       proxyNeedsRegistrationProof.hashCode ^
       roundId.hashCode ^
       pendingRecovery.hashCode ^
@@ -1319,6 +1273,7 @@ class RoundPlanView {
           nothingLeftToVote == other.nothingLeftToVote &&
           hasProxyWork == other.hasProxyWork &&
           hasUnlandedProxyBatch == other.hasUnlandedProxyBatch &&
+          hasRefusedProxyBatch == other.hasRefusedProxyBatch &&
           proxyNeedsRegistrationProof == other.proxyNeedsRegistrationProof &&
           roundId == other.roundId &&
           pendingRecovery == other.pendingRecovery &&

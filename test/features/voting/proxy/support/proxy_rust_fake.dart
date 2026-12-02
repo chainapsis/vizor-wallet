@@ -62,7 +62,6 @@ class ProxyRustFake implements RustLibApi {
   Future<List<ProxyDelegateListing>> crateApiProxyRegistryProxyBrowse({
     required String network,
     required String registryCache,
-    required List<FeaturedDelegate> featured,
   }) async {
     final cached = _cached(network, registryCache);
     return [
@@ -78,7 +77,6 @@ class ProxyRustFake implements RustLibApi {
   Future<List<ProxyDelegateListing>?> crateApiProxyRegistryFindProxyDelegates({
     required String network,
     required String registryCache,
-    required List<FeaturedDelegate> featured,
     required String text,
   }) async {
     final address = text
@@ -109,7 +107,6 @@ class ProxyRustFake implements RustLibApi {
   @override
   Future<List<ConfirmedDelegate>> crateApiProxyRegistryCheckProxyDelegates({
     required String network,
-    required List<FeaturedDelegate> featured,
     required ProxyAllocationRequest request,
     required String evidence,
     required PlatformInt64 nowSeconds,

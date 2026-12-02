@@ -82,7 +82,6 @@ class ProxyRegistryClient {
     () async => rust.proxyBrowse(
       network: network,
       registryCache: await _registryCache(),
-      featured: const [],
     ),
   );
 
@@ -93,7 +92,6 @@ class ProxyRegistryClient {
     () async => rust.findProxyDelegates(
       network: network,
       registryCache: await _registryCache(),
-      featured: const [],
       text: text,
     ),
   );
@@ -126,7 +124,6 @@ class ProxyRegistryClient {
     }
     return rust.checkProxyDelegates(
       network: network,
-      featured: const [],
       request: request,
       evidence: evidence,
       nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,

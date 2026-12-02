@@ -297,7 +297,6 @@ ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
     index: index,
     address: address.address,
     fingerprint: address.fingerprint,
-    reviewed: false,
     handle: seed.handle,
     status: seed.retired
         ? DelegateEntryStatus.retired

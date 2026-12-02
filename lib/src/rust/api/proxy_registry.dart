@@ -23,18 +23,15 @@ Future<String> buildProxyRegistryCache({
   body: body,
 );
 
-/// Browse: the rows of `featured`, the delegates Vizor features on
-/// `network`, whose cached entries they still name, in their order
-/// (zcash_voting `RegistryView::browse`). `registry_cache` is the stored
-/// cache as [`build_proxy_registry_cache`] wrote it for `network`.
+/// Browse: every active cached entry, ordered by handle (zcash_voting
+/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`.
 Future<List<ProxyDelegateListing>> proxyBrowse({
   required String network,
   required String registryCache,
-  required List<FeaturedDelegate> featured,
 }) => RustLib.instance.api.crateApiProxyRegistryProxyBrowse(
   network: network,
   registryCache: registryCache,
-  featured: featured,
 );
 
 /// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
@@ -46,12 +43,10 @@ Future<List<ProxyDelegateListing>> proxyBrowse({
 Future<List<ProxyDelegateListing>?> findProxyDelegates({
   required String network,
   required String registryCache,
-  required List<FeaturedDelegate> featured,
   required String text,
 }) => RustLib.instance.api.crateApiProxyRegistryFindProxyDelegates(
   network: network,
   registryCache: registryCache,
-  featured: featured,
   text: text,
 );
 
@@ -61,18 +56,15 @@ Future<List<ProxyDelegateListing>?> findProxyDelegates({
 /// its verdict and listing, in request order. The evidence is a signed
 /// header, its validators and one proven `abci_query` answer per key of
 /// [`proxy_registry_proof_keys`], which Rust derives again to verify them.
-/// `featured` only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 Future<List<ConfirmedDelegate>> checkProxyDelegates({
   required String network,
-  required List<FeaturedDelegate> featured,
   required ProxyAllocationRequest request,
   required String evidence,
   required PlatformInt64 nowSeconds,
 }) => RustLib.instance.api.crateApiProxyRegistryCheckProxyDelegates(
   network: network,
-  featured: featured,
   request: request,
   evidence: evidence,
   nowSeconds: nowSeconds,

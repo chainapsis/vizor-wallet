@@ -14404,6 +14404,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
     nothingLeftToVote: plan.nothingLeftToVote,
     hasProxyWork: plan.hasProxyWork,
     hasUnlandedProxyBatch: plan.hasUnlandedProxyBatch,
+    hasRefusedProxyBatch: plan.hasRefusedProxyBatch,
     proxyNeedsRegistrationProof: plan.proxyNeedsRegistrationProof,
     roundId: plan.roundId,
     pendingRecovery: plan.pendingRecovery,

@@ -39,7 +39,6 @@ class FakeListing {
     handle: handle,
     address: address,
     fingerprint: fingerprint,
-    reviewed: false,
     status: status,
   );
 }

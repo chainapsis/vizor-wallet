@@ -4,13 +4,12 @@
 //! zcash_voting's `proxy::registry` makes every check; these calls only hand
 //! its `wire` values to the bridge. Dart fetches the registry and keeps the
 //! cache these calls hand back as zcash_voting's JSON, which every call that
-//! takes it parses again. The delegates Vizor features are app data Dart
-//! passes to each call.
+//! takes it parses again.
 
 use zcash_voting::proxy::registry::{self, ProvenRecord, ProvenValue, RegistryCache, RegistryView};
 use zcash_voting::wire::{
-    ConfirmedDelegate, DelegateLookupKind, FeaturedDelegate, ProxyAllocationRequest,
-    ProxyDelegateListing, ProxyDelegationError, ProxyDelegationErrorKind,
+    ConfirmedDelegate, DelegateLookupKind, ProxyAllocationRequest, ProxyDelegateListing,
+    ProxyDelegationError, ProxyDelegationErrorKind,
 };
 
 use crate::wallet::voting::participation;
@@ -29,21 +28,15 @@ pub fn build_proxy_registry_cache(
     serde_json::to_string(&cache).map_err(|error| invalid_input(error.to_string()))
 }
 
-/// Browse: the rows of `featured`, the delegates Vizor features on
-/// `network`, whose cached entries they still name, in their order
-/// (zcash_voting `RegistryView::browse`). `registry_cache` is the stored
-/// cache as [`build_proxy_registry_cache`] wrote it for `network`.
+/// Browse: every active cached entry, ordered by handle (zcash_voting
+/// `RegistryView::browse`). `registry_cache` is the stored cache as
+/// [`build_proxy_registry_cache`] wrote it for `network`.
 pub fn proxy_browse(
     network: String,
     registry_cache: String,
-    featured: Vec<FeaturedDelegate>,
 ) -> Result<Vec<ProxyDelegateListing>, ProxyDelegationError> {
     let cache = parse_cache(&network, &registry_cache)?;
-    let view = RegistryView {
-        cache: &cache,
-        featured: &featured,
-    };
-    Ok(view.browse())
+    Ok(RegistryView { cache: &cache }.browse())
 }
 
 /// The add dialog's find, over what [`proxy_browse`] reads: paste or scan
@@ -55,14 +48,10 @@ pub fn proxy_browse(
 pub fn find_proxy_delegates(
     network: String,
     registry_cache: String,
-    featured: Vec<FeaturedDelegate>,
     text: String,
 ) -> Result<Option<Vec<ProxyDelegateListing>>, ProxyDelegationError> {
     let cache = parse_cache(&network, &registry_cache)?;
-    let view = RegistryView {
-        cache: &cache,
-        featured: &featured,
-    };
+    let view = RegistryView { cache: &cache };
     let lookup = view.lookup(&text);
     Ok(match lookup.kind {
         DelegateLookupKind::Found => lookup.listing.map(|listing| vec![listing]),
@@ -77,12 +66,10 @@ pub fn find_proxy_delegates(
 /// its verdict and listing, in request order. The evidence is a signed
 /// header, its validators and one proven `abci_query` answer per key of
 /// [`proxy_registry_proof_keys`], which Rust derives again to verify them.
-/// `featured` only labels the listings.
 ///
 /// Fails with `CannotVerify` when the evidence does not verify.
 pub fn check_proxy_delegates(
     network: String,
-    featured: Vec<FeaturedDelegate>,
     request: ProxyAllocationRequest,
     evidence: String,
     now_seconds: i64,
@@ -104,7 +91,7 @@ pub fn check_proxy_delegates(
             },
         })
         .collect();
-    Ok(registry::check_delegates(&featured, &request, &proven))
+    Ok(registry::check_delegates(&request, &proven))
 }
 
 /// The `vote` store keys, lowercase hex, that [`check_proxy_delegates`]

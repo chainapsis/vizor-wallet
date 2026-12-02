@@ -31,7 +31,7 @@ use crate::api::voting_session::{unix_now_seconds, ApiBallotIntent, VotingRoundS
 use crate::wallet::voting::db;
 
 impl VotingRoundSession {
-    /// Whether this build and the bound round offer proxy delegation
+    /// Whether the bound round offers proxy delegation to this wallet
     /// (`proxy::offered`): availability's checks that need no chain answer.
     /// While false, [`Self::proxy_availability`] answers `Unsupported`, so
     /// Dart fetches its chain answers only once this is true.
