@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 
+import '../round_plan_test_utils.dart';
 import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
@@ -222,13 +225,18 @@ void main() {
   });
 
   group('the vote status screen with a committed delegation', () {
+    /// How many times the delegator client was built.
+    var clientBuilds = 0;
+
     /// Pumps the status screen for a [job] carrying [scenario]'s committed
     /// delegation, in a round created with proxy delegation unless
-    /// [proxyRound] is false, where neither client may be built. Only
-    /// [_key]'s repository may be read. With [platformScreen], a stand-in
-    /// phone progress screen prints what it is handed, the row under way
-    /// marked "(under way)"; without it the screen draws desktop's step
-    /// list.
+    /// [proxyRound] is false, where neither client may be built. The
+    /// session's plan has an allocation when the round offers delegation
+    /// and [scenario] has one.
+    /// Only [_key]'s repository may be read. With [platformScreen], a
+    /// stand-in phone progress screen prints what it is handed, the row
+    /// under way marked "(under way)"; without it the screen draws
+    /// desktop's step list.
     Future<ProviderContainer> pumpStatus(
       WidgetTester tester, {
       required ProxyMockScenario scenario,
@@ -239,10 +247,12 @@ void main() {
       tester.view.physicalSize = const Size(1000, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      clientBuilds = 0;
       final container = ProviderContainer(
         overrides: [
           proxyClockProvider.overrideWithValue(() => kProxyTestNow),
           proxyDelegatorClientProvider.overrideWith((ref, key) {
+            clientBuilds++;
             expect(proxyRound, isTrue, reason: 'a direct round reads no proxy');
             expect(key, _key, reason: 'only the shown account is read');
             return MockProxyDelegation(scenario);
@@ -260,7 +270,18 @@ void main() {
             ).overrideWith(() => FixedSubmissionJob(_key, job)),
           ],
           votingSubmissionJobSessionProvider(_key).overrideWithValue(
-            AsyncValue.data(proxyTestSession(scenario, proxyRound: proxyRound)),
+            AsyncValue.data(
+              proxyTestSession(scenario, proxyRound: proxyRound).copyWith(
+                roundPlan: apiRoundPlan(
+                  roundId: kProxyTestRoundId,
+                  pendingRecovery: false,
+                  nextSteps: const [],
+                  openProposals: Uint32List(0),
+                  allDecided: true,
+                  hasProxyAllocation: proxyRound && scenario.status != null,
+                ),
+              ),
+            ),
           ),
         ],
       );
@@ -399,6 +420,21 @@ void main() {
         find.text('Delegating to @alice_votes and @dana_research'),
         findsOne,
       );
+    });
+
+    testWidgets('a direct ballot in a round with delegation reads nothing '
+        'of delegation', (tester) async {
+      await pumpStatus(
+        tester,
+        scenario: proxyTestScenario(),
+        job: const VotingSubmissionJobState(
+          key: _key,
+          status: VotingSubmissionJobStatus.running,
+        ),
+      );
+      expect(find.text('platform progress'), findsOne);
+      expect(find.textContaining('Delegating to'), findsNothing);
+      expect(clientBuilds, 0);
     });
 
     testWidgets('in a round without delegation the rows are the vote\'s '

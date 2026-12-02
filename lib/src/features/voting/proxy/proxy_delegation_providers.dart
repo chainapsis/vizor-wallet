@@ -100,9 +100,10 @@ final proxyAllocationStatusProvider = FutureProvider.autoDispose
     }, retry: proxyNoRetry);
 
 /// The round's committed allocation as a submission's progress rows show
-/// it: from local state alone, so no delegate ballot list is fetched while
-/// the ballot is submitted. It reads again each time the submission's plan
-/// moves its proxy work or finds a batch refused.
+/// it: from local state alone, so nothing is fetched while the ballot is
+/// submitted (see [ProxyDelegatorClient.progress]). It reads again each
+/// time the submission's plan moves its proxy work or finds a batch
+/// refused.
 final proxySubmissionProgressProvider = FutureProvider.autoDispose
     .family<ApiProxyAllocation?, VotingSessionKey>((ref, key) {
       ref.watch(
