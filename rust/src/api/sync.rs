@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use flutter_rust_bridge::frb;
 use zeroize::Zeroizing;
 
+use super::secret::SecretString;
 use crate::frb_generated::StreamSink;
 use crate::wallet::failure::{FailureCode, WalletFailure};
 use crate::wallet::{keys, network::WalletNetwork, secret_store, sync as wallet_sync, sync_engine};
@@ -2731,11 +2732,10 @@ pub async fn complete_orchard_migration_denominations_pczt(
     account_uuid: String,
     request_id: String,
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
-    password: String,
+    password: SecretString,
     salt_base64: String,
     approved_schedule: Vec<MigrationScheduledTransfer>,
 ) -> Result<IronwoodMigrationResult, String> {
-    let password = Zeroizing::new(password.into_bytes());
     let network = parse_network_and_migrate(&db_path, &network)?;
     let signed_messages = to_wallet_signed_messages(signed_messages)?;
     let r = wallet_sync::complete_orchard_migration_denominations_pczt(
@@ -2745,7 +2745,7 @@ pub async fn complete_orchard_migration_denominations_pczt(
         &account_uuid,
         &request_id,
         signed_messages,
-        password.as_slice(),
+        password.as_bytes(),
         &salt_base64,
         to_wallet_migration_schedule(approved_schedule),
     )
@@ -2806,10 +2806,9 @@ pub async fn complete_orchard_migration_single_qr_pczt(
     account_uuid: String,
     request_id: String,
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
-    password: String,
+    password: SecretString,
     salt_base64: String,
 ) -> Result<IronwoodMigrationResult, String> {
-    let password = Zeroizing::new(password.into_bytes());
     let network = parse_network_and_migrate(&db_path, &network)?;
     let signed_messages = to_wallet_signed_messages(signed_messages)?;
     let r = wallet_sync::complete_orchard_migration_single_qr_pczt(
@@ -2819,7 +2818,7 @@ pub async fn complete_orchard_migration_single_qr_pczt(
         &account_uuid,
         &request_id,
         signed_messages,
-        password.as_slice(),
+        password.as_bytes(),
         &salt_base64,
     )
     .await?;

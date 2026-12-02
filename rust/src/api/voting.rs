@@ -2,6 +2,7 @@
 use std::sync::Arc;
 use std::{panic, path::Path, time::Instant};
 
+use super::secret::SecretBytes;
 use crate::frb_generated::StreamSink;
 
 #[cfg(test)]
@@ -697,10 +698,9 @@ pub async fn precompute_snapshot_bundles(
 pub async fn precompute_delegation_proof(
     ctx: ApiVotingRoundContext,
     pir_server_urls: Vec<String>,
-    stored_hotkey_secret: Vec<u8>,
+    stored_hotkey_secret: SecretBytes,
     bundle_index: u32,
 ) -> Result<bool, VotingErrorView> {
-    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     let inputs = round_inputs(&ctx).map_err(view)?;
     let voting_hotkey =
         hotkey::voting_hotkey_from_stored_secret(stored_hotkey_secret.as_slice(), inputs.network)
@@ -796,10 +796,9 @@ pub async fn warm_pir_proof_cache(
 /// bundle fails.
 pub async fn build_keystone_delegation_requests(
     ctx: ApiVotingRoundContext,
-    stored_hotkey_secret: Vec<u8>,
+    stored_hotkey_secret: SecretBytes,
     bundle_indices: Vec<u32>,
 ) -> Result<Vec<zcash_voting::wire::KeystoneSigningRequest>, VotingErrorView> {
-    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     if bundle_indices.is_empty() {
         return Err(view(invalid_input(
             "Keystone delegation bundle indexes must not be empty",
@@ -838,11 +837,10 @@ pub async fn build_keystone_delegation_requests(
 /// rejection of Ironwood data. Only the returned replacement may be signed.
 pub async fn recover_rejected_ledger_delegation(
     ctx: ApiVotingRoundContext,
-    stored_hotkey_secret: Vec<u8>,
+    stored_hotkey_secret: SecretBytes,
     bundle_index: u32,
     rejected_sighash: Vec<u8>,
 ) -> Result<zcash_voting::wire::KeystoneSigningRequest, VotingErrorView> {
-    let stored_hotkey_secret = zeroize::Zeroizing::new(stored_hotkey_secret);
     let hash: [u8; 32] = rejected_sighash
         .try_into()
         .map_err(|_| view(invalid_input("Expected a 32-byte Ledger signing hash")))?;
@@ -3002,7 +3000,7 @@ mod tests {
             .block_on(precompute_delegation_proof(
                 test_round_context(&db_path, "bogus", "wallet-1"),
                 vec!["http://127.0.0.1:2".to_string()],
-                vec![9; 64],
+                crate::api::secret::decode_secret_bytes(vec![9; 64]),
                 0,
             ))
             .unwrap_err();
@@ -3019,7 +3017,7 @@ mod tests {
             .block_on(precompute_delegation_proof(
                 test_round_context(&db_path, "regtest", "wallet-1"),
                 vec!["http://127.0.0.1:2".to_string()],
-                vec![9; 1],
+                crate::api::secret::decode_secret_bytes(vec![9; 1]),
                 0,
             ))
             .unwrap_err();
@@ -3036,9 +3034,14 @@ mod tests {
         let path = dir.path().join("voting.sqlite");
         let ctx = test_round_context(&path, "regtest", "wallet-1");
         let hotkey = generate_voting_hotkey("regtest".to_owned()).unwrap();
-        let error = recover_rejected_ledger_delegation(ctx, hotkey, 0, vec![1; 32])
-            .await
-            .unwrap_err();
+        let error = recover_rejected_ledger_delegation(
+            ctx,
+            crate::api::secret::decode_secret_bytes(hotkey),
+            0,
+            vec![1; 32],
+        )
+        .await
+        .unwrap_err();
         assert!(error.retryable, "{}", error.message);
         assert!(error.message.contains("Tor"), "{}", error.message);
         assert!(!path.exists());
@@ -3052,7 +3055,7 @@ mod tests {
             .unwrap()
             .block_on(build_keystone_delegation_requests(
                 test_round_context(&db_path, "bogus", "wallet-1"),
-                vec![9; 64],
+                crate::api::secret::decode_secret_bytes(vec![9; 64]),
                 vec![0],
             ))
             .unwrap_err();
@@ -3068,7 +3071,7 @@ mod tests {
             .unwrap()
             .block_on(build_keystone_delegation_requests(
                 test_round_context(&db_path, "regtest", "wallet-1"),
-                vec![9; 1],
+                crate::api::secret::decode_secret_bytes(vec![9; 1]),
                 vec![0],
             ))
             .unwrap_err();
@@ -3084,7 +3087,7 @@ mod tests {
             .unwrap()
             .block_on(build_keystone_delegation_requests(
                 test_round_context(&db_path, "regtest", "wallet-1"),
-                vec![9; 64],
+                crate::api::secret::decode_secret_bytes(vec![9; 64]),
                 vec![],
             ))
             .unwrap_err();
@@ -3100,7 +3103,7 @@ mod tests {
             .unwrap()
             .block_on(build_keystone_delegation_requests(
                 test_round_context(&db_path, "regtest", "wallet-1"),
-                vec![9; 64],
+                crate::api::secret::decode_secret_bytes(vec![9; 64]),
                 vec![1, 1],
             ))
             .unwrap_err();

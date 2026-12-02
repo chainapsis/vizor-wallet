@@ -25,6 +25,7 @@
 
 // Section: imports
 
+use crate::api::secret::*;
 use crate::api::voting_session::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
@@ -994,7 +995,7 @@ fn wire__crate__api__voting__build_keystone_delegation_requests_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_stored_hotkey_secret = <SecretBytes>::sse_decode(&mut deserializer);
             let api_bundle_indices = <Vec<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1434,7 +1435,7 @@ fn wire__crate__api__sync__complete_orchard_migration_denominations_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let api_password = <SecretString>::sse_decode(&mut deserializer);
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             let api_approved_schedule =
                 <Vec<crate::api::sync::MigrationScheduledTransfer>>::sse_decode(&mut deserializer);
@@ -1547,7 +1548,7 @@ fn wire__crate__api__sync__complete_orchard_migration_single_qr_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let api_password = <SecretString>::sse_decode(&mut deserializer);
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -7452,7 +7453,7 @@ fn wire__crate__api__voting__precompute_delegation_proof_impl(
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
             let api_pir_server_urls = <Vec<String>>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_stored_hotkey_secret = <SecretBytes>::sse_decode(&mut deserializer);
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -8509,7 +8510,7 @@ fn wire__crate__api__voting__recover_rejected_ledger_delegation_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_stored_hotkey_secret = <SecretBytes>::sse_decode(&mut deserializer);
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             let api_rejected_sighash = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -11712,6 +11713,22 @@ impl SseDecode for VotingRoundSession {
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>,
         >>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode for SecretBytes {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::secret::decode_secret_bytes(inner);
+    }
+}
+
+impl SseDecode for SecretString {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return crate::api::secret::decode_secret_string(inner);
     }
 }
 
@@ -17800,6 +17817,30 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<VotingRoundSession>> for Votin
 }
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<SecretBytes> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        unimplemented!()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<SecretBytes> {}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<SecretBytes>> for SecretBytes {
+    fn into_into_dart(self) -> FrbWrapper<SecretBytes> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<SecretString> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        unimplemented!()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<SecretString> {}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<SecretString>> for SecretString {
+    fn into_into_dart(self) -> FrbWrapper<SecretString> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::wallet::AccountCreationResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -23162,6 +23203,20 @@ impl SseEncode for VotingRoundSession {
     }
 }
 
+impl SseEncode for SecretBytes {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<u8>>::sse_encode(crate::api::secret::encode_secret_bytes(self), serializer);
+    }
+}
+
+impl SseEncode for SecretString {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(crate::api::secret::encode_secret_string(self), serializer);
+    }
+}
+
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>>
 {
@@ -27415,6 +27470,7 @@ mod io {
     // Section: imports
 
     use super::*;
+    use crate::api::secret::*;
     use crate::api::voting_session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -27452,6 +27508,7 @@ mod web {
     // Section: imports
 
     use super::*;
+    use crate::api::secret::*;
     use crate::api::voting_session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,

@@ -6,7 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catch`
+// These functions are ignored because they are not marked as `pub`: `as_bytes`, `as_slice`, `catch`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SecretBytes`, `SecretString`
 
 /// Encrypt bytes into the app secure-storage payload format.
 Future<String> encryptSecretPayload({
