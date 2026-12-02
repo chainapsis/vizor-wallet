@@ -278,13 +278,19 @@ class _VotingProposalDetailViewState
             forumUri: forumUri,
             votingPowerZatoshi: state.eligibleWeightZatoshi,
             votingPowerPreparing: _votingPowerPreparationInFlight,
+            privacyModeEnabled: privacyModeEnabled,
             votedAt: null,
             proposals: proposals,
             choicesByProposalId: const {},
-            delegationEntry: _delegationSummary(delegationStatus, round),
+            delegationEntry: _delegationSummary(
+              delegationStatus,
+              round,
+              privacyModeEnabled: privacyModeEnabled,
+            ),
             proposalFooterBuilder: _questionStatusBuilder(
               delegationStatus,
               const {},
+              privacyModeEnabled: privacyModeEnabled,
             ),
           );
         }
@@ -315,11 +321,21 @@ class _VotingProposalDetailViewState
             proposals: proposals,
             choicesByProposalId: completedVote.choicesByProposalId,
             delegationEntry:
-                _delegationSummary(delegationStatus, round) ??
-                (proxyRound ? ProxyVotingPowerLine(roundId: roundId) : null),
+                _delegationSummary(
+                  delegationStatus,
+                  round,
+                  privacyModeEnabled: privacyModeEnabled,
+                ) ??
+                (proxyRound
+                    ? ProxyVotingPowerLine(
+                        roundId: roundId,
+                        privacyModeEnabled: privacyModeEnabled,
+                      )
+                    : null),
             proposalFooterBuilder: _questionStatusBuilder(
               delegationStatus,
               completedVote.choicesByProposalId,
+              privacyModeEnabled: privacyModeEnabled,
             ),
           );
         }
@@ -363,7 +379,10 @@ class _VotingProposalDetailViewState
           mobileHeaderBuilder: widget.mobileHeaderBuilder,
           showDesktopToolbar: widget.showDesktopToolbar,
           delegationEntry: proxyRound
-              ? ProxyVotingPowerLine(roundId: roundId)
+              ? ProxyVotingPowerLine(
+                  roundId: roundId,
+                  privacyModeEnabled: privacyModeEnabled,
+                )
               : null,
           delegatesAnswering:
               delegation != null && delegation.everythingDelegated
@@ -472,27 +491,31 @@ class _VotingProposalDetailViewState
   /// The status's delegation summary for a committed [status], or null.
   Widget? _delegationSummary(
     ApiProxyAllocation? status,
-    VotingRoundDetails round,
-  ) {
+    VotingRoundDetails round, {
+    required bool privacyModeEnabled,
+  }) {
     if (status == null) return null;
     final voteEnd = round.voteEndTime;
     return ProxyDelegationSummary(
       status: status,
       roundActive:
           voteEnd == null || ref.watch(proxyClockProvider)().isBefore(voteEnd),
+      privacyModeEnabled: privacyModeEnabled,
     );
   }
 
   /// Each question's delegate lines for a committed [status], or null.
   Widget Function(VotingProposalView)? _questionStatusBuilder(
     ApiProxyAllocation? status,
-    Map<int, int?> ownChoices,
-  ) {
+    Map<int, int?> ownChoices, {
+    required bool privacyModeEnabled,
+  }) {
     if (status == null) return null;
     return (proposal) => ProxyQuestionStatus(
       proposal: proposal,
       ownChoice: ownChoices[proposal.id],
       status: status,
+      privacyModeEnabled: privacyModeEnabled,
     );
   }
 

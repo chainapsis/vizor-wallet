@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart' show AppLocalizations;
+import '../../../core/privacy/privacy_mask.dart';
 import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_progress_presentation.dart';
@@ -156,13 +157,17 @@ String proxyStageLabel(AppLocalizations l10n, ProxyDelegationStage stage) =>
       ProxyDelegationStage.notCounted => l10n.proxyNotCountedLabel,
     };
 
-/// The round status's summary line for one delegation.
-String proxyDelegationLine(AppLocalizations l10n, ProxyDelegationView view) =>
-    l10n.proxyDelegatedLine(
-      formatProxyBallots(view.ballots),
-      proxyViewName(view),
-      proxyStageLabel(l10n, view.stage),
-    );
+/// The round status's summary line for one delegation, its amount masked
+/// in privacy mode.
+String proxyDelegationLine(
+  AppLocalizations l10n,
+  ProxyDelegationView view, {
+  required bool privacyModeEnabled,
+}) => l10n.proxyDelegatedLine(
+  _shownProxyBallots(view.ballots, hidden: privacyModeEnabled),
+  proxyViewName(view),
+  proxyStageLabel(l10n, view.stage),
+);
 
 /// How a committed delegation names its delegate in a sentence.
 String proxyViewName(ProxyDelegationView view) =>
@@ -188,6 +193,23 @@ String formatProxyBallots(BigInt ballots) =>
 /// names ZEC once.
 String formatProxyBallotsNumber(BigInt ballots) =>
     ZecAmount.fromZatoshi(proxyBallotsToZatoshi(ballots)).pretty().amountText;
+
+/// [formatProxyBallots], or the privacy mask with its ZEC when [hidden]. A
+/// delegation's amounts come from voting power, so a record of them is
+/// masked as voting power is (docs/privacy-mode.md).
+String _shownProxyBallots(BigInt ballots, {required bool hidden}) =>
+    hideAmountIfPrivacyMode(
+      formatProxyBallots(ballots),
+      privacyModeEnabled: hidden,
+      denomination: 'ZEC', // l10n-ignore: currency ticker
+    );
+
+/// [formatProxyBallotsNumber], or the bare privacy mask when [hidden].
+String _shownProxyBallotsNumber(BigInt ballots, {required bool hidden}) =>
+    hideIfPrivacyMode(
+      formatProxyBallotsNumber(ballots),
+      privacyModeEnabled: hidden,
+    );
 
 /// Formats basis points as a percentage, for example `33.33%`.
 String formatProxyPercent(int bps) {
@@ -448,50 +470,54 @@ ProxyBallotDelegation? proxyBallotDelegationFor({
 
 /// The round card's title for [delegation], for example `Delegating 35 of
 /// 50 ZEC`, or `Delegated` once committed. Before the planner has
-/// previewed the amounts it names the delegates instead.
+/// previewed the amounts it names the delegates instead. A committed
+/// delegation's amounts are masked in privacy mode; a draft's are shown,
+/// as the composing flow shows them.
 String proxyDelegationTitle(
   AppLocalizations l10n,
-  ProxyBallotDelegation delegation,
-) {
+  ProxyBallotDelegation delegation, {
+  required bool privacyModeEnabled,
+}) {
   final amounts = _plannedAmounts(delegation);
   if (amounts == null) {
     return l10n.proxyDelegatingTo(proxyNamesPhrase(l10n, delegation.names));
   }
+  final hidden = privacyModeEnabled && delegation.committed;
   final (:delegated, :kept) = amounts;
-  final total = formatProxyBallots(delegated + kept);
+  final total = _shownProxyBallots(delegated + kept, hidden: hidden);
+  final part = _shownProxyBallotsNumber(delegated, hidden: hidden);
   final all = kept == BigInt.zero;
   return switch ((delegation.committed, all)) {
     (false, true) => l10n.proxyDelegatingAll(total),
-    (false, false) => l10n.proxyDelegatingPart(
-      formatProxyBallotsNumber(delegated),
-      total,
-    ),
+    (false, false) => l10n.proxyDelegatingPart(part, total),
     (true, true) => l10n.proxyDelegatedAll(total),
-    (true, false) => l10n.proxyDelegatedPart(
-      formatProxyBallotsNumber(delegated),
-      total,
-    ),
+    (true, false) => l10n.proxyDelegatedPart(part, total),
   };
 }
 
 /// The round card's line under the title, for example `20 ZEC to @alice and
 /// 15 ZEC to @bob. You answer for the other 15 ZEC.` Null until the planner
-/// has previewed the amounts.
+/// has previewed the amounts. Masked as [proxyDelegationTitle] is.
 String? proxyDelegationSplitText(
   AppLocalizations l10n,
-  ProxyBallotDelegation delegation,
-) {
+  ProxyBallotDelegation delegation, {
+  required bool privacyModeEnabled,
+}) {
   final amounts = _plannedAmounts(delegation);
   if (amounts == null) return null;
+  final hidden = privacyModeEnabled && delegation.committed;
   final parts = proxyNamesPhrase(l10n, [
     for (final delegate in delegation.delegates)
-      l10n.proxySplitTo(formatProxyBallots(delegate.ballots!), delegate.name),
+      l10n.proxySplitTo(
+        _shownProxyBallots(delegate.ballots!, hidden: hidden),
+        delegate.name,
+      ),
   ]);
   return amounts.kept == BigInt.zero
       ? l10n.proxyDelegationSplit(parts)
       : l10n.proxyDelegationSplitWithRest(
           parts,
-          formatProxyBallots(amounts.kept),
+          _shownProxyBallots(amounts.kept, hidden: hidden),
         );
 }
 
@@ -655,24 +681,29 @@ typedef ProxyQuestionLine = ({String who, String amount, String answer});
 /// The status lines of [proposal]: the wallet's own [ownChoice] with its
 /// [keptBallots], then each delegate's ballot choice with its weight, or
 /// that the delegate has no ballot yet. After the close a counted ballot
-/// says so, and a missing one says it was not counted.
+/// says so, and a missing one says it was not counted. The weights are
+/// masked in privacy mode.
 List<ProxyQuestionLine> proxyQuestionLines(
   AppLocalizations l10n, {
   required VotingProposalView proposal,
   required int? ownChoice,
   required ApiProxyAllocation status,
+  required bool privacyModeEnabled,
 }) {
   return [
     if (ownChoice != null && status.keptBallots > BigInt.zero)
       (
         who: l10n.proxyYouLabel,
-        amount: formatProxyBallots(status.keptBallots),
+        amount: _shownProxyBallots(
+          status.keptBallots,
+          hidden: privacyModeEnabled,
+        ),
         answer: _optionLabel(proposal, ownChoice),
       ),
     for (final view in status.delegations)
       (
         who: proxyViewName(view),
-        amount: formatProxyBallots(view.ballots),
+        amount: _shownProxyBallots(view.ballots, hidden: privacyModeEnabled),
         answer: _delegateAnswer(l10n, proposal, view),
       ),
   ];

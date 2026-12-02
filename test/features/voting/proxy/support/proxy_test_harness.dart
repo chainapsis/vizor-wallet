@@ -132,7 +132,10 @@ Future<ProxyTestHarness> pumpProxyRoute(
                   child: Column(
                     children: [
                       Text('poll ${round(state)}'),
-                      ProxyVotingPowerLine(roundId: round(state)),
+                      ProxyVotingPowerLine(
+                        roundId: round(state),
+                        privacyModeEnabled: false,
+                      ),
                     ],
                   ),
                 ),

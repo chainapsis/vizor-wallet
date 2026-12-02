@@ -18,10 +18,17 @@ import '../widgets/proxy_delegate_widgets.dart';
 /// wallet. Built only in a round [isProxyDelegationRound] accepts.
 class ProxyVotingPowerLine extends ConsumerWidget {
   /// Creates the card for [roundId].
-  const ProxyVotingPowerLine({required this.roundId, super.key});
+  const ProxyVotingPowerLine({
+    required this.roundId,
+    required this.privacyModeEnabled,
+    super.key,
+  });
 
   /// Round whose questions the card sits above.
   final String roundId;
+
+  /// Whether a committed delegation's amounts are masked.
+  final bool privacyModeEnabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -38,8 +45,16 @@ class ProxyVotingPowerLine extends ConsumerWidget {
       return _DelegationCard(
         key: const ValueKey('proxy_voting_power_line'),
         tapKey: const ValueKey('proxy_line_edit'),
-        title: proxyDelegationTitle(l10n, delegation),
-        body: proxyDelegationSplitText(l10n, delegation),
+        title: proxyDelegationTitle(
+          l10n,
+          delegation,
+          privacyModeEnabled: privacyModeEnabled,
+        ),
+        body: proxyDelegationSplitText(
+          l10n,
+          delegation,
+          privacyModeEnabled: privacyModeEnabled,
+        ),
         notice: issue == null
             ? null
             : ProxyNotice(
@@ -206,6 +221,7 @@ class ProxyQuestionStatus extends StatelessWidget {
     required this.proposal,
     required this.ownChoice,
     required this.status,
+    required this.privacyModeEnabled,
     super.key,
   });
 
@@ -218,6 +234,9 @@ class ProxyQuestionStatus extends StatelessWidget {
   /// The committed allocation with its delegates' ballots.
   final ApiProxyAllocation status;
 
+  /// Whether the amounts are masked.
+  final bool privacyModeEnabled;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -226,6 +245,7 @@ class ProxyQuestionStatus extends StatelessWidget {
       proposal: proposal,
       ownChoice: ownChoice,
       status: status,
+      privacyModeEnabled: privacyModeEnabled,
     );
     return Column(
       key: ValueKey('proxy_question_status_${proposal.id}'),
@@ -270,6 +290,7 @@ class ProxyDelegationSummary extends StatelessWidget {
   const ProxyDelegationSummary({
     required this.status,
     required this.roundActive,
+    required this.privacyModeEnabled,
     super.key,
   });
 
@@ -278,6 +299,9 @@ class ProxyDelegationSummary extends StatelessWidget {
 
   /// `now < vote_end`.
   final bool roundActive;
+
+  /// Whether the amounts are masked.
+  final bool privacyModeEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -290,7 +314,11 @@ class ProxyDelegationSummary extends StatelessWidget {
           for (final view in status.delegations) ...[
             const SizedBox(height: AppSpacing.xxs),
             ProxyBodyText(
-              proxyDelegationLine(context.l10n, view),
+              proxyDelegationLine(
+                context.l10n,
+                view,
+                privacyModeEnabled: privacyModeEnabled,
+              ),
               key: ValueKey('proxy_summary_delegation_${view.delegateIndex}'),
             ),
             if (view.stage == ProxyDelegationStage.notCounted)

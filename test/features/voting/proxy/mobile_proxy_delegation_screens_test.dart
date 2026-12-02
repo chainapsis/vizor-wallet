@@ -36,6 +36,7 @@ List<RouteBase> _mobileRoutes() => [
           padding: const EdgeInsets.all(16),
           child: ProxyVotingPowerLine(
             roundId: state.pathParameters['roundId']!,
+            privacyModeEnabled: false,
           ),
         ),
       ),
