@@ -53,7 +53,7 @@ const _keptOption = 0;
 final _l10n = lookupAppLocalizations(const ui.Locale('en'));
 
 /// A delegate the harness registered and ballots for, which the test
-/// features: `<index>:<o1,o2,…>:<handle>:<sv1 address>`.
+/// picks from the registry list: `<index>:<o1,o2,…>:<handle>:<sv1 address>`.
 class _HarnessDelegate {
   factory _HarnessDelegate(String define) {
     final parts = define.split(':');
