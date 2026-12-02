@@ -175,7 +175,8 @@ class ProxyDelegatorClient {
 
   /// Proves [request]'s delegates again right before committing
   /// (contracts-v1 §11.11), then records [request] as the round's one
-  /// allocation with that check's verdicts. [confirmed] is the preview the
+  /// allocation with that check's evidence, which Rust verifies again for
+  /// zcash_voting to check each choice against. [confirmed] is the preview the
   /// delegator confirmed. The session binds the round's timing, its
   /// proposals as the roster, and the round hotkey. [answers] are the kept
   /// share's answers, every other roster proposal skipped, which zcash_voting
@@ -195,14 +196,12 @@ class ProxyDelegatorClient {
     required ProxyAllocationPreview confirmed,
     List<VotingDraftVote> answers = const [],
   }) async {
-    final checks = [
-      for (final delegate
-          in await _ref
-              .read(proxyRegistryClientProvider)
-              .check(request.roundId, request.choices))
-        delegate.check,
-    ];
-    if (checks.any((check) => check != DelegateCheck.ok)) {
+    final checked = await _ref
+        .read(proxyRegistryClientProvider)
+        .checkWithEvidence(request.roundId, request.choices);
+    if (checked.delegates.any(
+      (delegate) => delegate.check != DelegateCheck.ok,
+    )) {
       throw const ProxyReviewChangedException();
     }
     await _session.ensureProxyBundleSetup();
@@ -210,7 +209,7 @@ class ProxyDelegatorClient {
       (session, access) => session.proxyCommit(
         request: request,
         confirmed: confirmed,
-        checks: checks,
+        evidence: checked.evidence,
         keptAnswers: answers.isEmpty
             ? const []
             : VotingSessionNotifier.ballotIntentsFor(

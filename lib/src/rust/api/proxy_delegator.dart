@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `open`, `other`, `phase`, `proxy_host`, `proxy_round`
+// These functions are ignored because they are not marked as `pub`: `commit_proven`, `open`, `other`, `phase`, `proxy_host`, `proxy_round`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// The account's committed allocation in `round_id`, or `None` before it

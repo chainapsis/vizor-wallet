@@ -407,8 +407,7 @@ fn wire__crate__api__voting_session__VotingRoundSession_proxy_commit_impl(
                 <zcash_voting::wire::ProxyAllocationRequest>::sse_decode(&mut deserializer);
             let api_confirmed =
                 <zcash_voting::wire::ProxyAllocationPreview>::sse_decode(&mut deserializer);
-            let api_checks =
-                <Vec<zcash_voting::wire::DelegateCheck>>::sse_decode(&mut deserializer);
+            let api_evidence = <String>::sse_decode(&mut deserializer);
             let api_kept_answers =
                 <Vec<crate::api::voting_session::ApiBallotIntent>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -437,7 +436,7 @@ fn wire__crate__api__voting_session__VotingRoundSession_proxy_commit_impl(
                                 &*api_that_guard,
                                 api_request,
                                 api_confirmed,
-                                api_checks,
+                                api_evidence,
                                 api_kept_answers,
                             )
                             .await?;
@@ -14568,20 +14567,6 @@ impl SseDecode for Vec<zcash_voting::wire::ConfirmedDelegate> {
     }
 }
 
-impl SseDecode for Vec<zcash_voting::wire::DelegateCheck> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = vec![];
-        for idx_ in 0..len_ {
-            ans_.push(<zcash_voting::wire::DelegateCheck>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<zcash_voting::wire::DelegationRecoveryWorkView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -26311,16 +26296,6 @@ impl SseEncode for Vec<zcash_voting::wire::ConfirmedDelegate> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <zcash_voting::wire::ConfirmedDelegate>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<zcash_voting::wire::DelegateCheck> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <zcash_voting::wire::DelegateCheck>::sse_encode(item, serializer);
         }
     }
 }

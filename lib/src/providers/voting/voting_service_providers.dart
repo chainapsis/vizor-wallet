@@ -349,12 +349,12 @@ abstract interface class VotingRoundSession {
   );
 
   /// Records [request] as the round's one allocation, with the confirmed
-  /// preview, the pre-proving verdicts and the kept share's answers. Needs
-  /// a session opened with the round hotkey.
+  /// preview, the pre-proving check's registry evidence and the kept share's
+  /// answers. Needs a session opened with the round hotkey.
   Future<void> proxyCommit({
     required rust_voting.ProxyAllocationRequest request,
     required rust_voting.ProxyAllocationPreview confirmed,
-    required List<rust_voting.DelegateCheck> checks,
+    required String evidence,
     required List<rust_session.ApiBallotIntent> keptAnswers,
   });
 }
@@ -616,12 +616,12 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
   Future<void> proxyCommit({
     required rust_voting.ProxyAllocationRequest request,
     required rust_voting.ProxyAllocationPreview confirmed,
-    required List<rust_voting.DelegateCheck> checks,
+    required String evidence,
     required List<rust_session.ApiBallotIntent> keptAnswers,
   }) => inner.proxyCommit(
     request: request,
     confirmed: confirmed,
-    checks: checks,
+    evidence: evidence,
     keptAnswers: keptAnswers,
   );
 }

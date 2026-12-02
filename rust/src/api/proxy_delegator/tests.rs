@@ -5,8 +5,9 @@
 use ff::PrimeField;
 use pasta_curves::group::{Group, GroupEncoding};
 use pasta_curves::pallas;
-use zcash_vote_delegate::DelegateAddress;
+use zcash_vote_delegate::{DelegateAddress, DelegateStatus, ProxyDelegateEntry};
 use zcash_voting::governance::{construct_van, BALLOT_DIVISOR};
+use zcash_voting::proxy::registry::{ProvenValue, RegistryProofRequest};
 use zcash_voting::storage::queries;
 use zcash_voting::types::{Network, VotingHotkey};
 use zcash_voting::wire::{ProxyDelegateChoice, ProxyDelegationStage, VotingRoundParams};
@@ -159,23 +160,29 @@ impl Sidecar {
         futures::executor::block_on(self.session().proxy_preview(request()))
     }
 
-    /// The session's commit of [`request`], skipping the [`ROSTER`]
-    /// proposal for the kept share.
+    /// The session's commit of [`request`] with registry `evidence`,
+    /// skipping the [`ROSTER`] proposal for the kept share.
     fn commit(
         &self,
         confirmed: &ProxyAllocationPreview,
-        checks: Vec<DelegateCheck>,
+        evidence: &str,
     ) -> Result<(), ProxyDelegationError> {
         futures::executor::block_on(self.session().proxy_commit(
             request(),
             confirmed.clone(),
-            checks,
-            vec![ApiBallotIntent {
-                proposal_id: 1,
-                skipped: true,
-                choice: None,
-            }],
+            evidence.to_owned(),
+            skip_roster(),
         ))
+    }
+
+    /// [`Self::commit`] once its evidence gave `proven`.
+    fn commit_proven(
+        &self,
+        confirmed: &ProxyAllocationPreview,
+        proven: &[ProvenRecord],
+    ) -> Result<(), ProxyDelegationError> {
+        self.session()
+            .commit_proven(request(), confirmed.clone(), proven, skip_roster())
     }
 
     /// [`proxy_allocation_status`] from the ballot list `ballots`, in a
@@ -246,9 +253,38 @@ fn request() -> ProxyAllocationRequest {
     }
 }
 
-/// Verdicts allowing both choices of [`request`].
-fn allowed() -> Vec<DelegateCheck> {
-    vec![DelegateCheck::Ok; 2]
+/// The kept share's answers: the [`ROSTER`] proposal skipped.
+fn skip_roster() -> Vec<ApiBallotIntent> {
+    vec![ApiBallotIntent {
+        proposal_id: 1,
+        skipped: true,
+        choice: None,
+    }]
+}
+
+/// Active registry entries holding both choices of [`request`], proven.
+fn proven() -> Vec<ProvenRecord> {
+    request()
+        .choices
+        .iter()
+        .map(|choice| ProvenRecord {
+            request: RegistryProofRequest {
+                delegate_index: choice.delegate_index,
+            },
+            value: ProvenValue::Present(
+                ProxyDelegateEntry {
+                    index: choice.delegate_index,
+                    address: DelegateAddress::decode(&choice.address).unwrap(),
+                    handle: choice.handle.clone(),
+                    proof_id: format!("17900000000000000{:02}", choice.delegate_index),
+                    status: DelegateStatus::Active,
+                    status_reason: 0,
+                    registered_height: 10,
+                }
+                .encode(),
+            ),
+        })
+        .collect()
 }
 
 #[test]
@@ -269,7 +305,13 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     assert_eq!(preview.kept_ballots, 37);
     assert!(!preview.single_share);
 
-    sidecar.commit(&preview, allowed()).unwrap();
+    // Evidence the bound network's anchor never signed proves no entry.
+    assert_eq!(
+        sidecar.commit(&preview, "{}").unwrap_err().kind,
+        ProxyDelegationErrorKind::CannotVerify
+    );
+    assert_eq!(sidecar.status(b"{}", false).unwrap(), None);
+    sidecar.commit_proven(&preview, &proven()).unwrap();
 
     let status = sidecar.status(b"{}", false).unwrap().unwrap();
     assert_eq!(status.kept_ballots, 37);

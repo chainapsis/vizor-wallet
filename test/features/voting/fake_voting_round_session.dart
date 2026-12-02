@@ -1899,7 +1899,7 @@ class FakeVotingRoundSession implements VotingRoundSession {
   Future<void> proxyCommit({
     required rust_wire.ProxyAllocationRequest request,
     required rust_wire.ProxyAllocationPreview confirmed,
-    required List<rust_wire.DelegateCheck> checks,
+    required String evidence,
     required List<rust_session.ApiBallotIntent> keptAnswers,
   }) => throw UnimplementedError('proxy calls are not scripted');
 

@@ -17,18 +17,21 @@
 use std::sync::Arc;
 
 use zcash_voting::config::WalletCapabilities;
+use zcash_voting::proxy::registry::ProvenRecord;
 use zcash_voting::proxy::{self, DelegateBallotList, ProxyAvailabilityInputs};
 use zcash_voting::session::Decision;
 use zcash_voting::storage::VotingDb;
 use zcash_voting::wire::{
-    DelegateCheck, GovNullifierProof, ProxyAllocationOutcome, ProxyAllocationPreview,
-    ProxyAllocationRequest, ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind,
-    ProxyDelegationView, ProxyRoundPhase,
+    GovNullifierProof, ProxyAllocationOutcome, ProxyAllocationPreview, ProxyAllocationRequest,
+    ProxyAvailability, ProxyDelegationError, ProxyDelegationErrorKind, ProxyDelegationView,
+    ProxyRoundPhase,
 };
 use zcash_voting::RoundHostContext;
 
+use crate::api::proxy_registry::proven_records;
 use crate::api::voting_session::{unix_now_seconds, ApiBallotIntent, VotingRoundSession};
-use crate::wallet::voting::db;
+use crate::api::wallet::network_name;
+use crate::wallet::voting::{db, network::wallet_network};
 
 impl VotingRoundSession {
     /// Whether the bound round offers proxy delegation to this wallet
@@ -93,17 +96,37 @@ impl VotingRoundSession {
     /// with the bound roster and round hotkey, which the slots derive from.
     ///
     /// `confirmed` is the preview the delegator confirmed: a plan that no
-    /// longer splits the same fails with `PlanChanged`. `checks` are the
-    /// confirm-time pre-proving verdicts, one per choice in order, and only
-    /// `Ok` commits. `kept_answers` are the kept share's answers, recorded
-    /// only with the allocation and in its transaction: a plan that keeps
-    /// ballots fails with `KeptShareUnanswered` unless every roster proposal
-    /// then has an intent. Fails without a bound hotkey.
+    /// longer splits the same fails with `PlanChanged`. `evidence` is the
+    /// registry evidence of `request`'s pre-proving check at submit, verified
+    /// again under the bound network's anchor at the wall clock, and the
+    /// commit checks each choice against it: only `Ok` commits, and evidence
+    /// that does not verify fails with `CannotVerify`. `kept_answers` are
+    /// the kept share's answers, recorded only with the allocation and in its
+    /// transaction: a plan that keeps ballots fails with
+    /// `KeptShareUnanswered` unless every roster proposal then has an intent.
+    /// Fails without a bound hotkey.
     pub async fn proxy_commit(
         &self,
         request: ProxyAllocationRequest,
         confirmed: ProxyAllocationPreview,
-        checks: Vec<DelegateCheck>,
+        evidence: String,
+        kept_answers: Vec<ApiBallotIntent>,
+    ) -> Result<(), ProxyDelegationError> {
+        let proven = proven_records(
+            network_name(wallet_network(self.inputs.network)),
+            &request,
+            &evidence,
+            unix_now_seconds(0) as i64,
+        )?;
+        self.commit_proven(request, confirmed, &proven, kept_answers)
+    }
+
+    /// [`Self::proxy_commit`] once its evidence gave `proven`.
+    fn commit_proven(
+        &self,
+        request: ProxyAllocationRequest,
+        confirmed: ProxyAllocationPreview,
+        proven: &[ProvenRecord],
         kept_answers: Vec<ApiBallotIntent>,
     ) -> Result<(), ProxyDelegationError> {
         let hotkey_secret = self
@@ -132,7 +155,7 @@ impl VotingRoundSession {
             &self.executor.database(),
             &request,
             &confirmed,
-            &checks,
+            proven,
             &self.proxy_host(),
             &roster,
             &kept_answers,
