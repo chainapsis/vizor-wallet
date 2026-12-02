@@ -19,7 +19,7 @@ if [[ "$action" == "save" ]]; then
   wait_for_lightwalletd
   compose stop
   trap 'compose start >/dev/null' EXIT
-  tar -C "$ROOT_DIR" -czf "$archive" .ironwood-regtest
+  tar -C "$(dirname "$STATE_DIR")" -czf "$archive" "$(basename "$STATE_DIR")"
   echo "$archive"
   exit 0
 fi
@@ -30,5 +30,6 @@ if [[ ! -f "$archive" ]]; then
 fi
 compose down --remove-orphans || true
 rm -rf "$STATE_DIR"
-tar -C "$ROOT_DIR" -xzf "$archive"
+mkdir -p "$STATE_DIR"
+tar -C "$STATE_DIR" --strip-components 1 -xzf "$archive"
 echo "restored $archive; run scripts/ironwood-regtest/up.sh"

@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/services/voting/voting_config_loader.dart';
 import 'package:zcash_wallet/src/rust/api/voting.dart' as voting_rust;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
@@ -36,7 +37,11 @@ Future<void> initializeMobileVotingRegtestRuntime() async {
   );
 }
 
-Future<Widget> buildMobileVotingRegtestApp() => buildBootstrappedZcashWalletApp(
+/// The regtest voting app, with a test's own [overrides] after the
+/// harness's.
+Future<Widget> buildMobileVotingRegtestApp({
+  List<Override> overrides = const [],
+}) => buildBootstrappedZcashWalletApp(
   overrides: [
     ...votingDiscoveryRegtestOverrides(),
     votingParticipationSourceSupportedProvider.overrideWithValue(
@@ -55,6 +60,7 @@ Future<Widget> buildMobileVotingRegtestApp() => buildBootstrappedZcashWalletApp(
         ),
       );
     }),
+    ...overrides,
   ],
 );
 

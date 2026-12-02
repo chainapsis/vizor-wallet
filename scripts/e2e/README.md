@@ -180,3 +180,22 @@ card is raised the way a real deep link raises it. It then answers the card
 through Review and broadcasts a real regtest transaction. It needs only the
 three defines `run_mobile_e2e` already injects; no payment-link or deeplink
 define applies.
+
+## Proxy delegation
+
+`scripts/e2e/flutter-macos-regtest-proxy-delegation.sh` runs proxy delegation through the real desktop app on a local stack built from local checkouts: the Ironwood regtest chain, in its own Compose project and state directory, with the deterministic wallet funded through the real migration; a PIR server over its nullifiers; vote-sdk's isolated localnet (vote-sdk `docs/localnet-isolated.md`) with two delegates registered through the coordinator action and a proxy round; the voting config signed with a throwaway key; and `voting-regtest-gateway.py`. `integration_test/regtest_proxy_delegation_test.dart` picks one delegate from the directory, which lists every registered delegate, and finds the other by handle, gives them 25% and 50% of the wallet's ballots, votes the rest itself, has the gateway post the delegates' ballots, and checks the counted status and the chain's tally against a model of the split. The gateway's participation RPC serves the pre-proving check's registry evidence, as it serves the participation check.
+
+The script's header lists its commands: with none it brings the stack up, runs the test and takes the stack down.
+
+`app` runs `integration_test/support/regtest_proxy_delegation_manual_main.dart`; unlock the wallet with `Vizor123!`. After `test`, whose teardown removes the wallet, import it again from the mnemonic in `scripts/ironwood-regtest/run-flutter-test.sh`. A round's window is 15 minutes (`E2E_PROXY_VOTE_WINDOW_SECS`, read by `up` and `round`), and the test waits out the rest of it for the tally. `E2E_PROXY_SCREENSHOT_DIR` names a folder under the app's sandboxed temp directory for a PNG of each delegation screen. Logs, `stack.env` and every service's state live in the state directory (`E2E_PROXY_STATE_DIR`, default `.regtest-proxy-delegation/`), and validator 1's test keyring there holds the vote managers' and delegates' keys.
+
+The ports, checkouts and other settings are the `E2E_*` variables at the top of the script. Every port is off vote-sdk's and the voting harness's defaults, and the harness refuses to start while any is taken. The gateway, the funding run's driver and the vote chain listen on 127.0.0.1 only. The PIR server listens on every interface, and Compose publishes zcashd's RPC and lightwalletd on every interface, so run the harness on a trusted network or behind a firewall.
+
+### Prerequisites
+
+- Local checkouts of vote-sdk (`E2E_VOTE_SDK_DIR`, default the sibling checkout) and vote-nullifier-pir (`E2E_PIR_DIR`, or `E2E_PIR_SOURCE` to clone one at `E2E_PIR_REV`), a warm cargo cache for the offline PIR build, and Go.
+- Docker able to run `linux/amd64` images (Rosetta or QEMU on Apple Silicon): the zcashd image is amd64 only.
+- A Debug macOS build that signs, as every macOS integration test needs. The harness passes the environment to every Flutter run, so wrap the whole command with your own signing.
+- No unlocked screen: both Flutter runs pass `ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true` (honoured only in Debug), which stores the mnemonic as available after first unlock. A new step that writes or reads the reused wallet's mnemonic needs it too.
+
+The older voting harness, `flutter-macos-regtest-voting.sh`, takes `E2E_VOTE_SDK_DIR` and `E2E_PIR_DIR` the same way, to build local checkouts in place instead of fetching its pinned revisions.
