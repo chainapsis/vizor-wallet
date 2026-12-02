@@ -166,6 +166,7 @@ rust_wire.RoundPlanView apiRoundPlan({
   Set<int> castSigningBundles = const {},
   bool hasProxyAllocation = false,
   bool nothingLeftToVote = false,
+  bool hasRefusedProxyBatch = false,
   List<rust_wire.ShareKeyView> immediateDcShares = const [],
 }) {
   final resolvedDelegationWork =
@@ -220,6 +221,7 @@ rust_wire.RoundPlanView apiRoundPlan({
               step.dcSlot != null,
         ),
     hasUnlandedProxyBatch: unlandedBatch,
+    hasRefusedProxyBatch: hasRefusedProxyBatch,
     proxyNeedsRegistrationProof: nextSteps.any(
       (step) =>
           step.kind == rust_wire.NextStepKind.proxyDelegate &&
@@ -781,6 +783,7 @@ rust_wire.RoundPlanView withDelegationStatusesFrom(
     allDecided: plan.allDecided,
     hasProxyAllocation: plan.hasProxyAllocation,
     nothingLeftToVote: plan.nothingLeftToVote,
+    hasRefusedProxyBatch: plan.hasRefusedProxyBatch,
   );
 }
 

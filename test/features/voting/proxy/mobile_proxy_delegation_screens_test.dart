@@ -10,12 +10,13 @@ import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.d
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_route_table.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_add_delegate_dialog.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_round_delegation.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/widgets/proxy_delegate_widgets.dart';
 import 'package:zcash_wallet/src/features/voting/screens/mobile/mobile_voting_screens.dart';
 import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 
 import '../../../figma_compare/figma_compare_font_loader.dart';
-import '../../../support/test_l10n.dart';
 import 'support/mock_proxy_delegation.dart';
 import 'support/proxy_test_harness.dart';
 import 'support/proxy_values.dart';
@@ -114,7 +115,13 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await settleProxy(tester);
-    expect(find.text(testL10n.proxyNotReviewed), findsOne);
+    expect(
+      find.descendant(
+        of: find.byType(ProxyAddDelegateForm),
+        matching: find.byType(ProxyDelegateListRow),
+      ),
+      findsOne,
+    );
     expect(tester.takeException(), isNull);
   });
 

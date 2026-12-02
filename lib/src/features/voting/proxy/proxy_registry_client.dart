@@ -12,8 +12,8 @@ import 'proxy_delegation_models.dart';
 const kProxyRegistryCacheFolder = 'proxy-registry';
 
 /// The registry side of the delegator screens (contracts-v1 sections
-/// 11.10 and 11.11): the registry cache, the delegates Vizor features,
-/// finding delegates and the pre-proving check.
+/// 11.10 and 11.11): the registry cache, browsing and finding delegates,
+/// and the pre-proving check.
 ///
 /// zcash_voting makes every check behind the Rust bridge
 /// (`rust/src/api/proxy_registry.rs`); this class fetches the registry and
@@ -27,7 +27,6 @@ const kProxyRegistryCacheFolder = 'proxy-registry';
 class ProxyRegistryClient {
   /// Creates the client for [network].
   ///
-  /// [featured] are the delegates Vizor features on [network], its app data.
   /// [chainGet] answers a `GET` of path segments under the vote servers'
   /// `/shielded-vote/v1`, with a query. [beginWork] takes
   /// the voting destructive-operation lease, or returns null while deletion
@@ -35,7 +34,6 @@ class ProxyRegistryClient {
   /// entries from the vote chain RPC host its participation check reads.
   ProxyRegistryClient({
     required this.network,
-    required this.featured,
     required VotingFileCache cache,
     required VotingParticipationClient participation,
     required Future<VotingChainAnswer> Function(
@@ -54,9 +52,6 @@ class ProxyRegistryClient {
 
   /// The wallet network: `main`, `test` or `regtest`.
   final String network;
-
-  /// The delegates Vizor features on [network], in the order it shows them.
-  final List<FeaturedDelegate> featured;
 
   /// How long a downloaded registry cache serves before the next read
   /// downloads it again.
@@ -78,8 +73,7 @@ class ProxyRegistryClient {
   /// When the registry cache was last downloaded this session.
   DateTime? _registryAt;
 
-  /// Browse: the featured delegates whose registry entries they still
-  /// name, in [featured]'s order.
+  /// Browse: every active registry entry, in handle order.
   ///
   /// Throws [ProxyDelegationError] with
   /// [ProxyDelegationErrorKind.other] while no registry cache was ever
@@ -88,7 +82,6 @@ class ProxyRegistryClient {
     () async => rust.proxyBrowse(
       network: network,
       registryCache: await _registryCache(),
-      featured: featured,
     ),
   );
 
@@ -99,7 +92,6 @@ class ProxyRegistryClient {
     () async => rust.findProxyDelegates(
       network: network,
       registryCache: await _registryCache(),
-      featured: featured,
       text: text,
     ),
   );
@@ -132,7 +124,6 @@ class ProxyRegistryClient {
     }
     return rust.checkProxyDelegates(
       network: network,
-      featured: featured,
       request: request,
       evidence: evidence,
       nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,

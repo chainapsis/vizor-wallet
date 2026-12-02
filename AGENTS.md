@@ -161,12 +161,14 @@ attempts and a seven-day retry interval. Legacy history keeps its attempt budget
 and dates when the classification field is added. Blocked startup must not be
 classified as a new user; retry recovery supplies the successful snapshot.
 
-## Proxy delegation (VIZOR_PROXY_DELEGATION_ENABLED)
+## Proxy delegation
 
-Proxy delegation is dormant. Its entry points and routes exist only in a
-build that passes
-`--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true`; every shipped build
-leaves it off.
+Only a round created with the chain's proxy delegation flag
+(`proxy_delegation.enabled` in its JSON, read by `isProxyDelegationRound`)
+shows delegation. Every delegation screen and read waits for that flag, so
+a round without it shows no delegation and makes no proxy request (registry,
+delegate ballots, params). Within a flagged round zcash_voting decides
+availability.
 
 Delegating is one way of answering a round's ballot, not a separate flow.
 The round screen's line (`ProxyVotingPowerLine`) opens the directory and the
@@ -189,19 +191,6 @@ done resumes as a direct vote does: the round shows Continue voting, which
 starts the vote job again. Share tracking owns a DC's shares from its
 batch's landing, so they are tracked on unlock like vote shares, with no
 Continue voting.
-
-zcash_voting keeps its own switch off as well, so a flag-on build still reads
-every round as unsupported. To develop against a gate-open chain, a debug
-build can turn that switch on with the dev-only Rust feature
-`unstable-proxy-delegation`:
-
-```bash
-VIZOR_UNSTABLE_PROXY_DELEGATION=1 fvm flutter run --dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true
-cd rust && cargo test --lib --features unstable-proxy-delegation
-```
-
-Never enable it for a shipped build: a profile or release build refuses to
-compile it, and cargokit adds it only to debug builds.
 
 ## Deep-link Host (VIZOR_DEEPLINK_BASE_URL)
 

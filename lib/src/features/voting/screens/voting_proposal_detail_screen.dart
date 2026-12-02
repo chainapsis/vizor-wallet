@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../core/formatting/date_format.dart';
 import '../../../core/navigation/route_owned_redirect.dart';
 import '../../../providers/account_provider.dart';
@@ -248,8 +247,11 @@ class _VotingProposalDetailViewState
         );
         _maybePrepareVotingPower(state);
         // The round's committed delegation, which its status shows per
-        // question. Null with the dormant flag off.
-        final delegationStatus = watchProxyRoundStatus(ref, roundId);
+        // question. Null in a round without delegation.
+        final proxyRound = isProxyDelegationRound(round);
+        final delegationStatus = proxyRound
+            ? watchProxyRoundStatus(ref, roundId)
+            : null;
         // Delegates took every bundle's weight, so there is no ballot to
         // offer: while a batch has not landed the round resumes its
         // progress, as an unfinished vote does, and then shows its status.
@@ -314,9 +316,7 @@ class _VotingProposalDetailViewState
             choicesByProposalId: completedVote.choicesByProposalId,
             delegationEntry:
                 _delegationSummary(delegationStatus, round) ??
-                (ref.watch(proxyDelegationFeatureEnabledProvider)
-                    ? ProxyVotingPowerLine(roundId: roundId)
-                    : null),
+                (proxyRound ? ProxyVotingPowerLine(roundId: roundId) : null),
             proposalFooterBuilder: _questionStatusBuilder(
               delegationStatus,
               completedVote.choicesByProposalId,
@@ -355,14 +355,14 @@ class _VotingProposalDetailViewState
             votingError?.isEligibilityFailure ?? false;
         _maybePrecomputeSnapshotBundles(state);
         ownsHeader = proposals.isNotEmpty;
-        final delegation = draftKey == null
+        final delegation = draftKey == null || !proxyRound
             ? null
             : ref.watch(proxyBallotDelegationProvider(draftKey));
         return VotingActivePollContent(
           key: ValueKey((roundId, accountUuid)),
           mobileHeaderBuilder: widget.mobileHeaderBuilder,
           showDesktopToolbar: widget.showDesktopToolbar,
-          delegationEntry: ref.watch(proxyDelegationFeatureEnabledProvider)
+          delegationEntry: proxyRound
               ? ProxyVotingPowerLine(roundId: roundId)
               : null,
           delegatesAnswering:
@@ -735,8 +735,8 @@ class VotingActivePollContent extends StatefulWidget {
   final bool showDesktopToolbar;
   final VotingHeaderBuilder? mobileHeaderBuilder;
 
-  /// The proxy delegation line shown under the poll summary; null unless
-  /// the dormant proxy delegation flag is on.
+  /// The proxy delegation line shown under the poll summary; null in a
+  /// round without proxy delegation.
   final Widget? delegationEntry;
 
   /// Delegates who answer every question for the wallet, which then answers
@@ -1757,8 +1757,8 @@ class VotingVotedPollContent extends StatelessWidget {
   final DateTime? shareStatusNow;
 
   /// The round's proxy delegation summary, or why the wallet can no longer
-  /// delegate, shown under the header; null unless the dormant proxy
-  /// delegation flag is on.
+  /// delegate, shown under the header; null in a round without proxy
+  /// delegation.
   final Widget? delegationEntry;
 
   /// Each question's delegate lines, for a round with a committed proxy

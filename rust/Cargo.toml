@@ -6,15 +6,6 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
-[features]
-# Development only. Forwards zcash_voting's unstable, test-only switch
-# (`proxy::PROXY_DELEGATION_ENABLED`), so a debug build run with
-# `--dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true` can delegate on a
-# gate-open dev chain. Never in a default, profile or release build:
-# `src/lib.rs` refuses to compile it without debug assertions, and cargokit
-# adds it only to a debug build started with VIZOR_UNSTABLE_PROXY_DELEGATION=1.
-unstable-proxy-delegation = ["zcash_voting/unstable-proxy-delegation"]
-
 [dependencies]
 zakura-pir-protocol = { version = "=0.0.1-rc7", default-features = false, features = ["http-endpoint"] }
 zakura-pir-config = "=0.1.3"
@@ -319,8 +310,8 @@ opt-level = 3
 # The direct voting-crypto-deps and test vote-commitment-tree pins follow
 # these revs too.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "7161777830c008680a96debe38a6ee8eea48b0d9" }
-zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "7161777830c008680a96debe38a6ee8eea48b0d9" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "7161777830c008680a96debe38a6ee8eea48b0d9" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
+zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
 voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }

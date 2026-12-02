@@ -18,7 +18,6 @@ import 'src/providers/wallet_pir_server_provider.dart';
 import 'src/providers/account_provider.dart';
 import 'src/core/lifecycle/signing_shutdown_host.dart';
 import 'src/core/lifecycle/app_shutdown_signal.dart';
-import 'src/core/config/proxy_delegation_feature_config.dart';
 import 'src/core/config/swap_feature_config.dart';
 import 'src/core/config/network_config.dart';
 import 'src/core/layout/app_layout.dart';
@@ -1833,8 +1832,7 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
       VotingResultsScreen(roundId: state.pathParameters['roundId'] ?? ''),
     ),
   ),
-  if (kVizorProxyDelegationEnabled)
-    ...proxyDelegationDesktopRoutes(guard: _guardVotingScreen),
+  ...proxyDelegationDesktopRoutes(guard: _guardVotingScreen),
 ];
 
 Widget _guardVotingScreen(Widget child) {

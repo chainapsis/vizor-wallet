@@ -988,8 +988,6 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     required VotingSessionState? session,
   }) {
     if (!(session?.roundPlan?.hasUnlandedProxyBatch ?? false)) return false;
-    // The progress rows show the refusal, which the plan does not.
-    ref.invalidate(proxySubmissionProgressProvider(key));
     final voteEnd = session!.round?.voteEndTime;
     bool closed() => voteEnd != null && !DateTime.now().isBefore(voteEnd);
     if (closed()) {

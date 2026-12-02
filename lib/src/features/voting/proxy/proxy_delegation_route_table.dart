@@ -14,8 +14,7 @@ import 'screens/proxy_delegate_directory_screen.dart';
 typedef ProxyRouteGuard = Widget Function(Widget child);
 
 /// Desktop routes for the delegator screens: choosing delegates and the
-/// split, which return to the round's questions. Registered only when
-/// the dormant flag is on.
+/// split, which return to the round's questions.
 List<GoRoute> proxyDelegationDesktopRoutes({required ProxyRouteGuard guard}) {
   /// A guarded route showing [view] in the app's desktop pane at [path].
   GoRoute route(String path, Widget Function(String roundId) view) => GoRoute(
@@ -47,8 +46,7 @@ List<GoRoute> proxyDelegationDesktopRoutes({required ProxyRouteGuard guard}) {
 }
 
 /// Mobile routes for the delegator screens; see
-/// [proxyDelegationDesktopRoutes]. Registered only when the dormant flag is
-/// on.
+/// [proxyDelegationDesktopRoutes].
 List<GoRoute> proxyDelegationMobileRoutes({required ProxyRouteGuard guard}) {
   /// A guarded Cupertino page showing [view] under [title] at [path].
   GoRoute route(

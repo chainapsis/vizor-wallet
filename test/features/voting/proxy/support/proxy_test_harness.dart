@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
@@ -179,7 +178,6 @@ Future<ProxyTestHarness> pumpProxyRoute(
     size: size,
     textScale: textScale,
     overrides: [
-      proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
       proxyActiveSessionKeyProvider.overrideWith(
         (ref, roundId) =>
             VotingSessionKey(roundId: roundId, accountUuid: kProxyTestAccount),
@@ -219,8 +217,12 @@ const kProxyTestKey = VotingSessionKey(
 );
 
 /// A voting session for [scenario]'s round: eligible, with its proposals
-/// and vote end.
-VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
+/// and vote end, and created with proxy delegation unless [proxyRound] is
+/// false.
+VotingSessionState proxyTestSession(
+  ProxyMockScenario scenario, {
+  bool proxyRound = true,
+}) {
   final round = scenario.round;
   return VotingSessionState(
     roundId: kProxyTestRoundId,
@@ -236,6 +238,7 @@ VotingSessionState proxyTestSession(ProxyMockScenario scenario) {
       nullifierImtRoot: Uint8List(32),
       rawJson: {
         'vote_end_time': round.voteEndTime.millisecondsSinceEpoch ~/ 1000,
+        if (proxyRound) 'proxy_delegation': {'enabled': true},
         'proposals': [
           for (final proposal in scenario.proposals)
             {

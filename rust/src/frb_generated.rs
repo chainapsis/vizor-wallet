@@ -1562,8 +1562,6 @@ fn wire__crate__api__proxy_registry__check_proxy_delegates_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_network = <String>::sse_decode(&mut deserializer);
-            let api_featured =
-                <Vec<zcash_voting::wire::FeaturedDelegate>>::sse_decode(&mut deserializer);
             let api_request =
                 <zcash_voting::wire::ProxyAllocationRequest>::sse_decode(&mut deserializer);
             let api_evidence = <String>::sse_decode(&mut deserializer);
@@ -1573,7 +1571,6 @@ fn wire__crate__api__proxy_registry__check_proxy_delegates_impl(
                 transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
                     let output_ok = crate::api::proxy_registry::check_proxy_delegates(
                         api_network,
-                        api_featured,
                         api_request,
                         api_evidence,
                         api_now_seconds,
@@ -3848,8 +3845,6 @@ fn wire__crate__api__proxy_registry__find_proxy_delegates_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_registry_cache = <String>::sse_decode(&mut deserializer);
-            let api_featured =
-                <Vec<zcash_voting::wire::FeaturedDelegate>>::sse_decode(&mut deserializer);
             let api_text = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -3857,7 +3852,6 @@ fn wire__crate__api__proxy_registry__find_proxy_delegates_impl(
                     let output_ok = crate::api::proxy_registry::find_proxy_delegates(
                         api_network,
                         api_registry_cache,
-                        api_featured,
                         api_text,
                     )?;
                     Ok(output_ok)
@@ -8650,16 +8644,11 @@ fn wire__crate__api__proxy_registry__proxy_browse_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_registry_cache = <String>::sse_decode(&mut deserializer);
-            let api_featured =
-                <Vec<zcash_voting::wire::FeaturedDelegate>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, zcash_voting::wire::ProxyDelegationError>((move || {
-                    let output_ok = crate::api::proxy_registry::proxy_browse(
-                        api_network,
-                        api_registry_cache,
-                        api_featured,
-                    )?;
+                    let output_ok =
+                        crate::api::proxy_registry::proxy_browse(api_network, api_registry_cache)?;
                     Ok(output_ok)
                 })(
                 ))
@@ -11920,13 +11909,6 @@ const _: fn() = || {
         let _: String = DelegationSubmissionWire.vote_round_id;
     }
     {
-        let FeaturedDelegate = None::<zcash_voting::wire::FeaturedDelegate>.unwrap();
-        let _: u32 = FeaturedDelegate.index;
-        let _: String = FeaturedDelegate.handle;
-        let _: String = FeaturedDelegate.address;
-        let _: String = FeaturedDelegate.display_name;
-    }
-    {
         let ImmediateShareKey = None::<zcash_voting::share_policy::ImmediateShareKey>.unwrap();
         let _: u32 = ImmediateShareKey.bundle_index;
         let _: u32 = ImmediateShareKey.proposal_id;
@@ -12010,8 +11992,6 @@ const _: fn() = || {
         let _: String = ProxyDelegateListing.handle;
         let _: String = ProxyDelegateListing.address;
         let _: String = ProxyDelegateListing.fingerprint;
-        let _: bool = ProxyDelegateListing.reviewed;
-        let _: Option<String> = ProxyDelegateListing.display_name;
         let _: zcash_voting::wire::DelegateEntryStatus = ProxyDelegateListing.status;
     }
     {
@@ -12077,6 +12057,7 @@ const _: fn() = || {
         let _: bool = RoundPlanView.nothing_left_to_vote;
         let _: bool = RoundPlanView.has_proxy_work;
         let _: bool = RoundPlanView.has_unlanded_proxy_batch;
+        let _: bool = RoundPlanView.has_refused_proxy_batch;
         let _: bool = RoundPlanView.proxy_needs_registration_proof;
         let _: String = RoundPlanView.round_id;
         let _: bool = RoundPlanView.pending_recovery;
@@ -13842,22 +13823,6 @@ impl SseDecode for f64 {
     }
 }
 
-impl SseDecode for zcash_voting::wire::FeaturedDelegate {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_index = <u32>::sse_decode(deserializer);
-        let mut var_handle = <String>::sse_decode(deserializer);
-        let mut var_address = <String>::sse_decode(deserializer);
-        let mut var_displayName = <String>::sse_decode(deserializer);
-        return zcash_voting::wire::FeaturedDelegate {
-            index: var_index,
-            handle: var_handle,
-            address: var_address,
-            display_name: var_displayName,
-        };
-    }
-}
-
 impl SseDecode for crate::api::wallet::GeneratedSoftwareAccount {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -14636,20 +14601,6 @@ impl SseDecode for Vec<zcash_voting::wire::DelegationStatusView> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<zcash_voting::wire::DelegationStatusView>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<zcash_voting::wire::FeaturedDelegate> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = vec![];
-        for idx_ in 0..len_ {
-            ans_.push(<zcash_voting::wire::FeaturedDelegate>::sse_decode(
                 deserializer,
             ));
         }
@@ -16703,16 +16654,12 @@ impl SseDecode for zcash_voting::wire::ProxyDelegateListing {
         let mut var_handle = <String>::sse_decode(deserializer);
         let mut var_address = <String>::sse_decode(deserializer);
         let mut var_fingerprint = <String>::sse_decode(deserializer);
-        let mut var_reviewed = <bool>::sse_decode(deserializer);
-        let mut var_displayName = <Option<String>>::sse_decode(deserializer);
         let mut var_status = <zcash_voting::wire::DelegateEntryStatus>::sse_decode(deserializer);
         return zcash_voting::wire::ProxyDelegateListing {
             index: var_index,
             handle: var_handle,
             address: var_address,
             fingerprint: var_fingerprint,
-            reviewed: var_reviewed,
-            display_name: var_displayName,
             status: var_status,
         };
     }
@@ -16968,6 +16915,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
         let mut var_nothingLeftToVote = <bool>::sse_decode(deserializer);
         let mut var_hasProxyWork = <bool>::sse_decode(deserializer);
         let mut var_hasUnlandedProxyBatch = <bool>::sse_decode(deserializer);
+        let mut var_hasRefusedProxyBatch = <bool>::sse_decode(deserializer);
         let mut var_proxyNeedsRegistrationProof = <bool>::sse_decode(deserializer);
         let mut var_roundId = <String>::sse_decode(deserializer);
         let mut var_pendingRecovery = <bool>::sse_decode(deserializer);
@@ -17010,6 +16958,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
             nothing_left_to_vote: var_nothingLeftToVote,
             has_proxy_work: var_hasProxyWork,
             has_unlanded_proxy_batch: var_hasUnlandedProxyBatch,
+            has_refused_proxy_batch: var_hasRefusedProxyBatch,
             proxy_needs_registration_proof: var_proxyNeedsRegistrationProof,
             round_id: var_roundId,
             pending_recovery: var_pendingRecovery,
@@ -20877,29 +20826,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::ExtractAndBroadcastPczt
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::FeaturedDelegate> {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.0.index.into_into_dart().into_dart(),
-            self.0.handle.into_into_dart().into_dart(),
-            self.0.address.into_into_dart().into_dart(),
-            self.0.display_name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<zcash_voting::wire::FeaturedDelegate>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::FeaturedDelegate>>
-    for zcash_voting::wire::FeaturedDelegate
-{
-    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::FeaturedDelegate> {
-        self.into()
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::wallet::GeneratedSoftwareAccount {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -22468,8 +22394,6 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ProxyDeleg
             self.0.handle.into_into_dart().into_dart(),
             self.0.address.into_into_dart().into_dart(),
             self.0.fingerprint.into_into_dart().into_dart(),
-            self.0.reviewed.into_into_dart().into_dart(),
-            self.0.display_name.into_into_dart().into_dart(),
             self.0.status.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -22834,6 +22758,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::RoundPlanV
             self.0.nothing_left_to_vote.into_into_dart().into_dart(),
             self.0.has_proxy_work.into_into_dart().into_dart(),
             self.0.has_unlanded_proxy_batch.into_into_dart().into_dart(),
+            self.0.has_refused_proxy_batch.into_into_dart().into_dart(),
             self.0
                 .proxy_needs_registration_proof
                 .into_into_dart()
@@ -25892,16 +25817,6 @@ impl SseEncode for f64 {
     }
 }
 
-impl SseEncode for zcash_voting::wire::FeaturedDelegate {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <u32>::sse_encode(self.index, serializer);
-        <String>::sse_encode(self.handle, serializer);
-        <String>::sse_encode(self.address, serializer);
-        <String>::sse_encode(self.display_name, serializer);
-    }
-}
-
 impl SseEncode for crate::api::wallet::GeneratedSoftwareAccount {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -26426,16 +26341,6 @@ impl SseEncode for Vec<zcash_voting::wire::DelegationStatusView> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <zcash_voting::wire::DelegationStatusView>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<zcash_voting::wire::FeaturedDelegate> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <zcash_voting::wire::FeaturedDelegate>::sse_encode(item, serializer);
         }
     }
 }
@@ -28001,8 +27906,6 @@ impl SseEncode for zcash_voting::wire::ProxyDelegateListing {
         <String>::sse_encode(self.handle, serializer);
         <String>::sse_encode(self.address, serializer);
         <String>::sse_encode(self.fingerprint, serializer);
-        <bool>::sse_encode(self.reviewed, serializer);
-        <Option<String>>::sse_encode(self.display_name, serializer);
         <zcash_voting::wire::DelegateEntryStatus>::sse_encode(self.status, serializer);
     }
 }
@@ -28218,6 +28121,7 @@ impl SseEncode for zcash_voting::wire::RoundPlanView {
         <bool>::sse_encode(self.nothing_left_to_vote, serializer);
         <bool>::sse_encode(self.has_proxy_work, serializer);
         <bool>::sse_encode(self.has_unlanded_proxy_batch, serializer);
+        <bool>::sse_encode(self.has_refused_proxy_batch, serializer);
         <bool>::sse_encode(self.proxy_needs_registration_proof, serializer);
         <String>::sse_encode(self.round_id, serializer);
         <bool>::sse_encode(self.pending_recovery, serializer);

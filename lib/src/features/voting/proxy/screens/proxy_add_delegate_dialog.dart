@@ -117,10 +117,11 @@ class _DesktopPanel extends StatelessWidget {
   }
 }
 
-/// One field that finds a delegate who isn't on Vizor's list, by handle or
-/// by a pasted or scanned address, number, fingerprint or marker post. Results
-/// carry their number and fingerprint and the warnings a delegate Vizor
-/// hasn't reviewed needs, and their checks add them to the draft.
+/// One field that finds a registered delegate by exact handle or by a
+/// pasted or scanned address, number, fingerprint or marker post. Results
+/// carry their number and fingerprint, to compare with the delegate's post,
+/// and a suspended or retired delegate's warning, and their checks add them
+/// to the draft.
 class ProxyAddDelegateForm extends ConsumerStatefulWidget {
   /// Creates the form for [sessionKey]'s draft.
   const ProxyAddDelegateForm({required this.sessionKey, super.key});

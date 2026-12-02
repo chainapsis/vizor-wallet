@@ -37,7 +37,7 @@ void main() {
     cache = VotingFileCache(directory: () async => root);
     bridge = proxyRust
       ..listings.addAll({
-        17: FakeListing(17, 'alice', name: 'Alice'),
+        17: FakeListing(17, 'alice'),
         18: FakeListing(18, 'bob'),
         19: FakeListing(19, 'carol'),
         21: FakeListing(
@@ -63,10 +63,9 @@ void main() {
   Future<String?> stored(String name) =>
       cache.read('$kProxyRegistryCacheFolder/main/$name');
 
-  /// The client under test on mainnet, featuring delegates 17 and 18.
+  /// The client under test on mainnet.
   ProxyRegistryClient client() => ProxyRegistryClient(
     network: 'main',
-    featured: [bridge.listings[17]!.row, bridge.listings[18]!.row],
     cache: cache,
     participation: evidence,
     chainGet: (path, query) async {
@@ -80,15 +79,12 @@ void main() {
   );
 
   group('browse', () {
-    test('downloads the whole registry in one answer and shows the '
-        'featured rows', () async {
+    test('downloads the whole registry in one answer and shows its active '
+        'entries', () async {
       final browse = await client().browse();
 
       expect(chainPaths, ['delegates?limit=$kProxyListLimit']);
-      expect(browse.map((entry) => (entry.index, entry.reviewed)), [
-        (17, true),
-        (18, true),
-      ]);
+      expect(browse.map((entry) => entry.index), [17, 18, 19]);
       expect(jsonDecode((await stored('registry-cache.json'))!)['entries'], [
         17,
         18,
@@ -116,7 +112,7 @@ void main() {
       now = now.add(const Duration(hours: 2));
       registryAnswer = VotingChainAnswer(503, Uint8List(0));
       final browse = await registry.browse();
-      expect(browse.map((entry) => entry.index), [17, 18]);
+      expect(browse.map((entry) => entry.index), [17, 18, 19]);
 
       await cache.removeFolder(kProxyRegistryCacheFolder);
       await expectLater(
@@ -160,7 +156,7 @@ void main() {
         [for (final delegate in confirmed) delegate.check],
         [DelegateCheck.ok, DelegateCheck.ok, DelegateCheck.ok],
       );
-      expect(confirmed.first.listing?.reviewed, isTrue);
+      expect(confirmed.first.listing?.handle, 'alice');
       final check = bridge.checked.single;
       expect(jsonDecode(check.evidence)['queries'], [
         '1a0100000011',

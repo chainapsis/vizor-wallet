@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/formatting/number_format.dart';
 import '../../../core/formatting/zec_amount.dart';
@@ -24,6 +23,7 @@ import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../services/voting/voting_models.dart';
 import '../../../services/voting/resolved_voting_config_extensions.dart';
+import '../proxy/proxy_delegation_providers.dart';
 import '../proxy/screens/proxy_round_delegation.dart';
 import '../voting_choice_style.dart';
 import '../voting_error_messages.dart';
@@ -170,7 +170,7 @@ class _VotingResultsViewState extends ConsumerState<VotingResultsView> {
                   session.value?.accountUuid,
                 ),
                 showDesktopToolbar: widget.showDesktopToolbar,
-                footer: ref.watch(proxyDelegationFeatureEnabledProvider)
+                footer: isProxyDelegationRound(round)
                     ? ProxyResultsDelegationNote(roundId: widget.roundId)
                     : null,
               );

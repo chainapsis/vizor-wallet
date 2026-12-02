@@ -38,7 +38,6 @@ import '../voting_formatters.dart';
 import '../voting_message.dart';
 import '../voting_progress_presentation.dart';
 import '../voting_resume_plan.dart';
-import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../proxy/proxy_delegation_models.dart';
 import '../proxy/proxy_delegation_presentation.dart';
 import '../proxy/proxy_delegation_providers.dart';
@@ -507,9 +506,9 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         ? const AsyncValue<VotingSessionState>.loading()
         : ref.watch(votingSubmissionJobSessionProvider(selectedKey));
     // The shown account's committed delegation, which this ballot carries.
-    // Null with the dormant flag off, so the rows stay the vote's own.
+    // Null in a round without delegation, so the rows stay the vote's own.
     final allocation =
-        selectedKey != null && ref.watch(proxyDelegationFeatureEnabledProvider)
+        selectedKey != null && isProxyDelegationRound(session.value?.round)
         ? ref.watch(proxySubmissionProgressProvider(selectedKey)).value
         : null;
     if (selectedKey != null &&

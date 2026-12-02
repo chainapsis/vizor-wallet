@@ -335,10 +335,9 @@ String proxyHandleQuery(String text) {
   return trimmed.startsWith('@') ? trimmed.substring(1) : trimmed;
 }
 
-/// The reviewed delegates on Vizor's [listed] that [query] matches by name
-/// or handle, ignoring case, in list order. A listed delegate whose entry
-/// no longer matches its row, or that is suspended or retired, is left out:
-/// the add dialog still finds it, with its warning.
+/// The delegates in [listed] whose handle [query] matches, ignoring case, in
+/// list order. A suspended or retired delegate is left out: the add dialog
+/// still finds it, with its warning.
 List<ProxyDelegateListing> proxyListMatches(
   List<ProxyDelegateListing> listed,
   String query,
@@ -346,12 +345,7 @@ List<ProxyDelegateListing> proxyListMatches(
   final q = proxyHandleQuery(query).toLowerCase();
   return [
     for (final entry in listed)
-      if (entry.reviewed &&
-          !entry.blocked &&
-          (q.isEmpty ||
-              entry.handle.contains(q) ||
-              (entry.displayName?.toLowerCase().contains(q) ?? false)))
-        entry,
+      if (!entry.blocked && (q.isEmpty || entry.handle.contains(q))) entry,
   ];
 }
 

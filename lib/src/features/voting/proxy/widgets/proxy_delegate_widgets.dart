@@ -345,11 +345,9 @@ class ProxyDelegateGroup extends StatelessWidget {
   }
 }
 
-/// Identity block for a delegate: identicon, Vizor's list name
-/// with a reviewed check or a not-reviewed warning, and the handle. The
-/// number and fingerprint wait behind an info icon
-/// ([ProxyDelegateDetailsTip]) unless [showKey] puts them inline. A delegate
-/// Vizor's list does not name shows its handle as the name, on one line.
+/// Identity block for a delegate: identicon and handle. The number and
+/// fingerprint wait behind an info icon ([ProxyDelegateDetailsTip]) unless
+/// [showKey] puts them inline.
 class ProxyDelegateSummary extends StatelessWidget {
   /// Creates the block.
   const ProxyDelegateSummary({
@@ -376,11 +374,6 @@ class ProxyDelegateSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final l10n = context.l10n;
-    final name = entry.displayName;
-    final secondary = AppTypography.bodySmall.copyWith(
-      color: colors.text.secondary,
-    );
     final trailing = this.trailing;
     final tip = showKey ? null : ProxyDelegateDetailsTip(entry: entry);
     return Row(
@@ -395,7 +388,7 @@ class ProxyDelegateSummary extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      name ?? proxyListingName(entry),
+                      proxyListingName(entry),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.bodyMediumStrong.copyWith(
@@ -403,37 +396,9 @@ class ProxyDelegateSummary extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xxs),
-                  entry.reviewed
-                      ? AppIcon(
-                          AppIcons.checkCircle,
-                          color: colors.icon.success,
-                          semanticLabel: l10n.proxyReviewedByVizor,
-                        )
-                      : AppIcon(
-                          AppIcons.warning,
-                          color: colors.icon.warning,
-                          semanticLabel: l10n.proxyNotReviewedByVizor,
-                        ),
-                  if (name == null && tip != null) tip,
+                  ?tip,
                 ],
               ),
-              if (name != null) ...[
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        proxyListingName(entry),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: secondary,
-                      ),
-                    ),
-                    ?tip,
-                  ],
-                ),
-              ],
               if (showKey)
                 Text(
                   formatProxyDelegateId(entry.index, entry.fingerprint),
@@ -453,8 +418,8 @@ class ProxyDelegateSummary extends StatelessWidget {
   }
 }
 
-/// An info icon that shows a delegate's review state, number and
-/// fingerprint: on hover on desktop, on tap on mobile.
+/// An info icon that shows a delegate's number and fingerprint: on hover on
+/// desktop, on tap on mobile.
 class ProxyDelegateDetailsTip extends StatelessWidget {
   /// Creates the tip for [entry].
   const ProxyDelegateDetailsTip({required this.entry, super.key});
@@ -472,13 +437,7 @@ class ProxyDelegateDetailsTip extends StatelessWidget {
       tapToShow: kAppFormFactor == AppFormFactor.mobile,
       richMessage: TextSpan(
         children: [
-          TextSpan(
-            text: entry.reviewed
-                ? l10n.proxyReviewedByVizor
-                : l10n.proxyNotReviewedByVizor,
-            style: text.copyWith(fontWeight: FontWeight.w600),
-          ),
-          TextSpan(text: '\n${l10n.proxyDelegateNumber(entry.index)}'),
+          TextSpan(text: l10n.proxyDelegateNumber(entry.index)),
           TextSpan(text: '\n${l10n.proxyFingerprintLabel} '),
           TextSpan(text: entry.fingerprint, style: code),
         ],
@@ -498,18 +457,13 @@ class ProxyDelegateDetailsTip extends StatelessWidget {
   }
 }
 
-/// The notices a delegate's row and profile show under its summary: not
-/// reviewed, and a suspended or retired delegate.
+/// The notice a delegate's row and profile show under its summary for a
+/// suspended or retired delegate.
 List<Widget> proxyDelegateNotices(
   AppLocalizations l10n,
   ProxyDelegateListing entry,
 ) {
   return [
-    if (!entry.reviewed && !entry.blocked)
-      ProxyNotice(
-        message: l10n.proxyNotReviewed,
-        tone: ProxyNoticeTone.warning,
-      ),
     if (entry.blocked)
       ProxyNotice(
         message: proxyBlockedCopy(

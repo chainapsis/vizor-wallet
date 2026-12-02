@@ -112,8 +112,14 @@ impl Sidecar {
     }
 
     /// A session over the sidecar bound to [`ROSTER`] and the round hotkey,
-    /// in a round that started now and runs for [`VOTE_WINDOW`].
+    /// in [`round_json`]'s round, which started now and runs for
+    /// [`VOTE_WINDOW`].
     fn session(&self) -> VotingRoundSession {
+        self.session_in(round_json())
+    }
+
+    /// [`Self::session`] in the round `session_json` describes.
+    fn session_in(&self, session_json: String) -> VotingRoundSession {
         let now = unix_now_seconds(0);
         open_voting_round_session(
             ApiVotingRoundContext {
@@ -123,7 +129,7 @@ impl Sidecar {
                 lightwalletd_url: "http://127.0.0.1:1".to_owned(),
                 round_params: round_params(),
                 round_name: "Proxy test".to_owned(),
-                session_json: Some(round_json()),
+                session_json: Some(session_json),
                 max_real_notes_per_bundle: None,
                 pir_layout: zcash_voting::config::PirLayout {
                     pir_depth: 19,
@@ -289,23 +295,18 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     assert_eq!(status.outcome, ProxyAllocationOutcome::Preparing);
 }
 
-#[cfg(not(feature = "unstable-proxy-delegation"))]
 #[test]
-fn availability_is_unsupported_while_zcash_voting_is_dormant() {
-    let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let session = sidecar.session();
-    assert!(!futures::executor::block_on(session.proxy_offered()).unwrap());
-    let availability = futures::executor::block_on(session.proxy_availability(
-        br#"{"proxy_delegation_version":1}"#.to_vec(),
-        Some(br#"{"params":{}}"#.to_vec()),
-        Some(false),
-    ));
-    assert!(!zcash_voting::proxy::PROXY_DELEGATION_ENABLED);
-    assert_eq!(
-        availability.unwrap(),
-        ProxyAvailability {
-            kind: zcash_voting::wire::ProxyAvailabilityKind::Unsupported,
-            used_elsewhere: false,
-        }
-    );
+fn a_round_offers_delegation_only_with_its_flag() {
+    let sidecar = Sidecar::with_bundle_weights(&[100]);
+    let offered = |round: String| {
+        futures::executor::block_on(sidecar.session_in(round).proxy_offered()).unwrap()
+    };
+    assert!(offered(round_json()));
+    let mut without_flag: serde_json::Value = serde_json::from_str(&round_json()).unwrap();
+    without_flag
+        .as_object_mut()
+        .unwrap()
+        .remove("proxy_delegation")
+        .unwrap();
+    assert!(!offered(without_flag.to_string()));
 }

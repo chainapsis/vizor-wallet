@@ -936,7 +936,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
         } catch (error, stackTrace) {
           // A batch the chain refused ends the run without an error: the
           // submission job sends it again until it lands or voting ends.
-          if (!_isRefusedProxyBatch(error)) {
+          if (!await _stoppedOnRefusedProxyBatch(error, context)) {
             await _refreshDelegationPlansAfterBatchFailure(
               context: context,
               fallbackState: current,
@@ -2293,19 +2293,17 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     return completed;
   }
 
-  /// Whether [error] stopped a run on a proxy batch the chain refused:
-  /// paused, rejected, or with its nullifiers spent and no landing found,
-  /// zcash_voting's `ProxyBatchStage::Refused`. Such a batch stays pending
-  /// and is sent again until it lands or voting ends.
-  static bool _isRefusedProxyBatch(Object error) =>
+  /// Whether [error] stopped a run on a proxy batch the chain refused, as
+  /// [context]'s plan then says (`hasRefusedProxyBatch`). Such a batch stays
+  /// pending and is sent again until it lands or voting ends. Only a stalled
+  /// `advanceProxyBatch` step reads the plan.
+  Future<bool> _stoppedOnRefusedProxyBatch(
+    Object error,
+    _VotingSessionContext context,
+  ) async =>
       error is VotingChainPendingOutcome &&
       error.step?.kind == rust_wire.NextStepKind.advanceProxyBatch &&
-      switch (error.chainOutcome?.diagnostic?.kind) {
-        rust_wire.ChainDiagnosticKindView.proxyBatchPaused ||
-        rust_wire.ChainDiagnosticKindView.chainRejected ||
-        rust_wire.ChainDiagnosticKindView.nullifierAlreadySpent => true,
-        _ => false,
-      };
+      (await _loadRoundPlan(context)).hasRefusedProxyBatch;
 
   /// The typed error a host raises for one isolated step failure.
   ///

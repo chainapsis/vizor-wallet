@@ -62,19 +62,3 @@ ApiProxyAllocation proxyProgress({
   keptBallots: BigInt.zero,
   outcome: proxyOutcome(delegations, refused: refusedByChain, expired: expired),
 );
-
-/// An active listing with the address `sv1<handle>`.
-ProxyDelegateListing proxyListingOf({
-  required int index,
-  required String handle,
-  required bool reviewed,
-  String? displayName,
-}) => ProxyDelegateListing(
-  index: index,
-  handle: handle,
-  address: 'sv1$handle',
-  fingerprint: 'qqqs-yqcy-q5rq-wzqf',
-  reviewed: reviewed,
-  displayName: displayName,
-  status: DelegateEntryStatus.active,
-);

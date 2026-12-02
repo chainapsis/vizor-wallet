@@ -490,9 +490,7 @@ class _AllocationRow extends StatelessWidget {
                     width: 120,
                     child: AppTextField(
                       key: ValueKey('proxy_allocation_amount_${entry.index}'),
-                      label: l10n.proxyAmountLabel(
-                        entry.displayName ?? proxyListingName(entry),
-                      ),
+                      label: l10n.proxyAmountLabel(proxyListingName(entry)),
                       showLabel: false,
                       surface: AppTextFieldSurface.secondary,
                       controller: controller,
