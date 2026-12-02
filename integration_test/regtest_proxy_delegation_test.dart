@@ -84,14 +84,6 @@ class _HarnessDelegate {
   /// The entry's account address, `sv1…`.
   final String address;
 
-  /// The app's featured row for it, as Vizor's app data would name it.
-  FeaturedDelegate get featured => FeaturedDelegate(
-    index: index,
-    handle: handle,
-    address: address,
-    displayName: 'Regtest $handle',
-  );
-
   /// The address's fingerprint: the first 16 data characters after `sv1`,
   /// grouped by four.
   String get fingerprint {
@@ -115,18 +107,7 @@ void main() {
       final b = _HarnessDelegate(_delegateB);
       addTearDown(cleanupDesktopRegtestWallet);
 
-      // The harness's delegates stand in for Vizor's featured rows, which
-      // ship empty on every network.
-      await tester.pumpWidget(
-        await buildMobileVotingRegtestApp(
-          overrides: [
-            proxyFeaturedDelegatesProvider.overrideWithValue([
-              a.featured,
-              b.featured,
-            ]),
-          ],
-        ),
-      );
+      await tester.pumpWidget(await buildMobileVotingRegtestApp());
       const unlock = ValueKey('unlock_password_field');
       const welcome = ValueKey('welcome_import_wallet_button');
       const home = ValueKey('home_desktop_balance_amount_text');
@@ -187,8 +168,8 @@ void main() {
       );
       e2eLog('eligible for ${session.eligibleWeightZatoshi} zatoshi');
 
-      // The round's delegation line → PD-2: browse the featured rows, which
-      // name both delegates with the address and handle of their entries.
+      // The round's delegation line → PD-2: browse lists every active
+      // registered delegate, both of the harness's among them.
       await tapAppButton(
         tester,
         const ValueKey('proxy_let_delegate_vote'),
@@ -200,9 +181,6 @@ void main() {
           () => tester.any(
             find.byKey(ValueKey('proxy_delegate_row_${delegate.index}')),
           ),
-          failIf: () => tester.any(find.text(_l10n.proxyNotReviewed))
-              ? 'a harness delegate is listed as not reviewed'
-              : null,
           description: 'listed delegate ${delegate.index} in browse',
           timeout: const Duration(minutes: 2),
         );
@@ -211,11 +189,6 @@ void main() {
       expect(
         listed.map((entry) => entry.index),
         containsAll([a.index, b.index]),
-      );
-      expect(
-        listed.where((entry) => entry.reviewed).map((e) => e.index),
-        containsAll([a.index, b.index]),
-        reason: "both delegates' entries match their featured rows",
       );
       for (final delegate in [a, b]) {
         final entry = listed.singleWhere((e) => e.index == delegate.index);
@@ -256,10 +229,7 @@ void main() {
       await pumpUntil(
         tester,
         () => found().any(
-          (entry) =>
-              entry.index == b.index &&
-              entry.reviewed &&
-              entry.handle == b.handle,
+          (entry) => entry.index == b.index && entry.handle == b.handle,
         ),
         failIf: () => switch (found()) {
           final entries

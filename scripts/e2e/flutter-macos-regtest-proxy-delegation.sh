@@ -284,7 +284,6 @@ cmd_up() {
     FLUTTER_DEVICE=macos VIZOR_FORM_FACTOR=desktop \
     VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
     E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
-    VIZOR_UNSTABLE_PROXY_DELEGATION=1 \
     "$ROOT_DIR/scripts/ironwood-regtest/run-flutter-test.sh" 2>&1 |
     tee "$LOG_DIR/fund-wallet.log"
 
@@ -432,7 +431,6 @@ if [[ -f "$STACK_ENV" ]]; then
   . "$STACK_ENV"
   app_defines=(
     --dart-define=ZCASH_DEFAULT_NETWORK=regtest
-    --dart-define=VIZOR_PROXY_DELEGATION_ENABLED=true
     --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT="$ACTIVATION_HEIGHT"
     --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$LIGHTWALLETD_URL"
     --dart-define=ZCASH_E2E_VOTING_GATEWAY_URL="$GATEWAY_URL"
@@ -466,7 +464,7 @@ case "${1:-}" in
     started=$SECONDS
     log "running the Flutter proxy delegation test for round $ROUND_ID"
     cd "$ROOT_DIR"
-    if ! VIZOR_UNSTABLE_PROXY_DELEGATION=1 fvm flutter test "$TEST_FILE" -d macos \
+    if ! fvm flutter test "$TEST_FILE" -d macos \
       "${app_defines[@]}" \
       --dart-define=ZCASH_E2E_REUSE_MIGRATED_WALLET=true \
       --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
@@ -492,7 +490,7 @@ case "${1:-}" in
   app)
     # Vizor by hand, in a visible window.
     cd "$ROOT_DIR"
-    VIZOR_UNSTABLE_PROXY_DELEGATION=1 exec fvm flutter run -d macos \
+    exec fvm flutter run -d macos \
       -t integration_test/support/regtest_proxy_delegation_manual_main.dart "${app_defines[@]}"
     ;;
   status)
