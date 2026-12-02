@@ -73,8 +73,8 @@ class ProxyDelegatorClient {
 
   /// The first availability result that applies (contracts-v1 §11.4),
   /// decided by zcash_voting from the round as [key]'s session binds it and
-  /// the chain's answers. Those are fetched only once zcash_voting says this
-  /// build and the round offer delegation: protocol capabilities, then the
+  /// the chain's answers. Those are fetched only once zcash_voting says the
+  /// round and this wallet offer delegation: protocol capabilities, then the
   /// proxy params.
   ///
   /// The participation reader runs only when zcash_voting needs its proof:
