@@ -74,13 +74,31 @@ pub fn check_proxy_delegates(
     evidence: String,
     now_seconds: i64,
 ) -> Result<Vec<ConfirmedDelegate>, ProxyDelegationError> {
-    let indices = proof_indices(&request);
-    let values = participation::verify_registry_entries(&indices, &network, &evidence, now_seconds)
-        .map_err(|message| ProxyDelegationError {
-            kind: ProxyDelegationErrorKind::CannotVerify,
-            detail: Some(message),
-        })?;
-    let proven: Vec<ProvenRecord> = registry::confirm_proof_requests(&request)
+    let proven = proven_records(&network, &request, &evidence, now_seconds)?;
+    Ok(registry::check_delegates(&request, &proven))
+}
+
+/// `evidence` verified as [`check_proxy_delegates`] verifies it, as the
+/// proven records of `request`'s entries that zcash_voting's
+/// `check_delegates` and `proxy::commit` take. Fails with `CannotVerify`
+/// when the evidence does not verify.
+pub(crate) fn proven_records(
+    network: &str,
+    request: &ProxyAllocationRequest,
+    evidence: &str,
+    now_seconds: i64,
+) -> Result<Vec<ProvenRecord>, ProxyDelegationError> {
+    let values = participation::verify_registry_entries(
+        &proof_indices(request),
+        network,
+        evidence,
+        now_seconds,
+    )
+    .map_err(|message| ProxyDelegationError {
+        kind: ProxyDelegationErrorKind::CannotVerify,
+        detail: Some(message),
+    })?;
+    Ok(registry::confirm_proof_requests(request)
         .into_iter()
         .zip(values)
         .map(|(request, value)| ProvenRecord {
@@ -90,8 +108,7 @@ pub fn check_proxy_delegates(
                 None => ProvenValue::Absent,
             },
         })
-        .collect();
-    Ok(registry::check_delegates(&request, &proven))
+        .collect())
 }
 
 /// The `vote` store keys, lowercase hex, that [`check_proxy_delegates`]

@@ -11,6 +11,13 @@ import 'proxy_delegation_models.dart';
 /// Folder of the voting cache directory that holds the proxy registry state.
 const kProxyRegistryCacheFolder = 'proxy-registry';
 
+/// The pre-proving check's results, one per choice in order, with the
+/// registry evidence they were read from.
+typedef ProxyRegistryCheck = ({
+  List<ConfirmedDelegate> delegates,
+  String evidence,
+});
+
 /// The registry side of the delegator screens (contracts-v1 sections
 /// 11.10 and 11.11): the registry cache, browsing and finding delegates,
 /// and the pre-proving check.
@@ -106,8 +113,17 @@ class ProxyRegistryClient {
   Future<List<ConfirmedDelegate>> check(
     String roundId,
     List<ProxyDelegateChoice> choices,
+  ) async => choices.isEmpty
+      ? const []
+      : (await checkWithEvidence(roundId, choices)).delegates;
+
+  /// [check], with the evidence its results were read from, which a commit
+  /// verifies again (see `ProxyDelegatorClient.commit`). Throws as [check]
+  /// does.
+  Future<ProxyRegistryCheck> checkWithEvidence(
+    String roundId,
+    List<ProxyDelegateChoice> choices,
   ) => _exclusive(() async {
-    if (choices.isEmpty) return const [];
     final request = ProxyAllocationRequest(roundId: roundId, choices: choices);
     final keys = await rust.proxyRegistryProofKeys(request: request);
     final String evidence;
@@ -122,11 +138,14 @@ class ProxyRegistryClient {
         kind: ProxyDelegationErrorKind.cannotVerify,
       );
     }
-    return rust.checkProxyDelegates(
-      network: network,
-      request: request,
+    return (
+      delegates: await rust.checkProxyDelegates(
+        network: network,
+        request: request,
+        evidence: evidence,
+        nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,
+      ),
       evidence: evidence,
-      nowSeconds: _clock().millisecondsSinceEpoch ~/ 1000,
     );
   });
 

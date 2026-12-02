@@ -310,8 +310,8 @@ opt-level = 3
 # The direct voting-crypto-deps and test vote-commitment-tree pins follow
 # these revs too.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
-zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "86bf24397a2bb12c336ec91190ca0ad59a1504ae" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "1441b211a4d910092a680bcab808755cf8561232" }
+zcash_vote_delegate = { git = "https://github.com/valargroup/zcash_voting", rev = "1441b211a4d910092a680bcab808755cf8561232" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "1441b211a4d910092a680bcab808755cf8561232" }
 voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "aa3ba600ddcd58db23d1c4e9de8c3ed2e28cdb56" }

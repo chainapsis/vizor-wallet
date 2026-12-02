@@ -781,9 +781,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ConfirmedDelegate> dco_decode_list_confirmed_delegate(dynamic raw);
 
   @protected
-  List<DelegateCheck> dco_decode_list_delegate_check(dynamic raw);
-
-  @protected
   List<DelegationRecoveryWorkView>
   dco_decode_list_delegation_recovery_work_view(dynamic raw);
 
@@ -2613,11 +2610,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ConfirmedDelegate> sse_decode_list_confirmed_delegate(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<DelegateCheck> sse_decode_list_delegate_check(
     SseDeserializer deserializer,
   );
 
@@ -4906,12 +4898,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_confirmed_delegate(
     List<ConfirmedDelegate> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_delegate_check(
-    List<DelegateCheck> self,
     SseSerializer serializer,
   );
 

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import '../third_party/zcash_voting/wire.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `parse_cache`, `proof_indices`
+// These functions are ignored because they are not marked as `pub`: `chain_id`, `invalid_input`, `parse_cache`, `proof_indices`, `proven_records`
 
 /// The registry cache for `network`'s vote chain, as zcash_voting's JSON,
 /// from the HTTP `status` and `body` of the answer to `GET

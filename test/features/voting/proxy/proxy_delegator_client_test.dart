@@ -66,8 +66,8 @@ class _RoundSession implements VotingRoundSession {
   /// The proof each availability call was given.
   final availabilityCalls = <bool?>[];
 
-  /// The committed verdicts and kept answers.
-  ({List<DelegateCheck> checks, List<ApiBallotIntent> keptAnswers})? committed;
+  /// The committed evidence and kept answers.
+  ({String evidence, List<ApiBallotIntent> keptAnswers})? committed;
 
   @override
   Future<bool> proxyOffered() async => offered;
@@ -86,9 +86,9 @@ class _RoundSession implements VotingRoundSession {
   Future<void> proxyCommit({
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
+    required String evidence,
     required List<ApiBallotIntent> keptAnswers,
-  }) async => committed = (checks: checks, keptAnswers: keptAnswers);
+  }) async => committed = (evidence: evidence, keptAnswers: keptAnswers);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -200,15 +200,18 @@ class _Participation implements VotingParticipationClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The registry's pre-proving check, giving [verdicts].
+/// The registry's pre-proving check, giving [verdicts] with fixed evidence.
 class _Registry implements ProxyRegistryClient {
   List<DelegateCheck> verdicts = const [DelegateCheck.ok];
 
   @override
-  Future<List<ConfirmedDelegate>> check(
+  Future<ProxyRegistryCheck> checkWithEvidence(
     String roundId,
     List<ProxyDelegateChoice> choices,
-  ) async => [for (final check in verdicts) ConfirmedDelegate(check: check)];
+  ) async => (
+    delegates: [for (final check in verdicts) ConfirmedDelegate(check: check)],
+    evidence: 'evidence',
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -376,7 +379,11 @@ void main() {
       answers: const [VotingDraftVote(proposalId: 1, choice: 0, numOptions: 1)],
     );
     expect(setups, 1, reason: 'the commit sets up delegation first');
-    expect(rustSession.committed!.checks, [DelegateCheck.ok]);
+    expect(
+      rustSession.committed!.evidence,
+      'evidence',
+      reason: 'the commit verifies the evidence its check read',
+    );
     expect(rustSession.committed!.keptAnswers, [
       const ApiBallotIntent(proposalId: 1, skipped: false, choice: 0),
     ]);

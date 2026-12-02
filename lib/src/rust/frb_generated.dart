@@ -143,7 +143,7 @@ abstract class RustLibApi extends BaseApi {
     required VotingRoundSession that,
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
+    required String evidence,
     required List<ApiBallotIntent> keptAnswers,
   });
 
@@ -2164,7 +2164,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required VotingRoundSession that,
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
+    required String evidence,
     required List<ApiBallotIntent> keptAnswers,
   }) {
     return handler.executeNormal(
@@ -2180,7 +2180,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             confirmed,
             serializer,
           );
-          sse_encode_list_delegate_check(checks, serializer);
+          sse_encode_String(evidence, serializer);
           sse_encode_list_api_ballot_intent(keptAnswers, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2194,7 +2194,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_proxy_delegation_error,
         ),
         constMeta: kCrateApiVotingSessionVotingRoundSessionProxyCommitConstMeta,
-        argValues: [that, request, confirmed, checks, keptAnswers],
+        argValues: [that, request, confirmed, evidence, keptAnswers],
         apiImpl: this,
       ),
     );
@@ -2204,7 +2204,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiVotingSessionVotingRoundSessionProxyCommitConstMeta =>
       const TaskConstMeta(
         debugName: "VotingRoundSession_proxy_commit",
-        argNames: ["that", "request", "confirmed", "checks", "keptAnswers"],
+        argNames: ["that", "request", "confirmed", "evidence", "keptAnswers"],
       );
 
   @override
@@ -16027,12 +16027,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<DelegateCheck> dco_decode_list_delegate_check(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_delegate_check).toList();
-  }
-
-  @protected
   List<DelegationRecoveryWorkView>
   dco_decode_list_delegation_recovery_work_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -21340,20 +21334,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ConfirmedDelegate>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_confirmed_delegate(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<DelegateCheck> sse_decode_list_delegate_check(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <DelegateCheck>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_delegate_check(deserializer));
     }
     return ans_;
   }
@@ -27335,18 +27315,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_delegate_check(
-    List<DelegateCheck> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_delegate_check(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_delegation_recovery_work_view(
     List<DelegationRecoveryWorkView> self,
     SseSerializer serializer,
@@ -30487,22 +30455,25 @@ class VotingRoundSessionImpl extends RustOpaque implements VotingRoundSession {
   /// with the bound roster and round hotkey, which the slots derive from.
   ///
   /// `confirmed` is the preview the delegator confirmed: a plan that no
-  /// longer splits the same fails with `PlanChanged`. `checks` are the
-  /// confirm-time pre-proving verdicts, one per choice in order, and only
-  /// `Ok` commits. `kept_answers` are the kept share's answers, recorded
-  /// only with the allocation and in its transaction: a plan that keeps
-  /// ballots fails with `KeptShareUnanswered` unless every roster proposal
-  /// then has an intent. Fails without a bound hotkey.
+  /// longer splits the same fails with `PlanChanged`. `evidence` is the
+  /// registry evidence of `request`'s pre-proving check at submit, verified
+  /// again under the bound network's anchor at the wall clock, and the
+  /// commit checks each choice against it: only `Ok` commits, and evidence
+  /// that does not verify fails with `CannotVerify`. `kept_answers` are
+  /// the kept share's answers, recorded only with the allocation and in its
+  /// transaction: a plan that keeps ballots fails with
+  /// `KeptShareUnanswered` unless every roster proposal then has an intent.
+  /// Fails without a bound hotkey.
   Future<void> proxyCommit({
     required ProxyAllocationRequest request,
     required ProxyAllocationPreview confirmed,
-    required List<DelegateCheck> checks,
+    required String evidence,
     required List<ApiBallotIntent> keptAnswers,
   }) => RustLib.instance.api.crateApiVotingSessionVotingRoundSessionProxyCommit(
     that: this,
     request: request,
     confirmed: confirmed,
-    checks: checks,
+    evidence: evidence,
     keptAnswers: keptAnswers,
   );
 
