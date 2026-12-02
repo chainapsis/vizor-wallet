@@ -13829,6 +13829,70 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a deposit submitted for a stored swap keeps a save made while it waited',
+    (tester) async {
+      final sessionStore = _FakeSwapPersistenceStore(
+        initialIntents: [
+          ...savedSwapPerAccount(),
+          _persistedIntent(
+            id: 'account-two-other-swap',
+            txHash: 'account-two-other-txid',
+            accountUuid: 'account-2',
+          ),
+        ],
+      );
+      final swapProvider = _HeldSubmitDepositSwapProvider();
+      final container = await pumpTwoAccountSwap(
+        tester,
+        sessionStore,
+        swapProvider: swapProvider,
+      );
+
+      // Account 1 is on screen, so account 2's swap goes through the stored
+      // path: load its swaps, call the provider, save.
+      final submit = container
+          .read(swapStateProvider.notifier)
+          .submitDepositTransactionForIntent(
+            intentId: 'account-two-swap',
+            accountUuid: 'account-2',
+            txHash: 'submitted-deposit-txid',
+            broadcastStatus: SwapDepositBroadcastStatus.broadcasted,
+          );
+      await swapProvider.submitReached;
+
+      // A status refresh of another of account 2's swaps saves while the
+      // provider has not answered yet.
+      await container
+          .read(swapActivityTrackerProvider)
+          .updateIntents(
+            accountUuid: 'account-2',
+            transform: (saved) => [
+              for (final intent in saved)
+                if (intent.id == 'account-two-other-swap')
+                  intent.copyWith(depositTxHash: 'refreshed-txid')
+                else
+                  intent,
+            ],
+          );
+
+      swapProvider.releaseSubmit();
+      await submit;
+      await tester.pumpAndSettle();
+
+      String? txHash(String id) => sessionStore
+          .intentsFor('account-2')
+          .firstWhere((intent) => intent.id == id)
+          .depositTxHash;
+      expect(txHash('account-two-swap'), 'submitted-deposit-txid');
+      expect(
+        txHash('account-two-other-swap'),
+        'refreshed-txid',
+        reason: 'the older list the deposit loaded must not overwrite it',
+      );
+    },
+  );
+
   testWidgets('a failed swap load does not erase saved swaps', (tester) async {
     final sessionStore = _FailingLoadSwapPersistenceStore(
       initialIntents: savedSwapPerAccount(),
