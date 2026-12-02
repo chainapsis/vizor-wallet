@@ -7,6 +7,7 @@ import 'package:zcash_wallet/src/rust/api/network_privacy.dart'
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/services/voting/voting_api_client.dart';
 import 'package:zcash_wallet/src/services/voting/voting_http.dart';
+import 'package:zcash_wallet/src/services/voting/voting_models.dart';
 import 'package:zcash_wallet/src/services/voting/voting_retry.dart';
 
 import 'fake_voting_http.dart';
@@ -463,6 +464,121 @@ void main() {
       'vote-primary.example',
       'vote-secondary.example',
     ]);
+  });
+
+  group('chain answers', () {
+    final primary = Uri.parse('https://vote-primary.example/api');
+    final secondary = Uri.parse('https://vote-secondary.example');
+
+    /// A client over [http] with both vote servers and no retry waits.
+    VotingApiClient client(FakeVotingHttpClient http) => VotingApiClient(
+      baseUrl: primary,
+      fallbackBaseUrls: [secondary],
+      httpClient: http,
+      readRetryPolicy: VotingRetryPolicy.transientHttp(
+        name: 'test-delegate-read',
+        delays: const [],
+      ),
+      delay: (_) async {},
+    );
+
+    test('a read hands any answer below 500 back unread, under the base '
+        'path and with its query', () async {
+      final http = FakeVotingHttpClient(
+        responses: {
+          '/api/shielded-vote/v1/delegates': jsonResponse({
+            'error': 'not found',
+          }, statusCode: 404),
+          '/api/shielded-vote/v1/delegate-ballots/$hexRoundId': {
+            'ballots': <Object>[],
+          },
+        },
+      );
+      final notFound = await client(http).getChainAnswer(['delegates']);
+      expect(notFound.statusCode, 404);
+      expect(utf8.decode(notFound.body), contains('not found'));
+      final page = await client(http).getChainAnswer(
+        ['delegate-ballots', hexRoundId],
+        query: {'start_after': '7', 'limit': '1000'},
+      );
+      expect(page.statusCode, 200);
+      expect(http.requests.last.uri.queryParameters, {
+        'start_after': '7',
+        'limit': '1000',
+      });
+      expect(http.requests.map((request) => request.uri.host).toSet(), {
+        'vote-primary.example',
+      });
+    });
+
+    test('a read fails over on an outage and throws when every server '
+        'fails', () async {
+      final http = FakeVotingHttpClient(
+        responses: {
+          'https://vote-primary.example/api/shielded-vote/v1/height':
+              jsonResponse({'error': 'down'}, statusCode: 503),
+          'https://vote-secondary.example/shielded-vote/v1/height': {
+            'height': '9',
+          },
+        },
+      );
+      final answer = await client(http).getChainAnswer(['height']);
+      expect(answer.statusCode, 200);
+      expect(http.requests.map((request) => request.uri.host), [
+        'vote-primary.example',
+        'vote-secondary.example',
+      ]);
+      final down = FakeVotingHttpClient(
+        responses: {
+          'https://vote-primary.example/api/shielded-vote/v1/height':
+              timeoutResponse(),
+          'https://vote-secondary.example/shielded-vote/v1/height':
+              jsonResponse({'error': 'down'}, statusCode: 502),
+        },
+      );
+      await expectLater(
+        client(down).getChainAnswer(['height']),
+        throwsA(isA<VotingHttpException>()),
+      );
+    });
+
+    test('a body read hands back a 2xx body unread, a 404 as null when '
+        'allowed, and throws on any other answer', () async {
+      final http = FakeVotingHttpClient(
+        responses: {
+          '/api/shielded-vote/v1/protocol-capabilities': {
+            'proxy_delegation_version': 1,
+          },
+          '/api/shielded-vote/v1/proxy-delegation-params': jsonResponse({
+            'code': 5,
+          }, statusCode: 404),
+          '/api/shielded-vote/v1/round/$hexRoundId': jsonResponse({
+            'error': 'bad',
+          }, statusCode: 400),
+        },
+      );
+      final api = client(http);
+      expect(
+        utf8.decode((await api.getChainBody(['protocol-capabilities']))!),
+        '{"proxy_delegation_version":1}',
+      );
+      expect(
+        await api.getChainBody([
+          'proxy-delegation-params',
+        ], allowNotFound: true),
+        isNull,
+      );
+      for (final path in [
+        ['proxy-delegation-params'],
+        ['round', hexRoundId],
+      ]) {
+        await expectLater(
+          api.getChainBody(path, allowNotFound: path.first == 'round'),
+          throwsA(isA<VotingHttpException>()),
+          reason: path.first,
+        );
+      }
+    });
   });
 
   group('over Tor', () {

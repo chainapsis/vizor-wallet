@@ -324,6 +324,7 @@ class _NoopVotingHttpClient implements VotingHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     Future<void>? cancelSignal,
+    int? maxBodyBytes,
   }) async {
     throw UnimplementedError('HTTP should not be used in this test.');
   }
@@ -333,6 +334,7 @@ class _NoopVotingHttpClient implements VotingHttpClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    int? maxBodyBytes,
   }) async {
     throw UnimplementedError('HTTP should not be used in this test.');
   }

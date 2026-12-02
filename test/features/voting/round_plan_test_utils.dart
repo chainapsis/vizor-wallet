@@ -34,6 +34,8 @@ _PlanWork _planWork(
   List<rust_wire.NextStepView> nextSteps,
   bool blockingShareWork, {
   List<rust_wire.DelegationStatusView> delegationStatuses = const [],
+  Set<int> proxySigningBundles = const {},
+  Set<int> castSigningBundles = const {},
 }) {
   var needsDelegationSigning = false;
   var hasInFlightDelegation = false;
@@ -57,6 +59,15 @@ _PlanWork _planWork(
         hasInFlightDelegation = true;
         needingWork.add(step.bundleIndex);
       case rust_wire.NextStepKind.castVote:
+        // A cast that signs its bundle's delegation owes the voter's key.
+        if (castSigningBundles.contains(step.bundleIndex)) {
+          needsDelegationSigning = true;
+          needingWork.add(step.bundleIndex);
+          needingSigning.add(step.bundleIndex);
+        }
+        needsVotePolling = true;
+        hasRemaining = true;
+        hasRecoverable = true;
       case rust_wire.NextStepKind.advanceVote:
       case rust_wire.NextStepKind.advanceVoteBatch:
       case rust_wire.NextStepKind.submitShares:
@@ -65,7 +76,22 @@ _PlanWork _planWork(
         hasRecoverable = true;
       case rust_wire.NextStepKind.confirmShare:
         hasRecoverable = true;
-        if (blockingShareWork) hasRemaining = true;
+        // A DC's reveal is confirmed in the foreground, so it always blocks.
+        if (blockingShareWork || step.dcSlot != null) hasRemaining = true;
+      // A proxy batch owes work, and signs from its planning until its
+      // first attempt when that attempt carries the bundle's registration.
+      case rust_wire.NextStepKind.proxyDelegate:
+        needingWork.add(step.bundleIndex);
+        if (proxySigningBundles.contains(step.bundleIndex)) {
+          needsDelegationSigning = true;
+          needingSigning.add(step.bundleIndex);
+        }
+      case rust_wire.NextStepKind.advanceProxyBatch:
+        needingWork.add(step.bundleIndex);
+        if (proxySigningBundles.contains(step.bundleIndex)) {
+          needsDelegationSigning = true;
+          needingSigning.add(step.bundleIndex);
+        }
     }
   }
   // The planner works from durable rows, so it lists a delegation step for a
@@ -136,6 +162,12 @@ rust_wire.RoundPlanView apiRoundPlan({
   List<rust_wire.VoteRecoveryWorkView>? recoveredVoteWork,
   rust_share_policy.ImmediateShareKey? immediateShareKey,
   bool immediateShareConfirmed = false,
+  Set<int> proxySigningBundles = const {},
+  Set<int> castSigningBundles = const {},
+  bool hasProxyAllocation = false,
+  bool nothingLeftToVote = false,
+  bool hasRefusedProxyBatch = false,
+  List<rust_wire.ShareKeyView> immediateDcShares = const [],
 }) {
   final resolvedDelegationWork =
       recoveredDelegationWork ?? _delegationRecoveryWork(nextSteps);
@@ -163,9 +195,38 @@ rust_wire.RoundPlanView apiRoundPlan({
     nextSteps,
     blockingShareWork,
     delegationStatuses: resolvedDelegationStatuses,
+    proxySigningBundles: proxySigningBundles,
+    castSigningBundles: castSigningBundles,
   );
 
+  // The proxy flags as the SDK derives them from the planned steps.
+  bool planned(rust_wire.NextStepKind kind) =>
+      nextSteps.any((step) => step.kind == kind);
+  final unlandedBatch =
+      planned(rust_wire.NextStepKind.proxyDelegate) ||
+      planned(rust_wire.NextStepKind.advanceProxyBatch);
+  final confirmed = {
+    for (final status in resolvedDelegationStatuses)
+      if (status.phase == rust_wire.WorkflowPhaseView.confirmed)
+        status.bundleIndex,
+  };
   return rust_wire.RoundPlanView(
+    hasProxyAllocation: hasProxyAllocation,
+    nothingLeftToVote: nothingLeftToVote,
+    hasProxyWork:
+        unlandedBatch ||
+        nextSteps.any(
+          (step) =>
+              step.kind == rust_wire.NextStepKind.submitShares &&
+              step.dcSlot != null,
+        ),
+    hasUnlandedProxyBatch: unlandedBatch,
+    hasRefusedProxyBatch: hasRefusedProxyBatch,
+    proxyNeedsRegistrationProof: nextSteps.any(
+      (step) =>
+          step.kind == rust_wire.NextStepKind.proxyDelegate &&
+          !confirmed.contains(step.bundleIndex),
+    ),
     roundId: roundId,
     pendingRecovery: pendingRecovery,
     blockingRecovery: resolvedBlockingRecovery,
@@ -211,6 +272,7 @@ rust_wire.RoundPlanView apiRoundPlan({
     unrosteredIntents: unrosteredIntents ?? Uint32List(0),
     immediateShareKey: immediateShareKey,
     immediateShareConfirmed: immediateShareConfirmed,
+    immediateDcShares: immediateDcShares,
     allDecided: allDecided,
   );
 }
@@ -719,6 +781,9 @@ rust_wire.RoundPlanView withDelegationStatusesFrom(
     immediateShareKey: plan.immediateShareKey,
     immediateShareConfirmed: plan.immediateShareConfirmed,
     allDecided: plan.allDecided,
+    hasProxyAllocation: plan.hasProxyAllocation,
+    nothingLeftToVote: plan.nothingLeftToVote,
+    hasRefusedProxyBatch: plan.hasRefusedProxyBatch,
   );
 }
 
@@ -753,11 +818,14 @@ rust_session.ApiRoundRunEvent roundRunProgress({
   );
 }
 
-/// The single terminal event that ends every run.
+/// The single terminal event that ends every run, stopped on
+/// [stoppedStep] with [chainOutcome] when given.
 rust_session.ApiRoundRunEvent roundRunReport({
   required rust_wire.RoundPlanView plan,
   rust_wire.RoundQuiescenceKind quiescence =
       rust_wire.RoundQuiescenceKind.noWorkLeft,
+  rust_wire.NextStepView? stoppedStep,
+  rust_wire.ChainSubmissionOutcomeView? chainOutcome,
   Uint32List? openProposals,
   Uint32List? bundles,
   List<rust_wire.RoundStepFailureRecordView> failures = const [],
@@ -773,6 +841,8 @@ rust_session.ApiRoundRunEvent roundRunReport({
         unrosteredIntents: Uint32List(0),
         bundles: bundles ?? Uint32List(0),
         shares: const [],
+        step: stoppedStep,
+        chainOutcome: chainOutcome,
         remaining: const [],
       ),
       plan: plan,

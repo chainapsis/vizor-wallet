@@ -114,6 +114,63 @@ void main() {
     );
   });
 
+  testWidgets('draws a delegation\'s rows, wrapping a long one', (
+    tester,
+  ) async {
+    await _setMobileViewport(tester);
+    const delegating =
+        'Delegating to @alice_votes, @bjorn_dev, @chidi_node, '
+        '@dana_research and @emeka';
+    await tester.pumpWidget(
+      _app(
+        const MobileVotingSubmissionProgressScreen(
+          activeStep: VotingSubmissionProgressStep.provingAuthority,
+          rows: [
+            'Proving voting authority',
+            delegating,
+            'Casting votes and submitting shares',
+            'Finalizing submission',
+          ],
+          activeRow: 1,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.takeException(), isNull);
+    for (final (i, state) in [
+      'complete',
+      'active',
+      'pending',
+      'pending',
+    ].indexed) {
+      expect(
+        find.byKey(ValueKey('mobile_voting_submission_step_row${i}_$state')),
+        findsOneWidget,
+      );
+    }
+    expect(
+      tester.getSize(find.text(delegating)).height,
+      greaterThan(tester.getSize(find.text('Finalizing submission')).height),
+    );
+    expect(
+      tester
+          .getBottomLeft(
+            find.byKey(const ValueKey('mobile_voting_submission_steps')),
+          )
+          .dy,
+      lessThanOrEqualTo(
+        tester
+            .getTopLeft(
+              find.byKey(
+                const ValueKey('mobile_voting_submission_proof_notice'),
+              ),
+            )
+            .dy,
+      ),
+    );
+  });
+
   testWidgets('keeps the active progress ring at a stable size', (
     tester,
   ) async {

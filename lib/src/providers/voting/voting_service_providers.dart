@@ -316,7 +316,9 @@ abstract interface class VotingRoundSession {
     rust_session.ApiShareTrackingDrivePolicy? policy,
   });
 
-  /// Re-reads whether this round's designated immediate share is confirmed.
+  /// Re-reads whether this round's designated immediate share is confirmed,
+  /// or with [dcSlot], share [shareIndex] of the DC in that slot of
+  /// [bundleIndex].
   ///
   /// Answers now rather than on the tracking cadence, and never resubmits a
   /// share or picks a new helper, so it stays safe after the round has ended.
@@ -324,6 +326,36 @@ abstract interface class VotingRoundSession {
     required int bundleIndex,
     required int proposalId,
     required int shareIndex,
+    int? dcSlot,
+  });
+
+  /// zcash_voting's proxy delegator calls on the bound round (see
+  /// `rust/src/api/proxy_delegator.rs`), which throw `ProxyDelegationError`:
+  /// whether the round and this wallet offer delegation, with no chain
+  /// answer.
+  Future<bool> proxyOffered();
+
+  /// Whether the account may delegate, given the chain's answers and what
+  /// its governance nullifiers proved.
+  Future<rust_voting.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  });
+
+  /// The planner's split of [request], recording nothing.
+  Future<rust_voting.ProxyAllocationPreview> proxyPreview(
+    rust_voting.ProxyAllocationRequest request,
+  );
+
+  /// Records [request] as the round's one allocation, with the confirmed
+  /// preview, the pre-proving check's registry evidence and the kept share's
+  /// answers. Needs a session opened with the round hotkey.
+  Future<void> proxyCommit({
+    required rust_voting.ProxyAllocationRequest request,
+    required rust_voting.ProxyAllocationPreview confirmed,
+    required String evidence,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
   });
 }
 
@@ -355,6 +387,13 @@ abstract interface class VotingRustApi {
 
   Future<rust_api.ApiBundleLayout> setupDelegationBundles({
     required rust_api.ApiVotingRoundContext ctx,
+  });
+
+  /// Sets up every bundle of the round for delegation, with no PIR or
+  /// proving, so a proxy preview and commit can run. Idempotent.
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
   });
 
   Future<rust_api.ApiVotingEligibility> checkVotingEligibility({
@@ -544,12 +583,46 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
     required int bundleIndex,
     required int proposalId,
     required int shareIndex,
+    int? dcSlot,
   }) => _typed(
     () => inner.confirmImmediateShare(
       bundleIndex: bundleIndex,
       proposalId: proposalId,
       shareIndex: shareIndex,
+      dcSlot: dcSlot,
     ),
+  );
+
+  @override
+  Future<bool> proxyOffered() => inner.proxyOffered();
+
+  @override
+  Future<rust_voting.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  }) => inner.proxyAvailability(
+    protocolCapabilities: protocolCapabilities,
+    proxyDelegationParams: proxyDelegationParams,
+    govNullifierSpent: govNullifierSpent,
+  );
+
+  @override
+  Future<rust_voting.ProxyAllocationPreview> proxyPreview(
+    rust_voting.ProxyAllocationRequest request,
+  ) => inner.proxyPreview(request: request);
+
+  @override
+  Future<void> proxyCommit({
+    required rust_voting.ProxyAllocationRequest request,
+    required rust_voting.ProxyAllocationPreview confirmed,
+    required String evidence,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
+  }) => inner.proxyCommit(
+    request: request,
+    confirmed: confirmed,
+    evidence: evidence,
+    keptAnswers: keptAnswers,
   );
 }
 
@@ -672,6 +745,19 @@ class FrbVotingRustApi implements VotingRustApi {
     required rust_api.ApiVotingRoundContext ctx,
   }) {
     return _typed(() => rust_api.setupDelegationBundles(ctx: ctx));
+  }
+
+  @override
+  Future<void> ensureProxyDelegationSetups({
+    required rust_api.ApiVotingRoundContext ctx,
+    required List<int> storedHotkeySecret,
+  }) {
+    return _typed(
+      () => rust_api.ensureProxyDelegationSetups(
+        ctx: ctx,
+        storedHotkeySecret: storedHotkeySecret,
+      ),
+    );
   }
 
   @override

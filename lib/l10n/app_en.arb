@@ -1162,6 +1162,10 @@
   "@addressScanZcashPrompt": {
     "description": "Caption under the viewfinder of the mobile QR scanner."
   },
+  "appBackDelegates": "Delegates",
+  "@appBackDelegates": {
+    "description": "Back-link name of the choose-delegates directory screen."
+  },
   "appBackDonation": "Donation",
   "@appBackDonation": {
     "description": "Back-link name of the donation screen."
@@ -1185,6 +1189,10 @@
   "appBackSend": "Send",
   "@appBackSend": {
     "description": "Back-link name of the Send screen."
+  },
+  "appBackSplit": "Split",
+  "@appBackSplit": {
+    "description": "Back-link name of the split screen, where the user divides voting power between delegates."
   },
   "appBackStatus": "Status",
   "@appBackStatus": {
@@ -11020,6 +11028,660 @@
   "profilePictureUpdateFailed": "Couldn't update profile picture.",
   "@profilePictureUpdateFailed": {
     "description": "Error in the profile picture picker when saving failed."
+  },
+  "proxyAddAnotherDelegateLabel": "Add another delegate",
+  "@proxyAddAnotherDelegateLabel": {
+    "description": "Quiet button under the split screen's delegates, back to choosing delegates."
+  },
+  "proxyAddDialogBody": "Enter their X handle, or paste their delegate address or a post that shows it.",
+  "@proxyAddDialogBody": {
+    "description": "Explanation at the top of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address."
+  },
+  "proxyAddDialogTitle": "Add a delegate",
+  "@proxyAddDialogTitle": {
+    "description": "Title of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address."
+  },
+  "proxyAddUnlistedLabel": "Add by handle or address",
+  "@proxyAddUnlistedLabel": {
+    "description": "Quiet button under the list on the choose-delegates screen. Opens a dialog to add a delegate by exact X handle, or by a pasted or scanned delegate address."
+  },
+  "proxyAllocationTitle": "Split your voting power",
+  "@proxyAllocationTitle": {
+    "description": "Title on the mobile delegator screens and the split screen, where the user divides voting power between delegates."
+  },
+  "proxyAlreadyStartedVoting": "You've already started voting in this round, so you can't delegate.",
+  "@proxyAlreadyStartedVoting": {
+    "description": "Message on the delegator's status, progress and error text. Preview or commit refused: a vote of this wallet in the round started."
+  },
+  "proxyAlreadyVoted": "You've already voted in this round, so you can't delegate.",
+  "@proxyAlreadyVoted": {
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyAmountLabel": "Amount for {name}",
+  "@proxyAmountLabel": {
+    "description": "Screen reader label of a delegate's amount field on the split screen. {name} is the delegate's name or handle.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Alice Moreau"
+      }
+    }
+  },
+  "proxyAmountOver": "The amounts can't add up to more than your voting power.",
+  "@proxyAmountOver": {
+    "description": "Shown on the split screen when the delegates' amounts add up to more than the user's voting power."
+  },
+  "proxyAmountRequired": "Enter an amount for each delegate.",
+  "@proxyAmountRequired": {
+    "description": "Shown on the split screen while a delegate's amount is empty or zero."
+  },
+  "proxyAnswerKeptShare": "Answer at least one question for the ZEC you keep, or delegate all of it, before submitting.",
+  "@proxyAnswerKeptShare": {
+    "description": "Message on the vote review screen. The review of a delegation that keeps a share with no answers yet."
+  },
+  "proxyAnswersForYou": "{count, plural, =1{{names} answers these for you} other{{names} answer these for you}}",
+  "@proxyAnswersForYou": {
+    "description": "Under each question that delegates answer for the user. {names} names {count} delegates, such as @alice and @bob.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "@alice and @bob"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "proxyBeforeYouDelegateTitle": "Before you delegate",
+  "@proxyBeforeYouDelegateTitle": {
+    "description": "Title on the vote review's delegation section."
+  },
+  "proxyBlockedRetired": "{name} has retired as a delegate.",
+  "@proxyBlockedRetired": {
+    "description": "Why a retired delegate can't be chosen, on the directory and the review. {name} is the delegate's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyBlockedSuspended": "{name} is suspended, so you can't delegate to them.",
+  "@proxyBlockedSuspended": {
+    "description": "Why a suspended delegate can't be chosen, on the directory and the review. {name} is the delegate's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyBrowseEmpty": "Vizor lists no delegates yet.",
+  "@proxyBrowseEmpty": {
+    "description": "Message on the choose-delegates directory screen."
+  },
+  "proxyCannotVerify": "Can't verify delegates right now. Try again later.",
+  "@proxyCannotVerify": {
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section."
+  },
+  "proxyCheckingDelegates": "Checking your delegates on the voting chain.",
+  "@proxyCheckingDelegates": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyChosenCount": "{count} chosen",
+  "@proxyChosenCount": {
+    "description": "Footer of the choose-delegates screen, beside the chosen delegates' pictures: how many are chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "proxyChosenFull": "{count} chosen, the most you can",
+  "@proxyChosenFull": {
+    "description": "Footer of the choose-delegates screen once the most delegates allowed (8) are chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "8"
+      }
+    }
+  },
+  "proxyClosingSoon": "Voting ends in {timeLeft}. Your delegates may not have time to vote.",
+  "@proxyClosingSoon": {
+    "description": "Warning on the round screen's delegation section when voting ends within a day. {timeLeft} is a duration such as 3 hours.",
+    "placeholders": {
+      "timeLeft": {
+        "type": "String",
+        "example": "3 hours"
+      }
+    }
+  },
+  "proxyCommitError": "Couldn't start the delegation. Nothing was sent. Try again.",
+  "@proxyCommitError": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyCountedLabel": "Counted",
+  "@proxyCountedLabel": {
+    "description": "Label or button on the delegator's status, progress and error text."
+  },
+  "proxyCountsOnlyWithBallot": "Your delegated ZEC counts only if your delegate submits a complete ballot before voting ends. If they don't, it isn't counted this round.",
+  "@proxyCountsOnlyWithBallot": {
+    "description": "Message on the round screen's delegation section and the vote review's delegation section."
+  },
+  "proxyDelegateNumber": "Delegate #{number}",
+  "@proxyDelegateNumber": {
+    "description": "Line in a delegate's info bubble: the delegate's number on the voting chain.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "17"
+      }
+    }
+  },
+  "proxyDelegateVoteBody": "Choose a delegate to vote on your behalf.",
+  "@proxyDelegateVoteBody": {
+    "description": "Line under the round screen's 'Delegate your vote' card title."
+  },
+  "proxyDelegateVoteTitle": "Delegate your vote",
+  "@proxyDelegateVoteTitle": {
+    "description": "Title of the round screen's delegation card before any delegate is chosen. The whole card opens the choose-delegates screen."
+  },
+  "proxyDelegatedAll": "Delegated all {total}",
+  "@proxyDelegatedAll": {
+    "description": "Title of the round screen's delegation card after a delegation of all the voting power was submitted. {total} is a ZEC amount.",
+    "placeholders": {
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxyDelegatedLabel": "Delegated",
+  "@proxyDelegatedLabel": {
+    "description": "Label or button on the voting round list. The poll list's status for such a round."
+  },
+  "proxyDelegatedLine": "Delegated {amount} to {name}. {stage}.",
+  "@proxyDelegatedLine": {
+    "description": "One delegation's line in the round status. {amount} is a ZEC amount, {name} the delegate's name and {stage} a stage word such as Sent.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "12.5 ZEC"
+      },
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      },
+      "stage": {
+        "type": "String",
+        "example": "Sent"
+      }
+    }
+  },
+  "proxyDelegatedPart": "Delegated {delegated} of {total}",
+  "@proxyDelegatedPart": {
+    "description": "Title of the round screen's delegation card after the delegation was submitted. {delegated} is a number of ZEC and {total} a ZEC amount, as in 35 of 50 ZEC.",
+    "placeholders": {
+      "delegated": {
+        "type": "String",
+        "example": "35"
+      },
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxyDelegatingAll": "Delegating all {total}",
+  "@proxyDelegatingAll": {
+    "description": "Title of the round screen's delegation card when the chosen delegates take all of the voting power, before it is submitted. {total} is a ZEC amount.",
+    "placeholders": {
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxyDelegatingPart": "Delegating {delegated} of {total}",
+  "@proxyDelegatingPart": {
+    "description": "Title of the round screen's delegation card once delegates are chosen but not yet submitted. {delegated} is a number of ZEC and {total} a ZEC amount, as in 35 of 50 ZEC.",
+    "placeholders": {
+      "delegated": {
+        "type": "String",
+        "example": "35"
+      },
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxyDelegatingTo": "Delegating to {names}",
+  "@proxyDelegatingTo": {
+    "description": "Title of the round screen's delegation card while the chosen delegates' shares are not set yet, and the progress step while the delegation is sent. {names} is a list of delegate names such as @alice and @bob.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "@alice and @bob"
+      }
+    }
+  },
+  "proxyDelegationConfirmed": "Your delegation was sent and can't be changed.",
+  "@proxyDelegationConfirmed": {
+    "description": "Message on the vote confirmation screen. The vote confirmation for a ballot the delegates answer entirely."
+  },
+  "proxyDelegationSplit": "{parts}.",
+  "@proxyDelegationSplit": {
+    "description": "Line under the round screen's delegation card title when the delegates take everything. {parts} lists each delegate's amount, for example 25 ZEC to @alice and 25 ZEC to @bob.",
+    "placeholders": {
+      "parts": {
+        "type": "String",
+        "example": "25 ZEC to @alice and 25 ZEC to @bob"
+      }
+    }
+  },
+  "proxyDelegationSplitWithRest": "{parts}. You answer for the other {kept}.",
+  "@proxyDelegationSplitWithRest": {
+    "description": "Line under the round screen's delegation card title when the user keeps a share. {parts} lists each delegate's amount, {kept} is the ZEC amount the user answers for.",
+    "placeholders": {
+      "parts": {
+        "type": "String",
+        "example": "20 ZEC to @alice and 15 ZEC to @bob"
+      },
+      "kept": {
+        "type": "String",
+        "example": "15 ZEC"
+      }
+    }
+  },
+  "proxyDirectorySubtitle": "Pick up to 8 delegates.",
+  "@proxyDirectorySubtitle": {
+    "description": "Message on the choose-delegates directory screen."
+  },
+  "proxyDirectoryTitle": "Choose delegates",
+  "@proxyDirectoryTitle": {
+    "description": "Title on the choose-delegates directory screen and the mobile delegator screens."
+  },
+  "proxyDontDelegateLabel": "Don't delegate",
+  "@proxyDontDelegateLabel": {
+    "description": "Red text button at the bottom of the split screen. Drops the drafted delegation and returns to the round's questions; nothing was sent."
+  },
+  "proxyFinality": "You can delegate once per round. After you confirm, you can't change it.",
+  "@proxyFinality": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyFingerprintLabel": "Fingerprint",
+  "@proxyFingerprintLabel": {
+    "description": "Label in a delegate's info bubble, followed by the fingerprint of the delegate's address such as qqqs-yqcy-q5rq-wzqf."
+  },
+  "proxyHandedOffLabel": "Sent",
+  "@proxyHandedOffLabel": {
+    "description": "Label or button on the delegator's status, progress and error text."
+  },
+  "proxyHasNotVotedYet": "{name} hasn't voted yet",
+  "@proxyHasNotVotedYet": {
+    "description": "A delegate's line in a question's status before their ballot lands. {name} is the delegate's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyHelperTiming": "Helpers add your delegation to the count before voting ends, at random times if you delegate early, or right away in the final hours. Vote servers can see which delegate you chose, but not who you are.",
+  "@proxyHelperTiming": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyIntro": "Your delegate votes for you on every proposal in this round. Delegate some or all of your voting power to people you trust.",
+  "@proxyIntro": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyKeepForMyselfLabel": "Keep for myself",
+  "@proxyKeepForMyselfLabel": {
+    "description": "Label or button on the split screen, where the user divides voting power between delegates and the vote review's delegation section."
+  },
+  "proxyKeepInstalled": "Keep Vizor installed until your delegation shows Sent. If you reinstall or restore your wallet before then, it may not be counted, and you can vote the ZEC you kept only from this install.",
+  "@proxyKeepInstalled": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyKeptShareUnanswered": "Vizor couldn't save your answers for the ZEC you keep, so nothing was sent. Go back to the questions and submit again.",
+  "@proxyKeptShareUnanswered": {
+    "description": "Message on the delegator's status, progress and error text. Commit refused because the kept share's answers were not recorded. The submit records them first, so this only shows for a bug."
+  },
+  "proxyListCount": "{count, plural, =1{1 delegate} other{{count} delegates}}",
+  "@proxyListCount": {
+    "description": "How many delegates Vizor's list holds, beside the list label on the choose-delegates screen.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "18"
+      }
+    }
+  },
+  "proxyListLabel": "Vizor's list",
+  "@proxyListLabel": {
+    "description": "Small label above the list of registered delegates, on the choose-delegates screen."
+  },
+  "proxyListMatches": "{matches} of {total}",
+  "@proxyListMatches": {
+    "description": "Beside the list label while a search filters Vizor's list: how many delegates match, of how many.",
+    "placeholders": {
+      "matches": {
+        "type": "int",
+        "example": "2"
+      },
+      "total": {
+        "type": "int",
+        "example": "18"
+      }
+    }
+  },
+  "proxyLoadError": "Couldn't load delegation details. Try again.",
+  "@proxyLoadError": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyLookupNotFound": "No delegate is registered with that address.",
+  "@proxyLookupNotFound": {
+    "description": "Message on the choose-delegates directory screen."
+  },
+  "proxyManualFieldHint": "X handle, or sv1...",
+  "@proxyManualFieldHint": {
+    "description": "Placeholder in the add-a-delegate dialog's field. sv1 is the start of a delegate address and stays as is."
+  },
+  "proxyManualFieldLabel": "Handle or delegate address",
+  "@proxyManualFieldLabel": {
+    "description": "Label of the field in the add-a-delegate dialog. It takes an X handle or a pasted delegate address."
+  },
+  "proxyMismatch": "The details Vizor showed for {name} didn't match the voting chain, so you can't delegate to them.",
+  "@proxyMismatch": {
+    "description": "Review check that found a different address or handle on the voting chain. {name} is the delegate's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyNamesAnd": "{names} and {last}",
+  "@proxyNamesAnd": {
+    "description": "Joins delegate names into one phrase, such as @a, @b and @c. {names} is the comma-separated list before the last name.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "@a, @b"
+      },
+      "last": {
+        "type": "String",
+        "example": "@c"
+      }
+    }
+  },
+  "proxyNoBallot": "{name} didn't submit a ballot before voting ended, so your delegated ZEC wasn't counted this round.",
+  "@proxyNoBallot": {
+    "description": "Round status after voting closed, for a delegate who submitted no ballot. {name} is the delegate's name, such as @alice.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyNoBallotNotCountedLabel": "No ballot. Not counted this round.",
+  "@proxyNoBallotNotCountedLabel": {
+    "description": "Label or button on the delegator's status, progress and error text."
+  },
+  "proxyNoDelegates": "Choose at least one delegate.",
+  "@proxyNoDelegates": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyNoListMatches": "No one on Vizor's list matches \"{query}\".",
+  "@proxyNoListMatches": {
+    "description": "Shown in place of the list when a search on the choose-delegates screen matches nobody. {query} is what the user typed.",
+    "placeholders": {
+      "query": {
+        "type": "String",
+        "example": "carol"
+      }
+    }
+  },
+  "proxyNoSearchResults": "No delegate has the handle \"{query}\". Search needs the exact handle.",
+  "@proxyNoSearchResults": {
+    "description": "Choose-delegates directory screen, when a handle search finds nothing. {query} is what the user typed.",
+    "placeholders": {
+      "query": {
+        "type": "String",
+        "example": "alice"
+      }
+    }
+  },
+  "proxyNotCounted": "Voting ended before a helper could count this delegation. It was not counted.",
+  "@proxyNotCounted": {
+    "description": "Message on the round screen's delegation section and the vote status screen and the voting job's status message."
+  },
+  "proxyNotCountedLabel": "Not counted",
+  "@proxyNotCountedLabel": {
+    "description": "Label or button on the delegator's status, progress and error text."
+  },
+  "proxyNotEnoughVotingPower": "You need at least 0.125 ZEC of voting power for each delegate.",
+  "@proxyNotEnoughVotingPower": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyNotOnChain": "Vizor couldn't find {name} on the voting chain.",
+  "@proxyNotOnChain": {
+    "description": "Review check that found no registry entry for a chosen delegate. {name} is the delegate's name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyNothingLeftToVote": "You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.",
+  "@proxyNothingLeftToVote": {
+    "description": "Message on the vote review screen."
+  },
+  "proxyPaused": "Delegating is paused for this round. Delegations already made aren't affected, and you can still vote.",
+  "@proxyPaused": {
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyPickerFull": "You can choose up to 8 delegates.",
+  "@proxyPickerFull": {
+    "description": "Message on the choose-delegates directory screen and the split screen, where the user divides voting power between delegates."
+  },
+  "proxyPlanChanged": "Your voting power changed. Review the split and try again.",
+  "@proxyPlanChanged": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyPrivacy": "Your delegate can't see who you are, and your amount isn't published. Results show only totals per option, never your delegate's total, and your ZEC follows your delegate's public ballot. If nobody voted directly for an option your delegate picked, results can sometimes reveal your delegate's total, and with it your amount if you're their only delegator. Results never reveal who you are.",
+  "@proxyPrivacy": {
+    "description": "Message on the vote review's delegation section."
+  },
+  "proxyProgressTitle": "Delegating",
+  "@proxyProgressTitle": {
+    "description": "Title on the vote status screen."
+  },
+  "proxyRefused": "The voting chain hasn't accepted this delegation yet. Vizor keeps trying until voting ends.",
+  "@proxyRefused": {
+    "description": "Message on the vote status screen. The progress screen while the chain refuses a sent batch, which the job keeps sending until voting ends. Not in the plan's copy table."
+  },
+  "proxyRegistrationUnusable": "This wallet's voting authorization can't carry a delegation right now. Nothing was sent.",
+  "@proxyRegistrationUnusable": {
+    "description": "Message on the delegator's status, progress and error text. Preview or commit refused: a bundle's registration can't carry a proxy batch, so nothing was committed."
+  },
+  "proxyResultsNote": "These totals include the ZEC you delegated. The round shows how your delegates voted.",
+  "@proxyResultsNote": {
+    "description": "Message on the round screen's delegation section."
+  },
+  "proxyReviewAnswersTitle": "Your answers",
+  "@proxyReviewAnswersTitle": {
+    "description": "Title on the vote review screen."
+  },
+  "proxyReviewChanged": "A delegate changed since you opened this review, so nothing was sent. Check your delegates and try again.",
+  "@proxyReviewChanged": {
+    "description": "Message on the delegator's status, progress and error text. Commit refused: the check right before it no longer lets every delegate through, so the review shows the new check."
+  },
+  "proxyReviewDelegatesTitle": "Your delegates",
+  "@proxyReviewDelegatesTitle": {
+    "description": "Title on the vote review's delegation section. The review screen's section titles."
+  },
+  "proxyScanTitle": "Scan a delegate's QR code",
+  "@proxyScanTitle": {
+    "description": "Title on the choose-delegates directory screen."
+  },
+  "proxySearchHint": "Search by handle",
+  "@proxySearchHint": {
+    "description": "Input placeholder on the choose-delegates directory screen."
+  },
+  "proxySearchLabel": "Search Vizor's list",
+  "@proxySearchLabel": {
+    "description": "Label or button on the choose-delegates directory screen."
+  },
+  "proxySplitAllLabel": "All",
+  "@proxySplitAllLabel": {
+    "description": "Small button on the split screen that delegates all of the voting power."
+  },
+  "proxySplitAllToDelegates": "Your delegates answer every question.",
+  "@proxySplitAllToDelegates": {
+    "description": "Under the amount to delegate on the split screen when all of it is delegated."
+  },
+  "proxySplitAmountLabel": "Amount to delegate",
+  "@proxySplitAmountLabel": {
+    "description": "Screen reader label of the split screen's slider for the amount to delegate."
+  },
+  "proxySplitBetween": "{count, plural, =1{Goes to 1 delegate} other{Split between {count} delegates}}",
+  "@proxySplitBetween": {
+    "description": "Label above the split screen's list of chosen delegates.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "proxySplitHalfLabel": "Half",
+  "@proxySplitHalfLabel": {
+    "description": "Small button on the split screen that delegates half of the voting power."
+  },
+  "proxySplitModeEvenly": "Evenly",
+  "@proxySplitModeEvenly": {
+    "description": "Choice on the split screen: the amount is split evenly between the delegates."
+  },
+  "proxySplitOfTotal": "of {total}",
+  "@proxySplitOfTotal": {
+    "description": "After the large amount to delegate on the split screen, as in 35 of 50 ZEC. {total} is the user's voting power.",
+    "placeholders": {
+      "total": {
+        "type": "String",
+        "example": "50 ZEC"
+      }
+    }
+  },
+  "proxySplitQuestion": "How much do you want to delegate?",
+  "@proxySplitQuestion": {
+    "description": "Heading on the split screen, above the amount to delegate."
+  },
+  "proxySplitRestForYou": "You answer the questions for the other {amount}.",
+  "@proxySplitRestForYou": {
+    "description": "Under the amount to delegate on the split screen. {amount} is the ZEC the user keeps and answers for.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "15 ZEC"
+      }
+    }
+  },
+  "proxySplitTo": "{amount} to {name}",
+  "@proxySplitTo": {
+    "description": "One delegate's part of the round screen's split, for example 4 ZEC to @alice.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "4 ZEC"
+      },
+      "name": {
+        "type": "String",
+        "example": "@alice"
+      }
+    }
+  },
+  "proxyStageIncluded": "Included",
+  "@proxyStageIncluded": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyStageSubmitting": "Submitting",
+  "@proxyStageSubmitting": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyTimeLeftHours": "{count, plural, =1{{count} hour} other{{count} hours}}",
+  "@proxyTimeLeftHours": {
+    "description": "A whole number of hours left before voting ends, inserted into the closing-soon warning.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "proxyTimeLeftMinutes": "{count, plural, =1{{count} minute} other{{count} minutes}}",
+  "@proxyTimeLeftMinutes": {
+    "description": "A whole number of minutes left before voting ends, inserted into the closing-soon warning.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "proxyTimingUnavailable": "Can't check when voting ends right now. Try again later.",
+  "@proxyTimingUnavailable": {
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyTimingWithClosingSoon": "{votingEnds} {closingSoon}",
+  "@proxyTimingWithClosingSoon": {
+    "description": "The round screen's timing notice in the final day: the voting-ends sentence followed by the closing-soon warning.",
+    "placeholders": {
+      "votingEnds": {
+        "type": "String",
+        "example": "You can delegate until voting ends 12 Dec, 14:00, just like voting."
+      },
+      "closingSoon": {
+        "type": "String",
+        "example": "Voting ends in 3 hours. Your delegates may not have time to vote."
+      }
+    }
+  },
+  "proxyTooLate": "Voting has ended, so you can't delegate in this round.",
+  "@proxyTooLate": {
+    "description": "Message on shared delegator widgets (delegate rows and notices) and the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyUnsupported": "Delegation isn't available for this round.",
+  "@proxyUnsupported": {
+    "description": "Message on the delegator's status, progress and error text."
+  },
+  "proxyUsedElsewhere": "This ZEC was used from another device this round, so you can't delegate it here.",
+  "@proxyUsedElsewhere": {
+    "description": "Message on the delegator's status, progress and error text and the round screen's delegation section."
+  },
+  "proxyVotingEnds": "You can delegate until voting ends {time}, just like voting.",
+  "@proxyVotingEnds": {
+    "description": "Timing notice on the round screen's delegation section. {time} is the formatted vote end, such as 12 Dec, 14:00.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "12 Dec, 14:00"
+      }
+    }
+  },
+  "proxyYouLabel": "You",
+  "@proxyYouLabel": {
+    "description": "Label or button on the delegator's status, progress and error text. The wallet's own line in a question's status."
+  },
+  "proxyYourDelegationTitle": "Your delegation",
+  "@proxyYourDelegationTitle": {
+    "description": "Title on the round screen's delegation section."
   },
   "receiveAboutAddressType": "About this address type",
   "@receiveAboutAddressType": {

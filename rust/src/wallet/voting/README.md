@@ -29,9 +29,12 @@ This document focuses on what Vizor's integration is responsible for.
 | `delegation.rs` | Opens the crate's `DelegationPipeline` for an account and round (wallet DB opener, lightwalletd inputs, hotkey, bundle policy) and wraps the stage calls the FRB boundary still exposes: bundle setup, eligibility, snapshot PIR precompute, background proof, Keystone requests, and PIR cache warm-up. |
 | `network_clients.rs` | The only construction boundary for voting SDK network clients. Injects one shared routed transport into chain, helper, PIR, pre-sync tree, and the round executor's separate tree slot. |
 | `route.rs` | `VizorRoute`, the request executor behind every routed SDK transport. Tor requests go through the wallet's Tor client and fail closed while Tor is selected but unusable; direct requests use the crate's `DirectRoute`. Chain, helper, PIR, and vote-tree traffic use it through `network_clients.rs`. |
+| `participation.rs` | The light-client participation reader: verifies a signed header against the bundled validator set, then IAVL proofs of `vote` store keys. Governance-nullifier keys prove `[1]` or absence; the registry entry keys of contracts-v1 §11.6 (`0x1A 0x01 u32be(d)`) prove their value bytes or absence. |
 | `transport.rs` | Fetches the voting snapshot anchor over the process route policy (`open_lwd_channel` + `anchor_tree_state_with_retry_on`) so delegation inputs never dial lightwalletd directly. This module owns the route decision and *dial* retry; the crate owns the *RPC* retry. |
 | `../../api/voting_session.rs` | `VotingRoundSession`, the opaque FRB handle over `zcash_voting::RoundExecutor`. One session binds the sidecar, account, round, proposal roster, routed transports, and hotkey; Dart records ballot intents, reads the plan, and advances steps. |
 | `../../api/voting.rs` | The remaining stage-level FRB boundary: hotkey generation, delegation preparation, Keystone signature storage, vote-tree warm-up, share tracking passes, recovery reads, resets, and config resolution. |
+| `../../api/proxy_delegator.rs` | zcash_voting's delegator calls for Dart, reached only in a round created with proxy delegation: availability, preview and commit as `VotingRoundSession` methods over the session's binding, and the committed allocation's status and progress in one read over the account's voting sidecar. Dart fetches the chain's answers and the round's delegate ballot list as bytes zcash_voting reads. |
+| `../../api/proxy_registry.rs` | zcash_voting's proxy registry client for Dart, reached the same way (contracts-v1 §11.10 and §11.11): the registry cache built from the one `GET /delegates` answer, browse of every active registered delegate in handle order, exact handle search, paste or scan, and the pre-proving check, which verifies the registry evidence the participation reader fetched. Dart fetches the registry and stores the cache; every call reads the stored cache again. |
 | `../../api/voting_helpers.rs` | API-only helper glue for delegation input resolution and bundle-parameter construction used by the FRB boundary. |
 
 ## Account Invariants And Secret Boundaries
@@ -329,6 +332,16 @@ changes; an unavailable selected Tor route must never fall back to direct.
 | Helper preflight, delivery, confirmation | `network_clients::helper_client` |
 | Tree pre-sync | `network_clients::sync_vote_tree` |
 | Tree sync during cast | Executor built with `with_tree_transport` in the factory |
+| Proxy registry evidence (the participation check's vote chain RPC host) | Dart `NetworkHttpClient`, through `VotingParticipationClient` |
+| Proxy registry cache (`GET /delegates`, one answer) | Dart `NetworkHttpClient`, through `VotingApiClient` on the configured vote servers |
+| Proxy delegator reads (protocol capabilities, round, proxy params, delegate ballot list) | Dart `NetworkHttpClient`, through `VotingApiClient` on the configured vote servers |
+| Proxy batches and DC shares | The round executor and helper client above, as for votes |
+
+Registry proofs come from the vote chain RPC host the participation check
+reads, and count only after verification; the registry cache is display data
+that the pre-proving check proves again at confirm. A client may fail over to the next
+host in its list, never to another route.
+The proxy feature opens no socket or HTTP client of its own.
 
 `cargo test --lib` includes real socket-blocking tests for the service wiring,
 a route-switch/cache test, and `sdk_network_construction_stays_in_the_factory`.

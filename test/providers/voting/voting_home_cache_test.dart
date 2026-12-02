@@ -10,6 +10,8 @@ import 'package:zcash_wallet/src/providers/voting/voting_home_cache_provider.dar
 import 'package:zcash_wallet/src/providers/voting/voting_share_tracking_registry_provider.dart';
 import 'package:zcash_wallet/src/services/voting/voting_models.dart';
 
+import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
+    as rust_wire;
 import '../../features/voting/round_plan_test_utils.dart';
 
 const roundId =
@@ -321,6 +323,65 @@ void main() {
           allDecided: true,
         ),
       );
+      expect(visible(), true);
+    },
+  );
+
+  test('a round with nothing left to vote hides even while its delegations '
+      'still deliver shares', () async {
+    await seed([round()]);
+    await cache.recordParticipation(factKey, 500, unused);
+    expect(visible(), true);
+    await cache.recordPlan(
+      factKey,
+      apiRoundPlan(
+        roundId: roundId,
+        pendingRecovery: true,
+        blockingRecovery: true,
+        nextSteps: const [
+          rust_wire.NextStepView(
+            kind: rust_wire.NextStepKind.submitShares,
+            bundleIndex: 0,
+            proposalId: 0,
+            choice: 0,
+            shareIndex: 3,
+            dcSlot: 0,
+          ),
+        ],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+      ),
+    );
+    expect(cache.fact(factKey).progress, VotingHomeProgress.completed);
+    expect(visible(), false);
+  });
+
+  test(
+    'a fully delegated round stays in progress until its batch lands',
+    () async {
+      await seed([round()]);
+      await cache.recordPlan(
+        factKey,
+        apiRoundPlan(
+          roundId: roundId,
+          pendingRecovery: true,
+          nextSteps: const [
+            rust_wire.NextStepView(
+              kind: rust_wire.NextStepKind.proxyDelegate,
+              bundleIndex: 0,
+              proposalId: 0,
+              choice: 0,
+              shareIndex: 0,
+            ),
+          ],
+          openProposals: Uint32List(0),
+          allDecided: false,
+          hasProxyAllocation: true,
+          nothingLeftToVote: true,
+        ),
+      );
+      expect(cache.fact(factKey).progress, VotingHomeProgress.inProgress);
       expect(visible(), true);
     },
   );

@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'voting.dart';
 
 // These functions are ignored because they are not marked as `pub`: `database_handle`, `delegation_inputs`, `drive`, `internal`, `invalid_input`, `pipeline`, `round_drive_policy`, `share_tracking_drive_policy`, `track`, `unix_now_seconds`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Opens a session bound to `ctx`'s account and round.
 ///
@@ -58,7 +58,9 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
   /// always clearable.
   Future<RoundPlanView> clearBallotIntents({required List<int> proposalIds});
 
-  /// Re-reads whether this round's designated immediate share is confirmed.
+  /// Re-reads whether this round's designated immediate share is confirmed,
+  /// or with `dc_slot`, share `share_index` of the DC in that slot of
+  /// `bundle_index` (`proposal_id` is then unused).
   ///
   /// The one confirmation-only exception to the vote-end boundary: a helper
   /// may have confirmed the share before the deadline while the last
@@ -70,6 +72,7 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
     required int bundleIndex,
     required int proposalId,
     required int shareIndex,
+    int? dcSlot,
   });
 
   /// Whether this session has been cancelled.
@@ -86,6 +89,55 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
 
   /// Plans the round from durable state.
   Future<RoundPlanView> plan();
+
+  /// Whether the account may preview and commit a new allocation in the
+  /// bound round (`proxy::availability`, contracts-v1 §11.4).
+  ///
+  /// The chain's answers are the bodies Dart fetched of `GET
+  /// /shielded-vote/v1/protocol-capabilities` and `GET
+  /// /shielded-vote/v1/proxy-delegation-params`, the last `None` when the
+  /// chain answered 404. The round is the one the session binds.
+  /// `gov_nullifier_spent` is what the participation reader proved about
+  /// the account's governance nullifiers: `Some(false)` when none is spent,
+  /// `Some(true)` when one is, `None` when nothing could be proven. The
+  /// wallet capabilities are zcash_voting's defaults.
+  Future<ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  });
+
+  /// Records `request` as the round's one allocation (`proxy::commit`),
+  /// with the bound roster and round hotkey, which the slots derive from.
+  ///
+  /// `confirmed` is the preview the delegator confirmed: a plan that no
+  /// longer splits the same fails with `PlanChanged`. `evidence` is the
+  /// registry evidence of `request`'s pre-proving check at submit, verified
+  /// again under the bound network's anchor at the wall clock, and the
+  /// commit checks each choice against it: only `Ok` commits, and evidence
+  /// that does not verify fails with `CannotVerify`. `kept_answers` are
+  /// the kept share's answers, recorded only with the allocation and in its
+  /// transaction: a plan that keeps ballots fails with
+  /// `KeptShareUnanswered` unless every roster proposal then has an intent.
+  /// Fails without a bound hotkey.
+  Future<void> proxyCommit({
+    required ProxyAllocationRequest request,
+    required ProxyAllocationPreview confirmed,
+    required String evidence,
+    required List<ApiBallotIntent> keptAnswers,
+  });
+
+  /// Whether the bound round offers proxy delegation to this wallet
+  /// (`proxy::offered`): availability's checks that need no chain answer.
+  /// While false, [`Self::proxy_availability`] answers `Unsupported`, so
+  /// Dart fetches its chain answers only once this is true.
+  Future<bool> proxyOffered();
+
+  /// Plans `request` for the account's bundles without recording it
+  /// (`proxy::preview`).
+  Future<ProxyAllocationPreview> proxyPreview({
+    required ProxyAllocationRequest request,
+  });
 
   /// Drives the bound round to quiescence, streaming events then one report.
   ///

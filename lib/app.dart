@@ -138,6 +138,7 @@ import 'src/features/wallet_link/screens/wallet_link_desktop_screen.dart';
 import 'src/features/swap/models/swap_activity_navigation.dart';
 import 'src/features/swap/screens/swap_review_screen.dart';
 import 'src/features/swap/screens/swap_screen.dart';
+import 'src/features/voting/proxy/proxy_delegation_route_table.dart';
 import 'src/features/voting/screens/keystone_voting_scan_screen.dart';
 import 'src/features/voting/screens/voting_polls_screen.dart';
 import 'src/features/voting/screens/voting_proposal_detail_screen.dart';
@@ -1831,6 +1832,7 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
       VotingResultsScreen(roundId: state.pathParameters['roundId'] ?? ''),
     ),
   ),
+  ...proxyDelegationDesktopRoutes(guard: _guardVotingScreen),
 ];
 
 Widget _guardVotingScreen(Widget child) {

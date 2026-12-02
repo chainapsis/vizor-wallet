@@ -158,6 +158,12 @@ class VotingFileCache {
     });
   }
 
+  /// Deletes the folder at [relative] and everything in it, if present.
+  Future<void> removeFolder(String relative) async {
+    final folder = Directory('${(await directory()).path}/$relative');
+    if (await folder.exists()) await folder.delete(recursive: true);
+  }
+
   Future<void> removeAccount(String account) async {
     final folder = Directory('${(await directory()).path}/${digest(account)}');
     if (await folder.exists()) await folder.delete(recursive: true);
@@ -175,9 +181,11 @@ class VotingFileCache {
     if (!await folder.exists()) return;
     await write(_endedPath(network, round), 'ended');
     await for (final file in folder.list(recursive: true, followLinks: false)) {
+      // Note files sit one folder down (see [notePath]); deeper files, such
+      // as the proxy registry's, are never parsed.
       if (file is! File ||
           !file.path.endsWith('.json') ||
-          file.parent.path == folder.path) {
+          file.parent.parent.path != folder.path) {
         continue;
       }
       try {

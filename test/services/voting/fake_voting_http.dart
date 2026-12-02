@@ -17,6 +17,7 @@ class FakeVotingHttpClient implements VotingHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     Future<void>? cancelSignal,
+    int? maxBodyBytes,
   }) async {
     requests.add(
       FakeVotingHttpRequest('GET', uri, headers: headers, timeout: timeout),
@@ -44,6 +45,7 @@ class FakeVotingHttpClient implements VotingHttpClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    int? maxBodyBytes,
   }) async {
     requests.add(
       FakeVotingHttpRequest('POST', uri, body: body, timeout: timeout),

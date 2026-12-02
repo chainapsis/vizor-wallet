@@ -170,7 +170,7 @@ fn parse_network_and_migrate(db_path: &str, network: &str) -> Result<WalletNetwo
     Ok(network)
 }
 
-fn network_name(network: WalletNetwork) -> &'static str {
+pub(crate) fn network_name(network: WalletNetwork) -> &'static str {
     match network {
         WalletNetwork::Main => "main",
         WalletNetwork::Test => "test",

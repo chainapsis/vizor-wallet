@@ -24,6 +24,17 @@ const _titleHeight = 40.0;
 const _stepsHeight = 112.0;
 const _proofNoticeHeight = 75.0;
 
+/// One step row: the 24 px indicator beside a line of [_stepLabelStyle].
+const _stepRowHeight = 24.0;
+const _stepConnectorHeight = 20.0;
+final _stepLabelStyle = AppTypography.labelLarge.copyWith(
+  fontWeight: FontWeight.w400,
+  letterSpacing: -0.04,
+);
+final _stepLabelLineHeight =
+    (AppTypography.labelLarge.height ?? 1) *
+    (AppTypography.labelLarge.fontSize ?? 16);
+
 /// How long the notice takes to fade between sentences, and the layout its
 /// height drives takes to settle. Matches the progress ring's own transition.
 const _noticeTransitionDuration = Duration(milliseconds: 220);
@@ -55,6 +66,8 @@ class MobileVotingSubmissionProgressScreen extends StatelessWidget {
     this.activeStepProgress,
     this.activeStepDetail,
     this.warning,
+    this.rows,
+    this.activeRow,
     super.key,
   });
 
@@ -64,6 +77,13 @@ class MobileVotingSubmissionProgressScreen extends StatelessWidget {
 
   /// See [VotingSubmissionProgressPresentation.warning].
   final String? warning;
+
+  /// See [VotingSubmissionProgressPresentation.rows]; null draws the vote's
+  /// three steps, at [activeStep].
+  final List<String>? rows;
+
+  /// See [VotingSubmissionProgressPresentation.activeRow].
+  final int? activeRow;
 
   @override
   Widget build(BuildContext context) {
@@ -138,13 +158,48 @@ class MobileVotingSubmissionProgressScreen extends StatelessWidget {
                             textDirection: textDirection,
                             textScaler: textScaler,
                           );
+                          final stepLabels =
+                              rows ??
+                              [
+                                for (final step
+                                    in VotingSubmissionProgressStep.values)
+                                  votingSubmissionProgressStepLabel(
+                                    context.l10n,
+                                    step,
+                                  ),
+                              ];
+                          final rowHeights = [
+                            for (final label in stepLabels)
+                              math.max(
+                                _stepRowHeight,
+                                _measureTextHeight(
+                                      text: label,
+                                      style: withLocaleFontFallback(
+                                        context,
+                                        _stepLabelStyle,
+                                      ),
+                                      maxWidth:
+                                          contentWidth -
+                                          _stepRowHeight -
+                                          AppSpacing.s,
+                                      textDirection: textDirection,
+                                      textScaler: textScaler,
+                                      textAlign: TextAlign.start,
+                                    ) +
+                                    _stepRowHeight -
+                                    _stepLabelLineHeight,
+                              ),
+                          ];
+                          final stepsHeight =
+                              rowHeights.fold<double>(0, (a, b) => a + b) +
+                              _stepConnectorHeight * (stepLabels.length - 1);
                           final paddedViewportHeight =
                               constraints.maxHeight - AppSpacing.s * 2;
                           final measuredFixedContentHeight =
                               noticeHeight +
                               _statusBadgeHeight +
                               titleHeight +
-                              _stepsHeight +
+                              stepsHeight +
                               proofNoticeHeight;
                           final contentHeight = math.max(
                             math.max(
@@ -161,6 +216,7 @@ class MobileVotingSubmissionProgressScreen extends StatelessWidget {
                                     contentHeight,
                                     noticeHeight: animatedNoticeHeight,
                                     titleHeight: titleHeight,
+                                    stepsHeight: stepsHeight,
                                     proofNoticeHeight: proofNoticeHeight,
                                   );
                               return SingleChildScrollView(
@@ -235,7 +291,17 @@ class MobileVotingSubmissionProgressScreen extends StatelessWidget {
                                             key: const ValueKey(
                                               'mobile_voting_submission_steps',
                                             ),
-                                            activeStep: activeStep,
+                                            labels: stepLabels,
+                                            names: rows == null
+                                                ? [
+                                                    for (final step
+                                                        in VotingSubmissionProgressStep
+                                                            .values)
+                                                      step.name,
+                                                  ]
+                                                : null,
+                                            activeIndex:
+                                                activeRow ?? activeStep.index,
                                             activeStepProgress:
                                                 activeStepProgress,
                                           ),
@@ -358,10 +424,11 @@ double _measureTextHeight({
   required double maxWidth,
   required TextDirection textDirection,
   required TextScaler textScaler,
+  TextAlign textAlign = TextAlign.center,
 }) {
   final painter = TextPainter(
     text: TextSpan(text: text, style: style),
-    textAlign: TextAlign.center,
+    textAlign: textAlign,
     textDirection: textDirection,
     textScaler: textScaler,
   )..layout(maxWidth: maxWidth);
@@ -381,17 +448,19 @@ class _VotingSubmissionPositions {
     double height, {
     required double noticeHeight,
     required double titleHeight,
+    required double stepsHeight,
     required double proofNoticeHeight,
   }) {
     final usesReferenceMetrics =
         (noticeHeight - _noticeHeight).abs() < 0.5 &&
         (titleHeight - _titleHeight).abs() < 0.5 &&
+        (stepsHeight - _stepsHeight).abs() < 0.5 &&
         (proofNoticeHeight - _proofNoticeHeight).abs() < 0.5;
     final fixedContentHeight =
         noticeHeight +
         _statusBadgeHeight +
         titleHeight +
-        _stepsHeight +
+        stepsHeight +
         proofNoticeHeight;
     final flexibleHeight = math.max(0.0, height - fixedContentHeight);
     final referenceFlexibleHeight =
@@ -462,7 +531,7 @@ class _VotingSubmissionPositions {
     final statusBadgeTop = noticeTop + noticeHeight + normalizedGaps[1];
     final titleTop = statusBadgeTop + _statusBadgeHeight + normalizedGaps[2];
     final stepsTop = titleTop + titleHeight + normalizedGaps[3];
-    final proofNoticeTop = stepsTop + _stepsHeight + normalizedGaps[4];
+    final proofNoticeTop = stepsTop + stepsHeight + normalizedGaps[4];
 
     return _VotingSubmissionPositions(
       noticeTop: noticeTop,
@@ -485,52 +554,45 @@ double _lerpGap(double reference, double responsive, double progress) =>
 
 class _VotingSubmissionSteps extends StatelessWidget {
   const _VotingSubmissionSteps({
-    required this.activeStep,
+    required this.labels,
+    required this.names,
+    required this.activeIndex,
     required this.activeStepProgress,
     super.key,
   });
 
-  final VotingSubmissionProgressStep activeStep;
-  final double? activeStepProgress;
+  final List<String> labels;
 
-  static String _label(
-    AppLocalizations l10n,
-    VotingSubmissionProgressStep step,
-  ) => switch (step) {
-    VotingSubmissionProgressStep.provingAuthority => l10n.votingStepProving,
-    VotingSubmissionProgressStep.castingVotes => l10n.votingStepCasting,
-    VotingSubmissionProgressStep.finalizing => l10n.votingStepFinalizing,
-  };
+  /// Each row's name in its widget keys; null names them `row0`, `row1`...
+  final List<String>? names;
+  final int activeIndex;
+  final double? activeStepProgress;
 
   @override
   Widget build(BuildContext context) {
-    final steps = VotingSubmissionProgressStep.values;
+    String nameOf(int index) => names?[index] ?? 'row$index';
+    _VotingSubmissionStepState stateOf(int index) => index < activeIndex
+        ? _VotingSubmissionStepState.complete
+        : index == activeIndex
+        ? _VotingSubmissionStepState.active
+        : _VotingSubmissionStepState.pending;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var index = 0; index < steps.length; index++) ...[
+        for (var index = 0; index < labels.length; index++) ...[
           _VotingSubmissionStepRow(
             key: ValueKey(
-              'mobile_voting_submission_step_${steps[index].name}_'
-              '${index < activeStep.index
-                  ? _VotingSubmissionStepState.complete.name
-                  : index == activeStep.index
-                  ? _VotingSubmissionStepState.active.name
-                  : _VotingSubmissionStepState.pending.name}',
+              'mobile_voting_submission_step_${nameOf(index)}_'
+              '${stateOf(index).name}',
             ),
-            label: _label(context.l10n, steps[index]),
-            state: index < activeStep.index
-                ? _VotingSubmissionStepState.complete
-                : index == activeStep.index
-                ? _VotingSubmissionStepState.active
-                : _VotingSubmissionStepState.pending,
-            progress: index == activeStep.index ? activeStepProgress : null,
+            label: labels[index],
+            state: stateOf(index),
+            progress: index == activeIndex ? activeStepProgress : null,
           ),
-          if (index < steps.length - 1)
+          if (index < labels.length - 1)
             _VotingSubmissionStepConnector(
               lineKey: ValueKey(
-                'mobile_voting_submission_connector_after_'
-                '${steps[index].name}',
+                'mobile_voting_submission_connector_after_${nameOf(index)}',
               ),
             ),
         ],
@@ -557,9 +619,10 @@ class _VotingSubmissionStepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final activeOrComplete = state != _VotingSubmissionStepState.pending;
-    return SizedBox(
-      height: 24,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _stepRowHeight),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox.square(
             dimension: 24,
@@ -584,16 +647,17 @@ class _VotingSubmissionStepRow extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.s),
           Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.labelLarge.copyWith(
-                color: activeOrComplete
-                    ? colors.text.accent
-                    : colors.text.muted,
-                fontWeight: FontWeight.w400,
-                letterSpacing: -0.04,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                vertical: (_stepRowHeight - _stepLabelLineHeight) / 2,
+              ),
+              child: Text(
+                label,
+                style: _stepLabelStyle.copyWith(
+                  color: activeOrComplete
+                      ? colors.text.accent
+                      : colors.text.muted,
+                ),
               ),
             ),
           ),
@@ -615,7 +679,7 @@ class _VotingSubmissionStepConnector extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: SizedBox(
         width: 24,
-        height: 20,
+        height: _stepConnectorHeight,
         child: Center(
           child: Container(
             key: lineKey,

@@ -1,0 +1,524 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+
+import '../../../../core/l10n/l10n.dart';
+import '../../../../core/layout/app_form_factor.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_icon.dart';
+import '../../../../core/widgets/app_tooltip.dart';
+import '../../../address_scan/domain/address_scan_payload.dart';
+import '../../../address_scan/widgets/mobile_address_scan_view.dart'
+    show MobileScanOutcome;
+import '../proxy_delegation_presentation.dart';
+import '../proxy_delegation_models.dart';
+
+/// Accepts any non-empty scan for a proxy field, after the same payload
+/// cleanup an address scan gets. The field's own lookup validates what was
+/// read.
+Future<MobileScanOutcome> proxyScanResolver(String raw) async {
+  final text = normalizeAddressScanPayload(raw);
+  return text == null || text.isEmpty
+      ? const MobileScanOutcome.rejected(null)
+      : MobileScanOutcome.accepted(text);
+}
+
+/// Bordered surface used for every delegator card.
+class ProxyCard extends StatelessWidget {
+  /// Creates a card.
+  const ProxyCard({required this.child, super.key});
+
+  /// Card content.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.background.ground,
+        borderRadius: BorderRadius.circular(AppRadii.medium),
+        border: Border.all(color: colors.border.subtle),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Tone of a [ProxyNotice].
+enum ProxyNoticeTone { info, warning, error }
+
+/// A short message with an icon and an optional action, never colour alone.
+class ProxyNotice extends StatelessWidget {
+  /// Creates a notice.
+  const ProxyNotice({
+    required this.message,
+    this.tone = ProxyNoticeTone.info,
+    this.actionLabel,
+    this.onAction,
+    super.key,
+  });
+
+  /// Text to show.
+  final String message;
+
+  /// Icon and colour.
+  final ProxyNoticeTone tone;
+
+  /// Action button label, shown with [onAction].
+  final String? actionLabel;
+
+  /// Action handler.
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (icon, color) = switch (tone) {
+      ProxyNoticeTone.info => (AppIcons.help, colors.icon.regular),
+      ProxyNoticeTone.warning => (AppIcons.warning, colors.icon.warning),
+      ProxyNoticeTone.error => (
+        AppIcons.warningCircle,
+        colors.icon.destructive,
+      ),
+    };
+    final textColor = tone == ProxyNoticeTone.error
+        ? colors.text.destructive
+        : colors.text.primary;
+    final label = actionLabel;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s),
+      decoration: BoxDecoration(
+        color: colors.background.neutralSubtleOpacity,
+        borderRadius: BorderRadius.circular(AppRadii.small),
+        border: Border.all(color: colors.border.subtle),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppIcon(icon, size: AppIconSize.medium, color: color),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message,
+                  style: AppTypography.bodySmall.copyWith(color: textColor),
+                ),
+                if (label != null && onAction != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(
+                    onPressed: onAction,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.small,
+                    child: Text(label),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Secondary body text used across the delegator screens.
+class ProxyBodyText extends StatelessWidget {
+  /// Creates the text.
+  const ProxyBodyText(this.text, {this.strong = false, super.key});
+
+  /// Text to show.
+  final String text;
+
+  /// Uses the accent colour and strong weight.
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Text(
+      text,
+      style: strong
+          ? AppTypography.bodyMediumStrong.copyWith(color: colors.text.accent)
+          : AppTypography.bodyMedium.copyWith(color: colors.text.secondary),
+    );
+  }
+}
+
+/// A 5x5 mirrored glyph derived from a fingerprint. Decorative: the
+/// fingerprint text beside it is what screen readers announce.
+class ProxyIdenticon extends StatelessWidget {
+  /// Creates an identicon.
+  const ProxyIdenticon({required this.fingerprint, this.size = 40, super.key});
+
+  /// Fingerprint the glyph is drawn from.
+  final String fingerprint;
+
+  /// Edge length.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = sha256.convert(utf8.encode(fingerprint)).bytes;
+    final hue = (bytes[0] * 256 + bytes[1]) % 360;
+    final color = HSLColor.fromAHSL(1, hue.toDouble(), 0.5, 0.48).toColor();
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: context.colors.background.neutralSubtleOpacity,
+          borderRadius: BorderRadius.circular(size / 4),
+          border: Border.all(color: context.colors.border.subtle),
+        ),
+        padding: EdgeInsets.all(size / 8),
+        child: CustomPaint(painter: _IdenticonPainter(bytes, color)),
+      ),
+    );
+  }
+}
+
+class _IdenticonPainter extends CustomPainter {
+  _IdenticonPainter(this.bytes, this.color);
+
+  final List<int> bytes;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = size.width / 5;
+    final paint = Paint()..color = color;
+    for (var row = 0; row < 5; row++) {
+      for (var column = 0; column < 3; column++) {
+        final bit = row * 3 + column;
+        if ((bytes[2 + bit ~/ 8] >> (bit % 8)) & 1 == 0) continue;
+        for (final x in {column, 4 - column}) {
+          canvas.drawRect(
+            Rect.fromLTWH(x * cell, row * cell, cell, cell),
+            paint,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_IdenticonPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.bytes != bytes;
+}
+
+/// A round check: empty while not chosen, filled with a tick once chosen,
+/// and greyed out when it can't be chosen.
+class ProxyCheckCircle extends StatelessWidget {
+  /// Creates the check.
+  const ProxyCheckCircle({
+    required this.selected,
+    this.enabled = true,
+    super.key,
+  });
+
+  /// Whether the delegate is chosen.
+  final bool selected;
+
+  /// Whether an empty check can be ticked.
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? colors.background.inverse : null,
+        border: selected
+            ? null
+            : Border.all(
+                color: enabled ? colors.border.medium : colors.border.subtle,
+                width: 1.5,
+              ),
+      ),
+      child: selected
+          ? AppIcon(AppIcons.check, color: colors.icon.inverse)
+          : null,
+    );
+  }
+}
+
+/// One delegate in a list: its [ProxyDelegateSummary] and the check.
+/// Tapping the row adds or removes the delegate.
+class ProxyDelegateListRow extends StatelessWidget {
+  /// Creates the row.
+  const ProxyDelegateListRow({
+    required this.entry,
+    required this.selected,
+    this.onToggle,
+    this.showKey = false,
+    super.key,
+  });
+
+  /// Delegate to show.
+  final ProxyDelegateListing entry;
+
+  /// Whether the delegate is chosen.
+  final bool selected;
+
+  /// Adds or removes the delegate; null when it can't be added, because
+  /// the picker is full or the delegate is suspended or retired.
+  final VoidCallback? onToggle;
+
+  /// See [ProxyDelegateSummary.showKey].
+  final bool showKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final onToggle = this.onToggle;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        checked: selected,
+        enabled: onToggle != null,
+        child: MouseRegion(
+          cursor: onToggle == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            key: ValueKey('proxy_delegate_row_${entry.index}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.s,
+              ),
+              child: ProxyDelegateSummary(
+                entry: entry,
+                showKey: showKey,
+                trailing: ProxyCheckCircle(
+                  selected: selected,
+                  enabled: onToggle != null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rows in one surface, split by hairlines.
+class ProxyDelegateGroup extends StatelessWidget {
+  /// Creates the group.
+  const ProxyDelegateGroup({required this.rows, super.key});
+
+  /// The rows, in order.
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.background.ground,
+        borderRadius: BorderRadius.circular(AppRadii.medium),
+        border: Border.all(color: colors.border.subtle),
+      ),
+      child: Column(
+        children: [
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0)
+              Divider(height: 1, thickness: 1, color: colors.border.subtle),
+            row,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Identity block for a delegate: identicon and handle. The number and
+/// fingerprint wait behind an info icon ([ProxyDelegateDetailsTip]) unless
+/// [showKey] puts them inline.
+class ProxyDelegateSummary extends StatelessWidget {
+  /// Creates the block.
+  const ProxyDelegateSummary({
+    required this.entry,
+    this.identiconSize = 36,
+    this.trailing,
+    this.showKey = false,
+    super.key,
+  });
+
+  /// Delegate to show.
+  final ProxyDelegateListing entry;
+
+  /// Edge length of the identicon.
+  final double identiconSize;
+
+  /// Widget after the text, for example a selection control.
+  final Widget? trailing;
+
+  /// Shows the number and fingerprint inline, where the user compares them
+  /// with a delegate's post.
+  final bool showKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final trailing = this.trailing;
+    final tip = showKey ? null : ProxyDelegateDetailsTip(entry: entry);
+    return Row(
+      children: [
+        ProxyIdenticon(fingerprint: entry.fingerprint, size: identiconSize),
+        const SizedBox(width: AppSpacing.s),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      proxyListingName(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyMediumStrong.copyWith(
+                        color: colors.text.accent,
+                      ),
+                    ),
+                  ),
+                  ?tip,
+                ],
+              ),
+              if (showKey)
+                Text(
+                  formatProxyDelegateId(entry.index, entry.fingerprint),
+                  style: AppTypography.codeSmall.copyWith(
+                    color: colors.text.secondary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: AppSpacing.xs),
+          trailing,
+        ],
+      ],
+    );
+  }
+}
+
+/// An info icon that shows a delegate's number and fingerprint: on hover on
+/// desktop, on tap on mobile.
+class ProxyDelegateDetailsTip extends StatelessWidget {
+  /// Creates the tip for [entry].
+  const ProxyDelegateDetailsTip({required this.entry, super.key});
+
+  /// Delegate to describe.
+  final ProxyDelegateListing entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = AppTooltip.textStyleOf(context);
+    final code = AppTypography.codeSmall.copyWith(color: text.color);
+    return AppTooltip(
+      key: ValueKey('proxy_delegate_details_${entry.index}'),
+      tapToShow: kAppFormFactor == AppFormFactor.mobile,
+      richMessage: TextSpan(
+        children: [
+          TextSpan(text: l10n.proxyDelegateNumber(entry.index)),
+          TextSpan(text: '\n${l10n.proxyFingerprintLabel} '),
+          TextSpan(text: entry.fingerprint, style: code),
+        ],
+      ),
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: Center(
+          child: AppIcon(
+            AppIcons.help,
+            size: 14,
+            color: context.colors.icon.muted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The notice a delegate's row and profile show under its summary for a
+/// suspended or retired delegate.
+List<Widget> proxyDelegateNotices(
+  AppLocalizations l10n,
+  ProxyDelegateListing entry,
+) {
+  return [
+    if (entry.blocked)
+      ProxyNotice(
+        message: proxyBlockedCopy(
+          l10n,
+          proxyListingName(entry),
+          retired: entry.status == DelegateEntryStatus.retired,
+        ),
+        tone: ProxyNoticeTone.error,
+      ),
+  ];
+}
+
+/// The review's timing notice: when delegation closes, the 24 h notice,
+/// and `tooLate`.
+class ProxyDelegationTimingNotice extends StatelessWidget {
+  /// Creates the notice.
+  const ProxyDelegationTimingNotice({
+    required this.now,
+    required this.voteEnd,
+    super.key,
+  });
+
+  /// Current time.
+  final DateTime now;
+
+  /// Authenticated `vote_end_time`.
+  final DateTime voteEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = proxyDelegationWindowAt(now: now, voteEnd: voteEnd);
+    if (window == ProxyDelegationWindow.closed) {
+      return ProxyNotice(
+        key: const ValueKey('proxy_timing_too_late'),
+        message: context.l10n.proxyTooLate,
+        tone: ProxyNoticeTone.error,
+      );
+    }
+    final l10n = context.l10n;
+    final endsLine = l10n.proxyVotingEnds(formatProxyVoteEnd(l10n, voteEnd));
+    if (window == ProxyDelegationWindow.open) {
+      return ProxyNotice(
+        key: const ValueKey('proxy_timing_open'),
+        message: endsLine,
+      );
+    }
+    return ProxyNotice(
+      key: const ValueKey('proxy_timing_closing_soon'),
+      message: l10n.proxyTimingWithClosingSoon(
+        endsLine,
+        l10n.proxyClosingSoon(
+          proxyTimeLeftCopy(l10n, now: now, voteEnd: voteEnd),
+        ),
+      ),
+      tone: ProxyNoticeTone.warning,
+    );
+  }
+}

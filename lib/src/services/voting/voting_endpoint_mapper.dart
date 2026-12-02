@@ -116,12 +116,14 @@ class MappedVotingHttpClient implements VotingHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     Future<void>? cancelSignal,
+    int? maxBodyBytes,
   }) {
     return _inner.get(
       _mapper.map(uri),
       headers: headers,
       timeout: timeout,
       cancelSignal: cancelSignal,
+      maxBodyBytes: maxBodyBytes,
     );
   }
 
@@ -130,7 +132,13 @@ class MappedVotingHttpClient implements VotingHttpClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    int? maxBodyBytes,
   }) {
-    return _inner.postJson(_mapper.map(uri), body, timeout: timeout);
+    return _inner.postJson(
+      _mapper.map(uri),
+      body,
+      timeout: timeout,
+      maxBodyBytes: maxBodyBytes,
+    );
   }
 }

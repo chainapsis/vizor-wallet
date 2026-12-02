@@ -666,6 +666,9 @@ class FakeVotingRoundSession implements VotingRoundSession {
         work = _advanceVote(step);
       case rust_wire.NextStepKind.advanceImportedDelegation:
       case rust_wire.NextStepKind.confirmShare:
+      // No scripted round commits a proxy allocation, so no proxy step runs.
+      case rust_wire.NextStepKind.proxyDelegate:
+      case rust_wire.NextStepKind.advanceProxyBatch:
         work = Stream.fromFuture(
           _result(step, rust_wire.RoundStepDispositionView.noWork),
         );
@@ -1862,6 +1865,7 @@ class FakeVotingRoundSession implements VotingRoundSession {
     required int bundleIndex,
     required int proposalId,
     required int shareIndex,
+    int? dcSlot,
   }) {
     driver.focusedConfirmationSessions.add(this);
     return _steps.confirmOneShareWithHelpers(
@@ -1874,6 +1878,30 @@ class FakeVotingRoundSession implements VotingRoundSession {
       isCancelled: () => isCancelled,
     );
   }
+
+  @override
+  Future<bool> proxyOffered() =>
+      throw UnimplementedError('proxy calls are not scripted');
+
+  @override
+  Future<rust_wire.ProxyAvailability> proxyAvailability({
+    required List<int> protocolCapabilities,
+    Uint8List? proxyDelegationParams,
+    bool? govNullifierSpent,
+  }) => throw UnimplementedError('proxy calls are not scripted');
+
+  @override
+  Future<rust_wire.ProxyAllocationPreview> proxyPreview(
+    rust_wire.ProxyAllocationRequest request,
+  ) => throw UnimplementedError('proxy calls are not scripted');
+
+  @override
+  Future<void> proxyCommit({
+    required rust_wire.ProxyAllocationRequest request,
+    required rust_wire.ProxyAllocationPreview confirmed,
+    required String evidence,
+    required List<rust_session.ApiBallotIntent> keptAnswers,
+  }) => throw UnimplementedError('proxy calls are not scripted');
 
   rust_session.ApiShareTrackingRunEvent _trackingEvent(
     rust_wire.ShareTrackingEventView event,

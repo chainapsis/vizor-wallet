@@ -161,6 +161,37 @@ attempts and a seven-day retry interval. Legacy history keeps its attempt budget
 and dates when the classification field is added. Blocked startup must not be
 classified as a new user; retry recovery supplies the successful snapshot.
 
+## Proxy delegation
+
+Only a round created with the chain's proxy delegation flag
+(`proxy_delegation.enabled` in its JSON, read by `isProxyDelegationRound`)
+shows delegation. Every delegation screen and read waits for that flag, so
+a round without it shows no delegation and makes no proxy request (registry,
+delegate ballots, params). Within a flagged round zcash_voting decides
+availability.
+
+Delegating is one way of answering a round's ballot, not a separate flow.
+The round screen's line (`ProxyVotingPowerLine`) opens the directory and the
+split, which return to the questions; the vote review shows the delegates,
+the finality checkbox and the kept share's answers, and its one submit
+commits the delegation and starts the job (`submitProxyBallot`). A
+delegation that keeps a share needs that share's answers: the commit records
+them with the allocation in one transaction, and zcash_voting refuses it
+without them. One that delegates everything needs no answers. The vote job
+runs a delegation the way it runs a vote's delegation, through
+`delegatePendingBundles` and the same round driver: that run proves and
+sends each bundle's 0x09 batch, then casts the kept answers. A batch the
+chain refuses is sent again through the vote job 30 seconds later, until it
+lands or voting ends. The vote status screen draws the delegation's rows
+from local state, and the round's voted view shows each delegate's ballot
+per question. A hardware account signs once per submit, before any proving:
+the plan lists every bundle a batch registers and every kept bundle whose
+first cast signs its delegation. A delegation interrupted before its work is
+done resumes as a direct vote does: the round shows Continue voting, which
+starts the vote job again. Share tracking owns a DC's shares from its
+batch's landing, so they are tracked on unlock like vote shares, with no
+Continue voting.
+
 ## Deep-link Host (VIZOR_DEEPLINK_BASE_URL)
 
 The HTTPS origin Vizor claims for incoming links has **one** knob on
