@@ -506,9 +506,11 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         ? const AsyncValue<VotingSessionState>.loading()
         : ref.watch(votingSubmissionJobSessionProvider(selectedKey));
     // The shown account's committed delegation, which this ballot carries.
-    // Null in a round without delegation, so the rows stay the vote's own.
+    // Read only once the session's plan has one, so a direct ballot's rows
+    // stay the vote's own and cost nothing more.
     final allocation =
-        selectedKey != null && isProxyDelegationRound(session.value?.round)
+        selectedKey != null &&
+            (session.value?.roundPlan?.hasProxyAllocation ?? false)
         ? ref.watch(proxySubmissionProgressProvider(selectedKey)).value
         : null;
     if (selectedKey != null &&

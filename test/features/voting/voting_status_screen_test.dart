@@ -23,6 +23,9 @@ import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_proposal_detail_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
@@ -75,6 +78,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 
 import 'fake_voting_round_session.dart';
+import 'proxy/support/proxy_values.dart';
 import 'round_plan_test_utils.dart';
 import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
@@ -3001,6 +3005,75 @@ void main() {
     );
     expect(card.readOnly, isTrue);
     expect(card.statusLabel, 'Skipped', reason: 'the flag is off here');
+  });
+
+  testWidgets('a fully delegated round masks voting power and the '
+      'delegation amounts in privacy mode', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proxy_delegation'] = {'enabled': true};
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: false,
+        nextSteps: const [],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+        hasProxyAllocation: true,
+      );
+    final ballots = BigInt.from(100);
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+      overrides: [
+        privacyModeProvider.overrideWith(() => _TestPrivacyModeNotifier(true)),
+        proxyAllocationStatusProvider(_draftKey).overrideWith(
+          (_) async => proxyProgress(
+            delegations: [
+              proxyView(
+                delegateIndex: 1,
+                handle: 'alice_votes',
+                ballots: ballots,
+                stage: ProxyDelegationStage.handedOff,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_nothing_left_to_vote')),
+      findsOneWidget,
+    );
+    expect(find.text('Voting power •••••• ZEC'), findsOneWidget);
+    expect(
+      find.textContaining('Delegated •••••• ZEC to @alice_votes.'),
+      findsOneWidget,
+    );
+    expect(find.text('@alice_votes · •••••• ZEC'), findsOneWidget);
+    expect(find.textContaining(formatProxyBallots(ballots)), findsNothing);
+    expect(find.textContaining('0.000001'), findsNothing);
+    _expectNoDoubledDenomination();
   });
 
   testWidgets('proposal detail shows long question descriptions in full', (

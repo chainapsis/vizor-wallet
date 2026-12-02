@@ -711,7 +711,7 @@ enum ProxyAvailabilityKind {
   /// None of the other results applies.
   available,
 
-  /// This build, the chain or the round does not offer proxy delegation.
+  /// The round, the wallet or the chain does not offer proxy delegation.
   unsupported,
 
   /// Coordinators paused new delegations on the chain.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
 
@@ -124,6 +125,36 @@ void main() {
       );
       expect(find.byKey(const ValueKey('proxy_line_edit')), findsNothing);
       expect(find.text(testL10n.proxyDelegateVoteTitle), findsNothing);
+    });
+
+    test('privacy mode masks a committed split, not a drafted one', () {
+      ProxyBallotDelegation split({required bool committed}) =>
+          ProxyBallotDelegation(
+            delegates: [
+              (index: 1, name: '@alice_votes', ballots: BigInt.from(100)),
+            ],
+            keptBallots: BigInt.from(100),
+            everythingDelegated: false,
+            committed: committed,
+          );
+      final committed = split(committed: true);
+      expect(
+        proxyDelegationTitle(testL10n, committed, privacyModeEnabled: true),
+        'Delegated •••••• of •••••• ZEC',
+      );
+      expect(
+        proxyDelegationSplitText(testL10n, committed, privacyModeEnabled: true),
+        '•••••• ZEC to @alice_votes. You answer for the other •••••• ZEC.',
+      );
+      final drafted = split(committed: false);
+      expect(
+        proxyDelegationTitle(testL10n, drafted, privacyModeEnabled: true),
+        proxyDelegationTitle(testL10n, drafted, privacyModeEnabled: false),
+      );
+      expect(
+        proxyDelegationSplitText(testL10n, drafted, privacyModeEnabled: true),
+        proxyDelegationSplitText(testL10n, drafted, privacyModeEnabled: false),
+      );
     });
   });
 }

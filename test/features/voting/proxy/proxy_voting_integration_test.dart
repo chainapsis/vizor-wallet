@@ -49,6 +49,7 @@ void main() {
               onChoice: (_, _) {},
               delegationEntry: const ProxyVotingPowerLine(
                 roundId: kProxyTestRoundId,
+                privacyModeEnabled: false,
               ),
               delegatesAnswering: delegatesAnswering,
               delegationDrafted: delegationDrafted,
@@ -126,11 +127,13 @@ void main() {
                 delegationEntry: ProxyDelegationSummary(
                   status: status,
                   roundActive: true,
+                  privacyModeEnabled: false,
                 ),
                 proposalFooterBuilder: (proposal) => ProxyQuestionStatus(
                   proposal: proposal,
                   ownChoice: ownChoices[proposal.id],
                   status: status,
+                  privacyModeEnabled: false,
                 ),
               ),
             ),

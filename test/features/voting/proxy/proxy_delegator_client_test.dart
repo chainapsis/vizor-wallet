@@ -114,8 +114,11 @@ class _Session extends VotingSubmissionSessionNotifier {
   Future<void> ensureProxyBundleSetup() async => _onSetup();
 
   @override
-  Future<VotingSessionState> build() async =>
-      VotingSessionState(roundId: _key.roundId, accountUuid: _key.accountUuid);
+  Future<VotingSessionState> build() async => VotingSessionState(
+    roundId: _key.roundId,
+    accountUuid: _key.accountUuid,
+    round: _access.round,
+  );
 
   @override
   Future<VotingProxyRoundAccess> proxyRoundAccess() async {
@@ -254,6 +257,7 @@ void main() {
   late _RoundSession rustSession;
   late _Session session;
   late int setups;
+  late ProviderContainer container;
   setUp(() {
     setups = 0;
     bridge = proxyRust;
@@ -262,9 +266,12 @@ void main() {
     registry = _Registry();
     rustSession = _RoundSession();
     session = _Session(() => setups++, rustSession);
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         votingSubmissionSessionProvider(_key).overrideWith(() => session),
+        votingWalletDbPathProvider.overrideWithValue(
+          () async => '/fake/wallet.db',
+        ),
         votingConfigProvider.overrideWith(_Config.new),
         votingApiClientProvider.overrideWith((_, _) => chain),
         votingParticipationClientProvider.overrideWithValue(participation),
@@ -401,6 +408,16 @@ void main() {
     expect(chain.reads, ['delegate-ballots']);
     expect(bridge.statusReads, [false, false, true]);
     expect(session.accessReads, 2, reason: 'one round read per status');
+  });
+
+  test('progress reads the round the session loaded, with no round '
+      'request', () async {
+    container.listen(votingSubmissionSessionProvider(_key), (_, _) {});
+    await container.read(votingSubmissionSessionProvider(_key).future);
+    bridge.allocation = proxyProgress(delegations: const []);
+    expect(await client.progress(), isNotNull);
+    expect(bridge.statusReads, [false]);
+    expect(session.accessReads, 0);
   });
 
   test('a round reads as active or closed from its status', () {

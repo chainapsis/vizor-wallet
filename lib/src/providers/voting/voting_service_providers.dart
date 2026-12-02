@@ -331,7 +331,7 @@ abstract interface class VotingRoundSession {
 
   /// zcash_voting's proxy delegator calls on the bound round (see
   /// `rust/src/api/proxy_delegator.rs`), which throw `ProxyDelegationError`:
-  /// whether this build and the round offer delegation, with no chain
+  /// whether the round and this wallet offer delegation, with no chain
   /// answer.
   Future<bool> proxyOffered();
 

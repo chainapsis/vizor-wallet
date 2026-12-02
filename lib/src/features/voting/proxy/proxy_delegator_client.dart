@@ -7,6 +7,7 @@ import '../../../providers/voting/voting_participation_provider.dart';
 import '../../../providers/voting/voting_service_providers.dart';
 import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_share_tracking_registry_provider.dart';
+import '../../../providers/voting/voting_state.dart';
 import '../../../rust/api/proxy_delegator.dart' as rust;
 import '../../../services/voting/resolved_voting_config_extensions.dart';
 import '../../../services/voting/voting_models.dart';
@@ -72,8 +73,8 @@ class ProxyDelegatorClient {
 
   /// The first availability result that applies (contracts-v1 §11.4),
   /// decided by zcash_voting from the round as [key]'s session binds it and
-  /// the chain's answers. Those are fetched only once zcash_voting says this
-  /// build and the round offer delegation: protocol capabilities, then the
+  /// the chain's answers. Those are fetched only once zcash_voting says the
+  /// round and this wallet offer delegation: protocol capabilities, then the
   /// proxy params.
   ///
   /// The participation reader runs only when zcash_voting needs its proof:
@@ -232,15 +233,29 @@ class ProxyDelegatorClient {
   Future<ApiProxyAllocation?> status() async {
     final now = _now();
     final access = await _session.proxyRoundAccess();
-    if (await _allocationAt(access, key, now) == null) return null;
-    return _allocationAt(access, key, now, ballots: await _ballotList());
+    final dbPath = access.apiContext.dbPath;
+    if (await _allocationAt(dbPath, access.round, key, now) == null) {
+      return null;
+    }
+    return _allocationAt(
+      dbPath,
+      access.round,
+      key,
+      now,
+      ballots: await _ballotList(),
+    );
   }
 
   /// The committed allocation from local state alone, with no delegate's
   /// ballot, as a submission's progress shows it, or null before the
-  /// account delegates.
-  Future<ApiProxyAllocation?> progress() async =>
-      _allocationAt(await _session.proxyRoundAccess(), key, _now());
+  /// account delegates. It reads the round [key]'s submission session last
+  /// loaded, so it makes no request, and null while that session has none.
+  Future<ApiProxyAllocation?> progress() async {
+    final round = _ref.read(votingSubmissionSessionProvider(key)).value?.round;
+    if (round == null) return null;
+    final dbPath = await _ref.read(votingWalletDbPathProvider)();
+    return _allocationAt(dbPath, round, key, _now());
+  }
 
   /// The body of the round's whole delegate ballot list (contract §8
   /// `DelegateBallots`), in one response, fetched again once older than
@@ -262,23 +277,24 @@ class ProxyDelegatorClient {
   }
 }
 
-/// [key]'s committed allocation in [access]'s round, with its outcome at
-/// [now], or null before the account delegates. Each delegate shows the
-/// ballot [ballots] (the round's whole delegate ballot list) holds for it,
-/// or none without a list.
+/// [key]'s committed allocation in [round], read from the wallet database
+/// at [dbPath], with its outcome at [now], or null before the account
+/// delegates. Each delegate shows the ballot [ballots] (the round's whole
+/// delegate ballot list) holds for it, or none without a list.
 Future<ApiProxyAllocation?> _allocationAt(
-  VotingProxyRoundAccess access,
+  String dbPath,
+  VotingRoundDetails round,
   VotingSessionKey key,
   DateTime now, {
   Uint8List? ballots,
 }) => rust.proxyAllocationStatus(
-  dbPath: access.apiContext.dbPath,
+  dbPath: dbPath,
   accountUuid: key.accountUuid,
   roundId: key.roundId,
   ballots: ballots,
-  roundClosed: proxyRoundClosed(access.round.status),
+  roundClosed: proxyRoundClosed(round.status),
   nowSeconds: proxyUnixSeconds(now),
-  voteEndTimeSeconds: switch (access.round.voteEndTime) {
+  voteEndTimeSeconds: switch (round.voteEndTime) {
     final end? => proxyUnixSeconds(end),
     null => null,
   },
