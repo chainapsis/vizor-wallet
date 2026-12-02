@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
@@ -89,9 +88,7 @@ class _RemainderToDelegate extends MockProxyDelegation {
   _RemainderToDelegate(super.scenario);
 
   @override
-  Future<ProxyAllocationPreview> preview(
-    ProxyAllocationRequest request,
-  ) async {
+  Future<ProxyAllocationPreview> preview(ProxyAllocationRequest request) async {
     final floored = await super.preview(request);
     final first = floored.delegations.first;
     return ProxyAllocationPreview(
@@ -573,7 +570,6 @@ void main() {
     final repositories = <String, MockProxyDelegation>{};
     final container = ProviderContainer(
       overrides: [
-        proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
         proxyClockProvider.overrideWithValue(() => kProxyTestNow),
         proxyDelegatorClientProvider.overrideWith(
           (_, key) => repositories.putIfAbsent(

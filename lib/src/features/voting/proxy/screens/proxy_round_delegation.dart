@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_icon.dart';
@@ -15,8 +14,8 @@ import '../widgets/proxy_delegate_widgets.dart';
 
 /// The round screen's delegation card: a way into choosing delegates, the
 /// drafted or committed split once there is one, or why delegating isn't
-/// open. Renders nothing when the dormant flag is off or the round is not a
-/// proxy round for this wallet.
+/// open. Renders nothing when the round is not a proxy round for this
+/// wallet. Built only in a round [isProxyDelegationRound] accepts.
 class ProxyVotingPowerLine extends ConsumerWidget {
   /// Creates the card for [roundId].
   const ProxyVotingPowerLine({required this.roundId, super.key});
@@ -310,10 +309,10 @@ class ProxyDelegationSummary extends StatelessWidget {
 }
 
 /// The active account's delegation in [roundId], from the committed
-/// allocation. Null with the dormant flag off or without a committed
-/// allocation, so the caller can leave the status as it was.
+/// allocation. Null without a committed allocation, so the caller can leave
+/// the status as it was. Read only in a round [isProxyDelegationRound]
+/// accepts.
 ApiProxyAllocation? watchProxyRoundStatus(WidgetRef ref, String roundId) {
-  if (!ref.watch(proxyDelegationFeatureEnabledProvider)) return null;
   final key = ref.watch(proxyActiveSessionKeyProvider(roundId));
   if (key == null) return null;
   return ref.watch(proxyAllocationStatusProvider(key)).value;

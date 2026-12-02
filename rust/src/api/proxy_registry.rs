@@ -1,5 +1,5 @@
 //! Proxy delegation registry calls for Dart (contracts-v1 §11.10 and
-//! §11.11), reached only behind `VIZOR_PROXY_DELEGATION_ENABLED`.
+//! §11.11), reached only in a round created with proxy delegation.
 //!
 //! zcash_voting's `proxy::registry` makes every check; these calls only hand
 //! its `wire` values to the bridge. Dart fetches the registry and keeps the

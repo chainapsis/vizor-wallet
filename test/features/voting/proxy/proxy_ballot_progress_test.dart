@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import '../../../support/test_l10n.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
@@ -224,15 +223,17 @@ void main() {
 
   group('the vote status screen with a committed delegation', () {
     /// Pumps the status screen for a [job] carrying [scenario]'s committed
-    /// delegation, with the flag [enabled]. Only [_key]'s repository may be
-    /// read. With [platformScreen], a stand-in phone progress screen prints
-    /// what it is handed, the row under way marked "(under way)"; without
-    /// it the screen draws desktop's step list.
+    /// delegation, in a round created with proxy delegation unless
+    /// [proxyRound] is false, where neither client may be built. Only
+    /// [_key]'s repository may be read. With [platformScreen], a stand-in
+    /// phone progress screen prints what it is handed, the row under way
+    /// marked "(under way)"; without it the screen draws desktop's step
+    /// list.
     Future<ProviderContainer> pumpStatus(
       WidgetTester tester, {
       required ProxyMockScenario scenario,
       VotingSubmissionJobState? job,
-      bool enabled = true,
+      bool proxyRound = true,
       bool platformScreen = true,
     }) async {
       tester.view.physicalSize = const Size(1000, 1600);
@@ -240,15 +241,16 @@ void main() {
       addTearDown(tester.view.reset);
       final container = ProviderContainer(
         overrides: [
-          proxyDelegationFeatureEnabledProvider.overrideWithValue(enabled),
           proxyClockProvider.overrideWithValue(() => kProxyTestNow),
           proxyDelegatorClientProvider.overrideWith((ref, key) {
+            expect(proxyRound, isTrue, reason: 'a direct round reads no proxy');
             expect(key, _key, reason: 'only the shown account is read');
             return MockProxyDelegation(scenario);
           }),
-          proxyRegistryClientProvider.overrideWithValue(
-            MockProxyDelegation(scenario),
-          ),
+          proxyRegistryClientProvider.overrideWith((_) {
+            expect(proxyRound, isTrue, reason: 'a direct round reads no proxy');
+            return MockProxyDelegation(scenario);
+          }),
           if (job != null) ...[
             votingSubmissionJobsProvider.overrideWith(
               RecordingSubmissionJobs.new,
@@ -257,9 +259,9 @@ void main() {
               _key,
             ).overrideWith(() => FixedSubmissionJob(_key, job)),
           ],
-          votingSubmissionJobSessionProvider(
-            _key,
-          ).overrideWithValue(AsyncValue.data(proxyTestSession(scenario))),
+          votingSubmissionJobSessionProvider(_key).overrideWithValue(
+            AsyncValue.data(proxyTestSession(scenario, proxyRound: proxyRound)),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -399,13 +401,12 @@ void main() {
       );
     });
 
-    testWidgets('with the dormant flag off the rows are the vote\'s own', (
-      tester,
-    ) async {
+    testWidgets('in a round without delegation the rows are the vote\'s '
+        'own and nothing of delegation is read', (tester) async {
       await pumpStatus(
         tester,
         scenario: committed(),
-        enabled: false,
+        proxyRound: false,
         job: const VotingSubmissionJobState(
           key: _key,
           status: VotingSubmissionJobStatus.running,

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/config/proxy_delegation_feature_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/mobile/mobile_top_nav.dart';
@@ -322,10 +321,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
           accountUuid: accountUuid,
         );
         // A delegation drafted on the round screen is reviewed and submitted
-        // with the answers. Null with the dormant flag off.
+        // with the answers. Null in a round without delegation.
         final delegationKey =
-            accountUuid != null &&
-                ref.watch(proxyDelegationFeatureEnabledProvider)
+            accountUuid != null && isProxyDelegationRound(round)
             ? VotingSessionKey(
                 roundId: widget.roundId,
                 accountUuid: accountUuid,

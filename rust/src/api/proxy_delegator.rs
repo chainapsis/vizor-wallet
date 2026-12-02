@@ -1,6 +1,6 @@
 //! The delegator's calls of zcash_voting's proxy client API for Dart
-//! (contracts-v1 §15.1), reached only behind
-//! `VIZOR_PROXY_DELEGATION_ENABLED`.
+//! (contracts-v1 §15.1), reached only in a round created with proxy
+//! delegation.
 //!
 //! zcash_voting decides everything: these calls hand over the bytes Dart
 //! fetched and return zcash_voting's `wire` types. Every call fails with
@@ -53,8 +53,7 @@ impl VotingRoundSession {
     /// `gov_nullifier_spent` is what the participation reader proved about
     /// the account's governance nullifiers: `Some(false)` when none is spent,
     /// `Some(true)` when one is, `None` when nothing could be proven. The
-    /// wallet capabilities are zcash_voting's defaults, which offer proxy
-    /// delegation only once its `PROXY_DELEGATION_ENABLED` is set.
+    /// wallet capabilities are zcash_voting's defaults.
     pub async fn proxy_availability(
         &self,
         protocol_capabilities: Vec<u8>,

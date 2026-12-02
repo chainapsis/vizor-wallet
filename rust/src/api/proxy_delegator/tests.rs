@@ -288,24 +288,3 @@ fn a_previewed_plan_commits_once_and_reads_back_as_preparing() {
     );
     assert_eq!(status.outcome, ProxyAllocationOutcome::Preparing);
 }
-
-#[cfg(not(feature = "unstable-proxy-delegation"))]
-#[test]
-fn availability_is_unsupported_while_zcash_voting_is_dormant() {
-    let sidecar = Sidecar::with_bundle_weights(&[100, 50]);
-    let session = sidecar.session();
-    assert!(!futures::executor::block_on(session.proxy_offered()).unwrap());
-    let availability = futures::executor::block_on(session.proxy_availability(
-        br#"{"proxy_delegation_version":1}"#.to_vec(),
-        Some(br#"{"params":{}}"#.to_vec()),
-        Some(false),
-    ));
-    assert!(!zcash_voting::proxy::PROXY_DELEGATION_ENABLED);
-    assert_eq!(
-        availability.unwrap(),
-        ProxyAvailability {
-            kind: zcash_voting::wire::ProxyAvailabilityKind::Unsupported,
-            used_elsewhere: false,
-        }
-    );
-}

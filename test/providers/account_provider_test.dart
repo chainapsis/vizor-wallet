@@ -21,7 +21,6 @@ import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_c
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_received_store.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
 import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.dart';
-import 'package:zcash_wallet/src/core/config/proxy_delegation_feature_config.dart';
 import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -1097,7 +1096,6 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         appBootstrapProvider.overrideWithValue(_bootstrapWithAccounts()),
-        proxyDelegationFeatureEnabledProvider.overrideWithValue(true),
         votingShareTrackingRegistryProvider.overrideWithValue(
           VotingShareTrackingRegistry(),
         ),
