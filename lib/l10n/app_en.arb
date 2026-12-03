@@ -7990,6 +7990,10 @@
   "@nativeMigrationUpdatesTitle": {
     "description": "Title of the iOS notification shown by the OS when the migration of several accounts stopped and needs the user in the app."
   },
+  "nativeNearbyLocalNetworkUsage": "Vizor connects to a nearby iPhone to share receiving addresses and payment requests after you accept SharePlay.",
+  "@nativeNearbyLocalNetworkUsage": {
+    "description": "iOS Local Network permission explanation for nearby SharePlay request transfers."
+  },
   "nativeOpenToContinue": "Open Vizor to continue.",
   "@nativeOpenToContinue": {
     "description": "Body of the iOS notification shown by the OS when the migration preparation of one account stopped and needs the user in the app."
@@ -8142,9 +8146,17 @@
   "@nearSwapPrivacyUnsaved": {
     "description": "Status line under the Enhance swap privacy switch when the saved setting was unreadable and the new choice applies for this session but could not be saved."
   },
-  "nearbySharingRequestTitle": "Vizor payment request",
+  "nearbySharingFailed": "Could not connect to the other iPhone. Keep Vizor open on both phones and try again.",
+  "@nearbySharingFailed": {
+    "description": "Toast when SharePlay or the local connection fails to exchange a request."
+  },
+  "nearbySharingRequestTitle": "Share with Vizor",
   "@nearbySharingRequestTitle": {
     "description": "Title of a Zcash address or payment request shared through the iOS system sharing interface; never includes a balance."
+  },
+  "nearbySharingSent": "Request shared.",
+  "@nearbySharingSent": {
+    "description": "Toast after the other device acknowledges a nearby payment request. This does not confirm a payment."
   },
   "networkPrivacyFinishUpdateBeforeTorOff": "Finish the current software update before turning off Tor.",
   "@networkPrivacyFinishUpdateBeforeTorOff": {
@@ -12616,11 +12628,11 @@
   "@settingsNearSwapPrivacyUnknown": {
     "description": "Subtitle under the Enhance swap privacy setting when its saved value could not be read. Swaps are blocked until the user chooses again."
   },
-  "settingsNearbySharing": "AirDrop proximity sharing",
+  "settingsNearbySharing": "Nearby sharing",
   "@settingsNearbySharing": {
     "description": "iOS Settings section and toggle label for offering receiving addresses and completed payment requests to system proximity sharing."
   },
-  "settingsNearbySharingDescription": "While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.",
+  "settingsNearbySharingDescription": "Bring iPhones together and accept SharePlay to share an address or a completed ZEC request. Use Send to receive an address. Both phones must have Vizor and be in each other’s contacts. SharePlay may show your identity and create a Messages conversation. Requests use a direct local connection outside Tor.",
   "@settingsNearbySharingDescription": {
     "description": "[security] iOS Settings explanation of when proximity sharing is available and its identity and system sharing implications."
   },

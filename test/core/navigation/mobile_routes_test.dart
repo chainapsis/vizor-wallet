@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/sharing/nearby_sharing.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar_root.dart';
@@ -73,6 +75,21 @@ import '../../support/go_route_descendants.dart';
 import '../../features/swap/support/static_near_intents_swap_provider.dart';
 import '../../support/test_l10n.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
+
+class _NearbyEnabled extends NearbySharingEnabledNotifier {
+  @override
+  bool build() => true;
+}
+
+class _NearbyNative extends NearbySharingNative {
+  String? token;
+  String? uri;
+  @override
+  Future<void> setOffer(String? uri, String title, {String? token}) async {
+    this.token = token;
+    this.uri = uri;
+  }
+}
 
 class _RequestRouteAddresses implements ReceiveAddressService {
   @override
@@ -937,6 +954,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(screen, findsNothing);
     expect(find.byType(AppMobileTabBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Send offers receiving only while its recipient is empty', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+    final native = _NearbyNative();
+    addTearDown(native.dispose);
+    final router = _router(initialLocation: '/send');
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(
+        router,
+        overrides: [
+          nearbySharingNativeProvider.overrideWithValue(native),
+          nearbySharingSupportedProvider.overrideWith((ref) async => true),
+          nearbySharingEnabledProvider.overrideWith(_NearbyEnabled.new),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(native.token, isNotNull);
+    expect(
+      native.uri,
+      isNull,
+      reason: 'Send never exports our receive address',
+    );
+    final received = <NearbyTransferEvent>[];
+    final subscription = ProviderScope.containerOf(
+      tester.element(find.byType(MobileSendScreen)),
+    ).read(nearbySharingPublisherProvider).events.listen(received.add);
+    addTearDown(subscription.cancel);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('mobile_send_address_input')),
+    );
+    field.controller!.text = 'u1draft';
+    field.onChanged?.call('u1draft');
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      NearbySharingNative.channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('onTransfer', {
+          'token': native.token,
+          'transferId': 'transfer-race',
+          'state': 'received',
+          'uri': 'zcash:u1unexpected',
+        }),
+      ),
+      (_) {},
+    );
+    expect(
+      received,
+      isEmpty,
+      reason: 'draft edits revoke receipt eligibility before a frame',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      native.token,
+      isNull,
+      reason: 'an existing draft must not be replaced by a nearby request',
+    );
     expect(tester.takeException(), isNull);
   });
 

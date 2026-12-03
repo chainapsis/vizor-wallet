@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1D000000000000000000072 /* NearbyPeerConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000071 /* NearbyPeerConnectionTests.swift */; };
+		A1D000000000000000000062 /* NearbyTransferProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000061 /* NearbyTransferProtocolTests.swift */; };
+		A1D000000000000000000052 /* NearbyPeerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000051 /* NearbyPeerConnection.swift */; };
+		A1D000000000000000000042 /* NearbyTransferProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000041 /* NearbyTransferProtocol.swift */; };
 		A1D000000000000000000032 /* NearbySharingHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000031 /* NearbySharingHandlerTests.swift */; };
 		A1D000000000000000000022 /* PaymentRequestDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */; };
 		A1D000000000000000000012 /* NearbySharingHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000011 /* NearbySharingHandler.swift */; };
@@ -100,6 +104,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1D000000000000000000071 /* NearbyPeerConnectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPeerConnectionTests.swift; sourceTree = "<group>"; };
+		A1D000000000000000000061 /* NearbyTransferProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyTransferProtocolTests.swift; sourceTree = "<group>"; };
+		A1D000000000000000000051 /* NearbyPeerConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPeerConnection.swift; sourceTree = "<group>"; };
+		A1D000000000000000000041 /* NearbyTransferProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyTransferProtocol.swift; sourceTree = "<group>"; };
 		A1D000000000000000000031 /* NearbySharingHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySharingHandlerTests.swift; sourceTree = "<group>"; };
 		A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestDocumentTests.swift; sourceTree = "<group>"; };
 		A1D000000000000000000011 /* NearbySharingHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySharingHandler.swift; sourceTree = "<group>"; };
@@ -239,6 +247,8 @@
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
+				A1D000000000000000000061 /* NearbyTransferProtocolTests.swift */,
+				A1D000000000000000000071 /* NearbyPeerConnectionTests.swift */,
 				A1D000000000000000000031 /* NearbySharingHandlerTests.swift */,
 				A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */,
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
@@ -304,6 +314,8 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				A1D000000000000000000041 /* NearbyTransferProtocol.swift */,
+				A1D000000000000000000051 /* NearbyPeerConnection.swift */,
 				A1D000000000000000000011 /* NearbySharingHandler.swift */,
 				A1D000000000000000000001 /* PaymentRequestDocument.swift */,
 				265BA9C32F7BDBE100287691 /* Runner.entitlements */,
@@ -603,6 +615,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				A1D000000000000000000062 /* NearbyTransferProtocolTests.swift in Sources */,
+				A1D000000000000000000072 /* NearbyPeerConnectionTests.swift in Sources */,
 				A1D000000000000000000032 /* NearbySharingHandlerTests.swift in Sources */,
 				A1D000000000000000000022 /* PaymentRequestDocumentTests.swift in Sources */,
 				4576FF64E6AC5A8C2933DEDA /* KeyboardToolbarHandlerTests.swift in Sources */,
@@ -641,6 +655,8 @@
 				5736417E0A4E184E8572693A /* WalletPathResolver.swift in Sources */,
 				KEYMIG010000000000000001 /* KeychainAccessibilityMigrator.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
+				A1D000000000000000000042 /* NearbyTransferProtocol.swift in Sources */,
+				A1D000000000000000000052 /* NearbyPeerConnection.swift in Sources */,
 				A1D000000000000000000012 /* NearbySharingHandler.swift in Sources */,
 				A1D000000000000000000002 /* PaymentRequestDocument.swift in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,

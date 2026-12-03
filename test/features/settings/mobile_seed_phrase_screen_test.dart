@@ -1164,6 +1164,9 @@ void main() {
 class _FakeIncomingUriService extends IncomingUriService {
   final _controller = StreamController<String>.broadcast();
   @override
+  Stream<IncomingUriEvent> get events => uriStream.map(IncomingUriEvent.new);
+
+  @override
   Stream<String> get uriStream => _controller.stream;
   @override
   Future<void> initialize() async {}

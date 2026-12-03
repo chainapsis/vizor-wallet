@@ -6216,6 +6216,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nativeMigrationUpdatesTitle => 'Migration updates';
 
   @override
+  String get nativeNearbyLocalNetworkUsage =>
+      'Vizor connects to a nearby iPhone to share receiving addresses and payment requests after you accept SharePlay.';
+
+  @override
   String get nativeOpenToContinue => 'Open Vizor to continue.';
 
   @override
@@ -6331,7 +6335,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save this choice. It applies until you close Vizor.';
 
   @override
-  String get nearbySharingRequestTitle => 'Vizor payment request';
+  String get nearbySharingFailed =>
+      'Could not connect to the other iPhone. Keep Vizor open on both phones and try again.';
+
+  @override
+  String get nearbySharingRequestTitle => 'Share with Vizor';
+
+  @override
+  String get nearbySharingSent => 'Request shared.';
 
   @override
   String get networkPrivacyFinishUpdateBeforeTorOff =>
@@ -9913,11 +9924,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
 
   @override
-  String get settingsNearbySharing => 'AirDrop proximity sharing';
+  String get settingsNearbySharing => 'Nearby sharing';
 
   @override
   String get settingsNearbySharingDescription =>
-      'While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.';
+      'Bring iPhones together and accept SharePlay to share an address or a completed ZEC request. Use Send to receive an address. Both phones must have Vizor and be in each other’s contacts. SharePlay may show your identity and create a Messages conversation. Requests use a direct local connection outside Tor.';
 
   @override
   String get settingsNearbySharingSaveFailed =>

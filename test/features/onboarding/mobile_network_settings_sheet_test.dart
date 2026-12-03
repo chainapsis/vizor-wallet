@@ -122,6 +122,9 @@ class _Endpoint extends RpcEndpointNotifier {
 
 class _Uris extends IncomingUriService {
   @override
+  Stream<IncomingUriEvent> get events => uriStream.map(IncomingUriEvent.new);
+
+  @override
   Stream<String> get uriStream => const Stream.empty();
   @override
   Future<void> initialize() async {}

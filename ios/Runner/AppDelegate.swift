@@ -9,6 +9,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var mobileNavigationGeometryHandler: MobileNavigationGeometryHandler?
   private var nearbySharingHandler: NearbySharingHandler?
+  private var nearbySharingChannel: FlutterMethodChannel?
   private var keyboardToolbarHandler: KeyboardToolbarHandler?
   private var nativeTabBarPlugin: NativeTabBarPlugin?
   private var customHapticEngine: CHHapticEngine?
@@ -88,14 +89,18 @@ import UIKit
     nearbySharingHandler?.clear()
     let nearbySharing = NearbySharingHandler { nearbyRegistrar?.viewController }
     nearbySharingHandler = nearbySharing
-    FlutterMethodChannel(name: "com.zcash.wallet/nearby_sharing", binaryMessenger: messenger)
-      .setMethodCallHandler { call, result in
+    let nearbyChannel = FlutterMethodChannel(name: "com.zcash.wallet/nearby_sharing", binaryMessenger: messenger)
+    nearbySharingChannel = nearbyChannel
+    nearbySharing.onEvent = { [weak nearbyChannel] event in
+      nearbyChannel?.invokeMethod("onTransfer", arguments: event)
+    }
+    nearbyChannel.setMethodCallHandler { call, result in
         switch call.method {
         case "isSupported": result(nearbySharing.isSupported)
-        case "setContent":
+        case "setOffer":
           let args = call.arguments as? [String: Any]
           do {
-            try nearbySharing.setContent(uri: args?["uri"] as? String, title: args?["title"] as? String ?? "")
+            try nearbySharing.setOffer(uri: args?["uri"] as? String, title: args?["title"] as? String ?? "", token: args?["token"] as? String)
             result(nil)
           } catch {
             result(FlutterError(code: "invalid_request", message: "Invalid payment request.", details: nil))

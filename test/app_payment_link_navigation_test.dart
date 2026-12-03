@@ -367,6 +367,9 @@ class _FakeIncomingUriService extends IncomingUriService {
   final StreamController<String> _uris = StreamController<String>.broadcast();
 
   @override
+  Stream<IncomingUriEvent> get events => uriStream.map(IncomingUriEvent.new);
+
+  @override
   Stream<String> get uriStream => _uris.stream;
 
   @override

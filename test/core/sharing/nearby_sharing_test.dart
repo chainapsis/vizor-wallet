@@ -1,5 +1,6 @@
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/sharing/nearby_sharing.dart';
@@ -8,8 +9,12 @@ import '../../fakes/controlled_privacy_store.dart';
 
 class _Native extends NearbySharingNative {
   final calls = <String?>[];
+  final tokens = <String?>[];
   @override
-  Future<void> setContent(String? uri, String title) async => calls.add(uri);
+  Future<void> setOffer(String? uri, String title, {String? token}) async {
+    calls.add(uri);
+    tokens.add(token);
+  }
 }
 
 void main() {
@@ -28,6 +33,82 @@ void main() {
     );
   });
   tearDown(() => container.dispose());
+
+  Future<void> pushTransfer(
+    String? token, {
+    String? uri,
+    String state = 'received',
+    String transferId = 'transfer-1',
+  }) async {
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          NearbySharingNative.channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onTransfer', {
+              'token': token,
+              'transferId': transferId,
+              'state': state,
+              'uri': uri,
+            }),
+          ),
+          (_) {},
+        );
+  }
+
+  test(
+    'only the current offer receives one request; old, malformed and duplicate callbacks drop',
+    () async {
+      final native = _Native();
+      final publisher = NearbySharingPublisher(native);
+      addTearDown(native.dispose);
+      addTearDown(publisher.dispose);
+      final received = <NearbyTransferEvent>[];
+      final subscription = publisher.events.listen(received.add);
+      addTearDown(subscription.cancel);
+      final owner = Object();
+      publisher.publish(owner, 'zcash:u1old', 'Share');
+      final oldToken = native.tokens.last;
+      publisher.publish(owner, null, 'Receive');
+      final token = native.tokens.last;
+      expect(token, isNotNull);
+      expect(token, isNot(oldToken));
+      await pushTransfer(oldToken, uri: 'zcash:u1old');
+      await pushTransfer(token, uri: 'https://link.vizor.cash/gift#secret');
+      expect(received, isEmpty);
+      await pushTransfer(
+        token,
+        uri: 'zcash:u1new?amount=0.00000001&memo=SGVsbG8',
+      );
+      await pushTransfer(token, uri: 'zcash:u1duplicate');
+      expect(received.single.uri, 'zcash:u1new?amount=0.00000001&memo=SGVsbG8');
+      await pushTransfer(token, uri: 'zcash:u1retry', transferId: 'transfer-2');
+      expect(received.last.uri, 'zcash:u1retry');
+      expect(received, hasLength(2));
+      publisher.release(owner);
+      expect(native.tokens.last, isNull);
+      await pushTransfer(token, state: 'failed');
+      expect(received, hasLength(2));
+    },
+  );
+
+  test(
+    'receipt rechecks eligibility before the next frame can revoke the offer',
+    () async {
+      final native = _Native();
+      final publisher = NearbySharingPublisher(native);
+      addTearDown(native.dispose);
+      addTearDown(publisher.dispose);
+      var eligible = true;
+      final events = <NearbyTransferEvent>[];
+      final subscription = publisher.events.listen(events.add);
+      addTearDown(subscription.cancel);
+      publisher.publish(Object(), null, 'Receive', canReceive: () => eligible);
+      final token = native.tokens.last;
+      eligible = false;
+      await pushTransfer(token, uri: 'zcash:u1recipient');
+      expect(events, isEmpty);
+    },
+  );
 
   test('starts disabled and enables only after a successful save', () async {
     final notifier = container.read(nearbySharingEnabledProvider.notifier);
@@ -85,6 +166,8 @@ void main() {
   test('a departing cached page cannot revoke a newer page', () {
     final native = _Native();
     final publisher = NearbySharingPublisher(native);
+    addTearDown(native.dispose);
+    addTearDown(publisher.dispose);
     final previous = Object();
     final current = Object();
     publisher.publish(previous, 'zcash:u1old', '');

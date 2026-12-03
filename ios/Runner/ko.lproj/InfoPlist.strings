@@ -2,3 +2,4 @@
 "NSBluetoothAlwaysUsageDescription" = "Vizor는 Ledger 기기에 연결하는 데 Bluetooth를 사용해요.";
 "NSFaceIDUsageDescription" = "Vizor는 지갑 잠금을 해제하고 중요한 작업을 확인하는 데 Face ID를 사용해요.";
 "Vizor payment request" = "Vizor 결제 요청";
+"NSLocalNetworkUsageDescription" = "Vizor는 SharePlay 수락 후 주변 iPhone에 연결해 받기 주소와 결제 요청을 공유해요.";

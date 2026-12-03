@@ -51,10 +51,14 @@ class _Flow extends PaymentRequestFlowNotifier {
 
 class _Native extends NearbySharingNative {
   final calls = <String?>[];
+  final tokens = <String?>[];
   @override
   Future<bool> isSupported() async => true;
   @override
-  Future<void> setContent(String? uri, String title) async => calls.add(uri);
+  Future<void> setOffer(String? uri, String title, {String? token}) async {
+    calls.add(uri);
+    tokens.add(token);
+  }
 }
 
 void main() {
@@ -63,7 +67,11 @@ void main() {
   late _Native native;
   late RouteOwnedNavigationObserver observer;
 
-  Future<void> mount(WidgetTester tester, {bool request = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool request = false,
+    bool receive = false,
+  }) async {
     native = _Native();
     observer = RouteOwnedNavigationObserver();
     container = ProviderContainer(
@@ -78,7 +86,11 @@ void main() {
       ],
     );
     router = GoRouter(
-      initialLocation: request ? '/receive/request' : '/home',
+      initialLocation: receive
+          ? '/send'
+          : request
+          ? '/receive/request'
+          : '/home',
       observers: [observer],
       routes: [
         GoRoute(
@@ -101,7 +113,12 @@ void main() {
         ),
         GoRoute(
           path: '/send',
-          builder: (_, _) => const Scaffold(body: Text('Send')),
+          builder: (_, _) => NearbySharingContent(
+            path: '/send',
+            receiveOnly: true,
+            enabled: receive,
+            child: const Scaffold(body: Text('Send')),
+          ),
         ),
       ],
     );
@@ -120,8 +137,26 @@ void main() {
       router.dispose();
       observer.dispose();
       container.dispose();
+      native.dispose();
     });
   }
+
+  testWidgets(
+    'receiving is scoped to an unlocked visible route without exposing our address',
+    (tester) async {
+      await mount(tester, receive: true);
+      expect(native.calls.last, isNull);
+      expect(
+        native.tokens.last,
+        isNotNull,
+        reason: 'a receiver has an offer token but no address',
+      );
+      (container.read(appSecurityProvider.notifier) as _Security).lockForTest();
+      expect(native.tokens.last, isNull);
+      await tester.pumpAndSettle();
+      expect(native.tokens.last, isNull);
+    },
+  );
 
   testWidgets('withdraws before navigation and republishes after returning', (
     tester,

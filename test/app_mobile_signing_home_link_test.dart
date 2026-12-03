@@ -276,6 +276,9 @@ void main() {
 class _ProbeIncomingUris extends IncomingUriService {
   final _uris = StreamController<String>.broadcast();
   @override
+  Stream<IncomingUriEvent> get events => uriStream.map(IncomingUriEvent.new);
+
+  @override
   Stream<String> get uriStream => _uris.stream;
   @override
   Future<void> initialize() async {}

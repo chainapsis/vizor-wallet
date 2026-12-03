@@ -186,21 +186,27 @@ Android and Dart: `--dart-define=VIZOR_DEEPLINK_BASE_URL` (default
   Dart's `classifyIncomingLink`, which drops unknown paths on the origin
   silently.
 
-## iOS AirDrop proximity sharing
+## iOS SharePlay nearby sharing
 
-See `docs/ios-nearby-sharing.md` before changing system sharing availability or
-payment-request document handling. Sharing is opt-in and limited to settled,
-visible Home/Activity/Receive pages and confirmed Request results. Route
-transitions, popups, protected operations and wallet locks revoke the offer.
-The immutable account/network snapshot must survive asynchronous work without
-being rebound to a new account. Native providers recheck their generation at
-the export edge; bytes already handed to iOS cannot be recalled.
-`activityItemsConfiguration` also serves other system sharing interactions;
-`.share` does not make it AirDrop-exclusive. Never infer sender authenticity
-or payment approval from proximity. Registered `.vizorrequest` documents wrap
-ZIP-321 and use ordinary untrusted payment-request review and network checks.
-Two physical iPhones are required to verify proximity handoff; simulator tests
-and a successful build must not be reported as AirDrop verification.
+See `docs/ios-nearby-sharing.md` before changing proximity availability, session
+transport, or payment-request document handling. Sharing is opt-in. Visible,
+settled Home/Activity/Receive pages and confirmed Request results may offer
+content; Send's empty recipient step may offer receive-only mode. Route
+transitions, popups, protected operations and wallet locks revoke offers and
+connections. Keep immutable account/network snapshots and offer tokens through
+all asynchronous work, rejecting stale or duplicate callbacks in Dart.
+
+The responder configuration registers a GroupActivity, not a payment file.
+SharePlay exchanges only connection bootstrap information with one selected
+participant. Payment terms travel as ZIP-321 over an authenticated, bounded
+Network.framework TLS connection with P2P Wi-Fi enabled; this local connection
+is outside Tor. Never publish addresses or keys in Bonjour. Stop discovery and
+connections promptly; an ACK means delivery, never payment approval. Do not infer
+identity, address ownership or proximity from session participation. Existing
+`.vizorrequest` imports remain compatible. Both transports use ordinary untrusted
+payment-request review and network checks. Two physical iPhones are required to
+verify proximity handoff and P2P behavior; a build or loopback test is not that
+verification. `includePeerToPeer` does not force a P2P radio path.
 
 ## Localization (VIZOR_I18N_PREVIEW)
 

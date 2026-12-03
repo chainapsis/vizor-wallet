@@ -5768,6 +5768,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nativeMigrationUpdatesTitle => '迁移动态';
 
   @override
+  String get nativeNearbyLocalNetworkUsage =>
+      '接受 SharePlay 后，Vizor 会连接附近的 iPhone，以共享收款地址和收款请求。';
+
+  @override
   String get nativeOpenToContinue => '打开 Vizor 以继续。';
 
   @override
@@ -5876,7 +5880,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nearSwapPrivacyUnsaved => '无法保存此选择。它会一直生效，直到你关闭 Vizor。';
 
   @override
-  String get nearbySharingRequestTitle => 'Vizor 付款请求';
+  String get nearbySharingFailed => '无法连接到对方的 iPhone。请在两台手机上保持 Vizor 打开，然后重试。';
+
+  @override
+  String get nearbySharingRequestTitle => '通过 Vizor 共享';
+
+  @override
+  String get nearbySharingSent => '收款请求已共享。';
 
   @override
   String get networkPrivacyFinishUpdateBeforeTorOff => '关闭 Tor 之前，请先完成当前的软件更新。';
@@ -9144,11 +9154,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsNearSwapPrivacyUnknown => 'Vizor 无法读取你保存的选择。请重新设置后再兑换。';
 
   @override
-  String get settingsNearbySharing => 'AirDrop 近距离共享';
+  String get settingsNearbySharing => '与附近设备共享';
 
   @override
   String get settingsNearbySharingDescription =>
-      'Vizor 解锁时，将两部 iPhone 靠近，即可分享首页、交易记录或接收页面的收款地址，或已创建的 ZEC 请求。AirDrop 可能向接收者显示你的姓名或设备名称。Siri 等系统分享功能也可以分享这些内容。';
+      '将 iPhone 靠近并接受 SharePlay，即可共享地址或已完成的 ZEC 请求。打开“发送”页面以接收地址。两台手机均须安装 Vizor，并互存为联系人。SharePlay 可能显示你的身份并创建“信息”对话。请求通过不经 Tor 的本地直连传输。';
 
   @override
   String get settingsNearbySharingSaveFailed => '无法保存分享设置，请重试。';

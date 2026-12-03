@@ -22,6 +22,9 @@ class NearbySharingContent extends ConsumerStatefulWidget {
     this.accountUuid,
     this.network,
     this.useActiveAddress = false,
+    this.receiveOnly = false,
+    this.enabled = true,
+    this.canReceive,
     super.key,
   });
   final String path;
@@ -30,6 +33,9 @@ class NearbySharingContent extends ConsumerStatefulWidget {
   final String? accountUuid;
   final String? network;
   final bool useActiveAddress;
+  final bool receiveOnly;
+  final bool enabled;
+  final bool Function()? canReceive;
 
   @override
   ConsumerState<NearbySharingContent> createState() =>
@@ -140,7 +146,9 @@ class _NearbySharingContentState extends ConsumerState<NearbySharingContent> {
         oldWidget.accountUuid != widget.accountUuid ||
         oldWidget.network != widget.network ||
         oldWidget.path != widget.path ||
-        oldWidget.useActiveAddress != widget.useActiveAddress) {
+        oldWidget.useActiveAddress != widget.useActiveAddress ||
+        oldWidget.receiveOnly != widget.receiveOnly ||
+        oldWidget.enabled != widget.enabled) {
       _invalidate();
     }
   }
@@ -158,34 +166,49 @@ class _NearbySharingContentState extends ConsumerState<NearbySharingContent> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  bool get _eligible =>
+      mounted &&
+      !(!widget.enabled ||
+          !_visible ||
+          _router == null ||
+          _router!.routerDelegate.currentConfiguration.uri.path !=
+              widget.path ||
+          _routes.isEmpty ||
+          !_routes.every((r) => r.isActive && r.isCurrent) ||
+          _observers.any(
+            (o) => o.hasDepartingRoutes || o.nativeGestureInProgress,
+          ) ||
+          _routes.any(
+            (r) =>
+                r.animation?.status != AnimationStatus.completed ||
+                (r.secondaryAnimation?.value ?? 0) != 0,
+          ) ||
+          ref.read(nearbySharingSupportedProvider).asData?.value != true ||
+          !ref.read(nearbySharingEnabledProvider) ||
+          !ref.read(appSecurityProvider).isUnlocked ||
+          ref.read(syncKeepAwakePrivacyLockVisibleProvider) ||
+          ref.read(paymentRequestFlowProvider) != null ||
+          ref.read(externalActionGuardProvider).activeHoldCount != 0 ||
+          ref.read(externalActionGuardProvider).pendingNavigationCount != 0);
+
+  bool _canReceive() => _eligible && (widget.canReceive?.call() ?? true);
+
   void _publish() {
-    if (!_visible ||
-        _router == null ||
-        _router!.routerDelegate.currentConfiguration.uri.path != widget.path ||
-        _routes.isEmpty ||
-        !_routes.every((r) => r.isActive && r.isCurrent) ||
-        _observers.any(
-          (o) => o.hasDepartingRoutes || o.nativeGestureInProgress,
-        ) ||
-        _routes.any(
-          (r) =>
-              r.animation?.status != AnimationStatus.completed ||
-              (r.secondaryAnimation?.value ?? 0) != 0,
-        ) ||
-        ref.read(nearbySharingSupportedProvider).asData?.value != true ||
-        !ref.read(nearbySharingEnabledProvider) ||
-        !ref.read(appSecurityProvider).isUnlocked ||
-        ref.read(syncKeepAwakePrivacyLockVisibleProvider) ||
-        ref.read(paymentRequestFlowProvider) != null ||
-        ref.read(externalActionGuardProvider).activeHoldCount != 0 ||
-        ref.read(externalActionGuardProvider).pendingNavigationCount != 0) {
-      return;
-    }
+    if (!_canReceive()) return;
     final account = ref.read(accountProvider).asData?.value;
     final id = account?.activeAccountUuid;
     if (id == null) return;
     final network = ref.read(rpcEndpointProvider).networkName;
     final String? uri;
+    if (widget.receiveOnly) {
+      _publisher.publish(
+        _owner,
+        null,
+        context.l10n.nearbySharingRequestTitle,
+        canReceive: _canReceive,
+      );
+      return;
+    }
     if (widget.useActiveAddress) {
       final address = account?.activeAddress;
       uri = address == null || address.isEmpty ? null : 'zcash:$address';
@@ -194,7 +217,12 @@ class _NearbySharingContentState extends ConsumerState<NearbySharingContent> {
       uri = widget.uri;
     }
     if (uri == null || !uri.startsWith('zcash:') || uri.length <= 6) return;
-    _publisher.publish(_owner, uri, context.l10n.nearbySharingRequestTitle);
+    _publisher.publish(
+      _owner,
+      uri,
+      context.l10n.nearbySharingRequestTitle,
+      canReceive: _canReceive,
+    );
   }
 
   @override

@@ -32,6 +32,7 @@ enum NativeString: String, CaseIterable {
   case nativeMigrationTransfersSentBody
   case nativeMigrationTransfersSentTitle
   case nativeMigrationUpdatesTitle
+  case nativeNearbyLocalNetworkUsage
   case nativeOpenToContinue
   case nativePrepAccountsChanged
   case nativePrepAccountsReadyBody
@@ -120,6 +121,7 @@ enum NativeStrings {
     case .nativeMigrationTransfersSentBody: return "All scheduled transfers were submitted. Open Vizor to check the status."
     case .nativeMigrationTransfersSentTitle: return "Migration transfers sent"
     case .nativeMigrationUpdatesTitle: return "Migration updates"
+    case .nativeNearbyLocalNetworkUsage: return "Vizor connects to a nearby iPhone to share receiving addresses and payment requests after you accept SharePlay."
     case .nativeOpenToContinue: return "Open Vizor to continue."
     case .nativePrepAccountsChanged: return "Your wallet accounts changed"
     case .nativePrepAccountsReadyBody: return "{count} accounts are ready for the next step. Open Vizor to continue."
@@ -175,6 +177,7 @@ enum NativeStrings {
     .nativeMigrationTransfersSentBody: "예약된 마이그레이션 거래를 모두 제출했어요. 상태를 확인하려면 Vizor를 열어 주세요.",
     .nativeMigrationTransfersSentTitle: "마이그레이션 거래를 보냈어요",
     .nativeMigrationUpdatesTitle: "마이그레이션 업데이트",
+    .nativeNearbyLocalNetworkUsage: "Vizor는 SharePlay 수락 후 주변 iPhone에 연결해 받기 주소와 결제 요청을 공유해요.",
     .nativeOpenToContinue: "계속하려면 Vizor를 열어 주세요.",
     .nativePrepAccountsChanged: "지갑 계정이 변경됐어요",
     .nativePrepAccountsReadyBody: "계정 {count}개가 다음 단계로 진행할 수 있어요. 계속하려면 Vizor를 열어 주세요.",
@@ -229,6 +232,7 @@ enum NativeStrings {
     .nativeMigrationTransfersSentBody: "所有已安排的转账都已提交。打开 Vizor 查看状态。",
     .nativeMigrationTransfersSentTitle: "迁移转账已发送",
     .nativeMigrationUpdatesTitle: "迁移动态",
+    .nativeNearbyLocalNetworkUsage: "接受 SharePlay 后，Vizor 会连接附近的 iPhone，以共享收款地址和收款请求。",
     .nativeOpenToContinue: "打开 Vizor 以继续。",
     .nativePrepAccountsChanged: "钱包账户已变更",
     .nativePrepAccountsReadyBody: "{count} 个账户已可进行下一步。打开 Vizor 以继续。",

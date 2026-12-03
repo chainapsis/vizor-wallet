@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:zcash_wallet/src/core/sharing/nearby_sharing.dart';
+
 import 'dart:async';
 
 import 'package:zcash_wallet/src/core/navigation/incoming_link_entry_policy.dart';
@@ -150,6 +153,54 @@ void main() {
     await tester.pumpAndSettle();
     return (container, router, incomingUris);
   }
+
+  testWidgets(
+    'nearby receipt enters existing request review and is not a payment or Gift Card',
+    (tester) async {
+      final (container, router, _) = await pumpHost(tester);
+      const channel = NearbySharingNative.channel;
+      String? token;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'setOffer') {
+          token = (call.arguments as Map)['token'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final publisher = container.read(nearbySharingPublisherProvider);
+      final owner = Object();
+      publisher.publish(owner, null, 'Receive');
+      await tester.pump();
+      expect(token, isNotNull);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('onTransfer', {
+            'token': token,
+            'transferId': 'transfer-1',
+            'state': 'received',
+            'uri': 'zcash:u1recipient?amount=0.5&memo=SGVsbG8',
+          }),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      final request = container.read(paymentRequestFlowProvider);
+      expect(request, isNotNull);
+      expect(request!.prefill.requestSource, PaymentRequestSource.pastedLink);
+      expect(request.prefill.address, 'u1recipient');
+      expect(container.read(paymentLinkIntakeProvider).pendingLink, isNull);
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/home');
+      publisher.release(owner);
+    },
+  );
 
   testWidgets('a Gift link enters desktop setup from an empty Welcome', (
     tester,
@@ -571,6 +622,9 @@ class _FakeSharedPaymentService extends SharedPaymentService {
 
 class _FakeIncomingUriService extends IncomingUriService {
   final StreamController<String> _uris = StreamController<String>.broadcast();
+
+  @override
+  Stream<IncomingUriEvent> get events => uriStream.map(IncomingUriEvent.new);
 
   @override
   Stream<String> get uriStream => _uris.stream;

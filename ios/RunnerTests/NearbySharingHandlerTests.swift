@@ -2,79 +2,51 @@ import UIKit
 import XCTest
 @testable import Runner
 
+@MainActor
 final class NearbySharingHandlerTests: XCTestCase {
-  func testDisableAndDeviceLockRemoveTheConfiguration() {
-    let done = expectation(description: "main thread")
-    DispatchQueue.main.async {
-      let controller = UIViewController()
-      let handler = NearbySharingHandler { controller }
-      do {
-        try handler.setContent(uri: "zcash:u1receiver", title: "Request")
-        XCTAssertNotNil(controller.activityItemsConfiguration)
-        handler.clear()
-        XCTAssertNil(controller.activityItemsConfiguration)
-        try handler.setContent(uri: "zcash:u1receiver", title: "Request")
-        NotificationCenter.default.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
-        XCTAssertNil(controller.activityItemsConfiguration)
-      } catch { XCTFail("Valid request failed to configure") }
-      done.fulfill()
-    }
-    waitForExpectations(timeout: 5)
+  func testDisableAndDeviceLockRemoveTheConfiguration() throws {
+    let controller = UIViewController()
+    let handler = NearbySharingHandler { controller }
+    try handler.setOffer(uri: "zcash:u1receiver", title: "Request", token: "first")
+    XCTAssertNotNil(controller.activityItemsConfiguration)
+    handler.clear()
+    XCTAssertNil(controller.activityItemsConfiguration)
+    try handler.setOffer(uri: "zcash:u1receiver", title: "Request", token: "second")
+    NotificationCenter.default.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+    XCTAssertNil(controller.activityItemsConfiguration)
   }
 
-  func testOldProviderCannotLoadAfterReplacement() {
-    let done = expectation(description: "revoked provider")
-    DispatchQueue.main.async {
-      let controller = UIViewController()
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
-      window.rootViewController = controller
-      window.isHidden = false
-      let handler = NearbySharingHandler { controller }
-      do {
-        try handler.setContent(uri: "zcash:u1old", title: "Request")
-        guard let configuration = controller.activityItemsConfiguration,
-              let provider = configuration.itemProvidersForActivityItemsConfiguration.first else {
-          XCTFail("Missing sharing provider"); done.fulfill(); return
-        }
-        try handler.setContent(uri: "zcash:u1new", title: "Request")
-        provider.loadFileRepresentation(forTypeIdentifier: PaymentRequestDocument.typeIdentifier) { url, error in
-          withExtendedLifetime(handler) {
-            XCTAssertNil(url)
-            XCTAssertNotNil(error)
-            DispatchQueue.main.async { window.isHidden = true; done.fulfill() }
-          }
-        }
-      } catch { XCTFail("Valid request failed to configure"); done.fulfill() }
-    }
-    waitForExpectations(timeout: 5)
+  func testRegistersActivityWithoutExportingPaymentFile() throws {
+    let controller = UIViewController()
+    let handler = NearbySharingHandler { controller }
+    try handler.setOffer(uri: "zcash:u1receiver?amount=0.12345678", title: "Share", token: "offer")
+    let provider = try XCTUnwrap(controller.activityItemsConfiguration?.itemProvidersForActivityItemsConfiguration.first)
+    XCTAssertFalse(provider.registeredTypeIdentifiers.isEmpty)
+    XCTAssertFalse(provider.hasItemConformingToTypeIdentifier(PaymentRequestDocument.typeIdentifier))
+    XCTAssertFalse(provider.hasItemConformingToTypeIdentifier("public.file-url"))
   }
 
-  func testCurrentProviderExportsTheExactRequest() {
-    let done = expectation(description: "current provider")
-    DispatchQueue.main.async {
-      let controller = UIViewController()
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
-      window.rootViewController = controller
-      window.isHidden = false
-      let handler = NearbySharingHandler { controller }
-      let uri = "zcash:u1receiver?amount=0.12345678&memo=SGVsbG8"
-      do {
-        try handler.setContent(uri: uri, title: "Request")
-        guard let provider = controller.activityItemsConfiguration?.itemProvidersForActivityItemsConfiguration.first else {
-          XCTFail("Missing sharing provider"); done.fulfill(); return
-        }
-        provider.loadFileRepresentation(forTypeIdentifier: PaymentRequestDocument.typeIdentifier) { url, error in
-          withExtendedLifetime(handler) {
-            XCTAssertNil(error)
-            if let url {
-              XCTAssertEqual(try? PaymentRequestDocument.decode(Data(contentsOf: url)), uri)
-            } else { XCTFail("Missing exported file") }
-            DispatchQueue.main.async { window.isHidden = true; done.fulfill() }
-          }
-        }
-      } catch { XCTFail("Valid request failed to configure"); done.fulfill() }
-    }
-    waitForExpectations(timeout: 5)
+  func testReceiveOnlyAndRevocationAreDifferent() throws {
+    let controller = UIViewController()
+    let handler = NearbySharingHandler { controller }
+    try handler.setOffer(uri: nil, title: "Receive", token: "receiver")
+    XCTAssertNotNil(controller.activityItemsConfiguration)
+    try handler.setOffer(uri: nil, title: "", token: nil)
+    XCTAssertNil(controller.activityItemsConfiguration)
+  }
+
+  func testInvalidReplacementCannotLeaveOldOfferInstalled() throws {
+    let controller = UIViewController()
+    let handler = NearbySharingHandler { controller }
+    try handler.setOffer(uri: "zcash:u1receiver", title: "Share", token: "first")
+    XCTAssertThrowsError(try handler.setOffer(uri: "https://link.vizor.cash/gift#secret", title: "Share", token: "second"))
+    XCTAssertNil(controller.activityItemsConfiguration)
+  }
+
+  func testActivityContainsNoPaymentTermsOrTransportKey() throws {
+    let activity = VizorNearbyActivity(id: UUID(), mode: .offer, title: "Share")
+    let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(activity)) as? [String: Any])
+    XCTAssertEqual(Set(fields.keys), ["id", "mode", "title"])
   }
 }
 

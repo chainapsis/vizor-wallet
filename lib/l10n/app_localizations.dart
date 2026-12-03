@@ -10157,6 +10157,12 @@ abstract class AppLocalizations {
   /// **'Migration updates'**
   String get nativeMigrationUpdatesTitle;
 
+  /// iOS Local Network permission explanation for nearby SharePlay request transfers.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor connects to a nearby iPhone to share receiving addresses and payment requests after you accept SharePlay.'**
+  String get nativeNearbyLocalNetworkUsage;
+
   /// Body of the iOS notification shown by the OS when the migration preparation of one account stopped and needs the user in the app.
   ///
   /// In en, this message translates to:
@@ -10361,11 +10367,23 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save this choice. It applies until you close Vizor.'**
   String get nearSwapPrivacyUnsaved;
 
+  /// Toast when SharePlay or the local connection fails to exchange a request.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect to the other iPhone. Keep Vizor open on both phones and try again.'**
+  String get nearbySharingFailed;
+
   /// Title of a Zcash address or payment request shared through the iOS system sharing interface; never includes a balance.
   ///
   /// In en, this message translates to:
-  /// **'Vizor payment request'**
+  /// **'Share with Vizor'**
   String get nearbySharingRequestTitle;
+
+  /// Toast after the other device acknowledges a nearby payment request. This does not confirm a payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Request shared.'**
+  String get nearbySharingSent;
 
   /// Toast when the user turns off Tor while a software update is in progress.
   ///
@@ -16211,13 +16229,13 @@ abstract class AppLocalizations {
   /// iOS Settings section and toggle label for offering receiving addresses and completed payment requests to system proximity sharing.
   ///
   /// In en, this message translates to:
-  /// **'AirDrop proximity sharing'**
+  /// **'Nearby sharing'**
   String get settingsNearbySharing;
 
   /// [security] iOS Settings explanation of when proximity sharing is available and its identity and system sharing implications.
   ///
   /// In en, this message translates to:
-  /// **'While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.'**
+  /// **'Bring iPhones together and accept SharePlay to share an address or a completed ZEC request. Use Send to receive an address. Both phones must have Vizor and be in each other’s contacts. SharePlay may show your identity and create a Messages conversation. Requests use a direct local connection outside Tor.'**
   String get settingsNearbySharingDescription;
 
   /// Toast when saving the iOS proximity sharing preference fails; a failed disabling remains disabled for the current session.

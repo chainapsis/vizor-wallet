@@ -10,6 +10,7 @@ import 'package:desktop_window_bootstrap/desktop_window_bootstrap.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'src/core/input/caps_lock_monitor.dart';
+import 'src/core/sharing/nearby_sharing.dart';
 import 'src/core/feedback/app_review.dart';
 import 'src/core/feedback/app_review_host.dart';
 import 'src/core/input/app_password_input_source.dart';
@@ -2121,6 +2122,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   // covered page's more recently mounted host cannot receive them offstage.
   final _toastScopeKey = GlobalKey();
   StreamSubscription<IncomingUriEvent>? _subscription;
+  StreamSubscription<NearbyTransferEvent>? _nearbySubscription;
   StreamSubscription<void>? _invalidRequestFileSubscription;
   StreamSubscription<SharedPaymentOutcome>? _sharedSubscription;
   ProviderSubscription<List<VizorPaymentLink>>? _intakeSubscription;
@@ -2160,6 +2162,24 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
         if (links.isNotEmpty) _openPendingPaymentLink();
       },
     );
+    _nearbySubscription = ref
+        .read(nearbySharingPublisherProvider)
+        .events
+        .listen((event) {
+          switch (event.state) {
+            case NearbyTransferState.received:
+              _handlePaymentRequestLink(
+                event.uri!,
+                PaymentRequestSource.pastedLink,
+              );
+            case NearbyTransferState.sent:
+              _showLinkToast((l10n) => l10n.nearbySharingSent);
+            case NearbyTransferState.failed:
+              _showLinkToast((l10n) => l10n.nearbySharingFailed);
+            case NearbyTransferState.connecting:
+              break;
+          }
+        });
     final service = ref.read(incomingUriServiceProvider);
     _subscription = service.events.listen((event) {
       if (event.isSharedFile) {
@@ -2197,6 +2217,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   void dispose() {
     widget.router.routerDelegate.removeListener(_handleRouteChanged);
     unawaited(_subscription?.cancel());
+    unawaited(_nearbySubscription?.cancel());
     unawaited(_invalidRequestFileSubscription?.cancel());
     unawaited(_sharedSubscription?.cancel());
     _intakeSubscription?.close();
