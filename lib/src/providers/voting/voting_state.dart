@@ -195,11 +195,13 @@ class VotingRoundDetails {
           '',
       status: status.status,
       snapshotHeight: _intFromJson(json, const ['snapshot_height']),
-      eaPk: _fixedBytesFromJson(json, const ['ea_pk'], 32),
-      ncRoot: _fixedBytesFromJson(json, const ['nc_root'], 32),
+      // A 32-byte Pallas key (suite 0) or a 67-byte P-521 key (suite 1).
+      // zcash_voting picks the suite from the length and checks the point.
+      eaPk: _fixedBytesFromJson(json, const ['ea_pk'], const [32, 67]),
+      ncRoot: _fixedBytesFromJson(json, const ['nc_root'], const [32]),
       nullifierImtRoot: _fixedBytesFromJson(json, const [
         'nullifier_imt_root',
-      ], 32),
+      ], const [32]),
       rawJson: json,
     );
   }
@@ -568,11 +570,13 @@ Uint8List _bytesFromJson(Map<String, dynamic> json, List<String> keys) {
 Uint8List _fixedBytesFromJson(
   Map<String, dynamic> json,
   List<String> keys,
-  int expectedLength,
+  List<int> expectedLengths,
 ) {
   final bytes = _bytesFromJson(json, keys);
-  if (bytes.length != expectedLength) {
-    throw FormatException('${keys.first} must decode to $expectedLength bytes');
+  if (!expectedLengths.contains(bytes.length)) {
+    throw FormatException(
+      '${keys.first} must decode to ${expectedLengths.join(' or ')} bytes',
+    );
   }
   return bytes;
 }
