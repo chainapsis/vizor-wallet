@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
+
 import '../../core/config/network_config.dart';
+import '../../rust/api/voting.dart' as rust;
 import 'voting_http.dart';
 
 const kE2eVotingGatewayUrlEnvKey = 'ZCASH_E2E_VOTING_GATEWAY_URL';
@@ -100,6 +103,15 @@ class VotingEndpointMapper {
 
   static bool _isLoopbackHost(String host) {
     return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+  }
+}
+
+/// Lets Rust's vote routes send cleartext HTTP when this debug build maps
+/// voting endpoints onto a loopback test gateway, which serves no TLS. Every
+/// other build, release builds included, keeps vote routes HTTPS only.
+Future<void> allowVotingGatewayCleartextInDebug() async {
+  if (kDebugMode && VotingEndpointMapper.forBuild().isEnabled) {
+    await rust.allowCleartextVotingDevRoute();
   }
 }
 
