@@ -290,6 +290,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "base16ct"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7f02d4ea65f2c1853089ffd8d2787bdbc63de2f0d29dedbcf8ccdfa0ccd4cf"
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -728,6 +734,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crypto-bigint"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dc92fb57ca44df6db8059111ab3af99a63d5d0f8375d9972e319a379c6bab76"
+dependencies = [
+ "generic-array",
+ "rand_core 0.6.4",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1036,6 +1054,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
+name = "elliptic-curve"
+version = "0.13.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
+dependencies = [
+ "base16ct",
+ "crypto-bigint",
+ "ff 0.13.1",
+ "generic-array",
+ "group 0.13.0",
+ "rand_core 0.6.4",
+ "sec1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "embedded-io"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1111,6 +1146,16 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "ff"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0b50bfb653653f9ca9095b427bed08ab8d75a137839d9ad64eb11810d5b6393"
+dependencies = [
+ "rand_core 0.6.4",
+ "subtle",
+]
 
 [[package]]
 name = "ff"
@@ -1382,6 +1427,7 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+ "zeroize",
 ]
 
 [[package]]
@@ -1452,11 +1498,22 @@ checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 
 [[package]]
 name = "group"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0f9ef7462f7c099f518d754361858f86d8a07af53ba9af0fe635bbccb151a63"
+dependencies = [
+ "ff 0.13.1",
+ "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "group"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
 dependencies = [
- "ff",
+ "ff 0.14.0",
  "rand_core 0.10.1",
  "subtle",
 ]
@@ -2432,6 +2489,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "p521"
+version = "0.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fc9e2161f1f215afdfce23677034ae137bbd45016a880c2eb3ba8eb95f085b2"
+dependencies = [
+ "base16ct",
+ "elliptic-curve",
+ "primeorder",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2691,6 +2759,15 @@ checksum = "6c8646e95016a7a6c4adea95bafa8a16baab64b583356217f2c85db4a39d9a86"
 dependencies = [
  "proc-macro2",
  "syn 1.0.109",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
+dependencies = [
+ "elliptic-curve",
 ]
 
 [[package]]
@@ -3165,7 +3242,7 @@ dependencies = [
  "bip0039",
  "bytes",
  "ed25519-consensus",
- "ff",
+ "ff 0.14.0",
  "flutter_rust_bridge",
  "futures",
  "getrandom 0.2.17",
@@ -3379,6 +3456,19 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "sec1"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
+dependencies = [
+ "base16ct",
+ "der",
+ "generic-array",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "secp256k1"
@@ -4331,7 +4421,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.9.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=2bb684a1d42a65870a712a89622b59356510c5fc#2bb684a1d42a65870a712a89622b59356510c5fc"
+source = "git+https://github.com/valargroup/zcash_voting?rev=eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95#eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4342,7 +4432,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.11.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=2bb684a1d42a65870a712a89622b59356510c5fc#2bb684a1d42a65870a712a89622b59356510c5fc"
+source = "git+https://github.com/valargroup/zcash_voting?rev=eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95#eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95"
 dependencies = [
  "base64",
  "hex",
@@ -4356,20 +4446,19 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05cb79a5279c7a6bd5fc9d43c1c96b8dc7812054fbfe51ec06807c3c6fa58b61"
+source = "git+https://github.com/valargroup/voting-circuits?rev=07f36ad7722ba4809ab64dea49590929afcfd6c1#07f36ad7722ba4809ab64dea49590929afcfd6c1"
 dependencies = [
  "blake2b_simd",
  "itertools 0.14.0",
  "lazy_static",
+ "p521",
  "voting-crypto-deps",
 ]
 
 [[package]]
 name = "voting-crypto-deps"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b141493318a70f263c2ab9c782388a32abde06a9847dd99291cb7005b500a4f"
+source = "git+https://github.com/valargroup/voting-circuits?rev=07f36ad7722ba4809ab64dea49590929afcfd6c1#07f36ad7722ba4809ab64dea49590929afcfd6c1"
 dependencies = [
  "incrementalmerkletree",
  "rand 0.10.3",
@@ -4785,8 +4874,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d3d35ea6713ecca8657b002c0871f926af376907303c303233e16c1cddf799a"
 dependencies = [
  "blake2s_simd",
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "rand 0.10.3",
  "rand_core 0.10.1",
  "rayon",
@@ -4828,8 +4917,8 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d76c97370217044be579fe28b1d63d40d3253e516517614164bee1f4386c62f"
 dependencies = [
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "rand_core 0.10.1",
  "subtle",
  "zakura-pairing",
@@ -4852,7 +4941,7 @@ dependencies = [
  "byteorder",
  "futures-util",
  "getset",
- "group",
+ "group 0.14.0",
  "hex",
  "http-body-util",
  "hyper",
@@ -4913,7 +5002,7 @@ dependencies = [
  "bip32",
  "bitflags",
  "bs58",
- "group",
+ "group 0.14.0",
  "hex",
  "incrementalmerkletree",
  "nonempty",
@@ -4990,8 +5079,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae8d818cae78a2fdb7278d5767feb4b4852239ccec480d10671973beeb80ef7c"
 dependencies = [
  "arrayvec",
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "zakura-halo2-poseidon",
  "zakura-halo2-proofs",
  "zakura-pasta-curves",
@@ -5004,8 +5093,8 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52c95a5aab3650e1ba86a5537a9fcd84c37dd6afbc2c3cb1e9479f8777b45b79"
 dependencies = [
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "zakura-pasta-curves",
 ]
 
@@ -5016,8 +5105,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "375762a74564d581aa2ed28b22a859ad513c3f377a8d66db46af9a8db83e1171"
 dependencies = [
  "blake2b_simd",
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "maybe-rayon",
  "rand 0.10.3",
  "rand_core 0.10.1",
@@ -5031,8 +5120,8 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b18a32f42449312d927235966d44e7c91cc6dd41cb2e9bebc060ecc7c89adaa"
 dependencies = [
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "rand_core 0.10.1",
  "subtle",
  "zakura-bls12-381",
@@ -5088,7 +5177,7 @@ version = "0.0.1-rc5"
 source = "git+https://github.com/zakura-core/wallet-libraries?rev=cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec#cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec"
 dependencies = [
  "blake2b_simd",
- "ff",
+ "ff 0.14.0",
  "zakura-orchard",
  "zakura-pasta-curves",
  "zakura-protocol",
@@ -5130,8 +5219,8 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "750954778663860db3fbd6af228869b8002489f80ef76706494c46cb7d48914f"
 dependencies = [
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "zakura-halo2-gadgets",
  "zakura-halo2-poseidon",
  "zakura-halo2-proofs",
@@ -5146,7 +5235,7 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff27642fa1da0ed1cac35d05849d4d717d71123d1a41527d029511531b448373"
 dependencies = [
- "group",
+ "group 0.14.0",
 ]
 
 [[package]]
@@ -5157,8 +5246,8 @@ checksum = "c44217b06f4ef394c4812b714cf2d334d849187ff9bde959319202670c342e9d"
 dependencies = [
  "blake2b_simd",
  "cc",
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "maybe-rayon",
  "once_cell",
  "rand 0.10.3",
@@ -5172,7 +5261,7 @@ version = "0.1.0-rc9.1"
 source = "git+https://github.com/zakura-core/wallet-libraries?rev=cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec#cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec"
 dependencies = [
  "blake2b_simd",
- "ff",
+ "ff 0.14.0",
  "getset",
  "postcard",
  "rand 0.10.3",
@@ -5305,7 +5394,7 @@ checksum = "aac7cc2f8e126e02424a7acfde37080d9511cd7ae52bf5b2b5e2e379b9971304"
 dependencies = [
  "blake2b_simd",
  "corez",
- "ff",
+ "ff 0.14.0",
  "hex",
  "incrementalmerkletree",
  "nonempty",
@@ -5331,7 +5420,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "051a1e238b2e45a94ccd1d77d1ef75aa4e549a7139242b23646f37eb513d88d1"
 dependencies = [
  "blake2b_simd",
- "group",
+ "group 0.14.0",
  "home",
  "known-folders",
  "rand 0.10.3",
@@ -5364,7 +5453,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d680be0c2b6fd1c5116bac7c43d66a88a9d5c34450df84462ff7fd95ac242cc7"
 dependencies = [
  "blake2b_simd",
- "group",
+ "group 0.14.0",
  "hex",
  "maybe-rayon",
  "once_cell",
@@ -5406,10 +5495,10 @@ dependencies = [
  "blake2b_simd",
  "blake2s_simd",
  "corez",
- "ff",
+ "ff 0.14.0",
  "fpe",
  "getset",
- "group",
+ "group 0.14.0",
  "hex",
  "incrementalmerkletree",
  "once_cell",
@@ -5497,7 +5586,7 @@ version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8008e81969e83d129efffbfcb4aa707f338f2db519aad7637553f1aadd0ff27"
 dependencies = [
- "group",
+ "group 0.14.0",
  "once_cell",
  "subtle",
  "zakura-pasta-curves",
@@ -6483,7 +6572,7 @@ dependencies = [
 [[package]]
 name = "zcash_voting"
 version = "5.4.0"
-source = "git+https://github.com/valargroup/zcash_voting?rev=2bb684a1d42a65870a712a89622b59356510c5fc#2bb684a1d42a65870a712a89622b59356510c5fc"
+source = "git+https://github.com/valargroup/zcash_voting?rev=eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95#eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95"
 dependencies = [
  "anyhow",
  "base64",
