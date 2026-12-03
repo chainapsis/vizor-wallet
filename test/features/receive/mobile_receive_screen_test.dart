@@ -1,6 +1,9 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/core/sharing/nearby_sharing_content.dart';
+
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -50,6 +53,18 @@ const _accountState = AccountState(
   activeAddress: _shielded,
 );
 
+class _SwitchableAccounts extends AccountNotifier {
+  @override
+  FutureOr<AccountState> build() => _accountState;
+  void selectSecond() => state = const AsyncData(
+    AccountState(
+      accounts: [AccountInfo(uuid: 'account-2', name: 'Second', order: 1)],
+      activeAccountUuid: 'account-2',
+      activeAddress: 'u1secondaccountaddress',
+    ),
+  );
+}
+
 const _keystoneAccountState = AccountState(
   accounts: [
     AccountInfo(
@@ -79,6 +94,7 @@ AppBootstrapState _bootstrap(AccountState accountState) => AppBootstrapState(
 
 class _FakeReceiveAddressService implements ReceiveAddressService {
   var renewals = 0;
+  Completer<String>? pendingRenewal;
   var transparentLoads = 0;
   var transparentAddress = _transparent;
 
@@ -99,7 +115,9 @@ class _FakeReceiveAddressService implements ReceiveAddressService {
   @override
   Future<String> renewShieldedAddress({required String accountUuid}) async {
     renewals++;
-    return orchardReceiveAddress;
+    return pendingRenewal == null
+        ? orchardReceiveAddress
+        : await pendingRenewal!.future;
   }
 
   @override
@@ -157,7 +175,7 @@ Widget _app(
           GoRoute(
             path: kReceiveRequestPath,
             builder: (_, state) =>
-                MobileReceiveRequestScreen(address: state.extra! as String),
+                MobileReceiveRequestScreen.fromRouteExtra(state.extra),
           ),
         ],
       ),
@@ -568,6 +586,67 @@ void main() {
           .scanOptimized,
       isFalse,
     );
+  });
+
+  testWidgets(
+    'late renewal cannot replace the newly selected account address',
+    (tester) async {
+      final service = _FakeReceiveAddressService()
+        ..pendingRenewal = Completer<String>();
+      await tester.pumpWidget(
+        _app(
+          service,
+          extraOverrides: [
+            accountProvider.overrideWith(_SwitchableAccounts.new),
+          ],
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.bySemanticsLabel('Generate new shielded address'));
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      (container.read(accountProvider.notifier) as _SwitchableAccounts)
+          .selectSecond();
+      await _settle(tester);
+      service.pendingRenewal!.complete(orchardReceiveAddress);
+      await _settle(tester);
+      expect(
+        tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
+        'u1secondaccountaddress',
+      );
+    },
+  );
+
+  testWidgets('Request navigation carries the address owner across mounting', (
+    tester,
+  ) async {
+    final snapshot = const ReceiveRequestSnapshot(
+      address: _shielded,
+      accountUuid: 'original-account',
+      network: 'test',
+    );
+    final screen = MobileReceiveRequestScreen.fromRouteExtra(snapshot);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrap(_accountState)),
+          syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
+          zecLiveUsdUnitPriceProvider.overrideWithValue(70),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(data: AppThemeData.dark, child: screen),
+        ),
+      ),
+    );
+    await _settle(tester);
+    final offered = tester.widget<NearbySharingContent>(
+      find.byType(NearbySharingContent),
+    );
+    expect(offered.accountUuid, 'original-account');
+    expect(offered.network, 'test');
   });
 
   testWidgets('renew requests a fresh shielded address', (tester) async {

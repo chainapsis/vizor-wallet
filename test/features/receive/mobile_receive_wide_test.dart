@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -54,7 +56,9 @@ Widget _app({
       ),
       GoRoute(
         path: '/receive/request',
-        builder: (_, state) => Text('request route ${state.extra}'),
+        builder: (_, state) => Text(
+          'request route ${(state.extra! as ReceiveRequestSnapshot).address}',
+        ),
       ),
     ],
   ),

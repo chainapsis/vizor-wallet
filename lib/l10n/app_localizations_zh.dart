@@ -5876,6 +5876,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nearSwapPrivacyUnsaved => '无法保存此选择。它会一直生效，直到你关闭 Vizor。';
 
   @override
+  String get nearbySharingRequestTitle => 'Vizor 付款请求';
+
+  @override
   String get networkPrivacyFinishUpdateBeforeTorOff => '关闭 Tor 之前，请先完成当前的软件更新。';
 
   @override
@@ -9139,6 +9142,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNearSwapPrivacyUnknown => 'Vizor 无法读取你保存的选择。请重新设置后再兑换。';
+
+  @override
+  String get settingsNearbySharing => 'AirDrop 近距离共享';
+
+  @override
+  String get settingsNearbySharingDescription =>
+      'Vizor 解锁时，将两部 iPhone 靠近，即可分享首页、交易记录或接收页面的收款地址，或已创建的 ZEC 请求。AirDrop 可能向接收者显示你的姓名或设备名称。Siri 等系统分享功能也可以分享这些内容。';
+
+  @override
+  String get settingsNearbySharingSaveFailed => '无法保存分享设置，请重试。';
 
   @override
   String get settingsNewBadge => '新';

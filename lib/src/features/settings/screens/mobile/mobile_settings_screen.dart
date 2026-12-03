@@ -1,3 +1,4 @@
+import '../../../../core/sharing/nearby_sharing.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/layout/mobile/mobile_navigation_scope.dart';
 
@@ -82,6 +83,9 @@ class MobileSettingsScreen extends ConsumerWidget {
         ref.watch(biometricUnlockProvider).value ??
         BiometricUnlockState.initial;
     final syncKeepAwake = ref.watch(syncKeepAwakeProvider);
+    final nearbySupported =
+        ref.watch(nearbySharingSupportedProvider).asData?.value == true;
+    final nearbyEnabled = ref.watch(nearbySharingEnabledProvider);
     final flipToHide = ref.watch(flipToHideBalanceProvider);
     final hideOnUnlock = ref.watch(hideBalanceOnUnlockProvider);
     const settingsRowStyle = AppTypography.labelLarge;
@@ -379,6 +383,33 @@ class MobileSettingsScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   const MobileNetworkPrivacyCard(),
                   const SizedBox(height: AppSpacing.md),
+                  if (nearbySupported) ...[
+                    MobileSection(
+                      title: context.l10n.settingsNearbySharing,
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.sm,
+                        AppSpacing.xs,
+                        AppSpacing.sm,
+                        AppSpacing.md,
+                      ),
+                      child: _HideBalanceOption(
+                        id: 'nearby_sharing',
+                        icon: AppIcons.share,
+                        label: context.l10n.settingsNearbySharing,
+                        description:
+                            context.l10n.settingsNearbySharingDescription,
+                        enabled: nearbyEnabled,
+                        onToggle: () => unawaited(
+                          _toggleNearbySharing(
+                            context,
+                            ref,
+                            enabled: nearbyEnabled,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
                   _HideBalanceSettingsCard(
                     hideOnUnlock: hideOnUnlock,
                     onToggleHideOnUnlock: () => unawaited(
@@ -620,6 +651,21 @@ class MobileSettingsScreen extends ConsumerWidget {
         context,
         context.l10n.settingsHideBalanceOnUnlockUpdateFailed,
       );
+    }
+  }
+
+  Future<void> _toggleNearbySharing(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool enabled,
+  }) async {
+    unawaited(AppHaptics.selection());
+    try {
+      await ref.read(nearbySharingEnabledProvider.notifier).set(!enabled);
+    } catch (_) {
+      if (context.mounted) {
+        showAppToast(context, context.l10n.settingsNearbySharingSaveFailed);
+      }
     }
   }
 
@@ -965,8 +1011,10 @@ class _HideBalanceOption extends StatelessWidget {
     required this.description,
     required this.enabled,
     required this.onToggle,
+    this.icon = AppIcons.eyeClosed,
   });
 
+  final String icon;
   final String id;
   final String label;
   final String description;
@@ -994,7 +1042,7 @@ class _HideBalanceOption extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.only(end: AppSpacing.xxs),
                 child: Row(
                   children: [
-                    const _RowIcon(AppIcons.eyeClosed),
+                    _RowIcon(icon),
                     const SizedBox(width: AppSpacing.s),
                     Expanded(
                       child: Text(

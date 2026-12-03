@@ -8,6 +8,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var mobileNavigationGeometryHandler: MobileNavigationGeometryHandler?
+  private var nearbySharingHandler: NearbySharingHandler?
   private var keyboardToolbarHandler: KeyboardToolbarHandler?
   private var nativeTabBarPlugin: NativeTabBarPlugin?
   private var customHapticEngine: CHHapticEngine?
@@ -83,6 +84,25 @@ import UIKit
     }
     FlutterMethodChannel(name: "com.zcash.wallet/app_review", binaryMessenger: messenger)
       .setMethodCallHandler { call, result in appReviewHandler.handle(call, result: result) }
+    let nearbyRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "VizorNearbySharing")
+    nearbySharingHandler?.clear()
+    let nearbySharing = NearbySharingHandler { nearbyRegistrar?.viewController }
+    nearbySharingHandler = nearbySharing
+    FlutterMethodChannel(name: "com.zcash.wallet/nearby_sharing", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        switch call.method {
+        case "isSupported": result(nearbySharing.isSupported)
+        case "setContent":
+          let args = call.arguments as? [String: Any]
+          do {
+            try nearbySharing.setContent(uri: args?["uri"] as? String, title: args?["title"] as? String ?? "")
+            result(nil)
+          } catch {
+            result(FlutterError(code: "invalid_request", message: "Invalid payment request.", details: nil))
+          }
+        default: result(FlutterMethodNotImplemented)
+        }
+      }
     keyboardToolbarHandler = KeyboardToolbarHandler(messenger: messenger)
 
     let modalCorners = ModalCornerHandler()
@@ -744,7 +764,7 @@ import UIKit
     incomingUriChannel.setMethodCallHandler { call, result in
       switch call.method {
       case "takePendingUris":
-        result(IncomingUriChannelBridge.shared.takePending())
+        result(IncomingUriChannelBridge.shared.takePendingEvents())
       case "ready":
         IncomingUriChannelBridge.shared.markReady()
         result(nil)
@@ -1000,10 +1020,19 @@ final class IncomingUriChannelBridge {
   /// in the queue.
   private static let maxIncomingUriBytes = 64 * 1024
   private static let maxPendingUris = 16
-  private init() {}
+  // Independent instances keep native queue tests isolated from Flutter startup.
+  init() {}
+
+  private final class InputSlot {
+    var payload: Any?
+    init(_ payload: Any? = nil) { self.payload = payload }
+  }
+  private var inputSlots: [InputSlot] = []
+  private var documentReads = 0
 
   private var channel: FlutterMethodChannel?
-  private var pendingUris: [String] = []
+  private var pendingUris: [Any] = []
+  private let intakeQueue = DispatchQueue(label: "com.keplr.vizor.request-intake")
   private var dartReady = false
 
   func attach(channel: FlutterMethodChannel) {
@@ -1017,6 +1046,10 @@ final class IncomingUriChannelBridge {
   }
 
   func takePending() -> [String] {
+    takePendingEvents().compactMap { $0 as? String }
+  }
+
+  func takePendingEvents() -> [Any] {
     let uris = pendingUris
     pendingUris.removeAll()
     return uris
@@ -1041,6 +1074,7 @@ final class IncomingUriChannelBridge {
     // A ZIP-321 payment link is an opaque `zcash:` URL: no host to check, and
     // the Dart side owns its parsing. Everything else must be one of the
     // verified HTTPS routes on the deeplink host.
+    if PaymentRequestDocument.claims(url) { return true }
     if url.scheme?.lowercased() == "zcash" {
       return true
     }
@@ -1059,25 +1093,57 @@ final class IncomingUriChannelBridge {
   }
 
   @discardableResult
-  private func handle(urls: [URL]) -> Bool {
+  func handle(urls: [URL]) -> Bool {
     var handledDeeplink = false
     for url in urls {
       guard handles(url) else { continue }
       handledDeeplink = true
-      let uri = url.absoluteString
-      guard
-        uri.utf8.count <= Self.maxIncomingUriBytes,
-        pendingUris.count < Self.maxPendingUris,
-        !pendingUris.contains(uri)
-      else {
-        continue
+      guard inputSlots.count + pendingUris.count < Self.maxPendingUris else { continue }
+      if PaymentRequestDocument.claims(url) {
+        // A document reserves its arrival position, while ordinary links
+        // keep their existing synchronous intake when no file precedes them.
+        let slot = InputSlot()
+        inputSlots.append(slot)
+        guard documentReads < 4 else {
+          slot.payload = ["invalidRequestFile": true]
+          continue
+        }
+        documentReads += 1
+        // A stalled external file provider must not strand later tapped links.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+          guard slot.payload == nil else { return }
+          slot.payload = ["invalidRequestFile": true]
+          self.drainReadyInputs()
+        }
+        intakeQueue.async {
+          let payload: Any
+          do { payload = ["requestFileUri": try PaymentRequestDocument.read(url)] }
+          catch { payload = ["invalidRequestFile": true] }
+          DispatchQueue.main.async {
+            self.documentReads -= 1
+            guard slot.payload == nil else { return }
+            slot.payload = payload
+            self.drainReadyInputs()
+          }
+        }
+      } else {
+        let uri = url.absoluteString
+        guard uri.utf8.count <= Self.maxIncomingUriBytes else { continue }
+        inputSlots.append(InputSlot(uri))
       }
-      pendingUris.append(uri)
     }
-    if handledDeeplink {
-      flush()
-    }
+    drainReadyInputs()
     return handledDeeplink
+  }
+
+  private func drainReadyInputs() {
+    while let slot = inputSlots.first, let payload = slot.payload {
+      inputSlots.removeFirst()
+      if let uri = payload as? String,
+         pendingUris.contains(where: { ($0 as? String) == uri }) { continue }
+      pendingUris.append(payload)
+    }
+    flush()
   }
 
   private func flush() {

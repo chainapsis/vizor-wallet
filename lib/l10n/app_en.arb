@@ -8142,6 +8142,10 @@
   "@nearSwapPrivacyUnsaved": {
     "description": "Status line under the Enhance swap privacy switch when the saved setting was unreadable and the new choice applies for this session but could not be saved."
   },
+  "nearbySharingRequestTitle": "Vizor payment request",
+  "@nearbySharingRequestTitle": {
+    "description": "Title of a Zcash address or payment request shared through the iOS system sharing interface; never includes a balance."
+  },
   "networkPrivacyFinishUpdateBeforeTorOff": "Finish the current software update before turning off Tor.",
   "@networkPrivacyFinishUpdateBeforeTorOff": {
     "description": "Toast when the user turns off Tor while a software update is in progress."
@@ -12612,6 +12616,18 @@
   "@settingsNearSwapPrivacyUnknown": {
     "description": "Subtitle under the Enhance swap privacy setting when its saved value could not be read. Swaps are blocked until the user chooses again."
   },
+  "settingsNearbySharing": "AirDrop proximity sharing",
+  "@settingsNearbySharing": {
+    "description": "iOS Settings section and toggle label for offering receiving addresses and completed payment requests to system proximity sharing."
+  },
+  "settingsNearbySharingDescription": "While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.",
+  "@settingsNearbySharingDescription": {
+    "description": "[security] iOS Settings explanation of when proximity sharing is available and its identity and system sharing implications."
+  },
+  "settingsNearbySharingSaveFailed": "Could not save the sharing setting. Try again.",
+  "@settingsNearbySharingSaveFailed": {
+    "description": "Toast when saving the iOS proximity sharing preference fails; a failed disabling remains disabled for the current session."
+  },
   "settingsNewBadge": "New",
   "@settingsNewBadge": {
     "description": "Small pill next to a Settings row label that flags a recently added feature (gift cards)."
@@ -15385,7 +15401,6 @@
   "@votingConfigCustomSource": {
     "description": "Name of the active voting config source when it is a URL the user added but did not save."
   },
-
   "votingConfigDeleteSaved": "Delete saved source",
   "@votingConfigDeleteSaved": {
     "description": "Accessibility label of the button that deletes a saved voting config source."
@@ -15475,7 +15490,6 @@
   "@votingConfigSource": {
     "description": "Mobile Vote config: label of the row naming where voting rounds come from, and title of the sheet that picks it."
   },
-
   "votingConfigTestVisibilityFailed": "Couldn't update the test round visibility setting.",
   "@votingConfigTestVisibilityFailed": {
     "description": "Error shown when changing the Show test rounds setting failed."
@@ -15983,7 +15997,9 @@
     "description": "Fallback body of the Ledger panel when the device has a problem and no detail is known."
   },
   "votingLedgerRequestRebuilt": "Your vote request was rebuilt for compatibility with the live vote. Review it again on your Ledger.",
-  "@votingLedgerRequestRebuilt": {"description": "Shown during the new Ledger approval after an unsigned voting request was repaired."},
+  "@votingLedgerRequestRebuilt": {
+    "description": "Shown during the new Ledger approval after an unsigned voting request was repaired."
+  },
   "votingLoadFailedRetry": "Try again in a moment.",
   "@votingLoadFailedRetry": {
     "description": "Shown in place of an untranslated voting SDK error when a voting screen fails to load: alone under a load-failed title, or as {error} in votingResultsLoadFailed, votingResultsRoundLoadFailed, votingReviewLoadFailed and votingConfirmationLoadFailed. The English error stays behind commonShowDetails."

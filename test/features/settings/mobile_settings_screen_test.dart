@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/core/sharing/nearby_sharing.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
@@ -394,6 +396,52 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  testWidgets(
+    'AirDrop sharing is offered only when the native capability is available',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          extraOverrides: [
+            nearbySharingSupportedProvider.overrideWith((ref) async => true),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('mobile_settings_nearby_sharing_row')),
+        300,
+      );
+      expect(
+        find.byKey(const ValueKey('mobile_settings_nearby_sharing_row')),
+        findsOneWidget,
+      );
+      final toggle = tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.byKey(
+                const ValueKey('mobile_settings_nearby_sharing_row'),
+              ),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      );
+      expect(toggle.properties.toggled, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _app(
+          extraOverrides: [
+            nearbySharingSupportedProvider.overrideWith((ref) async => false),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile_settings_nearby_sharing_row')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {

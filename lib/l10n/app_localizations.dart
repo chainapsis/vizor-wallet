@@ -10361,6 +10361,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t save this choice. It applies until you close Vizor.'**
   String get nearSwapPrivacyUnsaved;
 
+  /// Title of a Zcash address or payment request shared through the iOS system sharing interface; never includes a balance.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor payment request'**
+  String get nearbySharingRequestTitle;
+
   /// Toast when the user turns off Tor while a software update is in progress.
   ///
   /// In en, this message translates to:
@@ -16201,6 +16207,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vizor couldn\'t read your saved choice. Set it again to swap.'**
   String get settingsNearSwapPrivacyUnknown;
+
+  /// iOS Settings section and toggle label for offering receiving addresses and completed payment requests to system proximity sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'AirDrop proximity sharing'**
+  String get settingsNearbySharing;
+
+  /// [security] iOS Settings explanation of when proximity sharing is available and its identity and system sharing implications.
+  ///
+  /// In en, this message translates to:
+  /// **'While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.'**
+  String get settingsNearbySharingDescription;
+
+  /// Toast when saving the iOS proximity sharing preference fails; a failed disabling remains disabled for the current session.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the sharing setting. Try again.'**
+  String get settingsNearbySharingSaveFailed;
 
   /// Small pill next to a Settings row label that flags a recently added feature (gift cards).
   ///

@@ -186,6 +186,22 @@ Android and Dart: `--dart-define=VIZOR_DEEPLINK_BASE_URL` (default
   Dart's `classifyIncomingLink`, which drops unknown paths on the origin
   silently.
 
+## iOS AirDrop proximity sharing
+
+See `docs/ios-nearby-sharing.md` before changing system sharing availability or
+payment-request document handling. Sharing is opt-in and limited to settled,
+visible Home/Activity/Receive pages and confirmed Request results. Route
+transitions, popups, protected operations and wallet locks revoke the offer.
+The immutable account/network snapshot must survive asynchronous work without
+being rebound to a new account. Native providers recheck their generation at
+the export edge; bytes already handed to iOS cannot be recalled.
+`activityItemsConfiguration` also serves other system sharing interactions;
+`.share` does not make it AirDrop-exclusive. Never infer sender authenticity
+or payment approval from proximity. Registered `.vizorrequest` documents wrap
+ZIP-321 and use ordinary untrusted payment-request review and network checks.
+Two physical iPhones are required to verify proximity handoff; simulator tests
+and a successful build must not be reported as AirDrop verification.
+
 ## Localization (VIZOR_I18N_PREVIEW)
 
 Read [docs/i18n/developer-guide.md](docs/i18n/developer-guide.md) before adding

@@ -107,7 +107,7 @@ Widget _app({double textScale = 1}) => ProviderScope(
         GoRoute(
           path: kReceiveRequestPath,
           builder: (_, state) =>
-              MobileReceiveRequestScreen(address: state.extra! as String),
+              MobileReceiveRequestScreen.fromRouteExtra(state.extra),
         ),
       ],
     ),

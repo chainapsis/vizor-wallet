@@ -1,3 +1,5 @@
+import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -86,6 +88,38 @@ void main() {
     await tester.pumpAndSettle();
     return container;
   }
+
+  testWidgets(
+    'a shared document retains exact terms and cannot be replaced by an invalid file',
+    (tester) async {
+      final container = await pumpApp(tester);
+      final hold = container
+          .read(externalActionGuardProvider.notifier)
+          .acquire();
+      addTearDown(hold.release);
+      await _pushNativeUris(tester, const [
+        {
+          'requestFileUri':
+              'zcash:u1recipientaddress?amount=0.12345678&memo=SGVsbG8',
+        },
+      ]);
+      await tester.pumpAndSettle();
+      final request = container.read(paymentUriPrefillProvider)!;
+      expect(request.requestSource, PaymentRequestSource.pastedLink);
+      expect(request.address, 'u1recipientaddress');
+      expect(request.amountText, '0.12345678');
+      expect(request.memoText, 'Hello');
+      await _pushNativeUris(tester, const [
+        {'invalidRequestFile': true},
+      ]);
+      await tester.pumpAndSettle();
+      expect(container.read(paymentUriPrefillProvider), same(request));
+      expect(
+        find.text(PaymentUriNotice.malformed.text(testL10n)),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('a multiple-recipient link reads as an unsupported feature', (
     tester,
@@ -189,7 +223,7 @@ void main() {
 /// Delivers [uris] the way the native runner does: an `onUris` method call on
 /// the incoming-link channel, which `IncomingUriService` — installed by the
 /// host under test in its `initState` — forwards to its stream.
-Future<void> _pushNativeUris(WidgetTester tester, List<String> uris) async {
+Future<void> _pushNativeUris(WidgetTester tester, List<Object> uris) async {
   const codec = StandardMethodCodec();
   await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
     'com.zcash.wallet/payment_uri',

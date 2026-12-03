@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,13 @@ final incomingUriServiceProvider = Provider<IncomingUriService>((ref) {
   return service;
 });
 
+/// Input provenance only; a file may have arrived through Files or any app.
+class IncomingUriEvent {
+  const IncomingUriEvent(this.uri, {this.isSharedFile = false});
+  final String uri;
+  final bool isSharedFile;
+}
+
 /// The one native-to-Dart intake for every link this app is opened by.
 ///
 /// Two products share the pipe: ZIP-321 `zcash:` payment requests, which every
@@ -21,7 +29,7 @@ final incomingUriServiceProvider = Provider<IncomingUriService>((ref) {
 /// that install the channel at all and lets `classifyIncomingLink` decide
 /// which product a delivered link belongs to — an https link simply never
 /// arrives on desktop, so it needs no gate of its own here.
-class IncomingUriService extends NativeIntakeService<String> {
+class IncomingUriService extends NativeIntakeService<IncomingUriEvent> {
   IncomingUriService({MethodChannel? channel})
     : super(
         channel ?? const MethodChannel(kIncomingUriChannelName),
@@ -29,7 +37,10 @@ class IncomingUriService extends NativeIntakeService<String> {
         pushMethod: 'onUris',
       );
 
-  Stream<String> get uriStream => stream;
+  final _invalidFiles = StreamController<void>.broadcast();
+  Stream<void> get invalidRequestFiles => _invalidFiles.stream;
+  Stream<IncomingUriEvent> get events => stream;
+  Stream<String> get uriStream => stream.map((event) => event.uri);
 
   @override
   bool get isSupportedPlatform {
@@ -45,9 +56,25 @@ class IncomingUriService extends NativeIntakeService<String> {
   }
 
   @override
-  Iterable<String> parse(Object? arguments) => switch (arguments) {
-    final String uri => [uri],
-    final Iterable<Object?> items => items.whereType<String>(),
-    _ => const [],
-  };
+  Iterable<IncomingUriEvent> parse(Object? arguments) sync* {
+    final items = arguments is Iterable ? arguments : [arguments];
+    for (final item in items) {
+      if (item is String) {
+        yield IncomingUriEvent(item);
+      } else if (item is Map && item['requestFileUri'] is String) {
+        yield IncomingUriEvent(
+          item['requestFileUri'] as String,
+          isSharedFile: true,
+        );
+      } else if (item is Map && item['invalidRequestFile'] == true) {
+        _invalidFiles.add(null);
+      }
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    await _invalidFiles.close();
+  }
 }

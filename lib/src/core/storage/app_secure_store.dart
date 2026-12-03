@@ -34,6 +34,7 @@ const kSyncKeepAwakeEnabledKey = 'zcash_sync_keep_awake_enabled';
 const kSyncKeepAwakePromptSeenKey = 'zcash_sync_keep_awake_prompt_seen';
 
 /// Flip to hide is off unless explicitly enabled in Settings.
+const kNearbySharingEnabledKey = 'vizor_nearby_sharing_enabled';
 const kFlipToHideBalanceEnabledKey = 'zcash_flip_to_hide_balance_enabled';
 const kRpcEndpointUrlKey = 'zcash_rpc_endpoint_url';
 const kRpcEndpointPresetKey = 'zcash_rpc_endpoint_preset';

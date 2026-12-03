@@ -1,3 +1,4 @@
+import '../core/sharing/nearby_sharing.dart';
 import 'dart:async';
 import 'account_initialization_provider.dart';
 import 'dart:convert';
@@ -2307,7 +2308,11 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       try {
         await ref
             .read(hideBalanceOnUnlockProvider.notifier)
-            .clearForWalletReset(_storage.deleteAll);
+            .clearForWalletReset(
+              () => ref
+                  .read(nearbySharingEnabledProvider.notifier)
+                  .clearForWalletReset(_storage.deleteAll),
+            );
       } catch (e, st) {
         recordError(
           'secure storage wipe', // l10n-ignore: log label

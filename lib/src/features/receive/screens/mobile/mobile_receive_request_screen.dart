@@ -6,6 +6,10 @@
 /// into the screen underneath.
 library;
 
+import '../../../../core/sharing/nearby_sharing_content.dart';
+import '../../../../providers/account_provider.dart';
+import '../../../../providers/rpc_endpoint_provider.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart' show Scaffold;
@@ -33,6 +37,18 @@ import '../../widgets/request/request_amount_steps.dart';
 /// Route of the request page. It takes the address as its `extra`.
 const kReceiveRequestPath = '/receive/request';
 
+/// The address and its owner travel together across the navigation boundary.
+class ReceiveRequestSnapshot {
+  const ReceiveRequestSnapshot({
+    required this.address,
+    required this.accountUuid,
+    required this.network,
+  });
+  final String address;
+  final String accountUuid;
+  final String network;
+}
+
 /// Opens the request page for [address].
 ///
 /// The address is snapshotted by the caller at the moment the page opens: a
@@ -41,14 +57,48 @@ const kReceiveRequestPath = '/receive/request';
 Future<void> openReceiveRequest(
   BuildContext context, {
   required String address,
+  required String accountUuid,
+  required String network,
 }) {
-  return context.push<void>(kReceiveRequestPath, extra: address);
+  return context.push<void>(
+    kReceiveRequestPath,
+    extra: ReceiveRequestSnapshot(
+      address: address,
+      accountUuid: accountUuid,
+      network: network,
+    ),
+  );
 }
 
 class MobileReceiveRequestScreen extends ConsumerStatefulWidget {
-  const MobileReceiveRequestScreen({required this.address, super.key});
+  const MobileReceiveRequestScreen({
+    required this.address,
+    this.accountUuid,
+    this.network,
+    super.key,
+  });
+
+  factory MobileReceiveRequestScreen.fromRouteExtra(
+    Object? extra,
+  ) => switch (extra) {
+    ReceiveRequestSnapshot(
+      :final address,
+      :final accountUuid,
+      :final network,
+    ) =>
+      MobileReceiveRequestScreen(
+        address: address,
+        accountUuid: accountUuid,
+        network: network,
+      ),
+    // Keep direct/legacy route fixtures usable; live callers pass a snapshot.
+    final String address => MobileReceiveRequestScreen(address: address),
+    _ => throw ArgumentError('Missing receive request snapshot'),
+  };
 
   final String address;
+  final String? accountUuid;
+  final String? network;
 
   @override
   ConsumerState<MobileReceiveRequestScreen> createState() =>
@@ -67,10 +117,17 @@ class _MobileReceiveRequestScreenState
   final TextEditingController _amountController = TextEditingController();
   final FocusNode _amountFocusNode = FocusNode();
   bool _showsResult = false;
+  late final String? _requestAccountUuid;
+  late final String _requestNetwork;
 
   @override
   void initState() {
     super.initState();
+    _requestAccountUuid =
+        widget.accountUuid ??
+        ref.read(accountProvider).value?.activeAccountUuid;
+    _requestNetwork =
+        widget.network ?? ref.read(rpcEndpointProvider).networkName;
     // Raise the keyboard after the page has opened, not during its entrance
     // (the helper waits for any route's entrance, not only a sheet's).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -264,9 +321,15 @@ class _MobileReceiveRequestScreenState
       );
     }
 
-    return Scaffold(
-      backgroundColor: context.colors.background.window,
-      body: AppToastHost(child: SafeArea(child: step)),
+    return NearbySharingContent(
+      path: kReceiveRequestPath,
+      accountUuid: _requestAccountUuid,
+      network: _requestNetwork,
+      uri: _showsResult ? _result?.requestUri : null,
+      child: Scaffold(
+        backgroundColor: context.colors.background.window,
+        body: AppToastHost(child: SafeArea(child: step)),
+      ),
     );
   }
 }

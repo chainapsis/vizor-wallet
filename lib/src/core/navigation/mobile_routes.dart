@@ -1,3 +1,4 @@
+import '../sharing/nearby_sharing_content.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -594,7 +595,7 @@ List<RouteBase> _walletRoutes() {
       redirect: (context, state) => state.extra is String ? null : '/receive',
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
-        child: MobileReceiveRequestScreen(address: state.extra! as String),
+        child: MobileReceiveRequestScreen.fromRouteExtra(state.extra),
       ),
     ),
     GoRoute(
@@ -831,9 +832,17 @@ final List<_MobileTab> _allMobileTabs = [
       path: mobileDestinations[i].path,
       iconName: mobileDestinations[i].iconName,
       screen: switch (mobileDestinations[i].path) {
-        '/home' => const MobileHomeScreen(),
+        '/home' => const NearbySharingContent(
+          path: '/home',
+          useActiveAddress: true,
+          child: MobileHomeScreen(),
+        ),
         '/swap' => const MobileSwapScreen(),
-        '/activity' => const MobileActivityScreen(),
+        '/activity' => const NearbySharingContent(
+          path: '/activity',
+          useActiveAddress: true,
+          child: MobileActivityScreen(),
+        ),
         '/settings' => const MobileSettingsScreen(),
         _ => throw StateError('Missing mobile destination screen'),
       },

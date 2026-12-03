@@ -1,3 +1,5 @@
+import '../../../../core/sharing/nearby_sharing_content.dart';
+import '../../../../providers/rpc_endpoint_provider.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -62,6 +64,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
   late final PageController _pageController;
   // Keep the pager and its QR bitmaps mounted when it moves between columns.
   final _qrPagerKey = GlobalKey();
+  String? _addressAccountUuid;
+  String? _addressNetwork;
+  int _addressGeneration = 0;
   String? _shieldedAddress;
   String? _transparentAddress;
   bool _renewing = false;
@@ -81,6 +86,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
   }
 
   Future<void> _loadAddresses() async {
+    final generation = ++_addressGeneration;
+    final network = ref.read(rpcEndpointProvider).networkName;
     final accountState = ref.read(accountProvider).value;
     final accountUuid = accountState?.activeAccountUuid;
     if (accountUuid == null) {
@@ -92,28 +99,40 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       return;
     }
 
+    setState(() {
+      _addressAccountUuid = accountUuid;
+      _addressNetwork = network;
+      _renewing = false;
+      _shieldedAddress = null;
+      _transparentAddress = null;
+    });
+    bool current() =>
+        mounted &&
+        generation == _addressGeneration &&
+        ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
+        ref.read(rpcEndpointProvider).networkName == network;
     final service = ref.read(receiveAddressServiceProvider);
     try {
       final shielded = await service.loadShieldedAddress(
         accountUuid: accountUuid,
         currentShieldedAddress: accountState?.activeAddress,
       );
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _shieldedAddress = shielded);
     } catch (e) {
       log('MobileReceive: ERROR loading shielded address: $e');
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _shieldedAddress = '');
     }
     try {
       final transparent = await service.loadTransparentReceiveAddress(
         accountUuid: accountUuid,
       );
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _transparentAddress = transparent);
     } catch (e) {
       log('MobileReceive: ERROR loading transparent address: $e');
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _transparentAddress = '');
     }
   }
@@ -121,13 +140,17 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
   Future<void> _refreshTransparentReceiveAddressAfterSync() async {
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (accountUuid == null) return;
+    final generation = _addressGeneration;
+    final network = ref.read(rpcEndpointProvider).networkName;
 
     try {
       final address = await ref
           .read(receiveAddressServiceProvider)
           .loadTransparentReceiveAddress(accountUuid: accountUuid);
       if (!mounted) return;
-      if (ref.read(accountProvider).value?.activeAccountUuid != accountUuid) {
+      if (generation != _addressGeneration ||
+          ref.read(rpcEndpointProvider).networkName != network ||
+          ref.read(accountProvider).value?.activeAccountUuid != accountUuid) {
         return;
       }
       if (_transparentAddress == address) return;
@@ -222,19 +245,26 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     if (_renewing) return;
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (accountUuid == null) return;
+    final generation = _addressGeneration;
+    final network = ref.read(rpcEndpointProvider).networkName;
+    bool current() =>
+        mounted &&
+        generation == _addressGeneration &&
+        ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
+        ref.read(rpcEndpointProvider).networkName == network;
     setState(() => _renewing = true);
     try {
       final address = await ref
           .read(receiveAddressServiceProvider)
           .renewShieldedAddress(accountUuid: accountUuid);
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       setState(() => _shieldedAddress = address);
     } catch (e) {
       log('MobileReceive: ERROR renewing shielded address: $e');
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       showAppToast(context, context.l10n.receiveRenewAddressError);
     } finally {
-      if (mounted) setState(() => _renewing = false);
+      if (current()) setState(() => _renewing = false);
     }
   }
 
@@ -258,11 +288,47 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     // pool behind the page must not repoint a link being handed out.
     final address = _selectedAddress;
     if (address.isEmpty) return;
-    unawaited(openReceiveRequest(context, address: address));
+    final accountUuid = _addressAccountUuid;
+    final network = _addressNetwork;
+    if (accountUuid == null ||
+        network == null ||
+        accountUuid != ref.read(accountProvider).value?.activeAccountUuid ||
+        network != ref.read(rpcEndpointProvider).networkName) {
+      return;
+    }
+    unawaited(
+      openReceiveRequest(
+        context,
+        address: address,
+        accountUuid: accountUuid,
+        network: network,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(accountProvider.select((s) => s.value?.activeAccountUuid), (
+      _,
+      _,
+    ) {
+      unawaited(_loadAddresses());
+    });
+    ref.listen(rpcEndpointProvider.select((s) => s.networkName), (_, _) {
+      unawaited(_loadAddresses());
+    });
+    return NearbySharingContent(
+      path: '/receive',
+      uri: _renewing || _selectedAddress.isEmpty
+          ? null
+          : 'zcash:$_selectedAddress',
+      accountUuid: _addressAccountUuid,
+      network: _addressNetwork,
+      child: _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     ref.listen(syncProvider, (previous, next) {
       final previousState = previous?.asData?.value;
       final nextState = next.asData?.value;

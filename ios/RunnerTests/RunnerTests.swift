@@ -157,7 +157,7 @@ class RunnerTests: XCTestCase {
 
 
   func testIncomingDeeplinkAcceptsOnlySupportedHTTPSRoutes() {
-    let bridge = IncomingUriChannelBridge.shared
+    let bridge = IncomingUriChannelBridge()
     let host = IncomingUriChannelBridge.deeplinkHost
 
     XCTAssertTrue(
@@ -196,7 +196,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testIncomingDeeplinkAcceptsZcashPaymentUris() {
-    let bridge = IncomingUriChannelBridge.shared
+    let bridge = IncomingUriChannelBridge()
     let host = IncomingUriChannelBridge.deeplinkHost
     let address =
       "u1qwerty0000000000000000000000000000000000000000000000000000000000"
@@ -230,9 +230,9 @@ class RunnerTests: XCTestCase {
   }
 
   func testIncomingDeeplinkForwardsOversizeLinksForDartToReject() {
-    let bridge = IncomingUriChannelBridge.shared
+    let bridge = IncomingUriChannelBridge()
     let host = IncomingUriChannelBridge.deeplinkHost
-    // Drain whatever an earlier case queued: this bridge is a singleton.
+    // Each test uses an intake queue independent of the app startup.
     _ = bridge.takePending()
 
     // Dart rejects a payment link over 16 KB with a message the user can
@@ -256,7 +256,7 @@ class RunnerTests: XCTestCase {
   }
 
   func testIncomingDeeplinkQueueDedupesAndCaps() {
-    let bridge = IncomingUriChannelBridge.shared
+    let bridge = IncomingUriChannelBridge()
     let host = IncomingUriChannelBridge.deeplinkHost
     _ = bridge.takePending()
 

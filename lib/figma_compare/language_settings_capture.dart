@@ -1,3 +1,5 @@
+import '../src/app_bootstrap.dart';
+import '../src/core/sharing/nearby_sharing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,3 +35,12 @@ Widget _mobileNavigator(WidgetBuilder builder) => Navigator(
     builder: (context) => Scaffold(body: builder(context)),
   ),
 );
+
+Widget buildMobileNearbySharingSettingsCapture(BuildContext context) =>
+    ProviderScope(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        nearbySharingSupportedProvider.overrideWith((ref) async => true),
+      ],
+      child: Builder(builder: buildMobileLanguageSettingsCapture),
+    );

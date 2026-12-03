@@ -2120,7 +2120,8 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   // Notices originate above the router. Resolve our own toast scope so a
   // covered page's more recently mounted host cannot receive them offstage.
   final _toastScopeKey = GlobalKey();
-  StreamSubscription<String>? _subscription;
+  StreamSubscription<IncomingUriEvent>? _subscription;
+  StreamSubscription<void>? _invalidRequestFileSubscription;
   StreamSubscription<SharedPaymentOutcome>? _sharedSubscription;
   ProviderSubscription<List<VizorPaymentLink>>? _intakeSubscription;
 
@@ -2160,7 +2161,18 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
       },
     );
     final service = ref.read(incomingUriServiceProvider);
-    _subscription = service.uriStream.listen(_handleIncomingUri);
+    _subscription = service.events.listen((event) {
+      if (event.isSharedFile) {
+        // A document was explicitly opened, like existing shared content.
+        // It carries no authenticated identity or original-QR guarantee.
+        _handlePaymentRequestLink(event.uri, PaymentRequestSource.pastedLink);
+      } else {
+        _handleIncomingUri(event.uri);
+      }
+    });
+    _invalidRequestFileSubscription = service.invalidRequestFiles.listen(
+      (_) => _showPaymentUriNotice(PaymentUriNotice.malformed),
+    );
     unawaited(service.initialize());
     // A link tapped while a share is still resolving overtakes it, as it
     // would a parked link; the runner numbers both channels so the inbox
@@ -2185,6 +2197,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   void dispose() {
     widget.router.routerDelegate.removeListener(_handleRouteChanged);
     unawaited(_subscription?.cancel());
+    unawaited(_invalidRequestFileSubscription?.cancel());
     unawaited(_sharedSubscription?.cancel());
     _intakeSubscription?.close();
     super.dispose();

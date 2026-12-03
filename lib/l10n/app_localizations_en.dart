@@ -6331,6 +6331,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save this choice. It applies until you close Vizor.';
 
   @override
+  String get nearbySharingRequestTitle => 'Vizor payment request';
+
+  @override
   String get networkPrivacyFinishUpdateBeforeTorOff =>
       'Finish the current software update before turning off Tor.';
 
@@ -9908,6 +9911,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsNearSwapPrivacyUnknown =>
       'Vizor couldn\'t read your saved choice. Set it again to swap.';
+
+  @override
+  String get settingsNearbySharing => 'AirDrop proximity sharing';
+
+  @override
+  String get settingsNearbySharingDescription =>
+      'While Vizor is unlocked, bring iPhones together to share your receiving address from Home, Activity or Receive, or a completed ZEC request. AirDrop may show your name or device name to the recipient. System sharing features such as Siri can also share this content.';
+
+  @override
+  String get settingsNearbySharingSaveFailed =>
+      'Could not save the sharing setting. Try again.';
 
   @override
   String get settingsNewBadge => 'New';

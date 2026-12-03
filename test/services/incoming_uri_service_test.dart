@@ -58,6 +58,57 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test(
+    'document provenance survives alongside ordinary links in arrival order',
+    () async {
+      mockNative(pending: []);
+      final service = IncomingUriService(channel: channel);
+      final received = <IncomingUriEvent>[];
+      final subscription = service.events.listen(received.add);
+      await service.initialize();
+      await pushNative([
+        {'requestFileUri': 'zcash:u1file?amount=0.12345678'},
+        {'requestFileUri': 'zcash:u1secondfile'},
+        'zcash:u1link?amount=2',
+      ]);
+      expect(received.map((e) => e.uri), [
+        'zcash:u1file?amount=0.12345678',
+        'zcash:u1secondfile',
+        'zcash:u1link?amount=2',
+      ]);
+      expect(received.map((e) => e.isSharedFile), [true, true, false]);
+      await subscription.cancel();
+      await service.dispose();
+    },
+  );
+
+  test(
+    'invalid request files report an error without replacing valid URIs',
+    () async {
+      mockNative(pending: []);
+      final service = IncomingUriService(channel: channel);
+      final received = <String>[];
+      var errors = 0;
+      final uris = service.uriStream.listen(received.add);
+      final notices = service.invalidRequestFiles.listen((_) => errors++);
+      await service.initialize();
+      await pushNative([
+        'zcash:u1first?amount=0.5',
+        {'invalidRequestFile': true},
+        'zcash:u1second?amount=0.00000001',
+      ]);
+      expect(received, [
+        'zcash:u1first?amount=0.5',
+        'zcash:u1second?amount=0.00000001',
+      ]);
+      expect(errors, 1);
+      expect(nativeCalls, ['takePendingUris', 'ready']);
+      await uris.cancel();
+      await notices.cancel();
+      await service.dispose();
+    },
+  );
+
   test('every runner that installs the channel is drained', () async {
     // `zcash:` links arrive on all five; only the HTTPS deeplinks are
     // mobile-only, and those are simply never delivered elsewhere.

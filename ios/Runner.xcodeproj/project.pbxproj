@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1D000000000000000000032 /* NearbySharingHandlerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000031 /* NearbySharingHandlerTests.swift */; };
+		A1D000000000000000000022 /* PaymentRequestDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */; };
+		A1D000000000000000000012 /* NearbySharingHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000011 /* NearbySharingHandler.swift */; };
+		A1D000000000000000000002 /* PaymentRequestDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D000000000000000000001 /* PaymentRequestDocument.swift */; };
 		A71AB0020000000000000003 /* NativeSideTabBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0020000000000000004 /* NativeSideTabBarTests.swift */; };
 		A71AB0020000000000000001 /* NativeSideTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0020000000000000002 /* NativeSideTabBar.swift */; };
 		A71AB0010000000000000001 /* NativeTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0010000000000000002 /* NativeTabBar.swift */; };
@@ -96,6 +100,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1D000000000000000000031 /* NearbySharingHandlerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySharingHandlerTests.swift; sourceTree = "<group>"; };
+		A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestDocumentTests.swift; sourceTree = "<group>"; };
+		A1D000000000000000000011 /* NearbySharingHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbySharingHandler.swift; sourceTree = "<group>"; };
+		A1D000000000000000000001 /* PaymentRequestDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestDocument.swift; sourceTree = "<group>"; };
 		A71AB0020000000000000004 /* NativeSideTabBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSideTabBarTests.swift; sourceTree = "<group>"; };
 		A71AB0020000000000000002 /* NativeSideTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSideTabBar.swift; sourceTree = "<group>"; };
 		A71AB0010000000000000002 /* NativeTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTabBar.swift; sourceTree = "<group>"; };
@@ -231,6 +239,8 @@
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
+				A1D000000000000000000031 /* NearbySharingHandlerTests.swift */,
+				A1D000000000000000000021 /* PaymentRequestDocumentTests.swift */,
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				C2E1ECF984E8AD972A75FBA5 /* KeyboardToolbarHandlerTests.swift */,
 				LEDGERIOS000000000000002 /* LedgerMobileHandlerTests.swift */,
@@ -294,6 +304,8 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				A1D000000000000000000011 /* NearbySharingHandler.swift */,
+				A1D000000000000000000001 /* PaymentRequestDocument.swift */,
 				265BA9C32F7BDBE100287691 /* Runner.entitlements */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
@@ -591,6 +603,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				A1D000000000000000000032 /* NearbySharingHandlerTests.swift in Sources */,
+				A1D000000000000000000022 /* PaymentRequestDocumentTests.swift in Sources */,
 				4576FF64E6AC5A8C2933DEDA /* KeyboardToolbarHandlerTests.swift in Sources */,
 				A71AB0010000000000000003 /* NativeTabBarTests.swift in Sources */,
 				A71AB0020000000000000003 /* NativeSideTabBarTests.swift in Sources */,
@@ -627,6 +641,8 @@
 				5736417E0A4E184E8572693A /* WalletPathResolver.swift in Sources */,
 				KEYMIG010000000000000001 /* KeychainAccessibilityMigrator.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
+				A1D000000000000000000012 /* NearbySharingHandler.swift in Sources */,
+				A1D000000000000000000002 /* PaymentRequestDocument.swift in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				42257B77B623F2ABAD2A1912 /* DynamicIslandManager.swift in Sources */,
 				B7C6E66ECB0517259883CB1B /* LiveActivitiesAppAttributes.swift in Sources */,

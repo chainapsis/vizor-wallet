@@ -434,6 +434,15 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     outsideScaffold: true,
   ),
   FigmaCompareScenario(
+    id: 'mobile-nearby-sharing-settings',
+    description: 'iOS AirDrop sharing setting, disabled by default',
+    builder: buildMobileNearbySharingSettingsCapture,
+    desktop: false,
+    mobile: true,
+    allowPointer: true,
+    outsideScaffold: true,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-language-settings',
     description: 'Mobile settings language entry and interactive sheet',
     builder: buildMobileLanguageSettingsCapture,

@@ -68,6 +68,7 @@ class AppBootstrapState {
     this.syncKeepAwakeEnabled = false,
     this.syncKeepAwakePromptSeen = false,
     this.flipToHideBalanceEnabled = false,
+    this.nearbySharingEnabled = false,
     this.hideBalanceOnUnlockEnabled = false,
     this.enhancePirEnabled = false,
     this.nearSwapPrivacyEnabled = false,
@@ -94,6 +95,7 @@ class AppBootstrapState {
   /// Whether turning the phone screen-down hides amounts (mobile). Off unless
   /// turned on in Settings.
   final bool flipToHideBalanceEnabled;
+  final bool nearbySharingEnabled;
 
   /// The saved private queries setting, or `null` when it could not be read.
   /// An unreadable setting is private for this launch, but unconfirmed: see
@@ -331,6 +333,11 @@ Future<AppBootstrapState> loadAppBootstrap({
       key: kFlipToHideBalanceEnabledKey,
       label: 'flip to hide enabled flag', // l10n-ignore: log label
     );
+    final nearbySharingEnabled = await _readPlainBool(
+      storage,
+      key: kNearbySharingEnabledKey,
+      label: 'nearby sharing flag', // l10n-ignore: log label
+    );
     final enhancePirEnabled = await readEnhancePirEnabledPreference(storage);
     final nearSwapPrivacyEnabled = await readNearSwapPrivacyPreference();
     var isPasswordConfigured = await storage.isPasswordConfigured();
@@ -535,6 +542,7 @@ Future<AppBootstrapState> loadAppBootstrap({
       syncKeepAwakeEnabled: syncKeepAwakeEnabled,
       syncKeepAwakePromptSeen: syncKeepAwakePromptSeen,
       flipToHideBalanceEnabled: flipToHideBalanceEnabled,
+      nearbySharingEnabled: nearbySharingEnabled,
       enhancePirEnabled: enhancePirEnabled,
       nearSwapPrivacyEnabled: nearSwapPrivacyEnabled,
       isPasswordConfigured: isPasswordConfigured,
