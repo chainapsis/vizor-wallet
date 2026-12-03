@@ -11,12 +11,17 @@
 //! which runs only after the Tor circuit and TLS handshake are ready and
 //! immediately before the HTTP request is built, so everything before it is a
 //! definite pre-dispatch failure the SDK may retry elsewhere.
+//!
+//! Every request carries voter-specific data, so both routes use
+//! `zcash_voting::sensitive_route_tls_config`: HTTPS only, TLS 1.3 with hybrid
+//! post-quantum key exchange only. A server that refuses it fails before
+//! dispatch, like any other connection failure.
 
-use std::future::Future;
+use std::{future::Future, sync::Arc};
 use zcash_voting::{HttpObservationContext, HttpObservationPhase};
 
 use bytes::Bytes;
-use http::{Method, Uri};
+use http::{uri::Scheme, Method, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper_util::client::legacy::connect::HttpConnector;
 use zcash_voting::{DirectRoute, RouteError, RouteFuture, RouteHttp, RouteRequest, RouteResponse};
@@ -26,6 +31,30 @@ use crate::network_privacy;
 /// Executor that follows the wallet's network route.
 pub struct VizorRoute {
     direct: DirectRoute,
+    tor_tls: Arc<rustls::ClientConfig>,
+    /// Cleartext direct route for `http://` URLs, used only once this debug
+    /// build allowed it (see [`allow_cleartext_dev_route`]).
+    #[cfg(any(debug_assertions, test))]
+    cleartext: DirectRoute,
+}
+
+#[cfg(any(debug_assertions, test))]
+pub(crate) static CLEARTEXT_DEV_ROUTE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Lets vote routes send `http://` URLs in the clear on the direct route, for
+/// local E2E stacks whose loopback gateway serves no TLS. Release builds
+/// compile no cleartext route and refuse.
+pub(crate) fn allow_cleartext_dev_route() -> Result<(), String> {
+    #[cfg(any(debug_assertions, test))]
+    {
+        CLEARTEXT_DEV_ROUTE.store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+    #[cfg(not(any(debug_assertions, test)))]
+    {
+        Err("cleartext voting routes exist only in debug builds".to_string())
+    }
 }
 
 impl Default for VizorRoute {
@@ -38,19 +67,31 @@ impl VizorRoute {
     pub fn new() -> Self {
         Self {
             direct: DirectRoute::with_http_connector(DirectRouteConnector::new()),
+            tor_tls: Arc::new(zcash_voting::sensitive_route_tls_config()),
+            #[cfg(any(debug_assertions, test))]
+            cleartext: DirectRoute::with_connector(DirectRouteConnector::new()),
         }
+    }
+
+    fn cleartext_dev_route(&self, uri: &Uri) -> Option<&DirectRoute> {
+        #[cfg(any(debug_assertions, test))]
+        if uri.scheme() == Some(&Scheme::HTTP)
+            && CLEARTEXT_DEV_ROUTE.load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Some(&self.cleartext);
+        }
+        let _ = uri;
+        None
     }
 
     async fn over_tor(
         &self,
-        tor: &zcash_client_backend::tor::Client,
+        tor: zcash_client_backend::tor::Client,
+        uri: Uri,
         request: RouteRequest<'_>,
         on_dispatch: &(dyn Fn() + Send + Sync),
     ) -> Result<RouteResponse, RouteError> {
-        let uri: Uri = request
-            .url
-            .parse()
-            .map_err(|error| RouteError::before_dispatch(format!("invalid URL: {error}")))?;
+        let tor = tor.with_tls_config(Arc::clone(&self.tor_tls));
         let headers = request.headers.to_vec();
         let apply_headers = move |mut builder: http::request::Builder| {
             for (name, value) in &headers {
@@ -114,6 +155,14 @@ impl RouteHttp for VizorRoute {
         on_dispatch: &'a (dyn Fn() + Send + Sync),
     ) -> RouteFuture<'a> {
         Box::pin(async move {
+            let uri: Uri = request
+                .url
+                .parse()
+                .map_err(|error| RouteError::before_dispatch(format!("invalid URL: {error}")))?;
+            let cleartext = self.cleartext_dev_route(&uri);
+            if cleartext.is_none() && uri.scheme() != Some(&Scheme::HTTPS) {
+                return Err(RouteError::before_dispatch("voting requests require HTTPS"));
+            }
             // Fails closed: a broken Tor route is an error, never a direct
             // fallback. A bootstrap in flight is waited out, but only inside
             // this request's own budget; nothing has been dispatched yet, so
@@ -134,20 +183,23 @@ impl RouteHttp for VizorRoute {
                     )
                 })?
                 .map_err(RouteError::before_dispatch)?;
-            match route {
-                Some(tor) => {
+            match (route, cleartext) {
+                (Some(_), Some(_)) => Err(RouteError::before_dispatch(
+                    "the cleartext dev route is direct only",
+                )),
+                (Some(tor), None) => {
                     observations
                         .observe(
                             HttpObservationPhase::TorRequest,
-                            self.over_tor(&tor, request, on_dispatch),
+                            self.over_tor(tor, uri, request, on_dispatch),
                         )
                         .await
                 }
-                None => {
+                (None, direct) => {
                     observations
                         .observe(
                             HttpObservationPhase::DirectRequest,
-                            self.direct.execute(request, on_dispatch),
+                            direct.unwrap_or(&self.direct).execute(request, on_dispatch),
                         )
                         .await
                 }
@@ -294,7 +346,7 @@ mod tests {
         RoutePhase,
     };
 
-    use super::{classify_tor_error, VizorRoute};
+    use super::{allow_cleartext_dev_route, classify_tor_error, VizorRoute};
 
     fn transport() -> HyperTransport<VizorRoute> {
         HyperTransport::with_route(VizorRoute::new())
@@ -339,8 +391,32 @@ mod tests {
         );
     }
 
+    /// Without the dev route, an `http` URL is refused before any route is
+    /// chosen, so it never leaves on the direct route or waits for Tor.
     #[tokio::test]
-    async fn selected_direct_route_reaches_the_server() {
+    async fn cleartext_url_is_refused_on_both_routes() {
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!(
+            "http://{}/shielded-vote/v1/status",
+            listener.local_addr().unwrap()
+        );
+        for tor_selected in [false, true] {
+            if tor_selected {
+                crate::network_privacy::begin_tor_enable();
+            }
+            let result = transport().get(&url, Duration::from_secs(5)).await;
+            assert!(
+                matches!(&result, Err(HelperTransportError::Transport(message)) if message.contains("require HTTPS")),
+                "{result:?}"
+            );
+        }
+        assert!(listener.accept().is_err());
+    }
+
+    #[tokio::test]
+    async fn cleartext_dev_route_reaches_the_server() {
         let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -356,6 +432,7 @@ mod tests {
                 .unwrap();
         });
 
+        allow_cleartext_dev_route().unwrap();
         let response = transport()
             .post_json(
                 &format!("http://{address}/shielded-vote/v1/shares"),
@@ -424,7 +501,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let result = transport()
             .get(
-                &format!("http://{address}/shielded-vote/v1/status"),
+                &format!("https://{address}/shielded-vote/v1/status"),
                 Duration::from_millis(500),
             )
             .await;
