@@ -1291,6 +1291,7 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
     let lightwalletd = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", lightwalletd.local_addr().unwrap());
 
+    let discovery_started = std::time::Instant::now();
     let discovered = tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(discover_used_software_accounts(
@@ -1303,6 +1304,7 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         ))
         .expect("a complete private discovery");
 
+    eprintln!("local PIR import discovery: {:?}", discovery_started.elapsed());
     let address = |index| {
         keys::software_account_first_external_transparent_address(MAIN, &seed, index).unwrap()
     };

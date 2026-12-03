@@ -4,6 +4,7 @@ pub mod ledger;
 pub mod network_privacy;
 pub mod one_time_ivk;
 pub mod pir_config;
+pub mod restore;
 pub mod secret;
 pub mod simple;
 pub mod sync;

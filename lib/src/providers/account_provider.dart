@@ -1,3 +1,5 @@
+import '../features/onboarding/import/restore_discovery_attempt.dart';
+import '../rust/api/restore.dart' as rust_restore;
 import 'dart:async';
 import 'account_initialization_provider.dart';
 import 'dart:convert';
@@ -1494,6 +1496,50 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       rethrow;
     }
   }
+
+  Future<rust_wallet.SoftwareWalletImportDiscoveryResult>
+  discoverAdditionalSoftwareAccountsForRestore({
+    required RestoreDiscoveryAttempt attempt,
+    required String mnemonic,
+    String bip39Passphrase = '',
+    int? birthdayHeight,
+  }) => attempt.run(() async {
+    final dbPath = await attempt.run(_getDbPath);
+    final accounts = state.value?.accounts ?? const <AccountInfo>[];
+    final isFirstWalletAccount = accounts.isEmpty;
+    final network = isFirstWalletAccount
+        ? null
+        : await attempt.run(_getNetwork);
+    return ref
+        .read(rpcEndpointFailoverProvider.notifier)
+        .runWithEndpointFallback(
+          operation:
+              'restore account discovery', // l10n-ignore: operation label
+          shouldFallback: (error) =>
+              error is RestoreDiscoveryException &&
+              error.failure == rust_restore.RestoreDiscoveryFailure.connection,
+          action: (endpoint) async {
+            attempt.check();
+            final result = await rust_restore.discoverRestoreAccounts(
+              attemptId: attempt.id,
+              mnemonic: mnemonic,
+              bip39Passphrase: bip39Passphrase,
+              birthdayHeight: birthdayHeight == null
+                  ? null
+                  : BigInt.from(birthdayHeight),
+              network: network ?? endpoint.networkName,
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              isFirstWalletAccount: isFirstWalletAccount,
+            );
+            attempt.check();
+            if (result.failure != null) {
+              throw RestoreDiscoveryException(result.failure!);
+            }
+            return result.discovery!;
+          },
+        );
+  });
 
   Future<BigInt> previewSoftwareAccountTransparentBalance({
     required String mnemonic,

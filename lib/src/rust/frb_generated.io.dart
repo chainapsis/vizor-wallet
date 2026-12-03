@@ -10,6 +10,7 @@ import 'api/ledger.dart';
 import 'api/network_privacy.dart';
 import 'api/one_time_ivk.dart';
 import 'api/pir_config.dart';
+import 'api/restore.dart';
 import 'api/secret.dart';
 import 'api/simple.dart';
 import 'api/sync.dart';
@@ -380,6 +381,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryFailure dco_decode_box_autoadd_restore_discovery_failure(
+    dynamic raw,
+  );
+
+  @protected
   RoundDriveEventView dco_decode_box_autoadd_round_drive_event_view(
     dynamic raw,
   );
@@ -431,6 +437,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   SignedDelegationPayloadView
   dco_decode_box_autoadd_signed_delegation_payload_view(dynamic raw);
+
+  @protected
+  SoftwareWalletImportDiscoveryResult
+  dco_decode_box_autoadd_software_wallet_import_discovery_result(dynamic raw);
 
   @protected
   SubmissionDiagnosticView dco_decode_box_autoadd_submission_diagnostic_view(
@@ -1109,6 +1119,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryFailure? dco_decode_opt_box_autoadd_restore_discovery_failure(
+    dynamic raw,
+  );
+
+  @protected
   RoundDriveEventView? dco_decode_opt_box_autoadd_round_drive_event_view(
     dynamic raw,
   );
@@ -1162,6 +1177,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   SignedDelegationPayloadView?
   dco_decode_opt_box_autoadd_signed_delegation_payload_view(dynamic raw);
+
+  @protected
+  SoftwareWalletImportDiscoveryResult?
+  dco_decode_opt_box_autoadd_software_wallet_import_discovery_result(
+    dynamic raw,
+  );
 
   @protected
   SubmissionDiagnosticView?
@@ -1246,6 +1267,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResolvedVotingConfig dco_decode_resolved_voting_config(dynamic raw);
+
+  @protected
+  RestoreBirthdayBounds dco_decode_restore_birthday_bounds(dynamic raw);
+
+  @protected
+  RestoreBirthdayEstimate dco_decode_restore_birthday_estimate(dynamic raw);
+
+  @protected
+  RestoreDiscoveryFailure dco_decode_restore_discovery_failure(dynamic raw);
+
+  @protected
+  RestoreDiscoveryOutcome dco_decode_restore_discovery_outcome(dynamic raw);
 
   @protected
   ResubmittedShareView dco_decode_resubmitted_share_view(dynamic raw);
@@ -1975,6 +2008,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryFailure sse_decode_box_autoadd_restore_discovery_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RoundDriveEventView sse_decode_box_autoadd_round_drive_event_view(
     SseDeserializer deserializer,
   );
@@ -2040,6 +2078,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   SignedDelegationPayloadView
   sse_decode_box_autoadd_signed_delegation_payload_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SoftwareWalletImportDiscoveryResult
+  sse_decode_box_autoadd_software_wallet_import_discovery_result(
     SseDeserializer deserializer,
   );
 
@@ -2904,6 +2948,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryFailure? sse_decode_opt_box_autoadd_restore_discovery_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RoundDriveEventView? sse_decode_opt_box_autoadd_round_drive_event_view(
     SseDeserializer deserializer,
   );
@@ -2971,6 +3020,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   SignedDelegationPayloadView?
   sse_decode_opt_box_autoadd_signed_delegation_payload_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SoftwareWalletImportDiscoveryResult?
+  sse_decode_opt_box_autoadd_software_wallet_import_discovery_result(
     SseDeserializer deserializer,
   );
 
@@ -3071,6 +3126,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResolvedVotingConfig sse_decode_resolved_voting_config(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreBirthdayBounds sse_decode_restore_birthday_bounds(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreBirthdayEstimate sse_decode_restore_birthday_estimate(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreDiscoveryFailure sse_decode_restore_discovery_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreDiscoveryOutcome sse_decode_restore_discovery_outcome(
     SseDeserializer deserializer,
   );
 
@@ -3987,6 +4062,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_restore_discovery_failure(
+    RestoreDiscoveryFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_round_drive_event_view(
     RoundDriveEventView self,
     SseSerializer serializer,
@@ -4061,6 +4142,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_signed_delegation_payload_view(
     SignedDelegationPayloadView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_software_wallet_import_discovery_result(
+    SoftwareWalletImportDiscoveryResult self,
     SseSerializer serializer,
   );
 
@@ -5109,6 +5196,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_restore_discovery_failure(
+    RestoreDiscoveryFailure? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_round_drive_event_view(
     RoundDriveEventView? self,
     SseSerializer serializer,
@@ -5183,6 +5276,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_signed_delegation_payload_view(
     SignedDelegationPayloadView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_software_wallet_import_discovery_result(
+    SoftwareWalletImportDiscoveryResult? self,
     SseSerializer serializer,
   );
 
@@ -5306,6 +5405,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_resolved_voting_config(
     ResolvedVotingConfig self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_restore_birthday_bounds(
+    RestoreBirthdayBounds self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_restore_birthday_estimate(
+    RestoreBirthdayEstimate self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_restore_discovery_failure(
+    RestoreDiscoveryFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_restore_discovery_outcome(
+    RestoreDiscoveryOutcome self,
     SseSerializer serializer,
   );
 
