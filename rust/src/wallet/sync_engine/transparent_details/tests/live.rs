@@ -38,7 +38,7 @@ fn protocol_order(display: &str) -> [u8; 32] {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires network: https://wallet-pir.valargroup.dev"]
 async fn txid_live() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _route = crate::network_privacy::test_route_policy::lock_route_policy();
     let dir = tempfile::tempdir().unwrap();
     let tor = std::env::var(TOR).is_ok_and(|value| value == "1");

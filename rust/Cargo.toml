@@ -72,21 +72,22 @@ futures = "0.3"
 # already in the graph through the wallet libraries.
 rayon = "1.12"
 libc = "0.2"
-tonic = { version = "0.14", features = ["channel", "tls-webpki-roots", "tls-ring"] }
+tonic = { version = "0.14", features = ["channel", "tls-webpki-roots", "tls-aws-lc"] }
 bytes = "1"
 http = "1"
 http-body = "1"
 http-body-util = "0.1"
 hyper = "1"
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "webpki-roots"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "aws-lc-rs", "tls12", "webpki-roots"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
 tower-service = "0.3"
 time = "0.3"
 # rustls is in the graph transitively via tonic; make it a direct dep
-# so we can explicitly install the ring CryptoProvider in `init_app`.
-# Without an explicit provider install, rustls 0.23+ panics the first
-# TLS handshake with "no process-level CryptoProvider installed".
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# so we can explicitly install the aws-lc-rs CryptoProvider in `init_app`.
+# The wallet libraries also enable `ring`, and with two providers compiled
+# rustls 0.23+ panics the first `ClientConfig::builder()` handshake unless a
+# process default is installed.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 
 # SQLite (re-exported by zcash_client_sqlite but needed for Connection type)
 rusqlite = "0.37"

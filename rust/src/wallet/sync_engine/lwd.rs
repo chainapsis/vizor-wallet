@@ -381,7 +381,7 @@ async fn open_unleased_direct_transport(
 ) -> Result<Channel, SyncError> {
     static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
     RUSTLS_INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 
     let endpoint = Endpoint::from_shared(lightwalletd_url.to_string())
@@ -426,7 +426,7 @@ async fn open_lwd_transport_for_route(
 ) -> Result<Channel, SyncError> {
     static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
     RUSTLS_INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 
     let endpoint = Endpoint::from_shared(lightwalletd_url.to_string())

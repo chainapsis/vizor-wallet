@@ -315,7 +315,7 @@ mod tests {
         zcash_client_sqlite::wallet::init::init_wallet_db(&mut db, None).unwrap();
         let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
         let mut client = CompactTxStreamerClient::new(channel);
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut enhancement = EnhancementSession::new(network, db_path);
 
         assert!(!enhancement
@@ -398,7 +398,7 @@ mod tests {
         let mut client = CompactTxStreamerClient::new(channel);
         let db_path = file.path().to_str().unwrap();
         let should_exit = || false;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut enhancement = EnhancementSession::new(WalletNetwork::Regtest, db_path);
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(5),
