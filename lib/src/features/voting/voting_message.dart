@@ -7,6 +7,7 @@ import '../../core/privacy/privacy_mask.dart';
 import '../../providers/account_models.dart';
 import '../../rust/third_party/zcash_voting/wire.dart';
 import '../../services/voting/pir_snapshot_resolver.dart';
+import '../../services/voting/voting_config_loader.dart';
 import '../../services/voting/voting_rust_exception.dart';
 import '../ledger/widgets/ledger_device_app_prompt.dart';
 import 'voting_error_messages.dart';
@@ -51,6 +52,7 @@ enum VotingNoticeKind {
   chainNoUsableTransaction,
   chainRecoveryPending,
   chainCancelled,
+  appUpdateRequired,
 }
 
 /// A message voting state keeps. It records what happened; [text] builds the
@@ -143,6 +145,7 @@ final class VotingNotice extends VotingMessage {
     VotingNoticeKind.chainRecoveryPending =>
       l10n.votingErrorChainRecoveryPending,
     VotingNoticeKind.chainCancelled => l10n.votingErrorChainCancelled,
+    VotingNoticeKind.appUpdateRequired => l10n.votingUpdateRequiredBody,
   };
 
   @override
@@ -545,6 +548,9 @@ final class VotingLiteralMessage extends VotingMessage {
 /// The message for a caught error: a typed bridge failure by kind, an app
 /// exception by its own code, anything else by its cleaned-up text.
 VotingMessage votingMessageForError(Object error) {
+  if (votingConfigNeedsAppUpdate(error)) {
+    return const VotingNotice(VotingNoticeKind.appUpdateRequired);
+  }
   final rustError = votingRustExceptionOf(error);
   if (rustError != null) return votingMessageForRustError(rustError);
   if (error is VotingMessageSource) {

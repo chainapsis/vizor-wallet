@@ -1166,21 +1166,51 @@ pub struct VotingConfigResolution {
 ///
 /// The returned list is always non-empty. A v1 static config names exactly one
 /// URL and yields a single entry, so the v1 path is unchanged; a v2 config
-/// yields its full mirror list, canonical origin first. Config errors are
-/// returned as a flat string.
+/// yields its full mirror list, canonical origin first.
 pub fn resolve_static_voting_config(
     source: String,
     static_bytes: Vec<u8>,
-) -> Result<Vec<String>, VotingErrorView> {
+) -> Result<Vec<String>, ApiVotingConfigError> {
     config::resolve_static_voting_config(&source, &static_bytes)
         .map(|resolved| resolved.dynamic_config_urls)
         .map_err(config_error)
 }
 
-/// Config failures are input problems at this boundary: the wallet handed the
-/// resolver bytes it could not authenticate or decode.
-fn config_error(error: impl std::fmt::Display) -> VotingErrorView {
-    view(invalid_input(error.to_string()))
+/// What the app does about a voting config failure, beyond showing its
+/// message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiVotingConfigErrorCode {
+    /// Nothing more than the message.
+    Other,
+    /// The config needs a protocol version this build does not support. Only
+    /// an app update can load it, so retrying never helps.
+    UnsupportedVersion,
+}
+
+/// A voting config failure. Config failures are never retryable. Its Dart
+/// `toString()` is the message.
+#[flutter_rust_bridge::frb(dart_code = "
+  @override
+  String toString() => message;
+")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiVotingConfigError {
+    pub code: ApiVotingConfigErrorCode,
+    pub message: String,
+}
+
+/// Maps a resolver failure to its bridge error, keeping the SDK's message.
+fn config_error(error: config::VotingConfigError) -> ApiVotingConfigError {
+    let code = match error {
+        config::VotingConfigError::UnsupportedVersion { .. } => {
+            ApiVotingConfigErrorCode::UnsupportedVersion
+        }
+        _ => ApiVotingConfigErrorCode::Other,
+    };
+    ApiVotingConfigError {
+        code,
+        message: error.to_string(),
+    }
 }
 
 /// Resolve and authenticate voting config from wallet-fetched bytes.
@@ -1197,14 +1227,13 @@ fn config_error(error: impl std::fmt::Display) -> VotingErrorView {
 /// skipped, so the caller should keep walking while `authenticated_rounds` is
 /// empty and accept the round-less resolution only once the list is exhausted.
 ///
-/// Config errors are returned as a flat string; transport failures never reach
-/// this layer, they arrive as failed attempts.
+/// Transport failures never reach this layer; they arrive as failed attempts.
 pub fn resolve_voting_config_from_attempts(
     source: String,
     static_bytes: Vec<u8>,
     attempts: Vec<ApiDynamicConfigAttempt>,
     previous: Option<ResolvedVotingConfig>,
-) -> Result<VotingConfigResolution, VotingErrorView> {
+) -> Result<VotingConfigResolution, ApiVotingConfigError> {
     let resolved_static =
         config::resolve_static_voting_config(&source, &static_bytes).map_err(config_error)?;
     let (next, skipped) = config::resolve_dynamic_voting_config_from_attempts(
@@ -3128,6 +3157,26 @@ mod tests {
         }
         .into();
         assert!(unexplained.result.is_err());
+    }
+
+    #[test]
+    fn unsupported_config_version_has_its_own_code() {
+        let unsupported = config_error(config::VotingConfigError::UnsupportedVersion {
+            component: "tally".to_string(),
+            advertised: "v1".to_string(),
+        });
+        assert_eq!(
+            unsupported,
+            ApiVotingConfigError {
+                code: ApiVotingConfigErrorCode::UnsupportedVersion,
+                message: "unsupported version for tally: v1".to_string(),
+            }
+        );
+
+        let decode = config_error(config::VotingConfigError::DecodeFailed {
+            message: "bad json".to_string(),
+        });
+        assert_eq!(decode.code, ApiVotingConfigErrorCode::Other);
     }
 
     fn test_vote_recovery_json(

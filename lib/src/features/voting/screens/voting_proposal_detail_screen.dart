@@ -28,6 +28,7 @@ import '../../../providers/voting/voting_session_provider.dart';
 import '../../../providers/voting/voting_tree_sync_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
+import '../../../services/voting/voting_config_loader.dart';
 import '../../accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../voting_error_messages.dart';
 import '../voting_flow_models.dart';
@@ -211,7 +212,9 @@ class _VotingProposalDetailViewState
       loading: () => _stateView(const VotingPaneLoading()),
       error: (error, _) => _stateView(
         _Message(
-          title: context.l10n.votingDetailLoadFailedTitle,
+          title: votingConfigNeedsAppUpdate(error)
+              ? context.l10n.votingUpdateRequiredTitle
+              : context.l10n.votingDetailLoadFailedTitle,
           message: friendlyVotingLoadErrorMessage(context.l10n, error),
           details: friendlyVotingErrorDetails(error),
         ),
