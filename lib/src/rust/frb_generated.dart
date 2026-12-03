@@ -10862,7 +10862,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
-          decodeErrorData: sse_decode_voting_error_view,
+          decodeErrorData: sse_decode_api_voting_config_error,
         ),
         constMeta: kCrateApiVotingResolveStaticVotingConfigConstMeta,
         argValues: [source, staticBytes],
@@ -10904,7 +10904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_voting_config_resolution,
-          decodeErrorData: sse_decode_voting_error_view,
+          decodeErrorData: sse_decode_api_voting_config_error,
         ),
         constMeta: kCrateApiVotingResolveVotingConfigFromAttemptsConstMeta,
         argValues: [source, staticBytes, attempts, previous],
@@ -13945,6 +13945,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ApiTransparentLedgerMode dco_decode_api_transparent_ledger_mode(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ApiTransparentLedgerMode.values[raw as int];
+  }
+
+  @protected
+  ApiVotingConfigError dco_decode_api_voting_config_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ApiVotingConfigError(
+      code: dco_decode_api_voting_config_error_code(arr[0]),
+      message: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  ApiVotingConfigErrorCode dco_decode_api_voting_config_error_code(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ApiVotingConfigErrorCode.values[raw as int];
   }
 
   @protected
@@ -18609,6 +18629,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return ApiTransparentLedgerMode.values[inner];
+  }
+
+  @protected
+  ApiVotingConfigError sse_decode_api_voting_config_error(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_code = sse_decode_api_voting_config_error_code(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    return ApiVotingConfigError(code: var_code, message: var_message);
+  }
+
+  @protected
+  ApiVotingConfigErrorCode sse_decode_api_voting_config_error_code(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ApiVotingConfigErrorCode.values[inner];
   }
 
   @protected
@@ -24435,6 +24474,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_api_transparent_ledger_mode(
     ApiTransparentLedgerMode self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_api_voting_config_error(
+    ApiVotingConfigError self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_api_voting_config_error_code(self.code, serializer);
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void sse_encode_api_voting_config_error_code(
+    ApiVotingConfigErrorCode self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs

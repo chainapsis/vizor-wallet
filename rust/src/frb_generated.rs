@@ -8866,13 +8866,14 @@ fn wire__crate__api__voting__resolve_static_voting_config_impl(
             let api_static_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, zcash_voting::wire::VotingErrorView>((move || {
+                transform_result_sse::<_, crate::api::voting::ApiVotingConfigError>((move || {
                     let output_ok = crate::api::voting::resolve_static_voting_config(
                         api_source,
                         api_static_bytes,
                     )?;
                     Ok(output_ok)
-                })())
+                })(
+                ))
             }
         },
     )
@@ -8907,7 +8908,7 @@ fn wire__crate__api__voting__resolve_voting_config_from_attempts_impl(
                 <Option<zcash_voting::config::ResolvedVotingConfig>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, zcash_voting::wire::VotingErrorView>((move || {
+                transform_result_sse::<_, crate::api::voting::ApiVotingConfigError>((move || {
                     let output_ok = crate::api::voting::resolve_voting_config_from_attempts(
                         api_source,
                         api_static_bytes,
@@ -8915,7 +8916,8 @@ fn wire__crate__api__voting__resolve_voting_config_from_attempts_impl(
                         api_previous,
                     )?;
                     Ok(output_ok)
-                })())
+                })(
+                ))
             }
         },
     )
@@ -12440,6 +12442,30 @@ impl SseDecode for crate::api::sync::ApiTransparentLedgerMode {
             0 => crate::api::sync::ApiTransparentLedgerMode::Public,
             1 => crate::api::sync::ApiTransparentLedgerMode::PrivateRequired,
             _ => unreachable!("Invalid variant for ApiTransparentLedgerMode: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::voting::ApiVotingConfigError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_code = <crate::api::voting::ApiVotingConfigErrorCode>::sse_decode(deserializer);
+        let mut var_message = <String>::sse_decode(deserializer);
+        return crate::api::voting::ApiVotingConfigError {
+            code: var_code,
+            message: var_message,
+        };
+    }
+}
+
+impl SseDecode for crate::api::voting::ApiVotingConfigErrorCode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::voting::ApiVotingConfigErrorCode::Other,
+            1 => crate::api::voting::ApiVotingConfigErrorCode::UnsupportedVersion,
+            _ => unreachable!("Invalid variant for ApiVotingConfigErrorCode: {}", inner),
         };
     }
 }
@@ -18668,6 +18694,48 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::ApiTransparentLedgerMod
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::voting::ApiVotingConfigError {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.code.into_into_dart().into_dart(),
+            self.message.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::voting::ApiVotingConfigError
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::voting::ApiVotingConfigError>
+    for crate::api::voting::ApiVotingConfigError
+{
+    fn into_into_dart(self) -> crate::api::voting::ApiVotingConfigError {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::voting::ApiVotingConfigErrorCode {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Other => 0.into_dart(),
+            Self::UnsupportedVersion => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::voting::ApiVotingConfigErrorCode
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::voting::ApiVotingConfigErrorCode>
+    for crate::api::voting::ApiVotingConfigErrorCode
+{
+    fn into_into_dart(self) -> crate::api::voting::ApiVotingConfigErrorCode {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::voting::ApiVotingEligibility {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -23676,6 +23744,30 @@ impl SseEncode for crate::api::sync::ApiTransparentLedgerMode {
             match self {
                 crate::api::sync::ApiTransparentLedgerMode::Public => 0,
                 crate::api::sync::ApiTransparentLedgerMode::PrivateRequired => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::voting::ApiVotingConfigError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::voting::ApiVotingConfigErrorCode>::sse_encode(self.code, serializer);
+        <String>::sse_encode(self.message, serializer);
+    }
+}
+
+impl SseEncode for crate::api::voting::ApiVotingConfigErrorCode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::voting::ApiVotingConfigErrorCode::Other => 0,
+                crate::api::voting::ApiVotingConfigErrorCode::UnsupportedVersion => 1,
                 _ => {
                     unimplemented!("");
                 }
