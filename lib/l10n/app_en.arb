@@ -2435,6 +2435,10 @@
   "@commonSigningExpired": {
     "description": "[security] Error shown when the transaction expired before the Keystone could sign it. Shared by: send, swap."
   },
+  "commonSkip": "Skip",
+  "@commonSkip": {
+    "description": "Skip an optional check or step."
+  },
   "commonSlippageTolerance": "Slippage tolerance",
   "@commonSlippageTolerance": {
     "description": "Label of a status detail row with the slippage tolerance of the quote."
@@ -8273,6 +8277,18 @@
   "@onboardingBirthdayDateHint": {
     "description": "Placeholder of the birthday date field. The picked date replaces it, written in your language's numeric order with two-digit month and day (Korean 2026. 05. 25., Chinese 2026/05/25), so write the same order and separators with letter placeholders."
   },
+  "onboardingBirthdayDiscoveryFailed": "Couldn't check for other accounts. Check your internet or VPN connection. Try again or skip this check.",
+  "@onboardingBirthdayDiscoveryFailed": {
+    "description": "Restore birthday screen: connection failure with retry and skip actions."
+  },
+  "onboardingBirthdayDiscoverySkipHint": "If you skip, only the first account will be imported.",
+  "@onboardingBirthdayDiscoverySkipHint": {
+    "description": "Restore birthday screen: explanation beside Skip; first account is ZIP32 account zero."
+  },
+  "onboardingBirthdayDiscoveryTimedOut": "Checking for other accounts timed out. Try again or skip this check.",
+  "@onboardingBirthdayDiscoveryTimedOut": {
+    "description": "Restore birthday screen: account discovery exceeded its time budget."
+  },
   "onboardingBirthdayDontRemember": "I don’t remember",
   "@onboardingBirthdayDontRemember": {
     "description": "Ghost button on the mobile birthday step for users who do not know when the wallet was created."
@@ -8310,6 +8326,19 @@
         "type": "String"
       },
       "max": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingBirthdayHeightFuture": "This height is later than the current chain. Check the number.",
+  "@onboardingBirthdayHeightFuture": {
+    "description": "Restore birthday screen: manual height exceeds the plausible or observed chain tip."
+  },
+  "onboardingBirthdayHeightMinimum": "Enter a block height of {minimum} or higher.",
+  "@onboardingBirthdayHeightMinimum": {
+    "description": "Restore birthday screen: manual height is below Sapling activation.",
+    "placeholders": {
+      "minimum": {
         "type": "String"
       }
     }
@@ -8361,6 +8390,10 @@
   "onboardingBirthdaySubtitleMobile": "An estimate is enough — sync starts\nfrom there.",
   "@onboardingBirthdaySubtitleMobile": {
     "description": "Subtitle of the mobile birthday step; two lines on purpose."
+  },
+  "onboardingBirthdayTableLimited": "Vizor will start from an earlier block included in this version. Syncing may take longer.",
+  "@onboardingBirthdayTableLimited": {
+    "description": "Restore birthday screen: selected date is beyond the bundled header table after the seven-day margin."
   },
   "onboardingBirthdayTitle": "Around when did you create your wallet?",
   "@onboardingBirthdayTitle": {

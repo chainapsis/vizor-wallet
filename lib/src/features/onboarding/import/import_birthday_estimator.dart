@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../rust/api/restore.dart' as restore;
 import '../../../rust/api/network_privacy.dart' as rust_network_privacy;
@@ -153,3 +154,15 @@ class RestoreBirthdayEstimator {
     );
   }
 }
+
+final restoreBirthdayBoundsProvider = Provider<restore.RestoreBirthdayBounds>(
+  (ref) => RestoreBirthdayEstimator.bounds(),
+);
+final restoreBirthdayDateEstimatorProvider =
+    Provider<Future<RestoreBirthday> Function(RpcEndpointConfig, DateTime)>(
+      (ref) =>
+          (endpoint, date) => RestoreBirthdayEstimator.estimate(
+            endpoint: endpoint,
+            selectedDate: date,
+          ),
+    );

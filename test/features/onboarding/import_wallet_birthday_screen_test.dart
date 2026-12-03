@@ -1,3 +1,5 @@
+import '../../support/restore_birthday_fixture.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -103,7 +105,9 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    final errorText = find.text("Doesn't seem like a legit block height");
+    final errorText = find.text(
+      'This height is later than the current chain. Check the number.',
+    );
     expect(errorText, findsOneWidget);
 
     final textWidget = tester.widget<Text>(errorText);
@@ -318,6 +322,16 @@ Widget _birthdayHarness({
 }) {
   return ProviderScope(
     overrides: [
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
+      restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
+        testRestoreAttempt,
+      ),
+      restoreBirthdayDateEstimatorProvider.overrideWithValue(
+        (endpoint, date) async =>
+            const RestoreBirthday(height: 1000000, tableLimited: true),
+      ),
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       rpcEndpointFailoverProvider.overrideWith(
         failoverBuilder ?? _FakeRpcEndpointFailoverNotifier.new,
@@ -367,6 +381,16 @@ Widget _birthdayRouterHarness({required ImportBirthdayArgs args}) {
 
   return ProviderScope(
     overrides: [
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
+      restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
+        testRestoreAttempt,
+      ),
+      restoreBirthdayDateEstimatorProvider.overrideWithValue(
+        (endpoint, date) async =>
+            const RestoreBirthday(height: 1000000, tableLimited: true),
+      ),
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       appSecurityProvider.overrideWith(_ConfiguredAppSecurityNotifier.new),
       accountProvider.overrideWith(_FailingImportAccountNotifier.new),
@@ -544,7 +568,8 @@ class _FailingImportAccountNotifier extends AccountNotifier {
 
   @override
   Future<rust_wallet.SoftwareWalletImportDiscoveryResult>
-  discoverAdditionalSoftwareAccounts({
+  discoverAdditionalSoftwareAccountsForRestore({
+    required RestoreDiscoveryAttempt attempt,
     required String mnemonic,
     String bip39Passphrase = '',
     int? birthdayHeight,

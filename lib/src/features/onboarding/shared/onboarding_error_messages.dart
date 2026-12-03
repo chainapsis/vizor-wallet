@@ -1,3 +1,5 @@
+import '../import/restore_discovery_attempt.dart';
+import '../../../rust/api/restore.dart';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../../main.dart' show log;
@@ -51,6 +53,11 @@ const kDuplicateLedgerAccountImportErrorMessage =
     'This Ledger account is already in your wallet.'; // l10n-ignore: Rust text matched exactly
 
 String onboardingSubmitErrorMessage(AppLocalizations l10n, Object error) {
+  if (error is RestoreDiscoveryException) {
+    return error.failure == RestoreDiscoveryFailure.timedOut
+        ? l10n.onboardingBirthdayDiscoveryTimedOut
+        : l10n.onboardingBirthdayDiscoveryFailed;
+  }
   if (error is WalletCreationCurrentBlockHeightException) {
     return l10n.onboardingBlockHeightRequired;
   }

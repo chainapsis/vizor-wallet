@@ -3167,6 +3167,12 @@ abstract class AppLocalizations {
   /// **'Transaction expired before it could be signed.'**
   String get commonSigningExpired;
 
+  /// Skip an optional check or step.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get commonSkip;
+
   /// Label of a status detail row with the slippage tolerance of the quote.
   ///
   /// In en, this message translates to:
@@ -10526,6 +10532,24 @@ abstract class AppLocalizations {
   /// **'mm/dd/yyyy'**
   String get onboardingBirthdayDateHint;
 
+  /// Restore birthday screen: connection failure with retry and skip actions.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t check for other accounts. Check your internet or VPN connection. Try again or skip this check.'**
+  String get onboardingBirthdayDiscoveryFailed;
+
+  /// Restore birthday screen: explanation beside Skip; first account is ZIP32 account zero.
+  ///
+  /// In en, this message translates to:
+  /// **'If you skip, only the first account will be imported.'**
+  String get onboardingBirthdayDiscoverySkipHint;
+
+  /// Restore birthday screen: account discovery exceeded its time budget.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for other accounts timed out. Try again or skip this check.'**
+  String get onboardingBirthdayDiscoveryTimedOut;
+
   /// Ghost button on the mobile birthday step for users who do not know when the wallet was created.
   ///
   /// In en, this message translates to:
@@ -10567,6 +10591,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Between {min} and {max}.'**
   String onboardingBirthdayHeightBetween(String min, String max);
+
+  /// Restore birthday screen: manual height exceeds the plausible or observed chain tip.
+  ///
+  /// In en, this message translates to:
+  /// **'This height is later than the current chain. Check the number.'**
+  String get onboardingBirthdayHeightFuture;
+
+  /// Restore birthday screen: manual height is below Sapling activation.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a block height of {minimum} or higher.'**
+  String onboardingBirthdayHeightMinimum(String minimum);
 
   /// Inline error under the block height field when the number is outside the valid range.
   ///
@@ -10639,6 +10675,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'An estimate is enough — sync starts\nfrom there.'**
   String get onboardingBirthdaySubtitleMobile;
+
+  /// Restore birthday screen: selected date is beyond the bundled header table after the seven-day margin.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor will start from an earlier block included in this version. Syncing may take longer.'**
+  String get onboardingBirthdayTableLimited;
 
   /// Title of the wallet birthday step.
   ///
