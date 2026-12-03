@@ -47,7 +47,8 @@ nonempty = "0.11"
 minicbor = "0.19"
 prost = "0.14"
 incrementalmerkletree = "0.8"
-shardtree = "0.7"
+# The wallet libraries expose this fork's `ShardTreeError` and `ShardStore`.
+shardtree = { package = "zcashlabs-shardtree", version = "0.7.2" }
 
 # Security
 secrecy = "0.8"
@@ -155,7 +156,9 @@ version = "=0.1.0-rc9.8"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.4.1"
+# The hybrid TLS branch patched below still declares 5.4.0. Move this and the
+# dev-dependency to the release that ships it.
+version = "=5.4.0"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -232,7 +235,7 @@ version = "=0.1.0-rc9.8"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.4.1"
+version = "=5.4.0"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -277,6 +280,29 @@ assertions_on_constants = "allow"
 
 # Wallet and voting dependencies use their coordinated published releases.
 # Voting 5.4 is an explicit opt-in; keep the exact pins during validation.
+
+# Temporary, until both hybrid TLS changes are released: zcash_voting's
+# `sensitive_route_tls_config` with HTTPS-only direct routes, and
+# `tor::Client::with_tls_config` in the wallet libraries. Each crate family
+# comes whole from one revision, so a single copy of each crate is built.
+[patch.crates-io]
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
+vote-commitment-tree-client = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
 
 # Flutter debug builds use Cargokit + Cargo's dev profile (`cargo build`
 # without `--release`). Rust crypto and voting flows are slow under the default

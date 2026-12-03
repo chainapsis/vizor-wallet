@@ -236,7 +236,7 @@ impl Chain {
         self.st
             .cache()
             .with_blocks::<_, ()>(Some(height.into()), Some(1), |block| {
-                found = Some(block);
+                found = Some(block.clone());
                 Ok(())
             })
             .unwrap();

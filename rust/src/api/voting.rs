@@ -2045,6 +2045,7 @@ mod tests {
                     spend_auth_sig: [6; 64],
                     sighash: [7; 32],
                     tx1_effects: test_tx1_effects(),
+                    proof_key_fingerprint: None,
                 },
                 pczt_bytes: vec![1, 2, 3],
                 eligible_weight_zatoshi: 20,
