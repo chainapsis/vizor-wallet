@@ -11944,6 +11944,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingTokenHolderTitle => '代币持有者投票';
 
   @override
+  String get votingUpdateRequiredBody =>
+      '此投票轮次需要更新版本的 Vizor。请更新应用，以查看当前轮次并参与投票。';
+
+  @override
+  String get votingUpdateRequiredTitle => '更新 Vizor 以参与投票';
+
+  @override
   String get votingUseSignedBundles => '跳过其余票据包，仅使用已签名票据包';
 
   @override
