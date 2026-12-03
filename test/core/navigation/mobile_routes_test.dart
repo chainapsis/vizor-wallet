@@ -59,6 +59,7 @@ import 'package:zcash_wallet/src/features/swap/providers/swap_state_provider.dar
 import 'package:zcash_wallet/src/features/swap/screens/mobile/mobile_swap_keystone_sign_screen.dart';
 import 'package:zcash_wallet/src/features/swap/screens/mobile/mobile_swap_screen.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -72,6 +73,20 @@ import '../../support/go_route_descendants.dart';
 import '../../features/swap/support/static_near_intents_swap_provider.dart';
 import '../../support/test_l10n.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
+
+class _RequestRouteAddresses implements ReceiveAddressService {
+  @override
+  Future<String> loadShieldedAddress({
+    required String accountUuid,
+    String? currentShieldedAddress,
+  }) async => 'u1routeraddress';
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => 't1routeraddress';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _NativeGeometryFixture extends NativeMobileNavigationGeometry {
   _NativeGeometryFixture(this.value);
@@ -924,6 +939,63 @@ void main() {
     expect(find.byType(AppMobileTabBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Request ZEC button opens the request page without stacking Receive',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(393, 852);
+      addTearDown(tester.view.reset);
+      // The fixture address leaves the QR placeholder spinning indefinitely.
+      Future<void> settleRequestRoute() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      final router = _router(initialLocation: '/receive');
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(
+          router,
+          overrides: [
+            receiveAddressServiceProvider.overrideWithValue(
+              _RequestRouteAddresses(),
+            ),
+            zecLiveUsdUnitPriceProvider.overrideWithValue(70),
+          ],
+        ),
+      );
+      await settleRequestRoute();
+      final originalReceiveRoute = ModalRoute.of(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+        await settleRequestRoute();
+        expect(mobileVisiblePath(router), kReceiveRequestPath);
+        final request = tester.widget<MobileReceiveRequestScreen>(
+          find.byType(MobileReceiveRequestScreen),
+        );
+        expect(request.address, 'u1routeraddress');
+        expect(request.accountUuid, 'account-1');
+        expect(request.network, 'main');
+        expect(
+          find.byType(MobileReceiveScreen, skipOffstage: false),
+          findsOneWidget,
+        );
+        await tester.tap(find.bySemanticsLabel('Back'));
+        await settleRequestRoute();
+        expect(mobileVisiblePath(router), '/receive');
+        expect(
+          ModalRoute.of(tester.element(find.byType(MobileReceiveScreen))),
+          same(originalReceiveRoute),
+        );
+        expect(router.canPop(), isFalse);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('request ZEC opens as a page for the address it is given', (
     tester,

@@ -592,7 +592,10 @@ List<RouteBase> _walletRoutes() {
     // Without one there is nothing to request to, so it falls back to Receive.
     GoRoute(
       path: kReceiveRequestPath,
-      redirect: (context, state) => state.extra is String ? null : '/receive',
+      redirect: (context, state) =>
+          state.extra is ReceiveRequestSnapshot || state.extra is String
+          ? null
+          : '/receive',
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         child: MobileReceiveRequestScreen.fromRouteExtra(state.extra),
