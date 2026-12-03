@@ -1,5 +1,3 @@
-import '../features/onboarding/import/restore_discovery_attempt.dart';
-import '../rust/api/restore.dart' as rust_restore;
 import 'dart:async';
 import 'account_initialization_provider.dart';
 import 'dart:convert';
@@ -16,6 +14,8 @@ import '../features/ledger/services/ledger_operation_lifecycle.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart' show log;
+import '../features/onboarding/import/restore_discovery_attempt.dart';
+import '../rust/api/restore.dart' as rust_restore;
 import '../core/input/app_password_input_source.dart';
 import '../app_bootstrap.dart';
 import '../core/account_name_policy.dart';
@@ -1512,7 +1512,8 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         : await attempt.run(_getNetwork);
     return ref
         .read(rpcEndpointFailoverProvider.notifier)
-        .runWithEndpointFallback(
+        .runWithRestoreEndpointFallback(
+          attempt: attempt,
           operation:
               'restore account discovery', // l10n-ignore: operation label
           shouldFallback: (error) =>

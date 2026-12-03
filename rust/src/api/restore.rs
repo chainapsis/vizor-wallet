@@ -88,7 +88,9 @@ pub fn begin_restore_discovery(tor: bool) -> u64 {
     ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner()).insert(
         id,
         Arc::new(DiscoveryControl {
-            deadline: Instant::now() + Duration::from_secs(if tor { 60 } else { 30 }),
+            // Reserve the bounded runtime's two-second shutdown grace inside
+            // the overall Dart/native budget, including stalled DNS workers.
+            deadline: Instant::now() + Duration::from_secs(if tor { 58 } else { 28 }),
             cancelled: AtomicBool::new(false),
             changed: tokio::sync::Notify::new(),
         }),

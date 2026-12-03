@@ -1,3 +1,5 @@
+import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
+import 'package:zcash_wallet/src/rust/api/restore.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,85 @@ Future<void> _flush() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final cancel in [false, true]) {
+    test(
+      'restore preparation ${cancel ? "cancels" : "times out"} its own native selection',
+      () async {
+        final h = _Harness();
+        final pending = Completer<List<RpcEndpointCandidateSample>>();
+        h.respond = (_) => pending.future;
+        final attempt = RestoreDiscoveryAttempt.withToken(
+          BigInt.one,
+          const Duration(milliseconds: 80),
+          (_) {},
+        );
+        var enteredDiscovery = false;
+        final result = h.notifier.runWithRestoreEndpointFallback(
+          attempt: attempt,
+          operation: 'test restore',
+          shouldFallback: (_) => false,
+          action: (_) async {
+            enteredDiscovery = true;
+            return 1;
+          },
+        );
+        final expected = expectLater(
+          result,
+          throwsA(
+            isA<RestoreDiscoveryException>().having(
+              (e) => e.failure,
+              'failure',
+              cancel
+                  ? RestoreDiscoveryFailure.cancelled
+                  : RestoreDiscoveryFailure.timedOut,
+            ),
+          ),
+        );
+        await _flush();
+        expect(h.calls, isNotEmpty);
+        expect(
+          h.calls.first.totalTimeout,
+          lessThanOrEqualTo(const Duration(milliseconds: 80)),
+        );
+        if (cancel) attempt.cancel();
+        await expected;
+        expect(h.cancelled, isNotEmpty);
+        expect(enteredDiscovery, isFalse);
+        pending.complete([]);
+        await _flush();
+      },
+    );
+  }
+  test('restore Tor route wait consumes the preparation budget', () async {
+    final h = _Harness(
+      route: const NetworkPrivacyState(
+        torEnabled: true,
+        status: NetworkPrivacyConnectionStatus.connecting,
+      ),
+    );
+    final attempt = RestoreDiscoveryAttempt.withToken(
+      BigInt.one,
+      const Duration(milliseconds: 30),
+      (_) {},
+    );
+    await expectLater(
+      h.notifier.runWithRestoreEndpointFallback(
+        attempt: attempt,
+        operation: 'test restore',
+        shouldFallback: (_) => false,
+        action: (_) async => 1,
+      ),
+      throwsA(
+        isA<RestoreDiscoveryException>().having(
+          (e) => e.failure,
+          'failure',
+          RestoreDiscoveryFailure.timedOut,
+        ),
+      ),
+    );
+    expect(h.calls, isEmpty);
+  });
 
   group('mandatory Gift Card birthdays', () {
     final activation = BigInt.from(3428143);

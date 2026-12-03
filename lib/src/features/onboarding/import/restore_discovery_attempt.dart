@@ -23,6 +23,16 @@ class RestoreDiscoveryAttempt {
   final Stopwatch _clock = Stopwatch()..start();
   final Completer<void> _cancelled = Completer<void>();
   bool _closed = false;
+  final _onClose = <void Function()>{};
+  void Function() onClose(void Function() callback) {
+    if (_closed) {
+      callback();
+      return () {};
+    }
+    _onClose.add(callback);
+    return () => _onClose.remove(callback);
+  }
+
   Duration get remaining => budget - _clock.elapsed;
 
   void check() {
@@ -67,6 +77,10 @@ class RestoreDiscoveryAttempt {
     if (_closed) return;
     _closed = true;
     _release(id);
+    for (final callback in _onClose.toList()) {
+      callback();
+    }
+    _onClose.clear();
   }
 }
 

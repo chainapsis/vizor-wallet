@@ -349,6 +349,26 @@ mod tests {
     }
 
     #[test]
+    fn restore_dates_use_exact_table_points_and_never_extrapolate() {
+        for index in [0, 1, TIMES.len() - 2, TIMES.len() - 1] {
+            let point = table_point(index);
+            assert_eq!(
+                mainnet_restore_height_for_time(i64::from(point.time)),
+                (point.height, false)
+            );
+        }
+        let last = last_table_point();
+        assert_eq!(
+            mainnet_restore_height_for_time(i64::from(last.time) + 1),
+            (last.height, true)
+        );
+        assert_eq!(
+            mainnet_restore_height_for_time(i64::MAX),
+            (last.height, true)
+        );
+    }
+
+    #[test]
     fn table_covers_only_real_mainnet() {
         assert!(table_covers(WalletNetwork::Main));
         assert!(!table_covers(WalletNetwork::Test));

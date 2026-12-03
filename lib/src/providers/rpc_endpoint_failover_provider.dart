@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../core/config/rpc_endpoint_config.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
+import '../features/onboarding/import/restore_discovery_attempt.dart';
 import 'rpc_endpoint_provider.dart';
 import 'gift_card_birthday_verifier.dart';
 import 'automatic_rpc_endpoint_selection.dart';
@@ -1077,6 +1078,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
 
   Future<RpcEndpointConfig> _ensureReadyForOperation({
     bool forTipRead = false,
+    RestoreDiscoveryAttempt? attempt,
   }) async {
     if (!isAutomaticRpcEndpointConfig(state.primary)) return state.current;
     _trackAutomaticLifecycle();
@@ -1099,15 +1101,18 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
                     !_hasFreshPeerProof(nowBefore))))) {
       invalidateAutomaticSelection();
     }
-    if (!state.automaticReady) await _ensureAutomatic();
+    if (!state.automaticReady) await _ensureAutomatic(attempt: attempt);
     _requireAutomaticEligibility();
-    if (!forTipRead && _needsWarmTipRead) await _ensureWarmTipRead();
+    if (!forTipRead && _needsWarmTipRead) {
+      await _ensureWarmTipRead(attempt: attempt);
+    }
     final settings = ref.read(automaticRpcEndpointSettingsProvider);
     final now = ref.read(rpcEndpointFailoverClockProvider)();
     if (!_hasFreshPeerProof(now)) {
       state = state.copyWith(automaticProvisional: true);
     }
-    if (_creationHeightFlight == null &&
+    if (attempt == null &&
+        _creationHeightFlight == null &&
         !hasPendingHeightCorrection &&
         !_needsWarmTipRead &&
         (_checkedAt == null ||
@@ -1120,7 +1125,8 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           },
         ),
       );
-    } else if (_creationHeightFlight == null &&
+    } else if (attempt == null &&
+        _creationHeightFlight == null &&
         !hasPendingHeightCorrection &&
         state.automaticProvisional) {
       _startProvisionalValidationIfDue();
@@ -1337,6 +1343,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     bool force = false,
     String? excludeUrl,
     BigInt? minimumHeight,
+    RestoreDiscoveryAttempt? attempt,
   }) {
     if (!ref.mounted) {
       return Future.error(_automaticSelectionStopped());
@@ -1386,6 +1393,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     final epoch = _automaticEpoch;
     final cancelled = Completer<void>();
     _selectionCancelled = cancelled;
+    final releaseRestore = attempt?.onClose(() {
+      if (!cancelled.isCompleted) cancelled.complete();
+    });
     late final Future<RpcEndpointConfig> selection;
     selection =
         _selectAutomatic(
@@ -1394,7 +1404,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           force: force,
           excludeUrl: excludeUrl,
           minimumHeight: minimumHeight,
+          attempt: attempt,
         ).whenComplete(() {
+          releaseRestore?.call();
           if (identical(_automaticSelection, selection)) {
             _automaticSelection = null;
             _selectionId = null;
@@ -1413,6 +1425,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     String? excludeUrl,
     BigInt? minimumHeight,
     Duration? budgetOverride,
+    RestoreDiscoveryAttempt? attempt,
   }) async {
     final tor = await _waitForRoute(cancelled);
     void requireCurrent() {
@@ -1468,8 +1481,11 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       }
     }
     requireCurrent();
-    final budget =
+    var budget =
         budgetOverride ?? (tor ? settings.torBudget : settings.directBudget);
+    if (attempt != null && attempt.remaining < budget) {
+      budget = attempt.remaining;
+    }
     final timeout = tor
         ? settings.torProbeTimeout
         : settings.directProbeTimeout;
@@ -1487,6 +1503,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
       probeTimeout: timeout,
       remaining: remaining,
       maxConcurrency: _probeConcurrency(targets, tor: tor),
+      attempt: attempt,
     );
 
     try {
@@ -1678,23 +1695,29 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     }
   }
 
-  Future<RpcEndpointConfig> _ensureWarmTipRead() {
+  Future<RpcEndpointConfig> _ensureWarmTipRead({
+    RestoreDiscoveryAttempt? attempt,
+  }) {
     if (!_needsWarmTipRead) return Future.value(state.current);
     _requireAutomaticEligibility();
     final pending = _automaticSelection;
     if (pending != null) {
       if (_selectionIsWarmRead) return pending;
-      return pending.then((_) => _ensureWarmTipRead());
+      return pending.then((_) => _ensureWarmTipRead(attempt: attempt));
     }
     final epoch = _automaticEpoch;
     final cancelled = Completer<void>();
     _selectionCancelled = cancelled;
+    final releaseRestore = attempt?.onClose(() {
+      if (!cancelled.isCompleted) cancelled.complete();
+    });
     _selectionIsValidation = false;
     _selectionIsWarmRead = true;
     _selectionExcludeUrl = null;
     _selectionMinimumHeight = null;
     late final Future<RpcEndpointConfig> read;
-    read = _readWarmTip(epoch, cancelled).whenComplete(() {
+    read = _readWarmTip(epoch, cancelled, attempt).whenComplete(() {
+      releaseRestore?.call();
       if (identical(_automaticSelection, read)) {
         _automaticSelection = null;
         _selectionIsWarmRead = false;
@@ -1709,6 +1732,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   Future<RpcEndpointConfig> _readWarmTip(
     int epoch,
     Completer<void> cancelled,
+    RestoreDiscoveryAttempt? attempt,
   ) async {
     final endpoint = state.current;
     final tor = await _waitForRoute(cancelled);
@@ -1724,16 +1748,23 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
 
     requireCurrent();
     final settings = ref.read(automaticRpcEndpointSettingsProvider);
-    final timeout = settings.warmTipTimeout(
+    var timeout = settings.warmTipTimeout(
       tor: tor,
       recentLatency: _selectedLatency,
     );
+    if (attempt != null) {
+      if (attempt.remaining < timeout) timeout = attempt.remaining;
+      if (timeout > const Duration(seconds: 20)) {
+        timeout = const Duration(seconds: 20);
+      }
+    }
     final watch = Stopwatch()..start();
     final read = ref.read(rpcEndpointWarmTipReaderProvider);
     _cancelProbe = ref.read(rpcEndpointSelectionCancelProvider);
     final id =
         '${DateTime.now().microsecondsSinceEpoch}-${_selectionSequence++}';
     _selectionId = id;
+    final releaseProbe = attempt?.onClose(() => _cancelProbe?.call(id));
     try {
       final sample =
           await Future.any([
@@ -1793,7 +1824,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         force: true,
         excludeUrl: endpoint.normalizedLightwalletdUrl,
         budgetOverride: remaining,
+        attempt: attempt,
       );
+    } finally {
+      releaseProbe?.call();
     }
   }
 
@@ -1878,6 +1912,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     required Duration probeTimeout,
     required Duration remaining,
     required int maxConcurrency,
+    RestoreDiscoveryAttempt? attempt,
   }) async {
     if (!ref.mounted || epoch != _automaticEpoch || cancelled.isCompleted) {
       throw _automaticSelectionStopped();
@@ -1885,42 +1920,54 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     final id =
         '${DateTime.now().microsecondsSinceEpoch}-${_selectionSequence++}';
     _selectionId = id;
-    final startedAt = ref.read(rpcEndpointFailoverClockProvider)();
-    final samples =
-        await Future.any([
-          probe(
-            urls: targets.map((c) => c.normalizedLightwalletdUrl).toList(),
-            network: primary.networkName,
-            selectionId: id,
-            probeTimeout: probeTimeout < remaining ? probeTimeout : remaining,
-            totalTimeout: remaining,
-            maxConcurrency: maxConcurrency,
-          ),
-          cancelled.future.then<List<RpcEndpointCandidateSample>>(
-            (_) => throw _automaticSelectionStopped(),
-          ),
-        ]).timeout(
-          remaining,
-          onTimeout: () {
-            _cancelProbe?.call(id);
-            throw TimeoutException(
-              'Automatic endpoint selection timed out.',
-              remaining,
-            );
-          },
-        );
-    final allowed = targets.map((c) => c.normalizedLightwalletdUrl).toSet();
-    final filtered = samples
-        .where(
-          (sample) =>
-              allowed.contains(sample.url) &&
-              isValidAutomaticRpcEndpointHeight(sample.height),
-        )
-        .toList();
-    if (ref.mounted && epoch == _automaticEpoch && !cancelled.isCompleted) {
-      _rememberCreationTips(filtered, startedAt);
+    final releaseProbe = attempt?.onClose(() => _cancelProbe?.call(id));
+    if (attempt != null) {
+      attempt.check();
+      if (remaining > attempt.remaining) remaining = attempt.remaining;
+      if (probeTimeout > const Duration(seconds: 20)) {
+        probeTimeout = const Duration(seconds: 20);
+      }
     }
-    return filtered;
+    try {
+      final startedAt = ref.read(rpcEndpointFailoverClockProvider)();
+      final samples =
+          await Future.any([
+            probe(
+              urls: targets.map((c) => c.normalizedLightwalletdUrl).toList(),
+              network: primary.networkName,
+              selectionId: id,
+              probeTimeout: probeTimeout < remaining ? probeTimeout : remaining,
+              totalTimeout: remaining,
+              maxConcurrency: maxConcurrency,
+            ),
+            cancelled.future.then<List<RpcEndpointCandidateSample>>(
+              (_) => throw _automaticSelectionStopped(),
+            ),
+          ]).timeout(
+            remaining,
+            onTimeout: () {
+              _cancelProbe?.call(id);
+              throw TimeoutException(
+                'Automatic endpoint selection timed out.',
+                remaining,
+              );
+            },
+          );
+      final allowed = targets.map((c) => c.normalizedLightwalletdUrl).toSet();
+      final filtered = samples
+          .where(
+            (sample) =>
+                allowed.contains(sample.url) &&
+                isValidAutomaticRpcEndpointHeight(sample.height),
+          )
+          .toList();
+      if (ref.mounted && epoch == _automaticEpoch && !cancelled.isCompleted) {
+        _rememberCreationTips(filtered, startedAt);
+      }
+      return filtered;
+    } finally {
+      releaseProbe?.call();
+    }
   }
 
   RpcEndpointConfig _publishAutomaticEndpoint({
@@ -2321,9 +2368,40 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     bool allowFallback = true,
     bool Function(Object error) shouldFallback =
         shouldFallbackFromLightwalletdError,
+  }) => _runWithEndpointFallback(
+    operation: operation,
+    action: action,
+    allowFallback: allowFallback,
+    shouldFallback: shouldFallback,
+  );
+
+  Future<T> runWithRestoreEndpointFallback<T>({
+    required RestoreDiscoveryAttempt attempt,
+    required String operation,
+    required Future<T> Function(RpcEndpointConfig endpoint) action,
+    required bool Function(Object error) shouldFallback,
+  }) => attempt.run(
+    () => _runWithEndpointFallback(
+      operation: operation,
+      action: action,
+      shouldFallback: shouldFallback,
+      attempt: attempt,
+    ),
+  );
+
+  Future<T> _runWithEndpointFallback<T>({
+    required String operation,
+    required Future<T> Function(RpcEndpointConfig endpoint) action,
+    bool allowFallback = true,
+    required bool Function(Object error) shouldFallback,
+    RestoreDiscoveryAttempt? attempt,
   }) async {
-    await ensureReady();
-    await maybeProbePrimary();
+    if (attempt == null) {
+      await ensureReady();
+    } else {
+      await _ensureReadyForOperation(attempt: attempt);
+    }
+    await _maybeProbePrimary(attempt: attempt);
     final endpoint = state.current;
     final operationEpoch = _automaticEpoch;
     try {
@@ -2336,11 +2414,12 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         Error.throwWithStackTrace(e, st);
       }
       final switched = allowFallback
-          ? await switchToFallbackFor(
+          ? await _switchToFallbackFor(
               e,
               endpoint: endpoint,
               operation: operation,
               shouldFallback: shouldFallback,
+              attempt: attempt,
             )
           : false;
       if (!switched) {
@@ -2363,6 +2442,20 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   Future<bool> switchToFallbackFor(
     Object error, {
     RpcEndpointConfig? endpoint,
+    required String operation,
+    bool Function(Object error) shouldFallback =
+        shouldFallbackFromLightwalletdError,
+  }) => _switchToFallbackFor(
+    error,
+    endpoint: endpoint,
+    operation: operation,
+    shouldFallback: shouldFallback,
+  );
+
+  Future<bool> _switchToFallbackFor(
+    Object error, {
+    RpcEndpointConfig? endpoint,
+    RestoreDiscoveryAttempt? attempt,
     required String operation,
     bool Function(Object error) shouldFallback =
         shouldFallbackFromLightwalletdError,
@@ -2407,6 +2500,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         final selection = _ensureAutomatic(
           force: true,
           excludeUrl: attemptedUrl,
+          attempt: attempt,
         );
         final selectionEpoch = _automaticEpoch;
         final selected = await selection;
@@ -2459,7 +2553,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     Object? lastFallbackError;
     for (final candidate in fallbackCandidates) {
       try {
-        final health = await _checkHealth(candidate);
+        final health = await _checkHealth(candidate, attempt: attempt);
         fallback = candidate;
         fallbackHealth = health;
         break;
@@ -2519,7 +2613,13 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     return true;
   }
 
-  Future<bool> maybeProbePrimary({bool force = false}) async {
+  Future<bool> maybeProbePrimary({bool force = false}) =>
+      _maybeProbePrimary(force: force);
+
+  Future<bool> _maybeProbePrimary({
+    bool force = false,
+    RestoreDiscoveryAttempt? attempt,
+  }) async {
     if (isAutomaticRpcEndpointConfig(state.primary)) return false;
     if (!state.isUsingFallback) return false;
 
@@ -2538,7 +2638,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     state = state.copyWith(lastPrimaryProbeAt: now);
     late final RpcEndpointHealth primaryHealth;
     try {
-      primaryHealth = await _checkHealth(primary);
+      primaryHealth = await _checkHealth(primary, attempt: attempt);
     } catch (e) {
       log('RpcEndpointFailover: primary ${primary.hostPort} probe failed: $e');
       return false;
@@ -2553,7 +2653,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
 
     var currentHeight = state.lastObservedHeight;
     try {
-      final currentHealth = await _checkHealth(currentEndpoint);
+      final currentHealth = await _checkHealth(
+        currentEndpoint,
+        attempt: attempt,
+      );
       if (!_isCurrentContext(context)) {
         log(
           'RpcEndpointFailover: ignored stale fallback probe for '
@@ -2846,7 +2949,36 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         winner.latency.inMicroseconds <= current.latency.inMicroseconds * ratio;
   }
 
-  Future<RpcEndpointHealth> _checkHealth(RpcEndpointConfig endpoint) {
+  Future<RpcEndpointHealth> _checkHealth(
+    RpcEndpointConfig endpoint, {
+    RestoreDiscoveryAttempt? attempt,
+  }) async {
+    if (attempt != null) {
+      attempt.check();
+      final id = 'restore-${attempt.id}-${_selectionSequence++}';
+      final cancel = ref.read(rpcEndpointSelectionCancelProvider);
+      final release = attempt.onClose(() => cancel(id));
+      try {
+        final samples = await ref.read(rpcEndpointCandidatesProbeProvider)(
+          urls: [endpoint.normalizedLightwalletdUrl],
+          network: endpoint.networkName,
+          selectionId: id,
+          probeTimeout: const Duration(seconds: 20),
+          totalTimeout: attempt.remaining,
+          maxConcurrency: 1,
+        );
+        attempt.check();
+        if (samples.isEmpty) {
+          throw StateError('Restore endpoint health check failed.');
+        }
+        return RpcEndpointHealth(
+          chainName: endpoint.networkName,
+          height: samples.first.height,
+        );
+      } finally {
+        release();
+      }
+    }
     return checkRpcEndpointHealth(
       endpoint: endpoint,
       getChainName: ref.read(rpcEndpointFailoverChainNameGetterProvider),
