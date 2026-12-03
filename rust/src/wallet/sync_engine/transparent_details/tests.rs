@@ -112,7 +112,7 @@ fn wallet_with_seed_at(birthday: u32) -> (Fixture, Vec<u8>) {
 fn unguarded_wallet(birthday: u32) -> (Fixture, Vec<u8>) {
     use secrecy::ExposeSecret as _;
     let top = birthday + (TOP - BIRTHDAY);
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
     let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();

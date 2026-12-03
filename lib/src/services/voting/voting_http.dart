@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/network/network_http_client.dart';
+import '../../rust/api/voting.dart' as rust;
 
 /// Small HTTP abstraction for voting services.
 ///
@@ -122,4 +123,65 @@ class DartIoVotingHttpClient implements VotingHttpClient {
       headers: response.headers,
     );
   }
+}
+
+/// Sends voter-specific GETs, such as participation checks, over Rust's
+/// voting route (`rust/src/wallet/voting/route.rs`).
+class RoutedVotingHttpClient implements VotingHttpClient {
+  const RoutedVotingHttpClient({
+    Future<rust.ApiVotingRouteResponse> Function(String url, Duration timeout)
+        send =
+        _rustGet,
+  }) : _send = send;
+
+  final Future<rust.ApiVotingRouteResponse> Function(
+    String url,
+    Duration timeout,
+  )
+  _send;
+
+  static Future<rust.ApiVotingRouteResponse> _rustGet(
+    String url,
+    Duration timeout,
+  ) => rust.votingRouteGet(
+    url: url,
+    timeoutMilliseconds: BigInt.from(timeout.inMilliseconds),
+  );
+
+  @override
+  Future<VotingHttpResponse> get(
+    Uri uri, {
+    Map<String, String>? headers,
+    Duration? timeout,
+    Future<void>? cancelSignal,
+  }) async {
+    if (timeout == null ||
+        (headers?.isNotEmpty ?? false) ||
+        cancelSignal != null) {
+      throw UnsupportedError(
+        'Routed voting reads take only a URL and a timeout', // l10n-ignore: exception text for logs
+      );
+    }
+    try {
+      final response = await _send(uri.toString(), timeout);
+      return VotingHttpResponse(
+        statusCode: response.status,
+        bodyBytes: response.body,
+      );
+    } on String {
+      // Rust names no URL or detail. A socket failure keeps callers' retries.
+      throw const SocketException(
+        'Voting route request failed', // l10n-ignore: exception text for logs
+      );
+    }
+  }
+
+  @override
+  Future<VotingHttpResponse> postJson(
+    Uri uri,
+    Map<String, dynamic> body, {
+    Duration? timeout,
+  }) => throw UnsupportedError(
+    'Routed voting reads are GET only', // l10n-ignore: exception text for logs
+  );
 }

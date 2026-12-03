@@ -290,7 +290,7 @@ impl CapturingLwd {
             .connect()
             .await
             .unwrap();
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         Self {
             client: CompactTxStreamerClient::new(channel.clone()),
             channel,

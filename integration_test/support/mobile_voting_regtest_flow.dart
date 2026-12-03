@@ -44,10 +44,8 @@ Future<Widget> buildMobileVotingRegtestApp() => buildBootstrappedZcashWalletApp(
           network == 'regtest' && source == kE2eStaticVotingConfigSource,
     ),
     votingParticipationClientProvider.overrideWith((ref) {
-      final http = DartIoVotingHttpClient();
-      ref.onDispose(() => http.close(force: true));
       return VotingParticipationClient(
-        http,
+        const RoutedVotingHttpClient(),
         const VotingParticipationBridge(),
         cache: ref.read(votingFileCacheProvider),
         regtestEndpoint: Uri.parse(

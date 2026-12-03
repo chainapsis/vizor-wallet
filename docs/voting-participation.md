@@ -11,7 +11,8 @@ real-note governance nullifiers with the pinned `zcash_voting` SDK. This works f
 UFVK-only Keystone accounts without QR interaction, spending keys, hotkeys, PIR,
 or proof generation. Actual voting still uses the existing signer flow.
 
-The Dart client uses the wallet's network HTTP transport, including its Tor policy.
+The queries name the voter's governance identifiers, so the Dart client sends them
+over Rust's voting route (`voting_route_get`, policy in `rust/src/wallet/voting/route.rs`).
 It reads `/commit`, `/validators`, then one `/abci_query` per previously unknown real note, four at a
 time, at the signed header height minus one. Each request has a ten-second timeout;
 a check has a four-minute budget and a 1,024-note cap. It does not query Lambda

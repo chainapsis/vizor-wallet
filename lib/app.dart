@@ -179,6 +179,7 @@ import 'src/rust/frb_generated.dart';
 import 'src/rust/api/simple.dart' as rust_simple;
 import 'src/services/incoming_uri_service.dart';
 import 'src/services/shared_payment_service.dart';
+import 'src/services/voting/voting_endpoint_mapper.dart';
 import 'src/providers/payment_request_flow_provider.dart';
 import 'src/core/layout/mobile/ios_native_tab_bar_root.dart';
 
@@ -231,6 +232,7 @@ Future<void> initializeZcashWalletRuntime() async {
   await rust_simple.configureFastTestnetMigration(
     enabled: kZcashFastTestnetMigration,
   );
+  await allowVotingGatewayCleartextInDebug();
   if (kZcashDefaultNetworkName == ZcashNetwork.regtest.name &&
       kZcashRegtestIronwoodActivationHeight > 1) {
     await rust_simple.configureRegtestIronwoodActivationHeight(

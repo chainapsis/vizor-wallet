@@ -30,11 +30,11 @@ final votingParticipationSourceSupportedProvider =
               votingDiscoveryScopeForSource(network, source) != null,
     );
 
+/// Participation queries name the voter's governance nullifiers, so they take
+/// the voting route rather than the app's general HTTP client.
 final votingParticipationClientProvider = Provider((ref) {
-  final http = DartIoVotingHttpClient();
-  ref.onDispose(() => http.close(force: true));
   return VotingParticipationClient(
-    http,
+    const RoutedVotingHttpClient(),
     const VotingParticipationBridge(),
     cache: ref.watch(votingFileCacheProvider),
   );
