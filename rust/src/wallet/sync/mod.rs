@@ -34,6 +34,7 @@ pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureErr
 pub(crate) mod proposal_locks;
 mod send;
 pub(crate) use send::fee_policy_target;
+pub(crate) use send::withdrawal;
 mod transactions;
 pub(crate) use transactions::has_recovered_status_work;
 #[cfg(test)]
@@ -592,6 +593,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub(super) struct StoredProposal {
+    pub withdrawal_address: Option<String>,
     pub proposal_id: u64,
     pub proposal: zcash_client_backend::proposal::Proposal<
         send::WalletFeeRule,

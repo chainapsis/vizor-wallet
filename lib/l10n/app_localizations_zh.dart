@@ -12168,4 +12168,48 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。';
+
+  @override
+  String get withdrawalChanged => '账户或网络已更改。请重新发起提取。';
+
+  @override
+  String get withdrawalConfirm => '提取全部可用资金';
+
+  @override
+  String get withdrawalDisclosure =>
+      '此地址属于你的账户。任何人都能看到它收到的金额。一起花费多笔公开资金会公开关联其来源地址。';
+
+  @override
+  String get withdrawalFreshnessUnavailable => '无法确认该地址截至最新区块从未使用。资金尚未发送。';
+
+  @override
+  String withdrawalHistory(String height) {
+    return '截至区块 $height 未发现交易记录。';
+  }
+
+  @override
+  String withdrawalReceived(String amount) {
+    return '转入你的公开地址：$amount';
+  }
+
+  @override
+  String withdrawalRemaining(String pending, String locked) {
+    return '核对时剩余：待处理 $pending，已锁定 $locked。';
+  }
+
+  @override
+  String withdrawalShielded(String amount) {
+    return '来自隐私资金：$amount';
+  }
+
+  @override
+  String get withdrawalTitle => '提取到新的公开地址';
+
+  @override
+  String get withdrawalTooLarge => '无法在一笔交易中包含全部可用资金。资金尚未发送。';
+
+  @override
+  String withdrawalTransparent(String amount) {
+    return '来自公开资金：$amount';
+  }
 }

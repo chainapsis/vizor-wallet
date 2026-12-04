@@ -26,6 +26,7 @@ struct Chain {
     dir: tempfile::TempDir,
     node: String,
     lwd: String,
+    ironwood: bool,
 }
 
 impl Drop for Chain {
@@ -83,6 +84,9 @@ impl Chain {
         ] {
             config.push_str(&format!("nuparams={branch}:200\n"));
         }
+        if self.ironwood {
+            config.push_str("nuparams=37a5165b:200\n");
+        }
         if let Some(address) = miner {
             config.push_str(&format!("mineraddress={address}\nminetolocalwallet=0\n"));
         }
@@ -97,13 +101,7 @@ impl Chain {
     }
 }
 
-#[test]
-#[ignore = "requires Docker; creates an isolated pre-Sapling regtest chain and proves recovered funds can be shielded"]
-fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
-    let seed_phrase = keys::generate_mnemonic();
-    let seed = keys::mnemonic_to_seed(&seed_phrase).unwrap();
-    let addresses =
-        keys::software_account_transparent_addresses(WalletNetwork::Regtest, &seed, 0, 1).unwrap();
+fn funded_chain(addresses: &[String], ironwood: bool) -> (Chain, String) {
     let suffix = uuid::Uuid::new_v4().simple().to_string();
     let chain = Chain {
         // /tmp works as a Docker Desktop bind mount on macOS as well as Linux.
@@ -111,6 +109,7 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
             .prefix("vizor-utxo-chain-")
             .tempdir_in("/tmp")
             .unwrap(),
+        ironwood,
         node: format!("vizor-utxo-node-{suffix}"),
         lwd: format!("vizor-utxo-lwd-{suffix}"),
     };
@@ -134,7 +133,11 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         &mount,
         "--entrypoint",
         "zcashd",
-        ZCASHD,
+        if ironwood {
+            "ghcr.io/shieldedlabs/zero-zcashd@sha256:dce56bfbfc64a3d7c5562ccd59d70aed005bea8cd68dce063d687bef7ce181f5"
+        } else {
+            ZCASHD
+        },
         "-conf=/work/zcash.conf",
         "-datadir=/work",
         "-printtoconsole",
@@ -164,7 +167,11 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         &mount,
         "--entrypoint",
         "lightwalletd",
-        LIGHTWALLETD,
+        if ironwood {
+            "vizor-ironwood-regtest-lightwalletd:latest"
+        } else {
+            LIGHTWALLETD
+        },
         "--no-tls-very-insecure",
         "--grpc-bind-addr",
         "0.0.0.0:9067",
@@ -190,6 +197,17 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         );
         std::thread::sleep(Duration::from_millis(300));
     }
+    (chain, endpoint)
+}
+
+#[test]
+#[ignore = "requires Docker; creates an isolated pre-Sapling regtest chain and proves recovered funds can be shielded"]
+fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
+    let seed_phrase = keys::generate_mnemonic();
+    let seed = keys::mnemonic_to_seed(&seed_phrase).unwrap();
+    let addresses =
+        keys::software_account_transparent_addresses(WalletNetwork::Regtest, &seed, 0, 1).unwrap();
+    let (chain, endpoint) = funded_chain(&addresses, false);
     let sender = tempfile::tempdir().unwrap();
     let observer = tempfile::tempdir().unwrap();
     let sender_path = sender
@@ -335,4 +353,125 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         );
     }
     eprintln!("Pre-Sapling external/internal UTXOs recovered at birthday 350; shielding mined; second wallet detected spend.");
+}
+
+#[test]
+#[ignore = "uses an isolated Docker Ironwood regtest chain"]
+fn transparent_withdrawal_restores_and_spends_mixed_funds() {
+    use crate::api::{sync as api, wallet};
+    let network = WalletNetwork::Regtest;
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(200).unwrap();
+    let phrase = keys::generate_mnemonic();
+    let seed = keys::mnemonic_to_seed(&phrase).unwrap();
+    let addresses = keys::software_account_transparent_addresses(network, &seed, 0, 1).unwrap();
+    let (chain, endpoint) = funded_chain(&addresses, true);
+    let import = |path: &str| {
+        wallet::import_wallet(
+            phrase.clone(),
+            String::new(),
+            Some(350),
+            "regtest".into(),
+            path.into(),
+            Some("withdrawal".into()),
+        )
+        .unwrap()
+        .account_uuid
+    };
+    let sync = |path: &str| {
+        api::run_full_sync_blocking(path.into(), endpoint.clone(), "regtest".into(), 1).unwrap()
+    };
+    let mine = || {
+        let tip: u64 = chain.cli(&["getblockcount"]).parse().unwrap();
+        chain.cli(&["generate", "10"]);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while wallet::get_latest_block_height(endpoint.clone(), "regtest".into()).unwrap()
+            < tip + 10
+        {
+            assert!(
+                Instant::now() < deadline,
+                "indexer did not reach mined height"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let shield = |path: &str, account: &str| {
+        let r = api::shield_transparent_balance(
+            path.into(),
+            endpoint.clone(),
+            "regtest".into(),
+            account.into(),
+            phrase.as_bytes().to_vec(),
+        )
+        .unwrap();
+        assert_eq!(r.broadcasted_count, 1, "{:?}", r.message);
+    };
+    let execute = |path: &str, id, flow: &str| {
+        let sent = api::execute_proposal(
+            path.into(),
+            endpoint.clone(),
+            id,
+            flow.into(),
+            phrase.as_bytes().to_vec(),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(sent.broadcasted_count, 1, "{:?}", sent.message);
+    };
+    let sender = tempfile::tempdir().unwrap();
+    let path = sender.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    let account = import(path);
+    sync(path);
+    shield(path, &account);
+    mine();
+    sync(path);
+    let regular = api::propose_send(
+        path.into(),
+        "regtest".into(),
+        account.clone(),
+        "fund-transparent".into(),
+        addresses[0].clone(),
+        100_000,
+        None,
+    )
+    .unwrap();
+    execute(path, regular.proposal_id, "fund-transparent");
+    mine();
+    sync(path);
+    let review = api::prepare_transparent_withdrawal(
+        path.into(),
+        "regtest".into(),
+        account,
+        "withdraw".into(),
+        endpoint.clone(),
+    )
+    .unwrap();
+    assert_eq!(review.transparent_zatoshi, 100_000);
+    assert!(review.shielded_zatoshi > 0);
+    assert_eq!(
+        review.shielded_zatoshi + review.transparent_zatoshi,
+        review.amount_zatoshi + review.fee_zatoshi
+    );
+    execute(path, review.proposal_id, "withdraw");
+    mine();
+    drop(sender);
+    let restored = tempfile::tempdir().unwrap();
+    let recovered_path = restored.path().join("wallet.db");
+    let recovered_path = recovered_path.to_str().unwrap();
+    let recovered_account = import(recovered_path);
+    sync(recovered_path);
+    let b = api::get_balance(
+        recovered_path.into(),
+        "regtest".into(),
+        recovered_account.clone(),
+    )
+    .unwrap();
+    assert_eq!(b.transparent, review.amount_zatoshi);
+    shield(recovered_path, &recovered_account);
+    mine();
+    sync(recovered_path);
+    let b = api::get_balance(recovered_path.into(), "regtest".into(), recovered_account).unwrap();
+    assert_eq!(b.transparent, 0);
+    assert!(b.ironwood > 0);
 }

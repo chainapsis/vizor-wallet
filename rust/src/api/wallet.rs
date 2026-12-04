@@ -1576,6 +1576,10 @@ pub fn get_transparent_receive_address(
 ) -> Result<String, String> {
     catch(|| {
         let network = keys::parse_network(&network)?;
+        if let Some(addresses) = crate::wallet::withdrawal_addresses::receive_addresses(&db_path, account_uuid.as_deref())? {
+            return keys::first_unused_external_transparent_address(&addresses)
+                .ok_or_else(|| "No unused external transparent receive address available".to_string());
+        }
         if let Some(account_uuid) = account_uuid.as_deref() {
             match transparent_receive_cache::get_clean_address(&db_path, network, account_uuid) {
                 Ok(Some(address)) => return Ok(address),
@@ -1605,6 +1609,9 @@ pub fn get_recent_transparent_receive_addresses(
 ) -> Result<Vec<String>, String> {
     catch(|| {
         let network = keys::parse_network(&network)?;
+        if let Some(addresses) = crate::wallet::withdrawal_addresses::receive_addresses(&db_path, account_uuid.as_deref())? {
+            return Ok(keys::recent_external_transparent_addresses(&addresses, limit.min(100) as usize));
+        }
         if let Some(account_uuid) = account_uuid.as_deref() {
             match transparent_receive_cache::get_recent_addresses(
                 &db_path,
@@ -2616,4 +2623,43 @@ mod tests {
             Ok(vec![1])
         );
     }
+}
+
+/// Check lifetime history under the current wallet privacy policy. Errors and
+/// truncated replies never authorize a withdrawal.
+pub(crate) async fn verify_withdrawal_address(
+    db_path: &str, network: WalletNetwork, account: &str, address: &str, url: &str,
+) -> Result<u64, String> {
+    use crate::wallet::{sync_engine as engine, withdrawal_addresses};
+    use zcash_keys::encoding::AddressCodec;
+    withdrawal_addresses::check_local(db_path, account, address)?;
+    let scope = engine::TipRequestScope::capture();
+    let gate = import_gate(network, db_path, false, EnhancementPolicy::current(network))?;
+    let transport = engine::open_lwd_transport(url).await.map_err(|e| e.to_string())?;
+    let mut client = CompactTxStreamerClient::new(transport.clone());
+    let tip = engine::get_latest_block_recorded(&mut client, url, network, scope, || false)
+        .await.map_err(|e| e.to_string())?;
+    let gate = gate.with_transport(transport);
+    if tip.height == 0 { return Err("Wallet must sync before withdrawing".into()); }
+    let used = if gate.is_allowed() {
+        let mut stream = gate.taddress_txids(&mut client, address.into(), 0, tip.height)
+            .await.map_err(|e| e.to_string())?.ok_or("Address history lookup was revoked")?;
+        let used = engine::next_stream_message(&mut stream, "withdrawal address history")
+            .await.map_err(|e| e.to_string())?.is_some();
+        if !gate.permits().map_err(|e| e.to_string())? { return Err("Address history lookup was revoked".into()); }
+        used
+    } else {
+        let receiver = transparent::address::TransparentAddress::decode(&network, address)
+            .map_err(|_| "Invalid withdrawal receiver")?;
+        // Genesis has no spendable outputs. Start at its first successor.
+        !PrivateAccountDiscovery::new(db_path, network).active_through(1, vec![receiver], tip.height)
+            .await.map_err(|_| "Private address history is incomplete at the chain tip")?.is_empty()
+    };
+    if used { return Err("Withdrawal address already has transaction history".into()); }
+    withdrawal_addresses::check_local(db_path, account, address)?;
+    let progress = crate::wallet::sync::get_sync_progress(db_path, network)?;
+    if !progress.is_complete || progress.chain_tip_height != tip.height {
+        return Err("Wallet must finish syncing to the checked block before withdrawing".into());
+    }
+    Ok(tip.height)
 }

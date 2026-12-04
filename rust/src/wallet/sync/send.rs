@@ -116,6 +116,7 @@ use crate::wallet::sync_engine::enhancement::private_queries_active;
 use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_policy};
 
 mod gift_card_input;
+pub(crate) mod withdrawal;
 use super::broadcast_notice::BroadcastNotice;
 use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
@@ -1050,8 +1051,6 @@ fn propose_send_with_request(
     request: SendRequest<'_>,
     purpose: SendPurpose,
 ) -> Result<ProposalResult, WalletFailure> {
-    use zcash_protocol::{PoolType, ShieldedPool as SP};
-
     if send_flow_id.is_empty() {
         return Err("Send flow id is required".to_string().into());
     }
@@ -1071,53 +1070,63 @@ fn propose_send_with_request(
             "creating a send",
         )?;
 
-        let needs_sapling = proposal
-            .steps()
-            .iter()
-            .any(|step| step.involves(PoolType::Shielded(SP::Sapling)));
+        store_send_proposal(&mut db, db_path, network, account_id, send_flow_id, proposal,
+            stored_tx_version, purpose.ovk_policy(), None)
+    })
+}
 
-        let fee: u64 = proposal
-            .steps()
-            .iter()
-            .map(|step| u64::from(step.balance().fee_required()))
-            .sum();
+#[allow(clippy::too_many_arguments)]
+fn store_send_proposal(db: &mut WalletDatabase, db_path: &str, network: WalletNetwork,
+    account_id: AccountUuid, send_flow_id: &str, proposal: Proposal<WalletFeeRule, ReceivedNoteId>,
+    stored_tx_version: Option<TxVersion>, ovk_policy: StoredOvkPolicy, withdrawal_address: Option<String>,
+) -> Result<ProposalResult, WalletFailure> {
+    let needs_sapling = proposal
+        .steps()
+        .iter()
+        .any(|step| step.involves(PoolType::Shielded(ShieldedPool::Sapling)));
 
-        ensure_send_outside_upgrade_edge(
-            &network,
-            BlockHeight::from(proposal.min_target_height()),
-        )?;
-        let input_refs = proposal_input_refs(&proposal);
-        let lock_expiry_height =
-            send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
-        let (id, _) = super::reserve_proposal_inputs(
-            &mut db,
-            db_path,
-            network,
-            input_refs,
-            lock_expiry_height,
-            send_flow_id,
-        )?;
-        let mut store = PROPOSAL_STORE
-            .lock()
-            .map_err(|e| format!("Lock proposal store: {e}"))?;
-        store.proposals.insert(
-            id,
-            StoredProposal {
-                proposal_id: id,
-                proposal,
-                proposed_tx_version: stored_tx_version,
-                network,
-                account_id,
-                send_flow_id: send_flow_id.to_string(),
-                ovk_policy: purpose.ovk_policy(),
-            },
-        );
+    let fee: u64 = proposal
+        .steps()
+        .iter()
+        .map(|step| u64::from(step.balance().fee_required()))
+        .sum();
 
-        Ok(ProposalResult {
+    ensure_send_outside_upgrade_edge(
+        &network,
+        BlockHeight::from(proposal.min_target_height()),
+    )?;
+    let input_refs = proposal_input_refs(&proposal);
+    let lock_expiry_height =
+        send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
+    let (id, _) = super::reserve_proposal_inputs(
+        db,
+        db_path,
+        network,
+        input_refs,
+        lock_expiry_height,
+        send_flow_id,
+    )?;
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    store.proposals.insert(
+        id,
+        StoredProposal {
             proposal_id: id,
-            needs_sapling_params: needs_sapling,
-            fee_zatoshi: fee,
-        })
+            proposal,
+            proposed_tx_version: stored_tx_version,
+            network,
+            account_id,
+            send_flow_id: send_flow_id.to_string(),
+            ovk_policy,
+            withdrawal_address,
+        },
+    );
+
+    Ok(ProposalResult {
+        proposal_id: id,
+        needs_sapling_params: needs_sapling,
+        fee_zatoshi: fee,
     })
 }
 
@@ -1792,6 +1801,15 @@ async fn execute_stored_proposal(
         };
     }
 
+    if let Some(address) = &stored.withdrawal_address {
+        let account = stored.account_id.expose_uuid().to_string();
+        if let Err(error) = crate::api::wallet::verify_withdrawal_address(
+            db_path, network, &account, address, lightwalletd_url,
+        ).await {
+            finish_stored_proposal(proposal_id, &send_flow_id, true)?;
+            return Err(error);
+        }
+    }
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
     let live_expiry_height =
         match live_send_expiry_height(lightwalletd_url, network, min_target_height).await {
@@ -1822,6 +1840,9 @@ async fn execute_stored_proposal(
                 return Err("Send proposal input lock changed while refreshing chain tip".into());
             }
             let mut db = open_wallet_db(db_path, network)?;
+            if let Some(address) = &stored.withdrawal_address {
+                withdrawal::revalidate(&db, db_path, network, &stored, address, current_lock.owner)?;
+            }
             // The proposal already fixed its anchor; expiry needs only the tip.
             let target_height = wallet_target_height(&db)
                 .map_err(|e| format!("Read wallet target height before send: {e}"))?
@@ -5035,29 +5056,39 @@ fn build_transparent_recipient_send_max_proposal(
         )
         .map_err(|e| format!("Select max inputs failed: {e}"))?;
 
-    build_transparent_recipient_send_max_proposal_from_notes(
+    build_transparent_recipient_max_from_inputs(
         network,
         target_height,
         anchor_height,
         to,
         memo_bytes,
         spendable_notes,
+        vec![],
         fee_rule,
     )
 }
 
-fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
+#[allow(clippy::too_many_arguments)]
+fn build_transparent_recipient_max_from_inputs<NoteRef>(
     network: WalletNetwork,
     target_height: TargetHeight,
     anchor_height: BlockHeight,
     to: zcash_address::ZcashAddress,
     memo_bytes: Option<MemoBytes>,
     spendable_notes: ReceivedNotes<NoteRef>,
+    transparent_inputs: Vec<WalletTransparentOutput<()>>,
     fee_rule: WalletFeeRule,
 ) -> Result<Proposal<WalletFeeRule, NoteRef>, String> {
-    let input_total = spendable_notes
+    use zcash_primitives::transaction::fees::transparent::InputView;
+
+    let shielded_total = spendable_notes
         .total_value()
         .map_err(|e| format!("Max input calculation failed: {e}"))?;
+    let input_total = transparent_inputs
+        .iter()
+        .try_fold(shielded_total, |sum, input| {
+            (sum + input.value()).ok_or("Max input value overflow")
+        })?;
     let sapling_input_count = spendable_notes.sapling().len();
     let orchard_input_count = spendable_notes.orchard().len();
     let ironwood_input_count = spendable_notes.ironwood().len();
@@ -5086,7 +5117,7 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
         .fee_required(
             &network,
             BlockHeight::from(target_height),
-            std::iter::empty::<TransparentInputSize>(),
+            transparent_inputs.iter().map(InputView::serialized_size),
             [P2PKH_STANDARD_OUTPUT_SIZE],
             sapling_input_count,
             sapling_output_count,
@@ -5095,10 +5126,9 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
         )
         .map_err(|e| format!("Max fee calculation failed: {e}"))?;
 
-    let total_to_recipient =
-        (input_total - fee).ok_or("Insufficient shielded balance to cover fee")?;
+    let total_to_recipient = (input_total - fee).ok_or("Insufficient balance to cover fee")?;
     if total_to_recipient == Zatoshis::ZERO {
-        return Err("Insufficient shielded balance to cover fee".to_string());
+        return Err("Insufficient balance to cover fee".to_string());
     }
 
     let payment = Payment::new(to, Some(total_to_recipient), memo_bytes, None, None, vec![])
@@ -5106,8 +5136,7 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
     let request = TransactionRequest::new(vec![payment]).map_err(|e| format!("{e:?}"))?;
 
     let shielded_inputs = nonempty::NonEmpty::from_vec(spendable_notes.into_vec(&RetainAllNotes))
-        .map(ShieldedInputs::from_parts)
-        .ok_or("No shielded funds available to send")?;
+        .map(ShieldedInputs::from_parts);
 
     let balance = TransactionBalance::new(vec![], fee)
         .map_err(|e| format!("Max balance calculation failed: {e}"))?;
@@ -5115,8 +5144,8 @@ fn build_transparent_recipient_send_max_proposal_from_notes<NoteRef>(
     Proposal::single_step(
         request,
         BTreeMap::from([(0usize, PoolType::TRANSPARENT)]),
-        vec![],
-        Some(shielded_inputs),
+        transparent_inputs,
+        shielded_inputs,
         anchor_height,
         balance,
         fee_rule,

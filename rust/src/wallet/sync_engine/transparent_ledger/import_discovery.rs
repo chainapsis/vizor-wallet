@@ -132,6 +132,13 @@ impl PrivateAccountDiscovery {
                 .push((floor, addresses));
             return answer.clone();
         }
+        self.active_through(floor, addresses, 0).await
+    }
+
+    /// Require the publication to cover the same height the caller reviewed.
+    pub(crate) async fn active_through(
+        &self, floor: u64, addresses: Vec<TransparentAddress>, required_height: u64,
+    ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
         let selection = self.selection;
         let generation = self.generation;
         if selection.generation() != generation {
@@ -184,7 +191,7 @@ impl PrivateAccountDiscovery {
                             &mut shards,
                         )
                     };
-                    Ok(interpret(result, http.outage()))
+                    Ok(interpret(result, http.outage(), required_height))
                 })();
                 result.unwrap_or_else(|name: &str| {
                     log::warn!("private account discovery: {name}");
@@ -220,10 +227,11 @@ impl PrivateAccountDiscovery {
 pub(crate) fn interpret(
     result: Result<Discovery, RecoveryError>,
     outage: bool,
+    required_height: u64,
 ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
     match result {
         Ok(Discovery { active, progress }) => match progress.outcome {
-            Outcome::Complete => Ok(active.into_iter().collect()),
+            Outcome::Complete if progress.covered_through >= required_height => Ok(active.into_iter().collect()),
             Outcome::More => {
                 log::warn!("private account discovery: budget reached with nothing new confirmed");
                 Err(PrivateDiscoveryFailed)
@@ -264,8 +272,12 @@ mod tests {
     #[test]
     fn only_a_complete_discovery_answers() {
         assert_eq!(
-            interpret(discovery(vec![0, 6], Outcome::Complete), false),
+            interpret(discovery(vec![0, 6], Outcome::Complete), false, 3_500_000),
             Ok(BTreeSet::from([0, 6]))
+        );
+        assert_eq!(
+            interpret(discovery(vec![], Outcome::Complete), false, 3_500_001),
+            Err(PrivateDiscoveryFailed)
         );
         for outcome in [
             Outcome::More,
@@ -274,7 +286,7 @@ mod tests {
             Outcome::Stalled,
         ] {
             assert_eq!(
-                interpret(discovery(vec![0], outcome), false),
+                interpret(discovery(vec![0], outcome), false, 0),
                 Err(PrivateDiscoveryFailed),
                 "{outcome:?}"
             );
@@ -285,7 +297,7 @@ mod tests {
             (RecoveryError::Failure("x".into()), true),
             (RecoveryError::PublicationChanged, false),
         ] {
-            assert_eq!(interpret(Err(error), outage), Err(PrivateDiscoveryFailed));
+            assert_eq!(interpret(Err(error), outage, 0), Err(PrivateDiscoveryFailed));
         }
     }
 

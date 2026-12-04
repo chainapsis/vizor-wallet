@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use zcash_client_backend::data_api::wallet::ConfirmationsPolicy;
 
 pub(crate) mod addresses;
+pub(crate) mod withdrawal_addresses;
 pub(crate) mod balance_cache;
 pub(crate) mod block_times;
 pub(crate) mod bounded_runtime;

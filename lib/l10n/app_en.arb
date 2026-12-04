@@ -16957,5 +16957,77 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
+  },
+  "withdrawalChanged": "The account or network changed. Start a new withdrawal.",
+  "@withdrawalChanged": {
+    "description": "[security] Withdrawal review when the selected account or network has changed."
+  },
+  "withdrawalConfirm": "Withdraw all spendable funds",
+  "@withdrawalConfirm": {
+    "description": "[security] Final approval button on the withdrawal review."
+  },
+  "withdrawalDisclosure": "This address belongs to your account. Anyone can see the amount it receives. Spending transparent funds together publicly links the addresses they came from.",
+  "@withdrawalDisclosure": {
+    "description": "[security] Privacy and ownership explanation on the withdrawal review."
+  },
+  "withdrawalFreshnessUnavailable": "Could not verify an unused address through the latest block. No withdrawal was sent.",
+  "@withdrawalFreshnessUnavailable": {
+    "description": "[security] Withdrawal error when a new address could not be verified."
+  },
+  "withdrawalHistory": "No transaction history found through block {height}.",
+  "@withdrawalHistory": {
+    "description": "[security] Latest block checked for earlier use of the withdrawal destination.",
+    "placeholders": {
+      "height": {
+        "type": "String"
+      }
+    }
+  },
+  "withdrawalReceived": "To your transparent address: {amount}",
+  "@withdrawalReceived": {
+    "description": "[security] Amount going to the user’s own transparent address, including on the receipt.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "withdrawalRemaining": "Remaining at review: {pending} pending, {locked} locked.",
+  "@withdrawalRemaining": {
+    "description": "[security] Pending and locked amounts excluded from the reviewed withdrawal.",
+    "placeholders": {
+      "pending": {
+        "type": "String"
+      },
+      "locked": {
+        "type": "String"
+      }
+    }
+  },
+  "withdrawalShielded": "From shielded funds: {amount}",
+  "@withdrawalShielded": {
+    "description": "[security] Shielded input total on withdrawal review.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "withdrawalTitle": "Withdraw to a new transparent address",
+  "@withdrawalTitle": {
+    "description": "[security] Action on Send and title of the transparent withdrawal review."
+  },
+  "withdrawalTooLarge": "All spendable funds could not be included in one transaction. No withdrawal was sent.",
+  "@withdrawalTooLarge": {
+    "description": "[security] Withdrawal refused because all funds cannot be spent together."
+  },
+  "withdrawalTransparent": "From transparent funds: {amount}",
+  "@withdrawalTransparent": {
+    "description": "[security] Transparent input total on withdrawal review.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   }
 }

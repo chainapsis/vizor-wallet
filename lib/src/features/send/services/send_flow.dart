@@ -92,8 +92,10 @@ class SendReviewArgs {
     this.flowKind = SendFlowKind.send,
     this.requiresTransparentInputs = false,
     this.texAddress,
+    this.withdrawal,
   });
 
+  final rust_sync.TransparentWithdrawalReview? withdrawal;
   final BigInt proposalId;
   final String sendFlowId;
   final String proposalAccountUuid;
@@ -1177,7 +1179,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         // cannot outrun the write.
         if (kAppFormFactor == AppFormFactor.mobile &&
             args.flowKind == SendFlowKind.send &&
-            !args.isPaymentRequest) {
+            !args.isPaymentRequest &&
+            args.withdrawal == null) {
           final store = ref.read(sendRecentRecipientStoreProvider);
           final revision = ref.read(
             sendRecentRecipientsRevisionProvider.notifier,

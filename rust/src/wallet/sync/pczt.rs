@@ -4115,6 +4115,7 @@ mod tests {
             store.proposals.insert(
                 id,
                 StoredProposal {
+                    withdrawal_address: None,
                     proposal_id: id,
                     proposal,
                     proposed_tx_version: None,

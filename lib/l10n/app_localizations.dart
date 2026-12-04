@@ -21524,6 +21524,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
+
+  /// [security] Withdrawal review when the selected account or network has changed.
+  ///
+  /// In en, this message translates to:
+  /// **'The account or network changed. Start a new withdrawal.'**
+  String get withdrawalChanged;
+
+  /// [security] Final approval button on the withdrawal review.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw all spendable funds'**
+  String get withdrawalConfirm;
+
+  /// [security] Privacy and ownership explanation on the withdrawal review.
+  ///
+  /// In en, this message translates to:
+  /// **'This address belongs to your account. Anyone can see the amount it receives. Spending transparent funds together publicly links the addresses they came from.'**
+  String get withdrawalDisclosure;
+
+  /// [security] Withdrawal error when a new address could not be verified.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify an unused address through the latest block. No withdrawal was sent.'**
+  String get withdrawalFreshnessUnavailable;
+
+  /// [security] Latest block checked for earlier use of the withdrawal destination.
+  ///
+  /// In en, this message translates to:
+  /// **'No transaction history found through block {height}.'**
+  String withdrawalHistory(String height);
+
+  /// [security] Amount going to the user’s own transparent address, including on the receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'To your transparent address: {amount}'**
+  String withdrawalReceived(String amount);
+
+  /// [security] Pending and locked amounts excluded from the reviewed withdrawal.
+  ///
+  /// In en, this message translates to:
+  /// **'Remaining at review: {pending} pending, {locked} locked.'**
+  String withdrawalRemaining(String pending, String locked);
+
+  /// [security] Shielded input total on withdrawal review.
+  ///
+  /// In en, this message translates to:
+  /// **'From shielded funds: {amount}'**
+  String withdrawalShielded(String amount);
+
+  /// [security] Action on Send and title of the transparent withdrawal review.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw to a new transparent address'**
+  String get withdrawalTitle;
+
+  /// [security] Withdrawal refused because all funds cannot be spent together.
+  ///
+  /// In en, this message translates to:
+  /// **'All spendable funds could not be included in one transaction. No withdrawal was sent.'**
+  String get withdrawalTooLarge;
+
+  /// [security] Transparent input total on withdrawal review.
+  ///
+  /// In en, this message translates to:
+  /// **'From transparent funds: {amount}'**
+  String withdrawalTransparent(String amount);
 }
 
 class _AppLocalizationsDelegate

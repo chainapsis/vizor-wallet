@@ -13236,4 +13236,51 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.';
+
+  @override
+  String get withdrawalChanged =>
+      'The account or network changed. Start a new withdrawal.';
+
+  @override
+  String get withdrawalConfirm => 'Withdraw all spendable funds';
+
+  @override
+  String get withdrawalDisclosure =>
+      'This address belongs to your account. Anyone can see the amount it receives. Spending transparent funds together publicly links the addresses they came from.';
+
+  @override
+  String get withdrawalFreshnessUnavailable =>
+      'Could not verify an unused address through the latest block. No withdrawal was sent.';
+
+  @override
+  String withdrawalHistory(String height) {
+    return 'No transaction history found through block $height.';
+  }
+
+  @override
+  String withdrawalReceived(String amount) {
+    return 'To your transparent address: $amount';
+  }
+
+  @override
+  String withdrawalRemaining(String pending, String locked) {
+    return 'Remaining at review: $pending pending, $locked locked.';
+  }
+
+  @override
+  String withdrawalShielded(String amount) {
+    return 'From shielded funds: $amount';
+  }
+
+  @override
+  String get withdrawalTitle => 'Withdraw to a new transparent address';
+
+  @override
+  String get withdrawalTooLarge =>
+      'All spendable funds could not be included in one transaction. No withdrawal was sent.';
+
+  @override
+  String withdrawalTransparent(String amount) {
+    return 'From transparent funds: $amount';
+  }
 }

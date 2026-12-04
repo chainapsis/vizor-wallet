@@ -1,3 +1,4 @@
+import '../widgets/transparent_withdrawal_button.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -1455,6 +1456,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (widget.prefill == null)
+                            const TransparentWithdrawalButton(),
                           RawAutocomplete<AddressBookContact>(
                             textEditingController: _addressController,
                             focusNode: _addressFocusNode,

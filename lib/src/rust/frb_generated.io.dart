@@ -1457,6 +1457,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TransparentStopReason dco_decode_transparent_stop_reason(dynamic raw);
 
   @protected
+  TransparentWithdrawalReview dco_decode_transparent_withdrawal_review(
+    dynamic raw,
+  );
+
+  @protected
   TxDataRequest dco_decode_tx_data_request(dynamic raw);
 
   @protected
@@ -3348,6 +3353,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransparentStopReason sse_decode_transparent_stop_reason(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransparentWithdrawalReview sse_decode_transparent_withdrawal_review(
     SseDeserializer deserializer,
   );
 
@@ -5651,6 +5661,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_transparent_stop_reason(
     TransparentStopReason self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_transparent_withdrawal_review(
+    TransparentWithdrawalReview self,
     SseSerializer serializer,
   );
 

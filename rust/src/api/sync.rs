@@ -4147,3 +4147,27 @@ pub fn estimate_swap_funding_fee(
         )
     })
 }
+
+/// A single-account withdrawal bound to a stored proposal and reserved address.
+pub struct TransparentWithdrawalReview {
+    pub account_uuid: String,
+    pub address: String,
+    pub checked_height: u64,
+    pub proposal_id: u64,
+    pub needs_sapling_params: bool,
+    pub shielded_zatoshi: u64,
+    pub transparent_zatoshi: u64,
+    pub amount_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub pending_zatoshi: u64,
+    pub locked_zatoshi: u64,
+}
+
+pub fn prepare_transparent_withdrawal(db_path: String, network: String, account_uuid: String,
+    send_flow_id: String, lightwalletd_url: String) -> Result<TransparentWithdrawalReview, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        rt.block_on(wallet_sync::withdrawal::prepare(&db_path, network, &account_uuid, &send_flow_id, &lightwalletd_url))
+    })
+}

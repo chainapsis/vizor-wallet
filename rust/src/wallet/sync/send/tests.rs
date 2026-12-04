@@ -2774,13 +2774,14 @@ fn fabricated_shielded_spend_proposal(
     };
     let recipient = Address::Transparent(taddr(9)).to_zcash_address(&network);
 
-    build_transparent_recipient_send_max_proposal_from_notes(
+    build_transparent_recipient_max_from_inputs(
         network,
         TargetHeight::from(BlockHeight::from_u32(1_000)),
         BlockHeight::from_u32(900),
         recipient,
         None,
         ReceivedNotes::new(sapling_notes, orchard_notes, vec![]),
+        vec![],
         ConservativeZip317FeeRule::for_target(
             &crate::wallet::network::WalletNetwork::Regtest,
             zcash_protocol::consensus::BlockHeight::from_u32(120),
@@ -4105,13 +4106,14 @@ fn transparent_recipient_send_max_proposal_spends_shielded_notes() {
     );
     let recipient = Address::Transparent(taddr(9)).to_zcash_address(&network);
 
-    let proposal = build_transparent_recipient_send_max_proposal_from_notes(
+    let proposal = build_transparent_recipient_max_from_inputs(
         network,
         TargetHeight::from(BlockHeight::from_u32(1_000)),
         BlockHeight::from_u32(900),
         recipient,
         None,
         ReceivedNotes::new(vec![received_note], vec![], vec![]),
+        vec![],
         ConservativeZip317FeeRule::for_target(
             &crate::wallet::network::WalletNetwork::Regtest,
             zcash_protocol::consensus::BlockHeight::from_u32(120),
@@ -4128,6 +4130,59 @@ fn transparent_recipient_send_max_proposal_spends_shielded_notes() {
     assert_eq!(estimate.amount_zatoshi + estimate.fee_zatoshi, input_value);
     assert!(estimate.fee_zatoshi > 0);
     assert!(estimate.needs_sapling_params);
+}
+
+#[test]
+fn transparent_withdrawal_accounts_for_every_input_and_has_no_change() {
+    use transparent::bundle::TxOut;
+    let network = WalletNetwork::Regtest;
+    let height = BlockHeight::from_u32(1_000);
+    for include_shielded in [false, true] {
+        let notes = if include_shielded {
+            vec![consolidation_test_sapling_note(1, 99)]
+        } else {
+            vec![]
+        };
+        let inputs = (1..=4)
+            .map(|index| {
+                WalletTransparentOutput::from_parts(
+                    OutPoint::new([index; 32], 0),
+                    TxOut::new(
+                        Zatoshis::const_from_u64(50_000),
+                        taddr(index).script().into(),
+                    ),
+                    Some(height - 20),
+                    Some(()),
+                    Some(TransparentKeyScope::EXTERNAL),
+                    None,
+                )
+                .unwrap()
+            })
+            .collect();
+        let notes = ReceivedNotes::new(notes, vec![], vec![]);
+        let total = u64::from(notes.total_value().unwrap()) + 200_000;
+        let proposal = build_transparent_recipient_max_from_inputs(
+            network,
+            height.into(),
+            height - 10,
+            Address::Transparent(taddr(9)).to_zcash_address(&network),
+            None,
+            notes,
+            inputs,
+            ConservativeZip317FeeRule::for_target(&network, height),
+        )
+        .unwrap();
+        let step = proposal.steps().first();
+        assert_eq!(step.transparent_inputs().len(), 4);
+        assert_eq!(step.shielded_inputs().is_some(), include_shielded);
+        assert!(step.balance().proposed_change().is_empty());
+        assert_eq!(
+            step.payment_pools(),
+            &BTreeMap::from([(0, PoolType::TRANSPARENT)])
+        );
+        let estimate = summarize_send_max_proposal(&proposal).unwrap();
+        assert_eq!(estimate.amount_zatoshi + estimate.fee_zatoshi, total);
+    }
 }
 
 #[test]
@@ -4161,13 +4216,14 @@ fn transparent_recipient_send_max_supports_ironwood_only_inputs() {
     );
     let transparent_recipient = Address::Transparent(taddr(9)).to_zcash_address(&network);
 
-    let proposal = build_transparent_recipient_send_max_proposal_from_notes(
+    let proposal = build_transparent_recipient_max_from_inputs(
         network,
         TargetHeight::from(BlockHeight::from_u32(1_000)),
         BlockHeight::from_u32(900),
         transparent_recipient,
         None,
         ReceivedNotes::new(vec![], vec![], vec![received_note]),
+        vec![],
         ConservativeZip317FeeRule::for_target(
             &crate::wallet::network::WalletNetwork::Regtest,
             zcash_protocol::consensus::BlockHeight::from_u32(120),

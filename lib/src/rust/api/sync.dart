@@ -1441,6 +1441,20 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
+Future<TransparentWithdrawalReview> prepareTransparentWithdrawal({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+  required String lightwalletdUrl,
+}) => RustLib.instance.api.crateApiSyncPrepareTransparentWithdrawal(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+  lightwalletdUrl: lightwalletdUrl,
+);
+
 /// Lightweight account-wide ordering metadata. Reused while this DB snapshot
 /// remains current; it does not establish payment amounts or completeness.
 class ActivityHistoryIndex {
@@ -3862,6 +3876,66 @@ enum TransparentStopReason {
   /// turning them off did not finish. Turning them off again restores public
   /// lookups.
   optOutUnfinished,
+}
+
+/// A single-account withdrawal bound to a stored proposal and reserved address.
+class TransparentWithdrawalReview {
+  final String accountUuid;
+  final String address;
+  final BigInt checkedHeight;
+  final BigInt proposalId;
+  final bool needsSaplingParams;
+  final BigInt shieldedZatoshi;
+  final BigInt transparentZatoshi;
+  final BigInt amountZatoshi;
+  final BigInt feeZatoshi;
+  final BigInt pendingZatoshi;
+  final BigInt lockedZatoshi;
+
+  const TransparentWithdrawalReview({
+    required this.accountUuid,
+    required this.address,
+    required this.checkedHeight,
+    required this.proposalId,
+    required this.needsSaplingParams,
+    required this.shieldedZatoshi,
+    required this.transparentZatoshi,
+    required this.amountZatoshi,
+    required this.feeZatoshi,
+    required this.pendingZatoshi,
+    required this.lockedZatoshi,
+  });
+
+  @override
+  int get hashCode =>
+      accountUuid.hashCode ^
+      address.hashCode ^
+      checkedHeight.hashCode ^
+      proposalId.hashCode ^
+      needsSaplingParams.hashCode ^
+      shieldedZatoshi.hashCode ^
+      transparentZatoshi.hashCode ^
+      amountZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      pendingZatoshi.hashCode ^
+      lockedZatoshi.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TransparentWithdrawalReview &&
+          runtimeType == other.runtimeType &&
+          accountUuid == other.accountUuid &&
+          address == other.address &&
+          checkedHeight == other.checkedHeight &&
+          proposalId == other.proposalId &&
+          needsSaplingParams == other.needsSaplingParams &&
+          shieldedZatoshi == other.shieldedZatoshi &&
+          transparentZatoshi == other.transparentZatoshi &&
+          amountZatoshi == other.amountZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          pendingZatoshi == other.pendingZatoshi &&
+          lockedZatoshi == other.lockedZatoshi;
 }
 
 class TxDataRequest {

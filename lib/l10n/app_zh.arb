@@ -3556,5 +3556,16 @@
   "walletResetGiftCardInFlight": "仍在领取礼品卡，请等待完成。",
   "walletResetGiftCardWarning": "仍在领取礼品卡，重置将导致其丢失。",
   "windowsUpdateNotReady": "此更新已无法下载。请重新检查更新。",
-  "windowsUpdateTorRouteUnavailable": "软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。"
+  "windowsUpdateTorRouteUnavailable": "软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。",
+  "withdrawalChanged": "账户或网络已更改。请重新发起提取。",
+  "withdrawalConfirm": "提取全部可用资金",
+  "withdrawalDisclosure": "此地址属于你的账户。任何人都能看到它收到的金额。一起花费多笔公开资金会公开关联其来源地址。",
+  "withdrawalFreshnessUnavailable": "无法确认该地址截至最新区块从未使用。资金尚未发送。",
+  "withdrawalHistory": "截至区块 {height} 未发现交易记录。",
+  "withdrawalReceived": "转入你的公开地址：{amount}",
+  "withdrawalRemaining": "核对时剩余：待处理 {pending}，已锁定 {locked}。",
+  "withdrawalShielded": "来自隐私资金：{amount}",
+  "withdrawalTitle": "提取到新的公开地址",
+  "withdrawalTooLarge": "无法在一笔交易中包含全部可用资金。资金尚未发送。",
+  "withdrawalTransparent": "来自公开资金：{amount}"
 }

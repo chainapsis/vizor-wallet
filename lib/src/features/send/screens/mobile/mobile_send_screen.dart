@@ -1,3 +1,4 @@
+import '../../widgets/transparent_withdrawal_button.dart';
 import '../../../../core/formatting/address_display.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
@@ -2675,6 +2676,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     AppSpacing.md,
                   ),
                   children: [
+                    if (!_isDonation && !widget.isPaymentRequest)
+                      const TransparentWithdrawalButton(),
                     Semantics(
                       button: true,
                       child: GestureDetector(
