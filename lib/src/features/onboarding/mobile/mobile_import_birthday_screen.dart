@@ -478,6 +478,9 @@ class _MobileImportBirthdayScreenState
         birthdayHeight: height,
         selectedAdditionalAccountIndices: selectedAdditionalAccountIndices,
       );
+      // The next step is pushed on top, so Back returns to this screen: a
+      // skipped check never passed through the phases that reset this.
+      setState(() => _submitPhase = _MobileImportSubmitPhase.idle);
       context.pushOnboarding(
         '/onboarding/customise-account',
         extra: CustomiseAccountArgs(setupArgs: setupArgs),
@@ -632,7 +635,8 @@ class _MobileImportBirthdayScreenState
           ? null
           : () {
               _cancelDiscovery();
-              if (_submitPhase == _MobileImportSubmitPhase.discoveringAccounts) {
+              if (_submitPhase ==
+                  _MobileImportSubmitPhase.discoveringAccounts) {
                 setState(() => _submitPhase = _MobileImportSubmitPhase.idle);
               }
               Navigator.of(context).maybePop();

@@ -174,9 +174,8 @@ class _ImportWalletBirthdayScreenState
           .runWithEndpointFallback(
             operation:
                 'import birthday metadata', // l10n-ignore: operation label
-            action:
-                (endpoint) =>
-                    ImportBirthdayEstimator.loadMetadata(endpoint: endpoint),
+            action: (endpoint) =>
+                ImportBirthdayEstimator.loadMetadata(endpoint: endpoint),
           );
       if (!mounted) return;
       setState(() {
@@ -208,25 +207,23 @@ class _ImportWalletBirthdayScreenState
     });
 
     try {
-      final estimatedHeight =
-          await (_restoreBounds != null
-              ? ref.read(restoreBirthdayDateEstimatorProvider)(
-                ref.read(rpcEndpointProvider),
-                date,
-              )
-              : RestoreBirthdayEstimator.estimate(
-                endpoint: ref.read(rpcEndpointProvider),
-                selectedDate: date,
-                metadata: _metadata,
-                runWithEndpoint:
-                    (action) => ref
-                        .read(rpcEndpointFailoverProvider.notifier)
-                        .runWithEndpointFallback(
-                          operation:
-                              'import birthday estimate', // l10n-ignore: operation label
-                          action: action,
-                        ),
-              ));
+      final estimatedHeight = await (_restoreBounds != null
+          ? ref.read(restoreBirthdayDateEstimatorProvider)(
+              ref.read(rpcEndpointProvider),
+              date,
+            )
+          : RestoreBirthdayEstimator.estimate(
+              endpoint: ref.read(rpcEndpointProvider),
+              selectedDate: date,
+              metadata: _metadata,
+              runWithEndpoint: (action) => ref
+                  .read(rpcEndpointFailoverProvider.notifier)
+                  .runWithEndpointFallback(
+                    operation:
+                        'import birthday estimate', // l10n-ignore: operation label
+                    action: action,
+                  ),
+            ));
       if (!mounted || seq != _estimateSeq) return;
       setState(() {
         _selectedDate = date;
@@ -367,12 +364,11 @@ class _ImportWalletBirthdayScreenState
   }
 
   DateTime get _calendarFirstDate {
-    final metadataDate =
-        _restoreBounds == null
-            ? _metadata?.saplingActivationDate
-            : DateTime.fromMillisecondsSinceEpoch(
-              _restoreBounds!.minimumTime * 1000,
-            );
+    final metadataDate = _restoreBounds == null
+        ? _metadata?.saplingActivationDate
+        : DateTime.fromMillisecondsSinceEpoch(
+            _restoreBounds!.minimumTime * 1000,
+          );
     if (metadataDate != null) return metadataDate;
 
     final networkName = ref.read(rpcEndpointProvider).networkName;
@@ -394,10 +390,9 @@ class _ImportWalletBirthdayScreenState
 
   Future<void> _retryDiscovery({bool skip = false}) async {
     if (skip && !_discoveryAllowsSkip) return;
-    final height =
-        _unknownBirthday || _activeTab == ImportBirthdayTab.date
-            ? _pendingBirthdayHeight
-            : _validatedManualHeight;
+    final height = _unknownBirthday || _activeTab == ImportBirthdayTab.date
+        ? _pendingBirthdayHeight
+        : _validatedManualHeight;
     if (height == null ||
         _heightAfterTip ||
         RestoreBirthdayEstimator.validateHeight(
@@ -453,14 +448,13 @@ class _ImportWalletBirthdayScreenState
       final args = widget.args!;
       final mnemonic = args.mnemonic;
 
-      final selectedAdditionalAccountIndices =
-          skipDiscovery
-              ? <int>[]
-              : await _resolveAdditionalAccountIndices(
-                attemptId: attemptId,
-                mnemonic: mnemonic,
-                birthdayHeight: birthdayHeight,
-              );
+      final selectedAdditionalAccountIndices = skipDiscovery
+          ? <int>[]
+          : await _resolveAdditionalAccountIndices(
+              attemptId: attemptId,
+              mnemonic: mnemonic,
+              birthdayHeight: birthdayHeight,
+            );
       if (selectedAdditionalAccountIndices == null ||
           !mounted ||
           attemptId != _attemptId) {
@@ -581,17 +575,18 @@ class _ImportWalletBirthdayScreenState
             ref.read(rpcEndpointFailoverProvider).lastObservedHeight?.toInt(),
       );
 
-  int? get _validatedManualHeight =>
-      !_heightAfterTip && _heightIssue == null
-          ? int.tryParse(_manualHeightController.text.trim())
-          : null;
+  int? get _validatedManualHeight => !_heightAfterTip && _heightIssue == null
+      ? int.tryParse(_manualHeightController.text.trim())
+      : null;
 
   String? get _manualHeightError {
     if (_heightAfterTip) return context.l10n.onboardingBirthdayHeightFuture;
     if (_manualHeightController.text.trim().isEmpty) return null;
     return switch (_heightIssue) {
-      RestoreHeightIssue.belowMinimum => context.l10n
-          .onboardingBirthdayHeightMinimum(_minimumBirthdayHeight.toString()),
+      RestoreHeightIssue.belowMinimum =>
+        context.l10n.onboardingBirthdayHeightMinimum(
+          _minimumBirthdayHeight.toString(),
+        ),
       RestoreHeightIssue.aboveMaximum =>
         context.l10n.onboardingBirthdayHeightFuture,
       null => null,
@@ -673,31 +668,30 @@ class _ImportWalletBirthdayScreenState
     };
 
     return _buildPresentation(
-      overlay:
-          _accountDiscoveryCandidates != null
-              ? ImportAccountDiscoveryModal(
-                accounts: _accountDiscoveryCandidates!,
-                allowEmptySelection: _accountDiscoveryAllowsEmptySelection,
-                bip44CoinType: ref.read(rpcEndpointProvider).network.coinType,
-                loadTransparentBalance: _loadAccountDiscoveryTransparentBalance,
-                onConfirm: _confirmAccountDiscovery,
-                onCancel: _dismissAccountDiscovery,
-              )
-              : _isUnknownBirthdayConfirmOpen
-              ? ImportBirthdayUnknownHeightModal(
-                onConfirm: _confirmUnknownBirthday,
-                onCancel: _dismissUnknownBirthdayConfirmation,
-              )
-              : _isCalendarOpen
-              ? ImportBirthdayCalendarOverlay(
-                initialMonth: _calendarInitialDate ?? calendarLastDate,
-                selectedDate: _selectedDate,
-                firstDate: calendarFirstDate,
-                lastDate: calendarLastDate,
-                onDismiss: _dismissCalendar,
-                onDateSelected: _handleCalendarDateSelected,
-              )
-              : null,
+      overlay: _accountDiscoveryCandidates != null
+          ? ImportAccountDiscoveryModal(
+              accounts: _accountDiscoveryCandidates!,
+              allowEmptySelection: _accountDiscoveryAllowsEmptySelection,
+              bip44CoinType: ref.read(rpcEndpointProvider).network.coinType,
+              loadTransparentBalance: _loadAccountDiscoveryTransparentBalance,
+              onConfirm: _confirmAccountDiscovery,
+              onCancel: _dismissAccountDiscovery,
+            )
+          : _isUnknownBirthdayConfirmOpen
+          ? ImportBirthdayUnknownHeightModal(
+              onConfirm: _confirmUnknownBirthday,
+              onCancel: _dismissUnknownBirthdayConfirmation,
+            )
+          : _isCalendarOpen
+          ? ImportBirthdayCalendarOverlay(
+              initialMonth: _calendarInitialDate ?? calendarLastDate,
+              selectedDate: _selectedDate,
+              firstDate: calendarFirstDate,
+              lastDate: calendarLastDate,
+              onDismiss: _dismissCalendar,
+              onDateSelected: _handleCalendarDateSelected,
+            )
+          : null,
       child: Column(
         children: [
           Expanded(
@@ -748,13 +742,12 @@ class _ImportWalletBirthdayScreenState
                                 if (activeTab == ImportBirthdayTab.date)
                                   _DatePickerField(
                                     width: _fieldWidth,
-                                    valueText:
-                                        _selectedDate == null
-                                            ? null
-                                            : formatNumericDate(
-                                              _selectedDate!,
-                                              context.l10n.localeName,
-                                            ),
+                                    valueText: _selectedDate == null
+                                        ? null
+                                        : formatNumericDate(
+                                            _selectedDate!,
+                                            context.l10n.localeName,
+                                          ),
                                     enabled: !_isSubmitting,
                                     onTap: _pickDate,
                                   )
@@ -780,12 +773,11 @@ class _ImportWalletBirthdayScreenState
                                   constraints: const BoxConstraints(
                                     minHeight: _messageHeight,
                                   ),
-                                  child:
-                                      activeTab == ImportBirthdayTab.date
-                                          ? _InlineMessage(text: _dateMessage)
-                                          : _InlineMessage(
-                                            text: _manualHeightError,
-                                          ),
+                                  child: activeTab == ImportBirthdayTab.date
+                                      ? _InlineMessage(text: _dateMessage)
+                                      : _InlineMessage(
+                                          text: _manualHeightError,
+                                        ),
                                 ),
                               ],
                             ),
@@ -837,27 +829,25 @@ class _ImportWalletBirthdayScreenState
                         // The hint grows in above, so the status and the
                         // buttons below it stay where they are.
                         AnimatedSize(
-                          duration:
-                              MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 200),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 200),
                           curve: const Cubic(0.23, 1, 0.32, 1),
                           alignment: Alignment.bottomCenter,
-                          child:
-                              _discoverySlow
-                                  ? Padding(
-                                    padding: const EdgeInsets.only(
-                                      bottom: AppSpacing.s,
+                          child: _discoverySlow
+                              ? Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.s,
+                                  ),
+                                  child: Text(
+                                    l10n.onboardingBirthdayDiscoverySlowHint,
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.bodyMedium.copyWith(
+                                      color: context.colors.text.muted,
                                     ),
-                                    child: Text(
-                                      l10n.onboardingBirthdayDiscoverySlowHint,
-                                      textAlign: TextAlign.center,
-                                      style: AppTypography.bodyMedium.copyWith(
-                                        color: context.colors.text.muted,
-                                      ),
-                                    ),
-                                  )
-                                  : const SizedBox(width: double.infinity),
+                                  ),
+                                )
+                              : const SizedBox(width: double.infinity),
                         ),
                         // While accounts are checked the status stands where
                         // the button was, at the button's size, so a long
@@ -918,10 +908,9 @@ class _ImportWalletBirthdayScreenState
                         else
                           AppButton(
                             key: const ValueKey('import_birthday_skip_button'),
-                            onPressed:
-                                _isSubmitting
-                                    ? null
-                                    : _showUnknownBirthdayConfirmation,
+                            onPressed: _isSubmitting
+                                ? null
+                                : _showUnknownBirthdayConfirmation,
                             variant: AppButtonVariant.ghost,
                             minWidth: _buttonWidth,
                             trailing: const AppIcon(AppIcons.skip),
@@ -1006,10 +995,9 @@ class _TabLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style =
-        active
-            ? AppTypography.bodyMediumStrong.copyWith(color: color)
-            : AppTypography.bodyMedium.copyWith(color: color);
+    final style = active
+        ? AppTypography.bodyMediumStrong.copyWith(color: color)
+        : AppTypography.bodyMedium.copyWith(color: color);
     return Semantics(
       button: true,
       selected: active,
@@ -1060,8 +1048,9 @@ class _DatePickerField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final valueColor =
-        valueText == null ? colors.text.muted : colors.text.accent;
+    final valueColor = valueText == null
+        ? colors.text.muted
+        : colors.text.accent;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1126,30 +1115,27 @@ class _BlockHeightField extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final hasError = errorText != null;
-    final borderColor =
-        hasError
-            ? colors.border.utilityDestructive
-            : focusNode.hasFocus
-            ? colors.background.inverse
-            : const Color(0x00000000);
+    final borderColor = hasError
+        ? colors.border.utilityDestructive
+        : focusNode.hasFocus
+        ? colors.background.inverse
+        : const Color(0x00000000);
 
     return Container(
       width: width,
       height: 46,
       decoration: BoxDecoration(
-        color:
-            hasError
-                ? Color.alphaBlend(
-                  colors.background.utilityDestructiveAlphaSubtle,
-                  colors.surface.input.primary,
-                )
-                : colors.surface.input.primary,
+        color: hasError
+            ? Color.alphaBlend(
+                colors.background.utilityDestructiveAlphaSubtle,
+                colors.surface.input.primary,
+              )
+            : colors.surface.input.primary,
         borderRadius: BorderRadius.circular(AppRadii.small),
         border: Border.all(color: borderColor, width: 1.5),
-        boxShadow:
-            hasError
-                ? const <BoxShadow>[]
-                : _birthdayFieldSurfaceShadow(colors),
+        boxShadow: hasError
+            ? const <BoxShadow>[]
+            : _birthdayFieldSurfaceShadow(colors),
       ),
       child: Row(
         children: [
@@ -1214,8 +1200,9 @@ class _InlineMessage extends StatelessWidget {
       ),
     );
     return Row(
-      mainAxisAlignment:
-          centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+      mainAxisAlignment: centered
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppIcon(AppIcons.warning, size: 16, color: errorColor),

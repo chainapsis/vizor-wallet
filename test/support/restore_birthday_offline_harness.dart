@@ -125,12 +125,7 @@ void restoreBirthdayOfflineTests({required bool mobile}) {
         final results = <CustomiseAccountArgs>[];
         var releases = 0;
         await tester.pumpWidget(
-          _harness(
-            mobile,
-            account,
-            results.add,
-            onRelease: () => releases++,
-          ),
+          _harness(mobile, account, results.add, onRelease: () => releases++),
         );
         await tester.pumpAndSettle();
         await _enter(tester, mobile, mode, settle: false);
@@ -146,7 +141,10 @@ void restoreBirthdayOfflineTests({required bool mobile}) {
         await tester.pump(const Duration(seconds: 2));
         expect(waitingSkip, findsOneWidget);
         expect(find.text(hint), findsOneWidget);
-        expect(find.byKey(const ValueKey('restore_discovery_retry')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('restore_discovery_retry')),
+          findsNothing,
+        );
 
         await tester.tap(waitingSkip);
         await tester.pumpAndSettle();
@@ -221,6 +219,57 @@ void restoreBirthdayOfflineTests({required bool mobile}) {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  if (mobile) {
+    for (final waiting in [false, true]) {
+      testWidgets(
+        'coming back after Skip ${waiting ? "during a long check" : "after a failure"} leaves the screen usable',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(393, 852));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final account = OfflineAccounts(
+            pending: waiting
+                ? Completer<SoftwareWalletImportDiscoveryResult>()
+                : null,
+          );
+          await tester.pumpWidget(_harness(mobile, account, (_) {}));
+          await tester.pumpAndSettle();
+          await _enter(tester, mobile, 'height', settle: !waiting);
+          if (waiting) await tester.pump(const Duration(seconds: 31));
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                waiting
+                    ? 'restore_discovery_skip_waiting'
+                    : 'restore_discovery_skip',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          GoRouter.of(tester.element(find.text('customise route'))).pop();
+          await tester.pumpAndSettle();
+          expect(find.text('Importing...'), findsNothing);
+          expect(
+            tester
+                .widget<AppButton>(
+                  find.byKey(const ValueKey('mobile_import_birthday_continue')),
+                )
+                .onPressed,
+            isNotNull,
+          );
+          expect(
+            tester
+                .widget<MobileOnboardingStepScaffold>(
+                  find.byType(MobileOnboardingStepScaffold),
+                )
+                .onBack,
+            isNotNull,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 
   testWidgets('back cancels native attempt and ignores its late response', (
