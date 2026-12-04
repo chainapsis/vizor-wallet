@@ -54,6 +54,7 @@ pub(crate) struct PrivateDiscoveryFailed;
 pub(crate) struct PrivateAccountDiscovery {
     /// `None` off mainnet: private discovery is unavailable.
     origin: Option<String>,
+    restore_control: Option<Arc<crate::api::restore::DiscoveryControl>>,
     selection: &'static SelectedServer,
     generation: u64,
     #[cfg(test)]
@@ -79,6 +80,7 @@ impl PrivateAccountDiscovery {
         let generation = selection.generation();
         Self {
             origin: origin_for(network, source_origin(db_path)),
+            restore_control: None,
             selection,
             generation,
             #[cfg(test)]
@@ -88,12 +90,21 @@ impl PrivateAccountDiscovery {
         }
     }
 
+    pub(crate) fn with_restore_control(
+        mut self,
+        control: Option<Arc<crate::api::restore::DiscoveryControl>>,
+    ) -> Self {
+        self.restore_control = control;
+        self
+    }
+
     /// A discovery that answers `answer` without any request, recording each
     /// floor and candidate list it was asked.
     #[cfg(test)]
     pub(crate) fn canned(answer: Result<BTreeSet<usize>, PrivateDiscoveryFailed>) -> Self {
         Self {
             origin: Some(super::pir::TEST_ORIGIN.to_owned()),
+            restore_control: None,
             selection: process_selection(),
             generation: process_selection().generation(),
             transport: None,
@@ -145,9 +156,20 @@ impl PrivateAccountDiscovery {
             // No test reaches the live service by accident.
             return Err(PrivateDiscoveryFailed);
         };
-        let deadline = Instant::now() + DISCOVERY_DEADLINE;
-        let past_deadline =
-            move || Instant::now() >= deadline || selection.generation() != generation;
+        // A restore attempt starts with a budget sized for a connection that
+        // cannot be made; the lookup itself keeps the deadline it has always had.
+        let deadline = self
+            .restore_control
+            .as_ref()
+            .map_or(Instant::now() + DISCOVERY_DEADLINE, |control| {
+                control.extend_for_private_lookup(DISCOVERY_DEADLINE)
+            });
+        let control = self.restore_control.clone();
+        let past_deadline = move || {
+            Instant::now() >= deadline
+                || selection.generation() != generation
+                || control.as_ref().is_some_and(|c| c.stopped())
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let ran = run_detached(

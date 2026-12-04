@@ -1,4 +1,5 @@
 import '../../../core/config/rpc_endpoint_config.dart';
+import '../../../rust/api/restore.dart' as restore;
 import '../../../rust/api/network_privacy.dart' as rust_network_privacy;
 
 const _importBirthdaySafetyMargin = Duration(days: 7);
@@ -87,4 +88,68 @@ class ImportBirthdayEstimator {
 
   static bool _useMainnetFastPath(RpcEndpointConfig endpoint) =>
       endpoint.network == ZcashNetwork.mainnet;
+}
+
+/// Height validation uses the shipped table even when endpoint discovery fails.
+enum RestoreHeightIssue { belowMinimum, aboveMaximum }
+
+class RestoreBirthday {
+  const RestoreBirthday({required this.height, required this.tableLimited});
+  final int height;
+  final bool tableLimited;
+}
+
+class RestoreBirthdayEstimator {
+  static restore.RestoreBirthdayBounds bounds({DateTime? now}) =>
+      restore.restoreBirthdayBounds(
+        nowEpochSeconds:
+            (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000,
+      );
+
+  static RestoreHeightIssue? validateHeight(
+    String text, {
+    required int minimum,
+    required int maximum,
+    int? tipHeight,
+  }) {
+    final value = BigInt.tryParse(text.trim());
+    if (value == null || value < BigInt.from(minimum)) {
+      return RestoreHeightIssue.belowMinimum;
+    }
+    if (value > BigInt.from(maximum) ||
+        (tipHeight != null && value > BigInt.from(tipHeight))) {
+      return RestoreHeightIssue.aboveMaximum;
+    }
+    return null;
+  }
+
+  static Future<RestoreBirthday> estimate({
+    required RpcEndpointConfig endpoint,
+    required DateTime selectedDate,
+    ImportBirthdayMetadata? metadata,
+    ImportBirthdayEndpointRunner? runWithEndpoint,
+  }) async {
+    if (endpoint.network == ZcashNetwork.mainnet) {
+      final result = restore.estimateMainnetRestoreBirthday(
+        targetEpochSeconds:
+            importBirthdaySearchDate(
+              selectedDate,
+            ).toUtc().millisecondsSinceEpoch ~/
+            1000,
+      );
+      return RestoreBirthday(
+        height: result.height.toInt(),
+        tableLimited: result.tableLimited,
+      );
+    }
+    return RestoreBirthday(
+      height: await ImportBirthdayEstimator.estimateBirthdayHeight(
+        endpoint: endpoint,
+        selectedDate: selectedDate,
+        metadata: metadata,
+        runWithEndpoint: runWithEndpoint,
+      ),
+      tableLimited: false,
+    );
+  }
 }

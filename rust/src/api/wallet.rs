@@ -626,6 +626,29 @@ pub fn discover_software_wallet_import_accounts(
     lightwalletd_url: String,
     is_first_wallet_account: bool,
 ) -> Result<SoftwareWalletImportDiscoveryResult, String> {
+    discover_software_wallet_import_accounts_inner(
+        mnemonic,
+        bip39_passphrase,
+        birthday_height,
+        network,
+        db_path,
+        lightwalletd_url,
+        is_first_wallet_account,
+        None,
+    )
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn discover_software_wallet_import_accounts_inner(
+    mnemonic: String,
+    bip39_passphrase: String,
+    birthday_height: Option<u64>,
+    network: String,
+    db_path: String,
+    lightwalletd_url: String,
+    is_first_wallet_account: bool,
+    control: Option<std::sync::Arc<super::restore::DiscoveryControl>>,
+) -> Result<SoftwareWalletImportDiscoveryResult, String> {
     catch(|| {
         let network = if is_first_wallet_account {
             keys::parse_network(&network)?
@@ -643,24 +666,34 @@ pub fn discover_software_wallet_import_accounts(
         let primary_account_already_exists = existing_seed_accounts
             .as_ref()
             .is_some_and(|state| state.contains(0));
+        if let Some(control) = &control {
+            control.set_primary_account_already_exists(primary_account_already_exists);
+        }
         let gate = import_gate(
             network,
             &db_path,
             is_first_wallet_account,
             EnhancementPolicy::current(network),
         )?;
-
-        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        let discovered_accounts = rt
-            .block_on(discover_used_software_accounts(
-                network,
-                &seed,
-                birthday_height,
-                &lightwalletd_url,
-                &gate,
-                &PrivateAccountDiscovery::new(&db_path, network),
-            ))
-            .map_err(|error| discovery_error(error, is_first_wallet_account))?;
+        let private =
+            PrivateAccountDiscovery::new(&db_path, network).with_restore_control(control.clone());
+        let discover = discover_used_software_accounts_controlled(
+            network,
+            &seed,
+            birthday_height,
+            &lightwalletd_url,
+            &gate,
+            &private,
+            control.as_deref(),
+        );
+        let discovered_accounts = if let Some(control) = control.as_deref() {
+            let rt = crate::wallet::bounded_runtime::BoundedRuntime::new()?;
+            rt.block_on(control.run(discover, false))
+        } else {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            rt.block_on(discover)
+        }
+        .map_err(|error| discovery_error(error, is_first_wallet_account))?;
 
         let accounts = discovered_accounts
             .into_iter()
@@ -1054,6 +1087,7 @@ pub(crate) fn import_gate(
 /// asks `private` about every candidate (see [`discover_privately`]) and keeps
 /// the accounts the public probes already found; asking privately discloses
 /// less than the user allowed either way.
+#[cfg(test)]
 pub(crate) async fn discover_used_software_accounts(
     network: WalletNetwork,
     seed: &secrecy::SecretVec<u8>,
@@ -1061,6 +1095,27 @@ pub(crate) async fn discover_used_software_accounts(
     lightwalletd_url: &str,
     gate: &TransparentLookupGate,
     private: &PrivateAccountDiscovery,
+) -> Result<Vec<SoftwareWalletDiscoveredAccount>, String> {
+    discover_used_software_accounts_controlled(
+        network,
+        seed,
+        birthday_height,
+        lightwalletd_url,
+        gate,
+        private,
+        None,
+    )
+    .await
+}
+
+async fn discover_used_software_accounts_controlled(
+    network: WalletNetwork,
+    seed: &secrecy::SecretVec<u8>,
+    birthday_height: Option<u64>,
+    lightwalletd_url: &str,
+    gate: &TransparentLookupGate,
+    private: &PrivateAccountDiscovery,
+    control: Option<&super::restore::DiscoveryControl>,
 ) -> Result<Vec<SoftwareWalletDiscoveredAccount>, String> {
     if !gate.is_allowed() {
         log::info!("software account discovery: public lookups withheld; checking privately");
@@ -1072,23 +1127,34 @@ pub(crate) async fn discover_used_software_accounts(
         Ok(transport) => transport,
         Err(e) => {
             log::warn!("software account discovery: could not open lightwalletd channel: {e}");
+            if control.is_some() {
+                return Err(super::restore::connection_error(e));
+            }
             return Ok(Vec::new());
         }
     };
     let mut client = CompactTxStreamerClient::new(transport.clone());
     let gate = gate.clone().with_transport(transport);
-    let tip = match crate::wallet::sync_engine::get_latest_block_recorded(
+    let tip_future = crate::wallet::sync_engine::get_latest_block_recorded(
         &mut client,
         lightwalletd_url,
         network,
         tip_scope,
         || false,
-    )
-    .await
-    {
+    );
+    let tip = match if let Some(control) = control {
+        control
+            .run(async { tip_future.await.map_err(|e| e.to_string()) }, true)
+            .await
+    } else {
+        tip_future.await.map_err(|e| e.to_string())
+    } {
         Ok(tip) => tip.height,
         Err(e) => {
             log::warn!("software account discovery: could not get chain tip: {e}");
+            if control.is_some() {
+                return Err(super::restore::connection_error(e));
+            }
             return Ok(Vec::new());
         }
     };
@@ -1096,6 +1162,9 @@ pub(crate) async fn discover_used_software_accounts(
         log::warn!(
             "software account discovery: birthday height {start_height} is above chain tip {tip}"
         );
+        if control.is_some() {
+            return Err(super::restore::BIRTHDAY_AFTER_TIP.into());
+        }
         return Ok(Vec::new());
     }
 
@@ -1111,6 +1180,7 @@ pub(crate) async fn discover_used_software_accounts(
                 account_index,
                 start_height,
                 tip,
+                control,
             )
             .await
             {
@@ -1119,6 +1189,7 @@ pub(crate) async fn discover_used_software_accounts(
                     found_in_batch = true;
                 }
                 Probe::Unused => {}
+                Probe::Failed(error) => return Err(error),
                 Probe::Withheld => {
                     log::info!(
                         "software account discovery: public lookups withheld mid-run; checking privately"
@@ -1218,6 +1289,7 @@ fn accounts_within_used_batches(used: &std::collections::BTreeSet<u32>) -> Vec<u
 enum Probe {
     Used(SoftwareWalletDiscoveredAccount),
     Unused,
+    Failed(String),
     /// The gate withheld the request; nothing was sent.
     Withheld,
 }
@@ -1230,6 +1302,51 @@ async fn discover_software_account_at_index(
     account_index: u32,
     start_height: u64,
     tip_height: u64,
+    control: Option<&super::restore::DiscoveryControl>,
+) -> Probe {
+    if let Some(control) = control {
+        return control
+            .run(
+                async {
+                    Ok(discover_software_account_probe(
+                        client,
+                        gate,
+                        network,
+                        seed,
+                        account_index,
+                        start_height,
+                        tip_height,
+                        true,
+                    )
+                    .await)
+                },
+                true,
+            )
+            .await
+            .unwrap_or_else(Probe::Failed);
+    }
+    discover_software_account_probe(
+        client,
+        gate,
+        network,
+        seed,
+        account_index,
+        start_height,
+        tip_height,
+        false,
+    )
+    .await
+}
+
+async fn discover_software_account_probe(
+    client: &mut CompactTxStreamerClient<Channel>,
+    gate: &TransparentLookupGate,
+    network: WalletNetwork,
+    seed: &secrecy::SecretVec<u8>,
+    account_index: u32,
+    start_height: u64,
+    tip_height: u64,
+    strict: bool,
 ) -> Probe {
     let address = match keys::software_account_first_external_transparent_address(
         network,
@@ -1241,7 +1358,11 @@ async fn discover_software_account_at_index(
             log::warn!(
                     "software account discovery: could not derive account {account_index} transparent address: {e}"
                 );
-            return Probe::Unused;
+            return if strict {
+                Probe::Failed(e.to_string())
+            } else {
+                Probe::Unused
+            };
         }
     };
 
@@ -1255,7 +1376,11 @@ async fn discover_software_account_at_index(
             log::warn!(
                 "software account discovery: failed to query account {account_index} address {address} from {start_height} to {tip_height}: {e}"
             );
-            return Probe::Unused;
+            return if strict {
+                Probe::Failed(super::restore::connection_error(e))
+            } else {
+                Probe::Unused
+            };
         }
     };
 
@@ -1279,7 +1404,11 @@ async fn discover_software_account_at_index(
             log::warn!(
                 "software account discovery: failed while reading account {account_index} address {address} from {start_height} to {tip_height}: {e}"
             );
-            Probe::Unused
+            if strict {
+                Probe::Failed(super::restore::connection_error(e))
+            } else {
+                Probe::Unused
+            }
         }
     }
 }
