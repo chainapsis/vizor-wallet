@@ -1396,6 +1396,20 @@ fn assemble_history(
         };
 
         let mut rows = classify_history_tx(base, &summary, extra_sent_fee);
+        // A payment linked by its spend may have no visible sent output to
+        // carry the hidden funding step's fee, so its row takes it here.
+        if base.funding_link.is_some() {
+            if let Some(&funding_fee) = suppressed_funding_step_fees
+                .extra_fee_by_payment_txid
+                .get(&base.transaction_id)
+            {
+                let fee = base.history.fee.plus(funding_fee);
+                for row in rows.iter_mut().filter(|row| row.info.tx_kind == "sent") {
+                    row.info.fee = fee.known_or_zero();
+                    row.info.fee_state = fee.state();
+                }
+            }
+        }
         if let Some(parent_id) = suppressed_funding_step_fees
             .funding_parent_by_payment_txid
             .get(&base.transaction_id)

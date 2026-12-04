@@ -937,7 +937,7 @@ fn golden_unrecorded_funding_step_is_hidden_under_private_queries() {
     };
     for (stage, parent) in [("pending", "Some(0)"), ("funding mined", "Some(190)")] {
         let payment = format!(
-            "a1 sent 10000000 pool=unknown/- fee=Known:10000 incl=0 complete=0 prov=1 mined=0 \
+            "a1 sent 10000000 pool=unknown/- fee=Known:50000 incl=0 complete=0 prov=1 mined=0 \
              delta=-10010000 t=0 parent=a2@{parent}/Some(false)"
         );
         for limit in [None, Some(5)] {
