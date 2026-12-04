@@ -1754,6 +1754,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonSigningExpired => '交易在签名前已过期。';
 
   @override
+  String get commonSkip => '跳过';
+
+  @override
   String get commonSlippageTolerance => '滑点容忍度';
 
   @override
@@ -5973,6 +5976,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingBirthdayDateHint => 'yyyy/mm/dd';
 
   @override
+  String get onboardingBirthdayDiscoveryFailed =>
+      '无法检查其他账户。请检查网络或 VPN 连接，然后重试或跳过此检查。';
+
+  @override
+  String get onboardingBirthdayDiscoveryRetryOnly => '无法检查其他账户。请重试或返回。';
+
+  @override
+  String get onboardingBirthdayDiscoverySkipHint => '如果跳过，将仅导入第一个账户。';
+
+  @override
+  String get onboardingBirthdayDiscoverySlowHint => '检查需要一些时间。如果跳过，将仅导入第一个账户。';
+
+  @override
+  String get onboardingBirthdayDiscoveryTimedOut => '检查其他账户超时。请重试或跳过此检查。';
+
+  @override
+  String get onboardingBirthdayDiscoveryUnavailable => '无法检查其他账户。请重试或跳过此检查。';
+
+  @override
   String get onboardingBirthdayDontRemember => '我不记得了';
 
   @override
@@ -5998,6 +6020,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get onboardingBirthdayHeightFuture => '此高度超过当前链高度。请检查输入的数字。';
+
+  @override
+  String onboardingBirthdayHeightMinimum(String minimum) {
+    return '请输入不低于 $minimum 的区块高度。';
+  }
+
+  @override
   String get onboardingBirthdayInvalidHeight => '这似乎不是有效的区块高度';
 
   @override
@@ -6009,6 +6039,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingBirthdayMonthHint => 'yyyy/mm';
+
+  @override
+  String get onboardingBirthdayNoAdditionalAccounts => '未找到其他账户。请重试或返回。';
 
   @override
   String get onboardingBirthdayPickDate => '选择日期';
@@ -6033,6 +6066,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingBirthdaySubtitleMobile => '大概时间就够了——\n将从那时开始同步。';
+
+  @override
+  String get onboardingBirthdayTableLimited =>
+      'Vizor 将从此版本中包含的较早区块开始。同步可能需要更长时间。';
 
   @override
   String get onboardingBirthdayTitle => '你大约是什么时候创建钱包的？';

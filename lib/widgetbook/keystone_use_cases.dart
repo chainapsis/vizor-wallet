@@ -1,3 +1,5 @@
+import 'restore_birthday_fixture.dart';
+import '../src/features/onboarding/import/import_birthday_estimator.dart';
 // ignore_for_file: depend_on_referenced_packages
 // widgetbook is dev-only; see `widgetbook.dart` for the boundary.
 
@@ -122,6 +124,12 @@ Widget buildMobileKeystoneBirthdayUseCase(BuildContext context) {
   return _MobileKeystoneScreenFrame(
     child: ProviderScope(
       overrides: [
+        restoreBirthdayBoundsProvider.overrideWithValue(
+          widgetbookRestoreBirthdayBounds,
+        ),
+        restoreBirthdayDateEstimatorProvider.overrideWithValue(
+          widgetbookRestoreBirthdayDate,
+        ),
         appBootstrapProvider.overrideWithValue(_widgetbookBootstrap()),
       ],
       child: MobileImportBirthdayScreen(

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/restore_birthday_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -132,6 +133,9 @@ Widget _harness({
     overrides: [
       if (inputSource != null)
         appPasswordInputSourceProvider.overrideWithValue(inputSource),
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       appSecurityProvider.overrideWith(() => security),
       ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.macOS),

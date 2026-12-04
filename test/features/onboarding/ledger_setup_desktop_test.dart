@@ -1,3 +1,5 @@
+import '../../support/restore_birthday_fixture.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,6 +89,16 @@ Widget _harness(Widget screen) {
   );
   return ProviderScope(
     overrides: [
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
+      restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
+        testRestoreAttempt,
+      ),
+      restoreBirthdayDateEstimatorProvider.overrideWithValue(
+        (endpoint, date) async =>
+            const RestoreBirthday(height: 1000000, tableLimited: true),
+      ),
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       rpcEndpointFailoverProvider.overrideWith(
         _FakeRpcEndpointFailoverNotifier.new,
