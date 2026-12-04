@@ -94,8 +94,8 @@ pub(crate) use send::{
 };
 pub use send::{
     broadcast_due_orchard_migration_transactions, broadcast_one_due_orchard_migration_transaction,
-    estimate_fee, estimate_payment_link_batch_fee, execute_proposal,
-    execute_proposal_with_seed_loader, ExecuteProposalResult, IronwoodMigrationResult,
+    estimate_fee, estimate_payment_link_batch_fee, execute_proposal_with_seed_loader,
+    ExecuteProposalResult, IronwoodMigrationResult,
 };
 pub(crate) use send::{
     create_shield_transparent_pczt, get_ledger_shielding_progress, get_shield_transparent_status,

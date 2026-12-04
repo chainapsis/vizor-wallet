@@ -1897,16 +1897,18 @@ pub fn execute_proposal(
 ) -> Result<ExecuteProposalResult, String> {
     catch(|| {
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        let r = rt.block_on(wallet_sync::execute_proposal(
+        let r = rt.block_on(wallet_sync::execute_proposal_with_seed_loader(
             &db_path,
             &lightwalletd_url,
             proposal_id,
             &send_flow_id,
-            seed,
+            move |_, _| {
+                let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+                drop(mnemonic_bytes);
+                Ok(seed)
+            },
             spend_params_path.as_deref(),
             output_params_path.as_deref(),
         ))?;
@@ -3049,8 +3051,6 @@ pub fn shield_transparent_balance(
     catch(|| {
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(wallet_sync::shield_transparent_balance(
@@ -3058,7 +3058,11 @@ pub fn shield_transparent_balance(
             &lightwalletd_url,
             network,
             &account_uuid,
-            seed,
+            move || {
+                let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+                drop(mnemonic_bytes);
+                Ok(seed)
+            },
         ))?;
         Ok(ShieldTransparentResult {
             txids: r.txids,
@@ -3085,7 +3089,6 @@ pub fn shield_transparent_balance_with_macos_stored_mnemonic(
     catch(|| {
         let password = Zeroizing::new(password.into_bytes());
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let seed = secret_store::seed_from_macos_stored_mnemonic(network, &account_uuid, password)?;
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(wallet_sync::shield_transparent_balance(
@@ -3093,7 +3096,7 @@ pub fn shield_transparent_balance_with_macos_stored_mnemonic(
             &lightwalletd_url,
             network,
             &account_uuid,
-            seed,
+            || secret_store::seed_from_macos_stored_mnemonic(network, &account_uuid, password),
         ))?;
         Ok(ShieldTransparentResult {
             txids: r.txids,
