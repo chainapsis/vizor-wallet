@@ -6442,12 +6442,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t check for other accounts. Check your internet or VPN connection. Try again or skip this check.';
 
   @override
+  String get onboardingBirthdayDiscoveryRetryOnly =>
+      'Couldn\'t check for other accounts. Try again or go back.';
+
+  @override
   String get onboardingBirthdayDiscoverySkipHint =>
       'If you skip, only the first account will be imported.';
 
   @override
   String get onboardingBirthdayDiscoveryTimedOut =>
       'Checking for other accounts timed out. Try again or skip this check.';
+
+  @override
+  String get onboardingBirthdayDiscoveryUnavailable =>
+      'Couldn\'t check for other accounts. Try again or skip this check.';
 
   @override
   String get onboardingBirthdayDontRemember => 'I don’t remember';
@@ -6498,6 +6506,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingBirthdayMonthHint => 'mm/yyyy';
+
+  @override
+  String get onboardingBirthdayNoAdditionalAccounts =>
+      'No other accounts were found. Try again or go back.';
 
   @override
   String get onboardingBirthdayPickDate => 'Pick a date';

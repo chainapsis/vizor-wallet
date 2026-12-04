@@ -11,28 +11,31 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
-import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/onboarding/create/customise_account_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/import_wallet_birthday_screen.dart';
-import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
 import 'package:zcash_wallet/src/features/onboarding/shared/onboarding_flow_args.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
-import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
-import 'package:zcash_wallet/src/rust/api/restore.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+import 'package:zcash_wallet/src/rust/api/restore.dart' as restore;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import '../support/app_test_fonts.dart';
 
+// Skipped by default because this test requires a matching host-built native library.
+// No public server is used: only a refused localhost port and a temporary wallet DB.
 // Opt in after `cargo build --manifest-path rust/Cargo.toml --lib`:
-// VIZOR_RESTORE_NATIVE_LIBRARY=$PWD/rust/target/debug/librust_lib_zcash_wallet.dylib
+// VIZOR_RESTORE_NATIVE_LIBRARY="$PWD/rust/target/debug/librust_lib_zcash_wallet.dylib" \
+//   fvm flutter test test/integration/restore_birthday_offline_integration_test.dart
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final library = Platform.environment['VIZOR_RESTORE_NATIVE_LIBRARY'];
   setUpAll(() async {
     if (library == null) return;
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
+    rust_sync.setEnhancePirEnabled(enabled: false);
+    rust_sync.setEnhancePirPreferenceConfirmed(confirmed: true);
     await loadAppTestFonts();
   });
   tearDownAll(() async {
@@ -40,7 +43,7 @@ void main() {
   });
 
   testWidgets(
-    'all network checks fail, Skip customises and saves only account zero in a real DB',
+    'refused localhost discovery through real failover and Rust lets Skip save account zero',
     (tester) async {
       final directory = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('vizor-restore-offline-'),
@@ -48,13 +51,7 @@ void main() {
       addTearDown(() => directory.delete(recursive: true));
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
-      final coordinator = LinuxKeyringCoordinator.testing(enabled: false);
-      addTearDown(coordinator.dispose);
-      final store = AppSecureStore.testing(
-        storage: const FlutterSecureStorage(),
-        enforceSessionGeneration: false,
-        encodeLinuxKeyringValues: false,
-      );
+      final store = AppSecureStore.instance;
       store.setSessionPassword('Testpass1!');
       addTearDown(store.clearSessionPassword);
       const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
@@ -116,16 +113,34 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      final failover = _OfflineEndpoints();
+      final socket = (await tester.runAsync(
+        () => ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+      ))!;
+      final port = socket.port;
+      await tester.runAsync(socket.close);
+      final endpoint = RpcEndpointConfig(
+        networkName: 'main',
+        lightwalletdUrl: 'http://127.0.0.1:$port',
+        presetId: kCustomRpcEndpointPresetId,
+      );
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
-            accountProvider.overrideWith(
-              () => AccountNotifier.testing(store: store),
+            appBootstrapProvider.overrideWithValue(
+              AppBootstrapState(
+                initialLocation: '/import/birthday',
+                initialAccountState: const AccountState(),
+                initialSyncSnapshot: AppSyncSnapshot.empty,
+                network: 'main',
+                rpcEndpointConfig: endpoint,
+                themeMode: ThemeMode.light,
+                privacyModeEnabled: false,
+                isPasswordConfigured: true,
+                isUnlocked: true,
+                passwordRotationRecoveryFailed: false,
+              ),
             ),
-            linuxKeyringCoordinatorProvider.overrideWithValue(coordinator),
-            rpcEndpointFailoverProvider.overrideWith(() => failover),
           ],
           child: MaterialApp.router(
             localizationsDelegates: appLocalizationsDelegates,
@@ -163,7 +178,7 @@ void main() {
         find.byKey(const ValueKey('restore_discovery_skip')),
         findsOneWidget,
       );
-      expect(failover.calls, 1);
+
       await tester.tap(find.byKey(const ValueKey('restore_discovery_skip')));
       await tester.pumpAndSettle();
       expect(find.byType(CustomiseAccountScreen), findsOneWidget);
@@ -188,7 +203,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.text('saved offline'), findsOneWidget);
-      expect(failover.calls, 1);
+
       final accounts = container.read(accountProvider).requireValue.accounts;
       expect(accounts, hasLength(1));
       expect(accounts.single.zip32AccountIndex, 0);
@@ -198,38 +213,39 @@ void main() {
         expect(db.startsWith(directory.path), isTrue);
         final persisted = await rust.listAccounts(dbPath: db, network: 'main');
         expect(persisted, hasLength(1));
+        // Re-importing the same phrase must retain the native account-zero
+        // context even when the endpoint fails before discovery can finish.
+        final attempt = restore.beginRestoreDiscovery(tor: false);
+        try {
+          final reimport = await restore.discoverRestoreAccounts(
+            attemptId: attempt,
+            mnemonic:
+                'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
+            bip39Passphrase: '',
+            birthdayHeight: BigInt.from(2500000),
+            network: 'main',
+            dbPath: db,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            isFirstWalletAccount: false,
+          );
+          expect(reimport.failure, restore.RestoreDiscoveryFailure.connection);
+          expect(reimport.primaryAccountAlreadyExists, isTrue);
+        } finally {
+          restore.cancelRestoreDiscovery(attemptId: attempt);
+        }
+
         final secure = await const FlutterSecureStorage().readAll();
         expect(
           secure.containsKey('zcash_account_mnemonic_${accounts.single.uuid}'),
           isTrue,
+        );
+        expect(
+          secure['zcash_account_mnemonic_${accounts.single.uuid}'],
+          isNot(contains('abandon abandon')),
         );
       });
       expect(tester.takeException(), isNull);
     },
     skip: library == null,
   );
-}
-
-class _OfflineEndpoints extends RpcEndpointFailoverNotifier {
-  var calls = 0;
-  @override
-  RpcEndpointFailoverState build() {
-    final endpoint = defaultRpcEndpointConfig('main');
-    return RpcEndpointFailoverState(
-      primary: endpoint,
-      current: endpoint,
-      fallbackCandidates: const [],
-    );
-  }
-
-  @override
-  Future<T> runWithRestoreEndpointFallback<T>({
-    required RestoreDiscoveryAttempt attempt,
-    required String operation,
-    required Future<T> Function(RpcEndpointConfig) action,
-    required bool Function(Object) shouldFallback,
-  }) async {
-    calls++;
-    throw const RestoreDiscoveryException(RestoreDiscoveryFailure.connection);
-  }
 }

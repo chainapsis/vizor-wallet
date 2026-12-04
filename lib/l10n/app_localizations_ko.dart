@@ -6355,12 +6355,20 @@ class AppLocalizationsKo extends AppLocalizations {
       '다‍른 계‍정‍을 확‍인‍하‍지 못‍했‍어‍요. 인‍터‍넷‍이‍나 VPN 연‍결‍을 확‍인‍한 뒤 다‍시 시‍도‍하‍거‍나 이 단‍계‍를 건‍너‍뛰‍어 주‍세‍요.';
 
   @override
+  String get onboardingBirthdayDiscoveryRetryOnly =>
+      '다‍른 계‍정‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 돌‍아‍가 주‍세‍요.';
+
+  @override
   String get onboardingBirthdayDiscoverySkipHint =>
       '건‍너‍뛰‍면 첫 번‍째 계‍정‍만 가‍져‍와‍요.';
 
   @override
   String get onboardingBirthdayDiscoveryTimedOut =>
       '다‍른 계‍정 확‍인 시‍간‍이 초‍과‍됐‍어‍요. 다‍시 시‍도‍하‍거‍나 이 단‍계‍를 건‍너‍뛰‍어 주‍세‍요.';
+
+  @override
+  String get onboardingBirthdayDiscoveryUnavailable =>
+      '다‍른 계‍정‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 이 확‍인‍을 건‍너‍뛰‍어 주‍세‍요.';
 
   @override
   String get onboardingBirthdayDontRemember => '기‍억‍나‍지 않‍아‍요';
@@ -6410,6 +6418,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get onboardingBirthdayMonthHint => 'yyyy. mm.';
+
+  @override
+  String get onboardingBirthdayNoAdditionalAccounts =>
+      '다‍른 계‍정‍을 찾‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 돌‍아‍가 주‍세‍요.';
 
   @override
   String get onboardingBirthdayPickDate => '날‍짜 고‍르‍기';

@@ -53,7 +53,20 @@ const kDuplicateLedgerAccountImportErrorMessage =
     'This Ledger account is already in your wallet.'; // l10n-ignore: Rust text matched exactly
 
 String onboardingSubmitErrorMessage(AppLocalizations l10n, Object error) {
+  if (error is RestoreNoAdditionalAccountsException) {
+    return l10n.onboardingBirthdayNoAdditionalAccounts;
+  }
   if (error is RestoreDiscoveryException) {
+    if (error.failure == RestoreDiscoveryFailure.birthdayAfterTip) {
+      return l10n.onboardingBirthdayHeightFuture;
+    }
+    if (error.primaryAccountAlreadyExists) {
+      return l10n.onboardingBirthdayDiscoveryRetryOnly;
+    }
+    if (error.failure != RestoreDiscoveryFailure.connection &&
+        error.failure != RestoreDiscoveryFailure.timedOut) {
+      return l10n.onboardingBirthdayDiscoveryUnavailable;
+    }
     return error.failure == RestoreDiscoveryFailure.timedOut
         ? l10n.onboardingBirthdayDiscoveryTimedOut
         : l10n.onboardingBirthdayDiscoveryFailed;

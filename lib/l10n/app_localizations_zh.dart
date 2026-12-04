@@ -5980,10 +5980,16 @@ class AppLocalizationsZh extends AppLocalizations {
       '无法检查其他账户。请检查网络或 VPN 连接，然后重试或跳过此检查。';
 
   @override
+  String get onboardingBirthdayDiscoveryRetryOnly => '无法检查其他账户。请重试或返回。';
+
+  @override
   String get onboardingBirthdayDiscoverySkipHint => '如果跳过，将仅导入第一个账户。';
 
   @override
   String get onboardingBirthdayDiscoveryTimedOut => '检查其他账户超时。请重试或跳过此检查。';
+
+  @override
+  String get onboardingBirthdayDiscoveryUnavailable => '无法检查其他账户。请重试或跳过此检查。';
 
   @override
   String get onboardingBirthdayDontRemember => '我不记得了';
@@ -6030,6 +6036,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingBirthdayMonthHint => 'yyyy/mm';
+
+  @override
+  String get onboardingBirthdayNoAdditionalAccounts => '未找到其他账户。请重试或返回。';
 
   @override
   String get onboardingBirthdayPickDate => '选择日期';

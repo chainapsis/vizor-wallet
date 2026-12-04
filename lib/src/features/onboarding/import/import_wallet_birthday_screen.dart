@@ -80,6 +80,9 @@ class _ImportWalletBirthdayScreenState
   int? _pendingBirthdayHeight;
   bool _discoveryFailed = false;
   bool _tableLimited = false;
+  bool _discoveryAllowsSkip = true;
+  bool _heightAfterTip = false;
+  bool _unknownBirthday = false;
 
   void _cancelDiscovery() {
     _attemptId++;
@@ -178,6 +181,8 @@ class _ImportWalletBirthdayScreenState
     final seq = ++_estimateSeq;
     setState(() {
       _selectedDate = date;
+      _heightAfterTip = false;
+      _tableLimited = false;
       _birthdayHeight = null;
       _isEstimating = true;
       _submitError = null;
@@ -222,7 +227,9 @@ class _ImportWalletBirthdayScreenState
   }
 
   void _handleTabSelected(ImportBirthdayTab tab) {
-    if (_isSubmitting) return;
+    if (_isSubmitting || tab == _activeTab) return;
+    _tableLimited = false;
+    _heightAfterTip = false;
     if (tab == ImportBirthdayTab.blockHeight) {
       _estimateSeq++;
       setState(() {
@@ -326,7 +333,10 @@ class _ImportWalletBirthdayScreenState
     setState(() {
       _isUnknownBirthdayConfirmOpen = false;
     });
-    await _submit(birthdayHeightOverride: _minimumBirthdayHeight);
+    await _submit(
+      birthdayHeightOverride: _minimumBirthdayHeight,
+      unknownBirthday: true,
+    );
   }
 
   Future<void> _handleCalendarDateSelected(DateTime selected) async {
@@ -361,9 +371,38 @@ class _ImportWalletBirthdayScreenState
     return lastDate;
   }
 
+  Future<void> _retryDiscovery({bool skip = false}) async {
+    if (skip && !_discoveryAllowsSkip) return;
+    final height = _unknownBirthday || _activeTab == ImportBirthdayTab.date
+        ? _pendingBirthdayHeight
+        : _validatedManualHeight;
+    if (height == null ||
+        _heightAfterTip ||
+        RestoreBirthdayEstimator.validateHeight(
+              height.toString(),
+              minimum: _minimumBirthdayHeight,
+              maximum: _restoreBounds?.maximumHeight.toInt() ?? 4294967295,
+              tipHeight:
+                  _metadata?.tipHeight ??
+                  ref
+                      .read(rpcEndpointFailoverProvider)
+                      .lastObservedHeight
+                      ?.toInt(),
+            ) !=
+            null) {
+      return;
+    }
+    await _submit(
+      birthdayHeightOverride: height,
+      skipDiscovery: skip,
+      unknownBirthday: _unknownBirthday,
+    );
+  }
+
   Future<void> _submit({
     int? birthdayHeightOverride,
     bool skipDiscovery = false,
+    bool unknownBirthday = false,
   }) async {
     final birthdayHeight = birthdayHeightOverride ?? _resolvedBirthdayHeight();
     if (_isSubmitting || birthdayHeight == null) {
@@ -372,6 +411,7 @@ class _ImportWalletBirthdayScreenState
 
     final attemptId = ++_attemptId;
     _pendingBirthdayHeight = birthdayHeight;
+    _unknownBirthday = unknownBirthday;
     _discoveryFailed = false;
     setState(() {
       _submitPhase = _ImportWalletSubmitPhase.importing;
@@ -418,7 +458,15 @@ class _ImportWalletBirthdayScreenState
       if (!mounted || attemptId != _attemptId) return;
       setState(() {
         _submitPhase = _ImportWalletSubmitPhase.idle;
-        _discoveryFailed = e is RestoreDiscoveryException;
+        _heightAfterTip =
+            e is RestoreDiscoveryException &&
+            e.failure == restore.RestoreDiscoveryFailure.birthdayAfterTip;
+        _discoveryFailed =
+            e is RestoreDiscoveryException &&
+            !_heightAfterTip &&
+            e.failure != restore.RestoreDiscoveryFailure.cancelled;
+        _discoveryAllowsSkip =
+            e is! RestoreDiscoveryException || !e.primaryAccountAlreadyExists;
         _submitError = OnboardingSubmitError.text(
           onboardingSubmitErrorMessage(context.l10n, e),
         );
@@ -454,13 +502,16 @@ class _ImportWalletBirthdayScreenState
     } catch (e) {
       if (e is RestoreDiscoveryException) rethrow;
       throw const RestoreDiscoveryException(
-        restore.RestoreDiscoveryFailure.connection,
+        restore.RestoreDiscoveryFailure.local,
       );
     } finally {
       attempt.close();
       if (identical(_discoveryAttempt, attempt)) _discoveryAttempt = null;
     }
     if (!mounted || attemptId != _attemptId) return null;
+    if (discovery.primaryAccountAlreadyExists && discovery.accounts.isEmpty) {
+      throw const RestoreNoAdditionalAccountsException();
+    }
     final candidates = discovery.accounts;
     if (candidates.isEmpty) return const [];
 
@@ -492,11 +543,12 @@ class _ImportWalletBirthdayScreenState
             ref.read(rpcEndpointFailoverProvider).lastObservedHeight?.toInt(),
       );
 
-  int? get _validatedManualHeight => _heightIssue == null
+  int? get _validatedManualHeight => !_heightAfterTip && _heightIssue == null
       ? int.tryParse(_manualHeightController.text.trim())
       : null;
 
   String? get _manualHeightError {
+    if (_heightAfterTip) return context.l10n.onboardingBirthdayHeightFuture;
     if (_manualHeightController.text.trim().isEmpty) return null;
     return switch (_heightIssue) {
       RestoreHeightIssue.belowMinimum =>
@@ -510,6 +562,7 @@ class _ImportWalletBirthdayScreenState
   }
 
   String? get _dateMessage {
+    if (_heightAfterTip) return context.l10n.onboardingBirthdayHeightFuture;
     if (_tableLimited) return context.l10n.onboardingBirthdayTableLimited;
     if (_metadataFailed) return context.l10n.onboardingBirthdayMetadataFailed;
     return null;
@@ -518,7 +571,10 @@ class _ImportWalletBirthdayScreenState
   bool get _isSubmitEnabled {
     return switch (_activeTab) {
       ImportBirthdayTab.date =>
-        _birthdayHeight != null && !_isSubmitting && !_isEstimating,
+        _birthdayHeight != null &&
+            !_heightAfterTip &&
+            !_isSubmitting &&
+            !_isEstimating,
       ImportBirthdayTab.blockHeight =>
         _validatedManualHeight != null && !_isSubmitting,
     };
@@ -543,6 +599,9 @@ class _ImportWalletBirthdayScreenState
         label: ImportOnboardingStep.secretPassphrase.label(context.l10n),
         onTap: () {
           _cancelDiscovery();
+          if (_submitPhase == _ImportWalletSubmitPhase.discoveringAccounts) {
+            setState(() => _submitPhase = _ImportWalletSubmitPhase.idle);
+          }
           context.go(
             desktopImportLocation(context, '/import'),
             extra: ImportSecretPassphraseArgs(
@@ -668,6 +727,8 @@ class _ImportWalletBirthdayScreenState
                                     onChanged: (value) {
                                       setState(() {
                                         _submitError = null;
+                                        _heightAfterTip = false;
+                                        _unknownBirthday = false;
                                         _discoveryFailed = false;
                                       });
                                     },
@@ -707,32 +768,29 @@ class _ImportWalletBirthdayScreenState
                         const SizedBox(height: AppSpacing.s),
                       ],
                       if (_discoveryFailed) ...[
-                        Text(
-                          l10n.onboardingBirthdayDiscoverySkipHint,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.bodyMedium.copyWith(
-                            color: context.colors.text.muted,
+                        if (_discoveryAllowsSkip)
+                          Text(
+                            l10n.onboardingBirthdayDiscoverySkipHint,
+                            textAlign: TextAlign.center,
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: context.colors.text.muted,
+                            ),
                           ),
-                        ),
                         const SizedBox(height: AppSpacing.s),
                         AppButton(
                           key: const ValueKey('restore_discovery_retry'),
                           minWidth: _buttonWidth,
-                          onPressed: () => _submit(
-                            birthdayHeightOverride: _pendingBirthdayHeight,
-                          ),
+                          onPressed: () => _retryDiscovery(),
                           child: Text(l10n.commonRetry),
                         ),
-                        AppButton(
-                          key: const ValueKey('restore_discovery_skip'),
-                          minWidth: _buttonWidth,
-                          variant: AppButtonVariant.ghost,
-                          onPressed: () => _submit(
-                            birthdayHeightOverride: _pendingBirthdayHeight,
-                            skipDiscovery: true,
+                        if (_discoveryAllowsSkip)
+                          AppButton(
+                            key: const ValueKey('restore_discovery_skip'),
+                            minWidth: _buttonWidth,
+                            variant: AppButtonVariant.ghost,
+                            onPressed: () => _retryDiscovery(skip: true),
+                            child: Text(l10n.commonSkip),
                           ),
-                          child: Text(l10n.commonSkip),
-                        ),
                       ] else ...[
                         AppButton(
                           key: const ValueKey('import_birthday_submit_button'),

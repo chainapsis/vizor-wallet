@@ -91,6 +91,11 @@ class _MobileImportBirthdayScreenState
   int? _pendingBirthdayHeight;
   bool _discoveryFailed = false;
   bool _tableLimited = false;
+  bool _discoveryAllowsSkip = true;
+  bool _heightAfterTip = false;
+  bool _unknownBirthday = false;
+  int? _estimatedBirthday;
+  int _dateEstimateSeq = 0;
 
   void _cancelDiscovery() {
     _attemptId++;
@@ -181,7 +186,7 @@ class _MobileImportBirthdayScreenState
             _metadata?.tipHeight ??
             ref.read(rpcEndpointFailoverProvider).lastObservedHeight?.toInt(),
       );
-  bool get _heightPlausible => _heightIssue == null;
+  bool get _heightPlausible => !_heightAfterTip && _heightIssue == null;
 
   bool get _canContinue => switch (_mode) {
     _BirthdayEntryMode.date => _selectedDate != null,
@@ -192,6 +197,7 @@ class _MobileImportBirthdayScreenState
 
   bool get _primaryActionEnabled =>
       !_busy &&
+      !_heightAfterTip &&
       switch (_mode) {
         _BirthdayEntryMode.date => true,
         _BirthdayEntryMode.blockHeight => _heightPlausible,
@@ -201,6 +207,11 @@ class _MobileImportBirthdayScreenState
     if (_busy || _mode == mode) return;
     setState(() {
       _mode = mode;
+      _dateEstimateSeq++;
+      _tableLimited = false;
+      _heightAfterTip = false;
+      _estimatedBirthday = null;
+      _unknownBirthday = false;
       _error = null;
       _discoveryFailed = false;
     });
@@ -265,9 +276,29 @@ class _MobileImportBirthdayScreenState
     if (candidate == null || !mounted) return;
     setState(() {
       _selectedDate = candidate;
+      _tableLimited = false;
+      _heightAfterTip = false;
+      _estimatedBirthday = null;
+      _unknownBirthday = false;
       _error = null;
       _discoveryFailed = false;
     });
+    if (_restoreBounds != null) {
+      final seq = ++_dateEstimateSeq;
+      final birthday = await ref.read(restoreBirthdayDateEstimatorProvider)(
+        ref.read(rpcEndpointProvider),
+        candidate,
+      );
+      if (!mounted ||
+          seq != _dateEstimateSeq ||
+          _mode != _BirthdayEntryMode.date) {
+        return;
+      }
+      setState(() {
+        _tableLimited = birthday.tableLimited;
+        _estimatedBirthday = birthday.height;
+      });
+    }
   }
 
   Future<void> _continue() async {
@@ -284,23 +315,28 @@ class _MobileImportBirthdayScreenState
           _discoveryFailed = false;
         });
         try {
-          final birthday = await (_restoreBounds != null
-              ? ref.read(restoreBirthdayDateEstimatorProvider)(
-                  ref.read(rpcEndpointProvider),
-                  _selectedDate!,
+          final birthday = _estimatedBirthday != null
+              ? RestoreBirthday(
+                  height: _estimatedBirthday!,
+                  tableLimited: _tableLimited,
                 )
-              : RestoreBirthdayEstimator.estimate(
-                  endpoint: ref.read(rpcEndpointProvider),
-                  selectedDate: _selectedDate!,
-                  metadata: _metadata,
-                  runWithEndpoint: (action) => ref
-                      .read(rpcEndpointFailoverProvider.notifier)
-                      .runWithEndpointFallback(
-                        operation:
-                            'import birthday estimate', // l10n-ignore: operation label
-                        action: action,
-                      ),
-                ));
+              : await (_restoreBounds != null
+                    ? ref.read(restoreBirthdayDateEstimatorProvider)(
+                        ref.read(rpcEndpointProvider),
+                        _selectedDate!,
+                      )
+                    : RestoreBirthdayEstimator.estimate(
+                        endpoint: ref.read(rpcEndpointProvider),
+                        selectedDate: _selectedDate!,
+                        metadata: _metadata,
+                        runWithEndpoint: (action) => ref
+                            .read(rpcEndpointFailoverProvider.notifier)
+                            .runWithEndpointFallback(
+                              operation:
+                                  'import birthday estimate', // l10n-ignore: operation label
+                              action: action,
+                            ),
+                      ));
           if (!mounted || estimateId != _attemptId) return;
           _tableLimited = birthday.tableLimited;
           await _submit(birthday.height);
@@ -334,13 +370,46 @@ class _MobileImportBirthdayScreenState
     _heightFocus.unfocus();
     final confirmed = await showMobileImportBirthdayUnknownHeightSheet(context);
     if (!mounted || !confirmed) return;
-    await _submit(_minHeight);
+    await _submit(_minHeight, unknownBirthday: true);
   }
 
-  Future<void> _submit(int height, {bool skipDiscovery = false}) async {
+  Future<void> _retryDiscovery({bool skip = false}) async {
+    if (skip && !_discoveryAllowsSkip) return;
+    final height = _unknownBirthday || _mode == _BirthdayEntryMode.date
+        ? _pendingBirthdayHeight
+        : _typedHeight();
+    if (height == null ||
+        _heightAfterTip ||
+        RestoreBirthdayEstimator.validateHeight(
+              height.toString(),
+              minimum: _minHeight,
+              maximum: _restoreBounds?.maximumHeight.toInt() ?? 4294967295,
+              tipHeight:
+                  _metadata?.tipHeight ??
+                  ref
+                      .read(rpcEndpointFailoverProvider)
+                      .lastObservedHeight
+                      ?.toInt(),
+            ) !=
+            null) {
+      return;
+    }
+    await _submit(
+      height,
+      skipDiscovery: skip,
+      unknownBirthday: _unknownBirthday,
+    );
+  }
+
+  Future<void> _submit(
+    int height, {
+    bool skipDiscovery = false,
+    bool unknownBirthday = false,
+  }) async {
     if (_isSubmitting) return;
     final attemptId = ++_attemptId;
     _pendingBirthdayHeight = height;
+    _unknownBirthday = unknownBirthday;
     _discoveryFailed = false;
     final onHeightConfirmed = widget.onHeightConfirmed;
     if (onHeightConfirmed != null) {
@@ -401,7 +470,15 @@ class _MobileImportBirthdayScreenState
       if (!mounted || attemptId != _attemptId) return;
       setState(() {
         _submitPhase = _MobileImportSubmitPhase.idle;
-        _discoveryFailed = e is RestoreDiscoveryException;
+        _heightAfterTip =
+            e is RestoreDiscoveryException &&
+            e.failure == restore.RestoreDiscoveryFailure.birthdayAfterTip;
+        _discoveryFailed =
+            e is RestoreDiscoveryException &&
+            !_heightAfterTip &&
+            e.failure != restore.RestoreDiscoveryFailure.cancelled;
+        _discoveryAllowsSkip =
+            e is! RestoreDiscoveryException || !e.primaryAccountAlreadyExists;
         _error = OnboardingSubmitError.text(
           onboardingSubmitErrorMessage(context.l10n, e),
         );
@@ -439,13 +516,16 @@ class _MobileImportBirthdayScreenState
     } catch (e) {
       if (e is RestoreDiscoveryException) rethrow;
       throw const RestoreDiscoveryException(
-        restore.RestoreDiscoveryFailure.connection,
+        restore.RestoreDiscoveryFailure.local,
       );
     } finally {
       attempt.close();
       if (identical(_discoveryAttempt, attempt)) _discoveryAttempt = null;
     }
     if (!mounted || attemptId != _attemptId) return null;
+    if (discovery.primaryAccountAlreadyExists && discovery.accounts.isEmpty) {
+      throw const RestoreNoAdditionalAccountsException();
+    }
     final candidates = discovery.accounts;
     if (candidates.isEmpty) {
       setState(() {
@@ -514,10 +594,17 @@ class _MobileImportBirthdayScreenState
           MobileOnboardingProgressScope.of(
             context,
           ).at(OnboardingFlow.importWallet, OnboardingStage.birthday).value,
-      onBack: () {
-        _cancelDiscovery();
-        Navigator.of(context).maybePop();
-      },
+      onBack:
+          _isSubmitting &&
+              _submitPhase != _MobileImportSubmitPhase.discoveringAccounts
+          ? null
+          : () {
+              _cancelDiscovery();
+              if (_submitPhase == _MobileImportSubmitPhase.discoveringAccounts) {
+                setState(() => _submitPhase = _MobileImportSubmitPhase.idle);
+              }
+              Navigator.of(context).maybePop();
+            },
       title: context.l10n.onboardingBirthdayTitle,
       // Two 25 px lines like the Figma subtitle block.
       subtitle: context.l10n.onboardingBirthdaySubtitleMobile,
@@ -529,27 +616,28 @@ class _MobileImportBirthdayScreenState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_discoveryFailed) ...[
-            Text(
-              context.l10n.onboardingBirthdayDiscoverySkipHint,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyMedium.copyWith(
-                color: colors.text.muted,
+            if (_discoveryAllowsSkip)
+              Text(
+                context.l10n.onboardingBirthdayDiscoverySkipHint,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.text.muted,
+                ),
               ),
-            ),
             AppButton(
               key: const ValueKey('restore_discovery_retry'),
               expand: true,
-              onPressed: () => _submit(_pendingBirthdayHeight!),
+              onPressed: () => _retryDiscovery(),
               child: Text(context.l10n.commonRetry),
             ),
-            AppButton(
-              key: const ValueKey('restore_discovery_skip'),
-              expand: true,
-              variant: AppButtonVariant.ghost,
-              onPressed: () =>
-                  _submit(_pendingBirthdayHeight!, skipDiscovery: true),
-              child: Text(context.l10n.commonSkip),
-            ),
+            if (_discoveryAllowsSkip)
+              AppButton(
+                key: const ValueKey('restore_discovery_skip'),
+                expand: true,
+                variant: AppButtonVariant.ghost,
+                onPressed: () => _retryDiscovery(skip: true),
+                child: Text(context.l10n.commonSkip),
+              ),
           ] else ...[
             AppButton(
               key: const ValueKey('mobile_import_birthday_skip'),
@@ -652,7 +740,13 @@ class _MobileImportBirthdayScreenState
                                 FilteringTextInputFormatter.digitsOnly,
                                 LengthLimitingTextInputFormatter(10),
                               ],
-                              onChanged: (_) => setState(() => _error = null),
+                              onChanged: (_) => setState(() {
+                                _error = null;
+                                _discoveryFailed = false;
+                                _heightAfterTip = false;
+                                _tableLimited = false;
+                                _unknownBirthday = false;
+                              }),
                               maxLines: 1,
                               style: AppTypography.headlineSmall.copyWith(
                                 color: colors.text.accent,

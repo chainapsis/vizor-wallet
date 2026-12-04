@@ -10538,6 +10538,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t check for other accounts. Check your internet or VPN connection. Try again or skip this check.'**
   String get onboardingBirthdayDiscoveryFailed;
 
+  /// Restore birthday screen: check failed when account zero already exists, so Skip is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t check for other accounts. Try again or go back.'**
+  String get onboardingBirthdayDiscoveryRetryOnly;
+
   /// Restore birthday screen: explanation beside Skip; first account is ZIP32 account zero.
   ///
   /// In en, this message translates to:
@@ -10549,6 +10555,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Checking for other accounts timed out. Try again or skip this check.'**
   String get onboardingBirthdayDiscoveryTimedOut;
+
+  /// Restore birthday screen: non-transport failure; do not blame internet or VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t check for other accounts. Try again or skip this check.'**
+  String get onboardingBirthdayDiscoveryUnavailable;
 
   /// Ghost button on the mobile birthday step for users who do not know when the wallet was created.
   ///
@@ -10627,6 +10639,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'mm/yyyy'**
   String get onboardingBirthdayMonthHint;
+
+  /// Restore birthday screen: same phrase already has account zero and no other importable accounts were found.
+  ///
+  /// In en, this message translates to:
+  /// **'No other accounts were found. Try again or go back.'**
+  String get onboardingBirthdayNoAdditionalAccounts;
 
   /// Accessibility label of the Android birthday field that opens the date picker.
   ///

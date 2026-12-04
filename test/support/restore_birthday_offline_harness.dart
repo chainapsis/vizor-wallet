@@ -11,6 +11,8 @@ import 'package:zcash_wallet/l10n/app_localizations.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_onboarding_scaffold.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_estimator.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_calendar_overlay.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/import_wallet_birthday_screen.dart';
@@ -165,40 +167,417 @@ void restoreBirthdayOfflineTests({required bool mobile}) {
     expect(tester.takeException(), isNull);
   });
 
-  for (final locale in ['en', 'ko', 'zh']) {
-    testWidgets('captures failed discovery with shipped fonts ($locale)', (
-      tester,
-    ) async {
-      await tester.runAsync(loadAppTestFonts);
+  for (final failure in [
+    RestoreDiscoveryFailure.privateFailed,
+    RestoreDiscoveryFailure.privateUnavailable,
+    RestoreDiscoveryFailure.local,
+    RestoreDiscoveryFailure.panic,
+    RestoreDiscoveryFailure.birthdayAfterTip,
+  ]) {
+    testWidgets(
+      '$failure gets its own screen treatment without a VPN diagnosis',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _harness(mobile, ReviewAccounts(failure: failure), (_) {}),
+        );
+        await tester.pumpAndSettle();
+        await _enter(tester, mobile, 'height');
+        expect(find.textContaining('VPN'), findsNothing);
+        if (failure == RestoreDiscoveryFailure.birthdayAfterTip) {
+          expect(
+            find.text(
+              'This height is later than the current chain. Check the number.',
+            ),
+            findsWidgets,
+          );
+          expect(
+            find.byKey(const ValueKey('restore_discovery_skip')),
+            findsNothing,
+          );
+          expect(
+            tester
+                .widget<AppButton>(
+                  find.byKey(
+                    ValueKey(
+                      mobile
+                          ? 'mobile_import_birthday_continue'
+                          : 'import_birthday_submit_button',
+                    ),
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+        } else {
+          expect(
+            find.text(
+              "Couldn't check for other accounts. Try again or skip this check.",
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('restore_discovery_retry')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('restore_discovery_skip')),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+  for (final emptySuccess in [false, true]) {
+    testWidgets(
+      'account zero exists: ${emptySuccess ? "no new accounts" : "check failed"} offers Retry and Back without Skip',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _harness(
+            mobile,
+            ReviewAccounts(
+              primaryExists: true,
+              emptySuccess: emptySuccess,
+              failure: RestoreDiscoveryFailure.privateFailed,
+            ),
+            (_) {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _enter(tester, mobile, 'height');
+        expect(
+          find.byKey(const ValueKey('restore_discovery_skip')),
+          findsNothing,
+        );
+        expect(
+          find.text('If you skip, only the first account will be imported.'),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('restore_discovery_retry')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            emptySuccess
+                ? 'No other accounts were found. Try again or go back.'
+                : "Couldn't check for other accounts. Try again or go back.",
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+  for (final skip in [false, true]) {
+    testWidgets(
+      'editing a failed height clears actions and even a queued ${skip ? "Skip" : "Retry"} validates the current input',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final account = OfflineAccounts();
+        CustomiseAccountArgs? result;
+        await tester.pumpWidget(
+          _harness(mobile, account, (args) => result = args),
+        );
+        await tester.pumpAndSettle();
+        await _enter(tester, mobile, 'height');
+        final action = tester
+            .widget<AppButton>(
+              find.byKey(
+                ValueKey(
+                  skip ? 'restore_discovery_skip' : 'restore_discovery_retry',
+                ),
+              ),
+            )
+            .onPressed!;
+        await tester.enterText(find.byType(TextField), '1');
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('restore_discovery_retry')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('restore_discovery_skip')),
+          findsNothing,
+        );
+        action();
+        await tester.pumpAndSettle();
+        expect(result, isNull);
+        expect(account.heights, [2500000]);
+        await tester.enterText(find.byType(TextField), '2600000');
+        await tester.pump();
+        action();
+        await tester.pumpAndSettle();
+        expect(result!.setupArgs.importBirthdayHeight, 2600000);
+        expect(account.heights, skip ? [2500000] : [2500000, 2600000]);
+      },
+    );
+  }
+  testWidgets(
+    'table-end notice appears on date selection and clears on mode or date change before Next',
+    (tester) async {
       await tester.binding.setSurfaceSize(
         mobile ? const Size(393, 852) : const Size(1512, 982),
       );
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        _harness(mobile, OfflineAccounts(), (_) {}, locale: locale),
+      final account = OfflineAccounts();
+      await tester.pumpWidget(_harness(mobile, account, (_) {}));
+      await tester.pumpAndSettle();
+      Future<void> pick(DateTime date) async {
+        await tester.tap(
+          mobile
+              ? find.byKey(const ValueKey('mobile_import_birthday_date'))
+              : find.text('mm/dd/yyyy'),
+        );
+        await tester.pumpAndSettle();
+        tester
+            .widget<ImportBirthdayCalendarPanel>(
+              find.byType(ImportBirthdayCalendarPanel),
+            )
+            .onDateSelected(date);
+        await tester.pumpAndSettle();
+      }
+
+      const notice =
+          'Vizor will start from an earlier block included in this version. Syncing may take longer.';
+      await pick(DateTime(2026, 12, 1));
+      expect(find.text(notice), findsOneWidget);
+      expect(account.heights, isEmpty);
+      await tester.tap(
+        mobile
+            ? find.byKey(const ValueKey('mobile_import_birthday_mode_height'))
+            : find.text('Enter the block height'),
       );
       await tester.pumpAndSettle();
-      await _enter(tester, mobile, 'height', locale: locale);
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(const ValueKey('restore_capture')),
+      expect(find.text(notice), findsNothing);
+      await tester.tap(
+        mobile
+            ? find.byKey(const ValueKey('mobile_import_birthday_mode_date'))
+            : find.text('Enter the date'),
       );
-      await tester.runAsync(() async {
-        final image = await boundary.toImage(pixelRatio: 1);
-        final data = await image.toByteData(format: ui.ImageByteFormat.png);
-        expect(data, isNotNull);
-        final captureDirectory =
-            Platform.environment['VIZOR_RESTORE_CAPTURE_DIR'];
-        if (captureDirectory != null) {
-          final file = File(
-            '$captureDirectory/${mobile ? "mobile" : "desktop"}-discovery-failed${locale == "en" ? "" : "-$locale"}.png',
-          );
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(data!.buffer.asUint8List());
-        }
-        image.dispose();
-      });
-      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsNothing);
+      // The field now contains the prior date; its tappable widget stays the same.
+      if (mobile) {
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_import_birthday_date')),
+        );
+      } else {
+        await tester.tap(find.text('12/01/2026'));
+      }
+      await tester.pumpAndSettle();
+      tester
+          .widget<ImportBirthdayCalendarPanel>(
+            find.byType(ImportBirthdayCalendarPanel),
+          )
+          .onDateSelected(DateTime(2026, 11, 1));
+      await tester.pumpAndSettle();
+      expect(find.text(notice), findsNothing);
+    },
+  );
+  testWidgets(
+    'a live screen ignores attempt one after attempt two has started',
+    (tester) async {
+      await tester.binding.setSurfaceSize(
+        mobile ? const Size(393, 852) : const Size(1512, 982),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final first = Completer<SoftwareWalletImportDiscoveryResult>();
+      final second = Completer<SoftwareWalletImportDiscoveryResult>();
+      final account = ReviewAccounts(sequence: [first, second]);
+      var blockExit = true;
+      final router = GoRouter(
+        initialLocation: '/import/birthday',
+        routes: [
+          GoRoute(path: '/import', builder: (_, _) => const Text('seed route')),
+          GoRoute(
+            path: '/import/birthday',
+            onExit: (_, _) {
+              if (blockExit) {
+                blockExit = false;
+                return false;
+              }
+              return true;
+            },
+            builder: (_, _) => _screen(mobile),
+          ),
+          for (final path in [
+            '/import/customise-account',
+            '/onboarding/customise-account',
+          ])
+            GoRoute(
+              path: path,
+              builder: (_, _) => const Text('new attempt completed'),
+            ),
+        ],
+      );
+      await tester.pumpWidget(_scope(mobile, account, router));
+      await tester.pumpAndSettle();
+      await _enter(tester, mobile, 'height', settle: false);
+      final state = tester.state(
+        find.byType(
+          mobile ? MobileImportBirthdayScreen : ImportWalletBirthdayScreen,
+        ),
+      );
+      await tester.tap(
+        mobile
+            ? find.bySemanticsLabel('Back').first
+            : find.text('Secret Passphrase').first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.state(
+          find.byType(
+            mobile ? MobileImportBirthdayScreen : ImportWalletBirthdayScreen,
+          ),
+        ),
+        same(state),
+      );
+      await tester.tap(
+        find.byKey(
+          ValueKey(
+            mobile
+                ? 'mobile_import_birthday_continue'
+                : 'import_birthday_submit_button',
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(account.heights, hasLength(2));
+      first.complete(
+        const SoftwareWalletImportDiscoveryResult(
+          primaryAccountAlreadyExists: false,
+          accounts: [],
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('new attempt completed'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('restore_discovery_skip')),
+        findsNothing,
+      );
+      second.complete(
+        const SoftwareWalletImportDiscoveryResult(
+          primaryAccountAlreadyExists: false,
+          accounts: [],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('new attempt completed'), findsOneWidget);
+    },
+  );
+  if (mobile) {
+    testWidgets('importing keeps Back disabled while discovery permits it', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final pending = Completer<void>();
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => MobileImportBirthdayScreen(
+              args: const ImportBirthdayArgs(mnemonic: 'fixture'),
+              loadChainMetadata: false,
+              onHeightConfirmed: (_) => pending.future,
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(_scope(mobile, OfflineAccounts(), router));
+      await tester.pumpAndSettle();
+      await _enter(tester, mobile, 'height', settle: false);
+      expect(
+        tester
+            .widget<MobileOnboardingStepScaffold>(
+              find.byType(MobileOnboardingStepScaffold),
+            )
+            .onBack,
+        isNull,
+      );
+      pending.complete();
+      await tester.pumpAndSettle();
     });
+  }
+  for (final scenario in [
+    'connection',
+    'private-failed',
+    'no-additional',
+    'table-limit',
+  ]) {
+    for (final locale in ['en', 'ko', 'zh']) {
+      testWidgets('captures $scenario with shipped fonts ($locale)', (
+        tester,
+      ) async {
+        await tester.runAsync(loadAppTestFonts);
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _harness(
+            mobile,
+            scenario == 'private-failed'
+                ? ReviewAccounts(failure: RestoreDiscoveryFailure.privateFailed)
+                : scenario == 'no-additional'
+                ? ReviewAccounts(primaryExists: true, emptySuccess: true)
+                : OfflineAccounts(),
+            (_) {},
+            locale: locale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (scenario == 'table-limit') {
+          await tester.tap(
+            mobile
+                ? find.byKey(const ValueKey('mobile_import_birthday_date'))
+                : find.text(
+                    lookupAppLocalizations(
+                      Locale(locale),
+                    ).onboardingBirthdayDateHint,
+                  ),
+          );
+          await tester.pumpAndSettle();
+          tester
+              .widget<ImportBirthdayCalendarPanel>(
+                find.byType(ImportBirthdayCalendarPanel),
+              )
+              .onDateSelected(DateTime(2026, 12, 1));
+          await tester.pumpAndSettle();
+        } else {
+          await _enter(tester, mobile, 'height', locale: locale);
+        }
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('restore_capture')),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 1);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          expect(data, isNotNull);
+          final captureDirectory =
+              Platform.environment['VIZOR_RESTORE_CAPTURE_DIR'];
+          if (captureDirectory != null) {
+            final file = File(
+              '$captureDirectory/${mobile ? "mobile" : "desktop"}-${scenario == "connection" ? "discovery-failed" : scenario}${locale == "en" ? "" : "-$locale"}.png',
+            );
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(data!.buffer.asUint8List());
+          }
+          image.dispose();
+        });
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
 }
 
@@ -261,7 +640,7 @@ Widget _scope(
     restoreBirthdayBoundsProvider.overrideWithValue(restoreBirthdayTestBounds),
     restoreBirthdayDateEstimatorProvider.overrideWithValue(
       (endpoint, date) async =>
-          const RestoreBirthday(height: 1000000, tableLimited: true),
+          RestoreBirthday(height: 1000000, tableLimited: date.month == 12),
     ),
     restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
       (tor) => RestoreDiscoveryAttempt.withToken(
@@ -393,6 +772,40 @@ class OfflineAccounts extends AccountNotifier {
     return const SoftwareWalletImportDiscoveryResult(
       primaryAccountAlreadyExists: false,
       accounts: [],
+    );
+  }
+}
+
+class ReviewAccounts extends OfflineAccounts {
+  ReviewAccounts({
+    this.failure = RestoreDiscoveryFailure.connection,
+    this.primaryExists = false,
+    this.emptySuccess = false,
+    this.sequence,
+  });
+  final RestoreDiscoveryFailure failure;
+  final bool primaryExists;
+  final bool emptySuccess;
+  final List<Completer<SoftwareWalletImportDiscoveryResult>>? sequence;
+  @override
+  Future<SoftwareWalletImportDiscoveryResult>
+  discoverAdditionalSoftwareAccountsForRestore({
+    required RestoreDiscoveryAttempt attempt,
+    required String mnemonic,
+    String bip39Passphrase = '',
+    int? birthdayHeight,
+  }) async {
+    heights.add(birthdayHeight);
+    if (sequence != null) return sequence![heights.length - 1].future;
+    if (emptySuccess) {
+      return SoftwareWalletImportDiscoveryResult(
+        primaryAccountAlreadyExists: primaryExists,
+        accounts: const [],
+      );
+    }
+    throw RestoreDiscoveryException(
+      failure,
+      primaryAccountAlreadyExists: primaryExists,
     );
   }
 }
