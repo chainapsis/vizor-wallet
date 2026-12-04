@@ -1535,7 +1535,10 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
             );
             attempt.check();
             if (result.failure != null) {
-              throw RestoreDiscoveryException(result.failure!);
+              throw RestoreDiscoveryException(
+                result.failure!,
+                primaryAccountAlreadyExists: result.primaryAccountAlreadyExists,
+              );
             }
             return result.discovery!;
           },

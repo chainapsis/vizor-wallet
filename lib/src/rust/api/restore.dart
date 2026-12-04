@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'wallet.dart';
 
-// These functions are ignored because they are not marked as `pub`: `run`, `stopped`
+// These functions are ignored because they are not marked as `pub`: `connection_error`, `run`, `stopped`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DiscoveryControl`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
@@ -106,16 +106,33 @@ class RestoreBirthdayEstimate {
           tableLimited == other.tableLimited;
 }
 
-enum RestoreDiscoveryFailure { connection, timedOut, cancelled }
+enum RestoreDiscoveryFailure {
+  connection,
+  timedOut,
+  cancelled,
+  privateFailed,
+  privateUnavailable,
+  local,
+  panic,
+  birthdayAfterTip,
+}
 
 class RestoreDiscoveryOutcome {
   final SoftwareWalletImportDiscoveryResult? discovery;
   final RestoreDiscoveryFailure? failure;
+  final bool primaryAccountAlreadyExists;
 
-  const RestoreDiscoveryOutcome({this.discovery, this.failure});
+  const RestoreDiscoveryOutcome({
+    this.discovery,
+    this.failure,
+    required this.primaryAccountAlreadyExists,
+  });
 
   @override
-  int get hashCode => discovery.hashCode ^ failure.hashCode;
+  int get hashCode =>
+      discovery.hashCode ^
+      failure.hashCode ^
+      primaryAccountAlreadyExists.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -123,5 +140,6 @@ class RestoreDiscoveryOutcome {
       other is RestoreDiscoveryOutcome &&
           runtimeType == other.runtimeType &&
           discovery == other.discovery &&
-          failure == other.failure;
+          failure == other.failure &&
+          primaryAccountAlreadyExists == other.primaryAccountAlreadyExists;
 }

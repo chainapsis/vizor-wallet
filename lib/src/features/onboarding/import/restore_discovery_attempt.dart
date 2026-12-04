@@ -3,8 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../rust/api/restore.dart' as rust_restore;
 
 class RestoreDiscoveryException implements Exception {
-  const RestoreDiscoveryException(this.failure);
+  const RestoreDiscoveryException(
+    this.failure, {
+    this.primaryAccountAlreadyExists = false,
+  });
+  final bool primaryAccountAlreadyExists;
   final rust_restore.RestoreDiscoveryFailure failure;
+}
+
+class RestoreNoAdditionalAccountsException extends RestoreDiscoveryException {
+  const RestoreNoAdditionalAccountsException()
+    : super(
+        rust_restore.RestoreDiscoveryFailure.local,
+        primaryAccountAlreadyExists: true,
+      );
 }
 
 /// One monotonic budget starts before endpoint preparation and survives fallback.
@@ -23,6 +35,8 @@ class RestoreDiscoveryAttempt {
   final Stopwatch _clock = Stopwatch()..start();
   final Completer<void> _cancelled = Completer<void>();
   bool _closed = false;
+  rust_restore.RestoreDiscoveryFailure _closedFailure =
+      rust_restore.RestoreDiscoveryFailure.cancelled;
   final _onClose = <void Function()>{};
   void Function() onClose(void Function() callback) {
     if (_closed) {
@@ -37,9 +51,7 @@ class RestoreDiscoveryAttempt {
 
   void check() {
     if (_closed) {
-      throw const RestoreDiscoveryException(
-        rust_restore.RestoreDiscoveryFailure.cancelled,
-      );
+      throw RestoreDiscoveryException(_closedFailure);
     }
     if (remaining <= Duration.zero) {
       throw const RestoreDiscoveryException(
@@ -58,11 +70,20 @@ class RestoreDiscoveryAttempt {
             rust_restore.RestoreDiscoveryFailure.cancelled,
           ),
         ),
-      ]).timeout(remaining);
+      ]).timeout(
+        remaining,
+        onTimeout: () {
+          close(failure: rust_restore.RestoreDiscoveryFailure.timedOut);
+          throw const RestoreDiscoveryException(
+            rust_restore.RestoreDiscoveryFailure.timedOut,
+          );
+        },
+      );
     } on TimeoutException {
-      close();
+      // An inner endpoint probe's shorter budget is a connectivity failure.
+      check();
       throw const RestoreDiscoveryException(
-        rust_restore.RestoreDiscoveryFailure.timedOut,
+        rust_restore.RestoreDiscoveryFailure.connection,
       );
     }
   }
@@ -73,9 +94,10 @@ class RestoreDiscoveryAttempt {
     close();
   }
 
-  void close() {
+  void close({rust_restore.RestoreDiscoveryFailure? failure}) {
     if (_closed) return;
     _closed = true;
+    if (failure != null) _closedFailure = failure;
     _release(id);
     for (final callback in _onClose.toList()) {
       callback();

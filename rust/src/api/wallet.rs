@@ -666,14 +666,18 @@ pub(crate) fn discover_software_wallet_import_accounts_inner(
         let primary_account_already_exists = existing_seed_accounts
             .as_ref()
             .is_some_and(|state| state.contains(0));
+        if let Some(control) = &control {
+            control.primary_account_already_exists.store(
+                primary_account_already_exists,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
         let gate = import_gate(
             network,
             &db_path,
             is_first_wallet_account,
             EnhancementPolicy::current(network),
         )?;
-
-        let rt = crate::wallet::bounded_runtime::BoundedRuntime::new()?;
         let private =
             PrivateAccountDiscovery::new(&db_path, network).with_restore_control(control.clone());
         let discover = discover_used_software_accounts_controlled(
@@ -685,15 +689,14 @@ pub(crate) fn discover_software_wallet_import_accounts_inner(
             &private,
             control.as_deref(),
         );
-        let discovered_accounts = rt
-            .block_on(async {
-                if let Some(control) = control.as_deref() {
-                    control.run(discover, false).await
-                } else {
-                    discover.await
-                }
-            })
-            .map_err(|error| discovery_error(error, is_first_wallet_account))?;
+        let discovered_accounts = if let Some(control) = control.as_deref() {
+            let rt = crate::wallet::bounded_runtime::BoundedRuntime::new()?;
+            rt.block_on(control.run(discover, false))
+        } else {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            rt.block_on(discover)
+        }
+        .map_err(|error| discovery_error(error, is_first_wallet_account))?;
 
         let accounts = discovered_accounts
             .into_iter()
@@ -1128,7 +1131,7 @@ async fn discover_used_software_accounts_controlled(
         Err(e) => {
             log::warn!("software account discovery: could not open lightwalletd channel: {e}");
             if control.is_some() {
-                return Err(e.to_string());
+                return Err(super::restore::connection_error(e));
             }
             return Ok(Vec::new());
         }
@@ -1153,7 +1156,7 @@ async fn discover_used_software_accounts_controlled(
         Err(e) => {
             log::warn!("software account discovery: could not get chain tip: {e}");
             if control.is_some() {
-                return Err(e.to_string());
+                return Err(super::restore::connection_error(e));
             }
             return Ok(Vec::new());
         }
@@ -1162,6 +1165,9 @@ async fn discover_used_software_accounts_controlled(
         log::warn!(
             "software account discovery: birthday height {start_height} is above chain tip {tip}"
         );
+        if control.is_some() {
+            return Err(super::restore::BIRTHDAY_AFTER_TIP.into());
+        }
         return Ok(Vec::new());
     }
 
@@ -1374,7 +1380,7 @@ async fn discover_software_account_probe(
                 "software account discovery: failed to query account {account_index} address {address} from {start_height} to {tip_height}: {e}"
             );
             return if strict {
-                Probe::Failed(e.to_string())
+                Probe::Failed(super::restore::connection_error(e))
             } else {
                 Probe::Unused
             };
@@ -1402,7 +1408,7 @@ async fn discover_software_account_probe(
                 "software account discovery: failed while reading account {account_index} address {address} from {start_height} to {tip_height}: {e}"
             );
             if strict {
-                Probe::Failed(e.to_string())
+                Probe::Failed(super::restore::connection_error(e))
             } else {
                 Probe::Unused
             }

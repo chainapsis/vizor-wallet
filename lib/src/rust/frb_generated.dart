@@ -16964,14 +16964,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RestoreDiscoveryOutcome dco_decode_restore_discovery_outcome(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return RestoreDiscoveryOutcome(
       discovery:
           dco_decode_opt_box_autoadd_software_wallet_import_discovery_result(
             arr[0],
           ),
       failure: dco_decode_opt_box_autoadd_restore_discovery_failure(arr[1]),
+      primaryAccountAlreadyExists: dco_decode_bool(arr[2]),
     );
   }
 
@@ -22727,9 +22728,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_failure = sse_decode_opt_box_autoadd_restore_discovery_failure(
       deserializer,
     );
+    var var_primaryAccountAlreadyExists = sse_decode_bool(deserializer);
     return RestoreDiscoveryOutcome(
       discovery: var_discovery,
       failure: var_failure,
+      primaryAccountAlreadyExists: var_primaryAccountAlreadyExists,
     );
   }
 
@@ -28079,6 +28082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.failure,
       serializer,
     );
+    sse_encode_bool(self.primaryAccountAlreadyExists, serializer);
   }
 
   @protected

@@ -16025,6 +16025,11 @@ impl SseDecode for crate::api::restore::RestoreDiscoveryFailure {
             0 => crate::api::restore::RestoreDiscoveryFailure::Connection,
             1 => crate::api::restore::RestoreDiscoveryFailure::TimedOut,
             2 => crate::api::restore::RestoreDiscoveryFailure::Cancelled,
+            3 => crate::api::restore::RestoreDiscoveryFailure::PrivateFailed,
+            4 => crate::api::restore::RestoreDiscoveryFailure::PrivateUnavailable,
+            5 => crate::api::restore::RestoreDiscoveryFailure::Local,
+            6 => crate::api::restore::RestoreDiscoveryFailure::Panic,
+            7 => crate::api::restore::RestoreDiscoveryFailure::BirthdayAfterTip,
             _ => unreachable!("Invalid variant for RestoreDiscoveryFailure: {}", inner),
         };
     }
@@ -16039,9 +16044,11 @@ impl SseDecode for crate::api::restore::RestoreDiscoveryOutcome {
             );
         let mut var_failure =
             <Option<crate::api::restore::RestoreDiscoveryFailure>>::sse_decode(deserializer);
+        let mut var_primaryAccountAlreadyExists = <bool>::sse_decode(deserializer);
         return crate::api::restore::RestoreDiscoveryOutcome {
             discovery: var_discovery,
             failure: var_failure,
+            primary_account_already_exists: var_primaryAccountAlreadyExists,
         };
     }
 }
@@ -21466,6 +21473,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::restore::RestoreDiscoveryFail
             Self::Connection => 0.into_dart(),
             Self::TimedOut => 1.into_dart(),
             Self::Cancelled => 2.into_dart(),
+            Self::PrivateFailed => 3.into_dart(),
+            Self::PrivateUnavailable => 4.into_dart(),
+            Self::Local => 5.into_dart(),
+            Self::Panic => 6.into_dart(),
+            Self::BirthdayAfterTip => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -21487,6 +21499,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::restore::RestoreDiscoveryOutc
         [
             self.discovery.into_into_dart().into_dart(),
             self.failure.into_into_dart().into_dart(),
+            self.primary_account_already_exists
+                .into_into_dart()
+                .into_dart(),
         ]
         .into_dart()
     }
@@ -26592,6 +26607,11 @@ impl SseEncode for crate::api::restore::RestoreDiscoveryFailure {
                 crate::api::restore::RestoreDiscoveryFailure::Connection => 0,
                 crate::api::restore::RestoreDiscoveryFailure::TimedOut => 1,
                 crate::api::restore::RestoreDiscoveryFailure::Cancelled => 2,
+                crate::api::restore::RestoreDiscoveryFailure::PrivateFailed => 3,
+                crate::api::restore::RestoreDiscoveryFailure::PrivateUnavailable => 4,
+                crate::api::restore::RestoreDiscoveryFailure::Local => 5,
+                crate::api::restore::RestoreDiscoveryFailure::Panic => 6,
+                crate::api::restore::RestoreDiscoveryFailure::BirthdayAfterTip => 7,
                 _ => {
                     unimplemented!("");
                 }
@@ -26612,6 +26632,7 @@ impl SseEncode for crate::api::restore::RestoreDiscoveryOutcome {
             self.failure,
             serializer,
         );
+        <bool>::sse_encode(self.primary_account_already_exists, serializer);
     }
 }
 
