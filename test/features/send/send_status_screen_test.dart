@@ -95,6 +95,37 @@ void main() {
     expect(_sendStatusTerminal(tester), isTrue);
   });
 
+  testWidgets('withdrawal status keeps wallet-derived amounts hidden', (
+    tester,
+  ) async {
+    rustApi.executeResult = _executeResult(status: 'broadcasted');
+    final args = _reviewArgs();
+    final withdrawal = TransparentWithdrawalReview(
+      accountUuid: args.proposalAccountUuid,
+      address: args.address,
+      checkedHeight: BigInt.from(1000),
+      proposalId: args.proposalId,
+      needsSaplingParams: false,
+      shieldedZatoshi: args.amountZatoshi + args.feeZatoshi,
+      transparentZatoshi: BigInt.zero,
+      amountZatoshi: args.amountZatoshi,
+      feeZatoshi: args.feeZatoshi,
+      pendingZatoshi: BigInt.zero,
+      lockedZatoshi: BigInt.zero,
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(_reviewArgs(withdrawal: withdrawal), hideBalance: true),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(find.text('15.12 ZEC'), findsNothing);
+    expect(find.text(r'$1.06K'), findsNothing);
+    expect(find.text('0.00012 ZEC'), findsNothing);
+    expect(find.text('•••••• ZEC'), findsWidgets);
+  });
+
   testWidgets('a whitespace-only memo keeps its Message row on the receipt', (
     tester,
   ) async {
@@ -1314,6 +1345,7 @@ Widget _harness(
   KeystoneBroadcastArgs? keystone,
   LedgerBroadcastArgs? ledger,
   bool isHardware = false,
+  bool hideBalance = false,
   SendStatusBroadcastRunner? broadcastRunner,
   LedgerSignedOperationService? ledgerOperationService,
   Locale? locale,
@@ -1337,7 +1369,9 @@ Widget _harness(
 
   return ProviderScope(
     overrides: [
-      appBootstrapProvider.overrideWithValue(_bootstrap(isHardware)),
+      appBootstrapProvider.overrideWithValue(
+        _bootstrap(isHardware, hideBalance: hideBalance),
+      ),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
       ),
@@ -1402,7 +1436,7 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
-AppBootstrapState _bootstrap(bool isHardware) {
+AppBootstrapState _bootstrap(bool isHardware, {bool hideBalance = false}) {
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -1421,7 +1455,7 @@ AppBootstrapState _bootstrap(bool isHardware) {
     network: kZcashDefaultNetworkName,
     rpcEndpointConfig: _fixedRpcEndpoint(kZcashDefaultNetworkName),
     themeMode: ThemeMode.system,
-    privacyModeEnabled: false,
+    privacyModeEnabled: hideBalance,
     isPasswordConfigured: true,
     isUnlocked: true,
     passwordRotationRecoveryFailed: false,
@@ -1432,6 +1466,7 @@ SendReviewArgs _reviewArgs({
   String address = _address,
   String addressType = 'unified',
   String? memo,
+  TransparentWithdrawalReview? withdrawal,
   bool needsSaplingParams = false,
   SendFlowKind flowKind = SendFlowKind.send,
 }) {
@@ -1445,6 +1480,7 @@ SendReviewArgs _reviewArgs({
     feeZatoshi: BigInt.from(12000),
     needsSaplingParams: needsSaplingParams,
     memo: memo,
+    withdrawal: withdrawal,
     flowKind: flowKind,
   );
 }
