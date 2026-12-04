@@ -120,6 +120,36 @@ void main() {
       ),
     );
   });
+  test(
+    'a timeout says whether the wallet already holds the first account',
+    () async {
+      final attempt = RestoreDiscoveryAttempt.withToken(
+        BigInt.one,
+        const Duration(milliseconds: 20),
+        (_) {},
+        status: (_) => RestoreDiscoveryStatus(
+          remainingMs: BigInt.zero,
+          primaryAccountAlreadyExists: true,
+        ),
+      );
+      await expectLater(
+        attempt.run(() => Completer<void>().future),
+        throwsA(
+          isA<RestoreDiscoveryException>()
+              .having(
+                (e) => e.failure,
+                'failure',
+                RestoreDiscoveryFailure.timedOut,
+              )
+              .having(
+                (e) => e.primaryAccountAlreadyExists,
+                'primaryAccountAlreadyExists',
+                isTrue,
+              ),
+        ),
+      );
+    },
+  );
   test('back cancellation promptly returns and releases once', () async {
     var releases = 0;
     final attempt = RestoreDiscoveryAttempt.withToken(

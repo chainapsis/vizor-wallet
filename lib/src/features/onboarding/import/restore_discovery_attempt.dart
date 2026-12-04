@@ -95,10 +95,13 @@ class RestoreDiscoveryAttempt {
           arm();
           return;
         }
+        // Read before closing: a closed attempt no longer reports it.
+        final primaryExists = primaryAccountAlreadyExists ?? false;
         close(failure: rust_restore.RestoreDiscoveryFailure.timedOut);
         result.completeError(
-          const RestoreDiscoveryException(
+          RestoreDiscoveryException(
             rust_restore.RestoreDiscoveryFailure.timedOut,
+            primaryAccountAlreadyExists: primaryExists,
           ),
           StackTrace.current,
         );

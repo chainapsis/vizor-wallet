@@ -1533,13 +1533,15 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
               lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
               isFirstWalletAccount: isFirstWalletAccount,
             );
-            attempt.check();
+            // The native failure knows whether the wallet already holds this
+            // phrase's first account, so it is reported before the budget is.
             if (result.failure != null) {
               throw RestoreDiscoveryException(
                 result.failure!,
                 primaryAccountAlreadyExists: result.primaryAccountAlreadyExists,
               );
             }
+            attempt.check();
             return result.discovery!;
           },
         );
