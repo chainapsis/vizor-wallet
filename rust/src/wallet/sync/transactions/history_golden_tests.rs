@@ -890,6 +890,87 @@ fn golden_funding_step_is_hidden_and_paired_after_the_limit() {
     );
 }
 
+/// A hardware wallet's two rounds are stored one at a time, so their creation
+/// times differ. The payment still spends the funding step's ephemeral
+/// output, which pairs them: one row carrying both fees.
+#[test]
+fn golden_funding_step_pairs_by_its_spend_when_creation_times_differ() {
+    let mut w = wallet();
+    tex_pair(&mut w, 0xa2, 0xa1, 0, 10_010_000, (40_000, 10_000));
+    w.set(0xa1, "created = '2026-04-28T13:03:07Z'");
+    let paired = "a1 sent 10000000 pool=transparent/transparent fee=Known:50000 incl=0 \
+         complete=1 prov=0 mined=0 delta=-10010000 t=1 parent=a2@Some(0)/Some(false)";
+    check("all", w.rows(w.a, &[0xa1, 0xa2]), paired);
+    check("recent", w.all_rows(w.a, Some(1)), paired);
+}
+
+/// Under Private queries, a pair this wallet holds no construction record of
+/// (sent from another device, or stored through the chain-style fallback) is
+/// provisional until private recovery covers it. The funding step then read
+/// as a second row, an unknown transaction with no amount, beside the
+/// payment. The spend links them from the start, in every read.
+#[test]
+fn golden_unrecorded_funding_step_is_hidden_under_private_queries() {
+    use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+
+    let mut w = wallet();
+    tex_pair(&mut w, 0xa2, 0xa1, 0, 10_010_000, (40_000, 10_000));
+    let conn = Connection::open(&w.path).unwrap();
+    conn.execute_batch(
+        "UPDATE transactions SET created = NULL, target_height = NULL;
+         DELETE FROM sent_notes;
+         UPDATE tpir_meta SET applied_mode = 2;",
+    )
+    .unwrap();
+    let _mode = crate::wallet::sync_engine::enhancement::test_mode::set(
+        &w.path,
+        TransparentLedgerMode::PrivateRequired,
+    );
+    let account = w.a.expose_uuid().to_string();
+    let rows = |limit| -> Vec<String> {
+        get_transaction_history(&w.path, NETWORK, limit, &account)
+            .unwrap()
+            .iter()
+            .filter(|row| ["a1", "a2"].contains(&tag(&row.txid_hex)))
+            .map(row_line)
+            .collect()
+    };
+    for (stage, parent) in [("pending", "Some(0)"), ("funding mined", "Some(190)")] {
+        let payment = format!(
+            "a1 sent 10000000 pool=unknown/- fee=Known:50000 incl=0 complete=0 prov=1 mined=0 \
+             delta=-10010000 t=0 parent=a2@{parent}/Some(false)"
+        );
+        for limit in [None, Some(5)] {
+            check(stage, rows(limit), &payment);
+        }
+        w.set(
+            0xa2,
+            "mined_height = 190, tx_index = 1, min_observed_height = 190",
+        );
+    }
+}
+
+/// Another transaction spending an ephemeral output later, with its own
+/// expiry, is not that output's payment round.
+#[test]
+fn golden_a_later_spend_of_an_ephemeral_output_is_not_paired() {
+    let mut w = wallet();
+    tex_pair(&mut w, 0xa2, 0xa1, 0, 10_010_000, (40_000, 10_000));
+    w.set(
+        0xa1,
+        &format!(
+            "created = '2026-04-28T13:03:07Z', expiry_height = {}",
+            TIP + 80
+        ),
+    );
+    check(
+        "rows",
+        w.rows(w.a, &[0xa1, 0xa2]),
+        "a1 sent 10000000 pool=transparent/transparent fee=Known:10000 incl=0 complete=1 prov=0 \
+         mined=0 delta=-10010000 t=1",
+    );
+}
+
 /// Was `history_pairs_suppressed_funding_fees_by_transparent_amount`.
 #[test]
 fn golden_funding_fees_pair_by_transparent_amount() {
