@@ -25,13 +25,19 @@ pub(crate) async fn prepare(
         return Err("Withdrawal has not been qualified for this hardware signer".into());
     }
     drop(db);
-    let address = withdrawal_addresses::reserve(db_path, account)?;
-    let checked_height =
-        crate::api::wallet::verify_withdrawal_address(db_path, network, account, &address, url)
-            .await?;
+    let (address, checked_height) = loop {
+        let address = withdrawal_addresses::candidate(db_path, account)?;
+        let (height, used) =
+            crate::api::wallet::withdrawal_history(db_path, network, &address, url).await?;
+        if !used {
+            break (address, height);
+        }
+        with_wallet_db_write_lock("withdrawal.used_address", || {
+            withdrawal_addresses::reserve_checked(db_path, account, &address)
+        })?;
+    };
     with_wallet_db_write_lock("withdrawal.propose", || {
         super::super::proposal_locks::require_active_session()?;
-        withdrawal_addresses::check_local(db_path, account, &address)?;
         let mut db = open_wallet_db(db_path, network)?;
         let balance = super::super::get_wallet_balance(db_path, network, account)?;
         if balance.availability != super::super::WalletBalanceAvailability::Available
@@ -67,6 +73,7 @@ pub(crate) async fn prepare(
             return Err("All spendable funds cannot be included in one withdrawal".into());
         }
         let version = proposed_tx_version_for_wallet_db(&db, network, "withdrawing")?;
+        withdrawal_addresses::reserve_checked(db_path, account, &address)?;
         let saved = store_send_proposal(
             &mut db,
             db_path,
@@ -190,6 +197,9 @@ pub(super) fn revalidate(
     owner: LockOwner,
 ) -> Result<(), String> {
     let account = stored.account_id.expose_uuid().to_string();
+    if crate::api::sync::active_sync_account().is_some_and(|active| active != account) {
+        return Err("Withdrawal account changed. Review a new withdrawal.".into());
+    }
     withdrawal_addresses::check_local(db_path, &account, address)?;
     let policy = LockedInputPolicy::PreferLocked(NonEmptyBTreeSet::singleton(owner));
     let proposal = build(db, db_path, network, &account, address, &policy)?;

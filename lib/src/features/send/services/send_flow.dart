@@ -813,8 +813,14 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   final syncNotifier = ref.read(syncProvider.notifier);
 
   Future<bool> abortRequested() async {
-    if (shouldAbort == null) return false;
-    if (!await shouldAbort()) return false;
+    final screenLeft = await shouldAbort?.call() ?? false;
+    final accountChanged =
+        !screenLeft &&
+        args.withdrawal != null &&
+        (ref.read(appSecurityProvider).requiresUnlock ||
+            ref.read(accountProvider).value?.activeAccountUuid !=
+                args.proposalAccountUuid);
+    if (!screenLeft && !accountChanged) return false;
     if (!proposalReleased) {
       if (ledger != null) {
         await retainSendProposalLockUntilExpiry(

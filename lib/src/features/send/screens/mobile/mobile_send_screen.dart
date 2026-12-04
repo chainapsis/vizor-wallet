@@ -2676,8 +2676,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     AppSpacing.md,
                   ),
                   children: [
-                    if (!_isDonation && !widget.isPaymentRequest)
-                      const TransparentWithdrawalButton(),
                     Semantics(
                       button: true,
                       child: GestureDetector(
@@ -2739,6 +2737,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         ),
                       ),
                     ),
+                    if (!_isDonation &&
+                        !widget.isPaymentRequest &&
+                        _addressController.text.trim().isEmpty)
+                      const TransparentWithdrawalButton(),
                     if (suggestions != null &&
                         suggestions.recents.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),

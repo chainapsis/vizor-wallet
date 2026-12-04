@@ -5126,9 +5126,14 @@ fn build_transparent_recipient_max_from_inputs<NoteRef>(
         )
         .map_err(|e| format!("Max fee calculation failed: {e}"))?;
 
-    let total_to_recipient = (input_total - fee).ok_or("Insufficient balance to cover fee")?;
+    let insufficient = if transparent_inputs.is_empty() {
+        "Insufficient shielded balance to cover fee"
+    } else {
+        "Insufficient balance to cover fee"
+    };
+    let total_to_recipient = (input_total - fee).ok_or(insufficient)?;
     if total_to_recipient == Zatoshis::ZERO {
-        return Err("Insufficient balance to cover fee".to_string());
+        return Err(insufficient.into());
     }
 
     let payment = Payment::new(to, Some(total_to_recipient), memo_bytes, None, None, vec![])

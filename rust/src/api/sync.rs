@@ -4163,11 +4163,22 @@ pub struct TransparentWithdrawalReview {
     pub locked_zatoshi: u64,
 }
 
-pub fn prepare_transparent_withdrawal(db_path: String, network: String, account_uuid: String,
-    send_flow_id: String, lightwalletd_url: String) -> Result<TransparentWithdrawalReview, String> {
+pub fn prepare_transparent_withdrawal(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+    lightwalletd_url: String,
+) -> Result<TransparentWithdrawalReview, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-        rt.block_on(wallet_sync::withdrawal::prepare(&db_path, network, &account_uuid, &send_flow_id, &lightwalletd_url))
+        rt.block_on(wallet_sync::withdrawal::prepare(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+            &lightwalletd_url,
+        ))
     })
 }

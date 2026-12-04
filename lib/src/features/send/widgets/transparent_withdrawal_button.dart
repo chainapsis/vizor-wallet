@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +9,7 @@ import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/app_security_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -27,9 +26,25 @@ class TransparentWithdrawalButton extends ConsumerStatefulWidget {
 
 class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
   bool _busy = false;
+  int _generation = 0;
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(accountProvider.select((v) => v.value?.activeAccountUuid), (
+      previous,
+      next,
+    ) {
+      if (previous != next) _generation++;
+    });
+    ref.listen(rpcEndpointProvider, (previous, next) {
+      if (previous != next) _generation++;
+    });
+    ref.listen(appSecurityProvider.select((v) => v.requiresUnlock), (
+      _,
+      locked,
+    ) {
+      if (locked) _generation++;
+    });
     final account = ref.watch(
       accountProvider.select((v) => v.value?.activeAccount),
     );
@@ -38,7 +53,12 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
     }
     return TextButton(
       onPressed: _busy ? null : _open,
-      child: Text(context.l10n.withdrawalTitle),
+      child: _busy
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(context.l10n.withdrawalTitle),
     );
   }
 
@@ -46,6 +66,7 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
     if (_busy) return;
     final account = ref.read(accountProvider).value?.activeAccountUuid;
     if (account == null) return;
+    final generation = _generation;
     final endpoint = ref.read(rpcEndpointProvider);
     final notifier = ref.read(syncProvider.notifier);
     final flow = newSendFlowId();
@@ -55,6 +76,8 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
     final flowScope = ProviderScope.containerOf(context);
     bool current() =>
         mounted &&
+        _generation == generation &&
+        !ref.read(appSecurityProvider).requiresUnlock &&
         (route?.isCurrent ?? true) &&
         ref.read(accountProvider).value?.activeAccountUuid == account &&
         ref.read(rpcEndpointProvider) == endpoint;
@@ -72,7 +95,7 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
         ),
       );
       pending = review;
-      if (!current()) return;
+      if (!mounted || !current()) return;
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => Consumer(
@@ -83,11 +106,19 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
                 ) ==
                 account;
             final sameEndpoint = ref.watch(rpcEndpointProvider) == endpoint;
+            final locked = ref.watch(
+              appSecurityProvider.select((v) => v.requiresUnlock),
+            );
+            final valid =
+                sameAccount &&
+                sameEndpoint &&
+                !locked &&
+                generation == _generation;
             final l = context.l10n;
             return AlertDialog(
               scrollable: true,
               title: Text(l.withdrawalTitle),
-              content: sameAccount && sameEndpoint
+              content: valid
                   ? WithdrawalAmounts(review: review, includeDestination: true)
                   : Text(l.withdrawalChanged),
               actions: [
@@ -96,9 +127,7 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
                   child: Text(l.commonCancel),
                 ),
                 FilledButton(
-                  onPressed: sameAccount && sameEndpoint
-                      ? () => Navigator.pop(context, true)
-                      : null,
+                  onPressed: valid ? () => Navigator.pop(context, true) : null,
                   child: Text(l.withdrawalConfirm),
                 ),
               ],
@@ -124,7 +153,7 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
       router.go(sendStatusRouteLocation(flow), extra: args);
       pending = null;
     } catch (error) {
-      if (!current()) return;
+      if (!mounted || !current()) return;
       final text = error.toString();
       final l = context.l10n;
       final message =

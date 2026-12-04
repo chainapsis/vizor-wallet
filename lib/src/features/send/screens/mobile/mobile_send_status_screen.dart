@@ -1,3 +1,6 @@
+import '../../../../providers/privacy_mode_provider.dart';
+import '../../../../core/formatting/zec_amount.dart';
+import '../../../../core/privacy/privacy_mask.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
 import 'dart:async';
@@ -298,6 +301,21 @@ class _MobileSendStatusScreenState
   }
 
   String get _subtitle {
+    final withdrawal = widget.args.withdrawal;
+    if (withdrawal != null && _phase == _MobileSendStatusPhase.succeeded) {
+      final hidden = ref.watch(privacyModeProvider);
+      String amount(BigInt value) => hideAmountIfPrivacyMode(
+        ZecAmount.fromZatoshi(value).activityDetail.toString(),
+        privacyModeEnabled: hidden,
+      );
+      return [
+        context.l10n.withdrawalReceived(amount(withdrawal.amountZatoshi)),
+        context.l10n.withdrawalRemaining(
+          amount(withdrawal.pendingZatoshi),
+          amount(withdrawal.lockedZatoshi),
+        ),
+      ].join('\n');
+    }
     if (_isDonation && _phase == _MobileSendStatusPhase.succeeded) {
       return context.l10n.sendStatusMobileDonationSupport;
     }

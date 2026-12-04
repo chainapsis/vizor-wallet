@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 
 use transparent::address::TransparentAddress;
 use zakura_pir_client::transparent::{
-    discover_active_addresses, Discovery, DiscoveryLimits, Outcome, RecoveryError,
-    TransparentPirHttp,
+    discover_active_addresses, BoxError, Discovery, DiscoveryLimits, FilterSource, Outcome,
+    RecoveryError, TransparentPirHttp,
 };
 
 use super::pir::{
@@ -68,6 +68,35 @@ pub(crate) type Canned = (
     Result<BTreeSet<usize>, PrivateDiscoveryFailed>,
     Arc<std::sync::Mutex<Vec<(u64, Vec<TransparentAddress>)>>>,
 );
+
+/// When an absence of history authorizes a withdrawal, require the filter map
+/// used by discovery to end at the wallet's independently scanned block.
+struct CheckedFilters<F> {
+    source: F,
+    anchor: Option<(u64, String)>,
+}
+
+impl<F: FilterSource> FilterSource for CheckedFilters<F> {
+    fn shard_map(&mut self) -> Result<(Vec<u8>, u64), BoxError> {
+        let map = self.source.shard_map()?;
+        if let Some((height, hash)) = &self.anchor {
+            let publication: zakura_pir_protocol::transparent::filter::ShardMap =
+                serde_json::from_slice(&map.0)?;
+            if !publication
+                .shards
+                .last()
+                .is_some_and(|tail| tail.end_height == *height && tail.terminal_block_hash == *hash)
+            {
+                return Err("Private history does not cover the wallet's scanned block".into());
+            }
+        }
+        Ok(map)
+    }
+
+    fn filter(&mut self, shard: u64) -> Result<(Vec<u8>, u64), BoxError> {
+        self.source.filter(shard)
+    }
+}
 
 impl PrivateAccountDiscovery {
     /// Discovery for an import into the wallet at `db_path`, existing or not:
@@ -132,13 +161,17 @@ impl PrivateAccountDiscovery {
                 .push((floor, addresses));
             return answer.clone();
         }
-        self.active_through(floor, addresses, 0).await
+        self.active_through(floor, addresses, None).await
     }
 
     /// Require the publication to cover the same height the caller reviewed.
     pub(crate) async fn active_through(
-        &self, floor: u64, addresses: Vec<TransparentAddress>, required_height: u64,
+        &self,
+        floor: u64,
+        addresses: Vec<TransparentAddress>,
+        anchor: Option<(u64, String)>,
     ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
+        let required_height = anchor.as_ref().map_or(0, |a| a.0);
         let selection = self.selection;
         let generation = self.generation;
         if selection.generation() != generation {
@@ -174,7 +207,8 @@ impl PrivateAccountDiscovery {
                     let exchange = transport.attach(exchange);
                     let mut http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
                     let result = {
-                        let (mut filters, mut shards) = http.split();
+                        let (source, mut shards) = http.split();
+                        let mut filters = CheckedFilters { source, anchor };
                         // The caller chose the candidates; the script limit is
                         // theirs.
                         let limits = DiscoveryLimits {
@@ -231,7 +265,9 @@ pub(crate) fn interpret(
 ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
     match result {
         Ok(Discovery { active, progress }) => match progress.outcome {
-            Outcome::Complete if progress.covered_through >= required_height => Ok(active.into_iter().collect()),
+            Outcome::Complete if progress.covered_through >= required_height => {
+                Ok(active.into_iter().collect())
+            }
             Outcome::More => {
                 log::warn!("private account discovery: budget reached with nothing new confirmed");
                 Err(PrivateDiscoveryFailed)
@@ -297,7 +333,10 @@ mod tests {
             (RecoveryError::Failure("x".into()), true),
             (RecoveryError::PublicationChanged, false),
         ] {
-            assert_eq!(interpret(Err(error), outage, 0), Err(PrivateDiscoveryFailed));
+            assert_eq!(
+                interpret(Err(error), outage, 0),
+                Err(PrivateDiscoveryFailed)
+            );
         }
     }
 

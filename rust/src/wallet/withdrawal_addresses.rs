@@ -39,19 +39,34 @@ pub(crate) fn receive_addresses(
     Ok(Some(addresses))
 }
 
-pub(crate) fn reserve(db_path: &str, account: &str) -> Result<String, String> {
-    with_wallet_db_write_lock("withdrawal.reserve", || {
-        let mut conn = open_existing_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let address = reserve_in_transaction(&tx, account)?;
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok(address)
+/// Return the first eligible child without consuming it on a failed history lookup.
+pub(crate) fn candidate(db_path: &str, account: &str) -> Result<String, String> {
+    with_wallet_db_write_lock("withdrawal.candidate", || {
+        let conn = open_existing_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
+        next_child(&conn, account)
     })
 }
 
-fn reserve_in_transaction(conn: &Connection, account: &str) -> Result<String, String> {
+/// The caller holds the wallet write lock. Compare again inside an immediate
+/// transaction so concurrent reviews cannot expose the same external child.
+pub(crate) fn reserve_checked(db_path: &str, account: &str, address: &str) -> Result<(), String> {
+    let mut conn = open_existing_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    if next_child(&tx, account)? != address {
+        return Err("Withdrawal address changed during review".into());
+    }
+    let uuid = keys::parse_account_uuid(account)?;
+    tx.execute(
+        "INSERT INTO ext_vizor_withdrawal_addresses(address, account_uuid) VALUES (?1, ?2)",
+        rusqlite::params![address, uuid.expose_uuid().as_bytes()],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn next_child(conn: &Connection, account: &str) -> Result<String, String> {
     let uuid = keys::parse_account_uuid(account)?;
     let uuid = uuid.expose_uuid();
     conn.execute_batch(
@@ -79,14 +94,10 @@ fn reserve_in_transaction(conn: &Connection, account: &str) -> Result<String, St
            AND a.cached_transparent_receiver_address IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM transparent_received_outputs o WHERE o.address_id = a.id)
            AND NOT EXISTS (SELECT 1 FROM ext_vizor_withdrawal_addresses r WHERE r.address = a.cached_transparent_receiver_address)
+         AND NOT EXISTS (SELECT 1 FROM sent_notes s WHERE s.to_address = a.cached_transparent_receiver_address)
          ORDER BY a.transparent_child_index LIMIT 1",
         rusqlite::params![uuid.as_bytes(), GapLimits::default().external()], |row| row.get(0),
     ).optional().map_err(|e| e.to_string())?.ok_or("No fresh address available inside the account restore window")?;
-    conn.execute(
-        "INSERT INTO ext_vizor_withdrawal_addresses(address, account_uuid) VALUES (?1, ?2)",
-        rusqlite::params![address, uuid.as_bytes()],
-    )
-    .map_err(|e| e.to_string())?;
     Ok(address)
 }
 

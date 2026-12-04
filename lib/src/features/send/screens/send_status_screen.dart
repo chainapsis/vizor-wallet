@@ -1,3 +1,5 @@
+import '../../../providers/privacy_mode_provider.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -343,6 +345,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _SendStatusPhase.succeeded => SendStatusPhase.completed,
       _SendStatusPhase.failed => SendStatusPhase.failed,
     };
+    final withdrawal = widget.args.withdrawal;
+    final hidden = withdrawal != null && ref.watch(privacyModeProvider);
+    String amount(BigInt value) => hideAmountIfPrivacyMode(
+      _formatAmount(value),
+      privacyModeEnabled: hidden,
+    );
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
     final isKeystoneSubmitting =
         widget.keystone != null &&
@@ -415,18 +423,23 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                 _ => context.l10n.sendStatusDonationInProgress,
                               }
                             : null,
-                        amountText: _formatAmount(widget.args.amountZatoshi),
-                        fiatText: fiatTextForZatoshi(
-                          widget.args.amountZatoshi,
-                          zecUsdUnitPrice: zecUsdUnitPrice,
-                        ),
+                        amountText: amount(widget.args.amountZatoshi),
+                        fiatText: hidden
+                            ? null
+                            : fiatTextForZatoshi(
+                                widget.args.amountZatoshi,
+                                zecUsdUnitPrice: zecUsdUnitPrice,
+                              ),
                         recipient: recipient,
                         timestampText: formatDayMonthTime(
                           _completedAt ?? _startedAt,
                           context.l10n.localeName,
                         ),
                         txIdText: _txid == null ? null : truncatedTxid(_txid!),
-                        feeText: _formatFee(widget.args.feeZatoshi),
+                        feeText: hideAmountIfPrivacyMode(
+                          _formatFee(widget.args.feeZatoshi),
+                          privacyModeEnabled: hidden,
+                        ),
                         isShieldedRecipient: widget.args.isShielded,
                         recipientAddressType: widget.args.addressType,
                         recipientRow: isDonation
@@ -439,6 +452,17 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         memoExpanded: _messageExpanded,
                         noticeText: _phase == _SendStatusPhase.failed
                             ? (_error ?? context.l10n.commonSendFailed)
+                            : withdrawal != null &&
+                                  _phase == _SendStatusPhase.succeeded
+                            ? [
+                                context.l10n.withdrawalReceived(
+                                  amount(withdrawal.amountZatoshi),
+                                ),
+                                context.l10n.withdrawalRemaining(
+                                  amount(withdrawal.pendingZatoshi),
+                                  amount(withdrawal.lockedZatoshi),
+                                ),
+                              ].join('\n')
                             : _statusMessage,
                         onShowFullAddress: isDonation
                             ? null

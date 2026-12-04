@@ -426,6 +426,15 @@ fn transparent_withdrawal_restores_and_spends_mixed_funds() {
     shield(path, &account);
     mine();
     sync(path);
+    // Both original coinbase outputs are now spent. A UTXO-only lookup
+    // would report their addresses as empty and incorrectly accept them.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    for spent in &addresses[..2] {
+        let (_, used) = runtime
+            .block_on(wallet::withdrawal_history(path, network, spent, &endpoint))
+            .unwrap();
+        assert!(used, "fully spent addresses still have transaction history");
+    }
     let regular = api::propose_send(
         path.into(),
         "regtest".into(),

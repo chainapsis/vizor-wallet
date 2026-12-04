@@ -2628,38 +2628,85 @@ mod tests {
 /// Check lifetime history under the current wallet privacy policy. Errors and
 /// truncated replies never authorize a withdrawal.
 pub(crate) async fn verify_withdrawal_address(
-    db_path: &str, network: WalletNetwork, account: &str, address: &str, url: &str,
+    db_path: &str,
+    network: WalletNetwork,
+    account: &str,
+    address: &str,
+    url: &str,
 ) -> Result<u64, String> {
-    use crate::wallet::{sync_engine as engine, withdrawal_addresses};
+    crate::wallet::withdrawal_addresses::check_local(db_path, account, address)?;
+    let (height, used) = withdrawal_history(db_path, network, address, url).await?;
+    if used {
+        return Err("Withdrawal address already has transaction history".into());
+    }
+    crate::wallet::withdrawal_addresses::check_local(db_path, account, address)?;
+    Ok(height)
+}
+
+pub(crate) async fn withdrawal_history(
+    db_path: &str,
+    network: WalletNetwork,
+    address: &str,
+    url: &str,
+) -> Result<(u64, bool), String> {
+    use crate::wallet::sync_engine as engine;
+    use zcash_client_backend::data_api::WalletRead;
     use zcash_keys::encoding::AddressCodec;
-    withdrawal_addresses::check_local(db_path, account, address)?;
     let scope = engine::TipRequestScope::capture();
     let gate = import_gate(network, db_path, false, EnhancementPolicy::current(network))?;
-    let transport = engine::open_lwd_transport(url).await.map_err(|e| e.to_string())?;
+    let transport = engine::open_lwd_transport(url)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut client = CompactTxStreamerClient::new(transport.clone());
     let tip = engine::get_latest_block_recorded(&mut client, url, network, scope, || false)
-        .await.map_err(|e| e.to_string())?;
+        .await
+        .map_err(|e| e.to_string())?;
     let gate = gate.with_transport(transport);
-    if tip.height == 0 { return Err("Wallet must sync before withdrawing".into()); }
+    if tip.height == 0 {
+        return Err("Wallet must sync before withdrawing".into());
+    }
+    let block = crate::wallet::sync::open_wallet_db_for_read(db_path, network)?
+        .block_fully_scanned()
+        .map_err(|e| e.to_string())?
+        .filter(|block| u64::from(u32::from(block.block_height())) == tip.height)
+        .ok_or("Address history requires a synced wallet")?;
     let used = if gate.is_allowed() {
-        let mut stream = gate.taddress_txids(&mut client, address.into(), 0, tip.height)
-            .await.map_err(|e| e.to_string())?.ok_or("Address history lookup was revoked")?;
+        let mut stream = gate
+            .taddress_txids(&mut client, address.into(), 0, tip.height)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("Address history lookup was revoked")?;
         let used = engine::next_stream_message(&mut stream, "withdrawal address history")
-            .await.map_err(|e| e.to_string())?.is_some();
-        if !gate.permits().map_err(|e| e.to_string())? { return Err("Address history lookup was revoked".into()); }
+            .await
+            .map_err(|e| e.to_string())?
+            .is_some();
+        if !gate.permits().map_err(|e| e.to_string())? {
+            return Err("Address history lookup was revoked".into());
+        }
         used
     } else {
         let receiver = transparent::address::TransparentAddress::decode(&network, address)
             .map_err(|_| "Invalid withdrawal receiver")?;
         // Genesis has no spendable outputs. Start at its first successor.
-        !PrivateAccountDiscovery::new(db_path, network).active_through(1, vec![receiver], tip.height)
-            .await.map_err(|_| "Private address history is incomplete at the chain tip")?.is_empty()
+        !PrivateAccountDiscovery::new(db_path, network)
+            .active_through(
+                1,
+                vec![receiver],
+                Some((tip.height, block.block_hash().to_string())),
+            )
+            .await
+            .map_err(|_| "Private address history is incomplete at the chain tip")?
+            .is_empty()
     };
-    if used { return Err("Withdrawal address already has transaction history".into()); }
-    withdrawal_addresses::check_local(db_path, account, address)?;
+    let hash = engine::get_compact_block_hash(&mut client, tip.height)
+        .await
+        .map_err(|e| e.to_string())?;
+    if hash != block.block_hash() {
+        return Err("Address history and wallet disagree about the chain tip".into());
+    }
     let progress = crate::wallet::sync::get_sync_progress(db_path, network)?;
     if !progress.is_complete || progress.chain_tip_height != tip.height {
         return Err("Wallet must finish syncing to the checked block before withdrawing".into());
     }
-    Ok(tip.height)
+    Ok((tip.height, used))
 }

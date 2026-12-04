@@ -2109,6 +2109,49 @@ mod tests {
     }
 
     #[test]
+    fn withdrawal_reservations_survive_reopening_and_receive_skips_them() {
+        use crate::wallet::withdrawal_addresses::{candidate, check_local, reserve_checked};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let seed = mnemonic_to_seed(&generate_mnemonic()).unwrap();
+        let (uuid, _) =
+            init_db_and_create_account(path, WalletNetwork::Main, &seed, None, "test").unwrap();
+        let receive = || {
+            crate::api::wallet::get_transparent_receive_address(
+                path.into(),
+                "main".into(),
+                Some(uuid.clone()),
+            )
+            .unwrap()
+        };
+        let original = receive();
+        let first = candidate(path, &uuid).unwrap();
+        let results = std::thread::scope(|scope| {
+            let a = scope.spawn(|| reserve_checked(path, &uuid, &first));
+            let b = scope.spawn(|| reserve_checked(path, &uuid, &first));
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        let second = candidate(path, &uuid).unwrap();
+        reserve_checked(path, &uuid, &second).unwrap();
+        let reserved = [first, second];
+        assert_ne!(reserved[0], reserved[1]);
+        assert!(!reserved.contains(&original));
+        assert_eq!(receive(), original);
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let rows = external_transparent_address_rows(&conn, &uuid);
+        let ordinary = rows.iter().find(|r| r.1 == original).unwrap();
+        mark_transparent_address_received(&conn, &uuid, ordinary.0, &original, 1);
+        assert!(!reserved.contains(&receive()));
+        check_local(path, &uuid, &reserved[0]).unwrap();
+        let used = rows.iter().find(|r| r.1 == reserved[0]).unwrap();
+        mark_transparent_address_received(&conn, &uuid, used.0, &used.1, 2);
+        assert!(check_local(path, &uuid, &reserved[0]).is_err());
+        assert!(check_local(path, &uuid, &original).is_err());
+    }
+
+    #[test]
     fn test_get_recent_transparent_receive_addresses_walks_down_from_current_receive() {
         let temp_dir = tempfile::tempdir().unwrap();
         let db_path = temp_dir.path().join("wallet.db");

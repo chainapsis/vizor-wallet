@@ -102,11 +102,15 @@ use super::{
 
 /// PCZT creation always uses the sender's OVK, so a proposal that requires
 /// `Discard` must not reach it. Releases the consumed proposal's input lock.
-fn reject_discard_ovk_proposal(stored: &StoredProposal) -> Result<(), String> {
-    if stored.ovk_policy != StoredOvkPolicy::Discard {
+fn reject_software_only_proposal(stored: &StoredProposal) -> Result<(), String> {
+    let error = if stored.withdrawal_address.is_some() {
+        "Withdrawals require a qualified signer"
+    } else if stored.ovk_policy == StoredOvkPolicy::Discard {
+        "Gift Card claim proposals cannot be signed as a PCZT"
+    } else {
         return Ok(());
     }
-    let error = "Gift Card claim proposals cannot be signed as a PCZT".to_string();
+    .to_string();
     match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
         Ok(()) => Err(error),
         Err(cleanup_error) => Err(format!(
@@ -482,7 +486,7 @@ pub async fn create_pczt_from_proposal(
         send_flow_id,
         "Proposal not found (expired or already consumed)",
     )?;
-    reject_discard_ovk_proposal(&stored)?;
+    reject_software_only_proposal(&stored)?;
 
     let proposal_lock = match stored_proposal_lock(stored.proposal_id, &stored.send_flow_id) {
         Ok(lock) => lock,
@@ -601,7 +605,7 @@ pub async fn create_tex_pczts_from_proposal(
         send_flow_id,
         "Proposal not found (expired or already consumed)",
     )?;
-    reject_discard_ovk_proposal(&stored)?;
+    reject_software_only_proposal(&stored)?;
     if stored.proposal.steps().len() != 2 {
         let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
         return Err("Keystone TEX signing requires exactly two proposal steps".to_string());
