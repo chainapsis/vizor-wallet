@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'wallet.dart';
 
-// These functions are ignored because they are not marked as `pub`: `connection_error`, `run`, `stopped`
+// These functions are ignored because they are not marked as `pub`: `classify_failure`, `connection_error`, `deadline`, `extend_for_private_lookup`, `new`, `overall_deadline`, `primary_account_already_exists`, `run`, `set_primary_account_already_exists`, `stopped`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DiscoveryControl`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
@@ -25,6 +25,12 @@ RestoreBirthdayEstimate estimateMainnetRestoreBirthday({
 
 BigInt beginRestoreDiscovery({required bool tor}) =>
     RustLib.instance.api.crateApiRestoreBeginRestoreDiscovery(tor: tor);
+
+/// `None` once the attempt was cancelled or released.
+RestoreDiscoveryStatus? restoreDiscoveryStatus({required BigInt attemptId}) =>
+    RustLib.instance.api.crateApiRestoreRestoreDiscoveryStatus(
+      attemptId: attemptId,
+    );
 
 /// Also releases attempts that stopped during Dart endpoint preparation.
 void cancelRestoreDiscovery({required BigInt attemptId}) => RustLib.instance.api
@@ -141,5 +147,31 @@ class RestoreDiscoveryOutcome {
           runtimeType == other.runtimeType &&
           discovery == other.discovery &&
           failure == other.failure &&
+          primaryAccountAlreadyExists == other.primaryAccountAlreadyExists;
+}
+
+/// What Dart can read about a running attempt.
+class RestoreDiscoveryStatus {
+  /// Time left before the attempt reports a timeout.
+  final BigInt remainingMs;
+
+  /// `None` until the wallet has been checked for this phrase's account 0.
+  final bool? primaryAccountAlreadyExists;
+
+  const RestoreDiscoveryStatus({
+    required this.remainingMs,
+    this.primaryAccountAlreadyExists,
+  });
+
+  @override
+  int get hashCode =>
+      remainingMs.hashCode ^ primaryAccountAlreadyExists.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RestoreDiscoveryStatus &&
+          runtimeType == other.runtimeType &&
+          remainingMs == other.remainingMs &&
           primaryAccountAlreadyExists == other.primaryAccountAlreadyExists;
 }

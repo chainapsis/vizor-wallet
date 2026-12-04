@@ -388,6 +388,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryStatus dco_decode_box_autoadd_restore_discovery_status(
+    dynamic raw,
+  );
+
+  @protected
   RoundDriveEventView dco_decode_box_autoadd_round_drive_event_view(
     dynamic raw,
   );
@@ -1126,6 +1131,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryStatus? dco_decode_opt_box_autoadd_restore_discovery_status(
+    dynamic raw,
+  );
+
+  @protected
   RoundDriveEventView? dco_decode_opt_box_autoadd_round_drive_event_view(
     dynamic raw,
   );
@@ -1281,6 +1291,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreDiscoveryOutcome dco_decode_restore_discovery_outcome(dynamic raw);
+
+  @protected
+  RestoreDiscoveryStatus dco_decode_restore_discovery_status(dynamic raw);
 
   @protected
   ResubmittedShareView dco_decode_resubmitted_share_view(dynamic raw);
@@ -2011,6 +2024,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreDiscoveryFailure sse_decode_box_autoadd_restore_discovery_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreDiscoveryStatus sse_decode_box_autoadd_restore_discovery_status(
     SseDeserializer deserializer,
   );
 
@@ -2955,6 +2973,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RestoreDiscoveryStatus? sse_decode_opt_box_autoadd_restore_discovery_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RoundDriveEventView? sse_decode_opt_box_autoadd_round_drive_event_view(
     SseDeserializer deserializer,
   );
@@ -3148,6 +3171,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RestoreDiscoveryOutcome sse_decode_restore_discovery_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RestoreDiscoveryStatus sse_decode_restore_discovery_status(
     SseDeserializer deserializer,
   );
 
@@ -4066,6 +4094,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_restore_discovery_failure(
     RestoreDiscoveryFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_restore_discovery_status(
+    RestoreDiscoveryStatus self,
     SseSerializer serializer,
   );
 
@@ -5204,6 +5238,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_restore_discovery_status(
+    RestoreDiscoveryStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_round_drive_event_view(
     RoundDriveEventView? self,
     SseSerializer serializer,
@@ -5431,6 +5471,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_restore_discovery_outcome(
     RestoreDiscoveryOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_restore_discovery_status(
+    RestoreDiscoveryStatus self,
     SseSerializer serializer,
   );
 

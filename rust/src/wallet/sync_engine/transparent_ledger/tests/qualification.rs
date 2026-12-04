@@ -1304,7 +1304,10 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         ))
         .expect("a complete private discovery");
 
-    eprintln!("local PIR import discovery: {:?}", discovery_started.elapsed());
+    eprintln!(
+        "local PIR import discovery: {:?}",
+        discovery_started.elapsed()
+    );
     let address = |index| {
         keys::software_account_first_external_transparent_address(MAIN, &seed, index).unwrap()
     };
@@ -1333,6 +1336,29 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         })
         .collect();
     assert_private(&requests, &secrets);
+
+    // A restore attempt starts with a budget sized for a connection that
+    // cannot be made. The lookup brings its own deadline, so one that starts
+    // late in that budget still finishes.
+    let control = std::sync::Arc::new(crate::api::restore::DiscoveryControl::for_test(
+        std::time::Duration::from_millis(20),
+    ));
+    let private =
+        PrivateAccountDiscovery::new(&path, MAIN).with_restore_control(Some(control.clone()));
+    let active = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(control.run(
+            async {
+                private
+                    .active(3_410_001, candidates.clone())
+                    .await
+                    .map_err(|_| "private discovery failed".to_string())
+            },
+            false,
+        ))
+        .expect("the lookup outlives the attempt's connection budget");
+    assert!(active.contains(&0) && active.contains(&6));
+    assert!(!control.stopped());
     lightwalletd.set_nonblocking(true).unwrap();
     assert_eq!(
         lightwalletd.accept().map(|_| ()).unwrap_err().kind(),

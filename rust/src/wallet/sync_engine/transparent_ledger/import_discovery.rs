@@ -156,15 +156,14 @@ impl PrivateAccountDiscovery {
             // No test reaches the live service by accident.
             return Err(PrivateDiscoveryFailed);
         };
-        let deadline =
-            self.restore_control
-                .as_ref()
-                .map_or(Instant::now() + DISCOVERY_DEADLINE, |control| {
-                    control
-                        .deadline
-                        .checked_sub(crate::wallet::bounded_runtime::CANCEL_GRACE)
-                        .unwrap_or(control.deadline)
-                });
+        // A restore attempt starts with a budget sized for a connection that
+        // cannot be made; the lookup itself keeps the deadline it has always had.
+        let deadline = self
+            .restore_control
+            .as_ref()
+            .map_or(Instant::now() + DISCOVERY_DEADLINE, |control| {
+                control.extend_for_private_lookup(DISCOVERY_DEADLINE)
+            });
         let control = self.restore_control.clone();
         let past_deadline = move || {
             Instant::now() >= deadline

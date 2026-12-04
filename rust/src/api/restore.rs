@@ -87,13 +87,27 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static ATTEMPTS: LazyLock<Mutex<HashMap<u64, Arc<DiscoveryControl>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// What Dart can read about a running attempt.
+pub struct RestoreDiscoveryStatus {
+    /// Time left before the attempt reports a timeout.
+    pub remaining_ms: u64,
+    /// `None` until the wallet has been checked for this phrase's account 0.
+    pub primary_account_already_exists: Option<bool>,
+}
+
+/// Runtime shutdown grace kept between the work deadline and the reported one.
+const SHUTDOWN_RESERVE: Duration = Duration::from_secs(2);
+
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct DiscoveryControl {
-    pub(crate) deadline: Instant,
-    overall_deadline: Instant,
+    started: Instant,
+    /// Milliseconds after `started`; a private lookup moves both later.
+    deadline_ms: AtomicU64,
+    overall_deadline_ms: AtomicU64,
     pub(crate) cancelled: AtomicBool,
     changed: tokio::sync::Notify,
-    pub(crate) primary_account_already_exists: AtomicBool,
+    primary_account_already_exists: AtomicBool,
+    primary_account_checked: AtomicBool,
     #[cfg(test)]
     rpc_timeout: Duration,
 }
@@ -103,19 +117,38 @@ pub fn begin_restore_discovery(tor: bool) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner()).insert(
         id,
-        Arc::new(DiscoveryControl {
-            // Reserve the bounded runtime's two-second shutdown grace inside
-            // the overall Dart/native budget, including stalled DNS workers.
-            deadline: Instant::now() + Duration::from_secs(if tor { 58 } else { 28 }),
-            overall_deadline: Instant::now() + Duration::from_secs(if tor { 60 } else { 30 }),
-            cancelled: AtomicBool::new(false),
-            changed: tokio::sync::Notify::new(),
-            primary_account_already_exists: AtomicBool::new(false),
-            #[cfg(test)]
-            rpc_timeout: Duration::from_secs(20),
-        }),
+        // The work deadline leaves the bounded runtime's shutdown grace
+        // inside the overall Dart/native budget, including stalled DNS workers.
+        Arc::new(DiscoveryControl::new(
+            Duration::from_secs(if tor { 60 } else { 30 }) - SHUTDOWN_RESERVE,
+            Duration::from_secs(if tor { 60 } else { 30 }),
+        )),
     );
     id
+}
+
+/// `None` once the attempt was cancelled or released.
+#[flutter_rust_bridge::frb(sync)]
+pub fn restore_discovery_status(attempt_id: u64) -> Option<RestoreDiscoveryStatus> {
+    let control = ATTEMPTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&attempt_id)
+        .cloned()?;
+    Some(RestoreDiscoveryStatus {
+        remaining_ms: control
+            .overall_deadline()
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64,
+        primary_account_already_exists: control
+            .primary_account_checked
+            .load(Ordering::SeqCst)
+            .then(|| {
+                control
+                    .primary_account_already_exists
+                    .load(Ordering::SeqCst)
+            }),
+    })
 }
 
 /// Also releases attempts that stopped during Dart endpoint preparation.
@@ -132,8 +165,56 @@ pub fn cancel_restore_discovery(attempt_id: u64) {
 }
 
 impl DiscoveryControl {
+    fn new(work: Duration, overall: Duration) -> Self {
+        Self {
+            started: Instant::now(),
+            deadline_ms: AtomicU64::new(work.as_millis() as u64),
+            overall_deadline_ms: AtomicU64::new(overall.as_millis() as u64),
+            cancelled: AtomicBool::new(false),
+            changed: tokio::sync::Notify::new(),
+            primary_account_already_exists: AtomicBool::new(false),
+            primary_account_checked: AtomicBool::new(false),
+            #[cfg(test)]
+            rpc_timeout: Duration::from_secs(20),
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn for_test(budget: Duration) -> Self {
+        Self::new(budget, budget)
+    }
+    /// When the attempt's work stops.
+    pub(crate) fn deadline(&self) -> Instant {
+        self.started + Duration::from_millis(self.deadline_ms.load(Ordering::SeqCst))
+    }
+    /// When the attempt reports a timeout.
+    fn overall_deadline(&self) -> Instant {
+        self.started + Duration::from_millis(self.overall_deadline_ms.load(Ordering::SeqCst))
+    }
+    pub(crate) fn set_primary_account_already_exists(&self, exists: bool) {
+        self.primary_account_already_exists
+            .store(exists, Ordering::SeqCst);
+        self.primary_account_checked.store(true, Ordering::SeqCst);
+    }
+    fn primary_account_already_exists(&self) -> bool {
+        self.primary_account_already_exists.load(Ordering::SeqCst)
+    }
+    /// Gives a private lookup that is about to start `budget` of its own and
+    /// returns when it must stop. The short attempt budget is sized for a
+    /// connection that cannot be made; a private lookup that is downloading
+    /// takes minutes on a slow route. An attempt is never shortened.
+    pub(crate) fn extend_for_private_lookup(&self, budget: Duration) -> Instant {
+        let lookup = self.started.elapsed() + budget;
+        let work = lookup + crate::wallet::bounded_runtime::CANCEL_GRACE;
+        self.deadline_ms
+            .fetch_max(work.as_millis() as u64, Ordering::SeqCst);
+        self.overall_deadline_ms.fetch_max(
+            (work + SHUTDOWN_RESERVE).as_millis() as u64,
+            Ordering::SeqCst,
+        );
+        self.started + lookup
+    }
     pub(crate) fn stopped(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst) || Instant::now() >= self.deadline
+        self.cancelled.load(Ordering::SeqCst) || Instant::now() >= self.deadline()
     }
     pub(crate) async fn run<T>(
         &self,
@@ -144,26 +225,37 @@ impl DiscoveryControl {
         if self.cancelled.load(Ordering::SeqCst) {
             return Err(CANCELLED.into());
         }
-        let deadline = if rpc {
-            self.deadline.min(
-                Instant::now() + {
-                    #[cfg(test)]
-                    {
-                        self.rpc_timeout
+        let rpc_deadline = rpc.then(|| {
+            Instant::now() + {
+                #[cfg(test)]
+                {
+                    self.rpc_timeout
+                }
+                #[cfg(not(test))]
+                {
+                    Duration::from_secs(20)
+                }
+            }
+        });
+        tokio::pin!(changed);
+        tokio::pin!(future);
+        loop {
+            let work = self.deadline();
+            let until = rpc_deadline.map_or(work, |rpc| rpc.min(work));
+            tokio::select! {
+                biased;
+                _ = &mut changed => return Err(CANCELLED.into()),
+                result = &mut future => return result,
+                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(until)) => {
+                    let now = Instant::now();
+                    let work_left = now < self.deadline();
+                    if work_left && rpc_deadline.map_or(true, |rpc| now < rpc) {
+                        // A private lookup moved the deadline while this waited.
+                        continue;
                     }
-                    #[cfg(not(test))]
-                    {
-                        Duration::from_secs(20)
-                    }
-                },
-            )
-        } else {
-            self.deadline
-        };
-        tokio::select! {
-            biased;
-            _ = changed => Err(CANCELLED.into()),
-            result = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), future) => result.map_err(|_| if rpc && Instant::now() < self.deadline { RPC_TIMED_OUT.to_string() } else { TIMED_OUT.to_string() })?,
+                    return Err(if rpc && work_left { RPC_TIMED_OUT } else { TIMED_OUT }.to_string());
+                }
+            }
         }
     }
 }
@@ -207,12 +299,13 @@ pub fn discover_restore_accounts(
         .err()
         .is_some_and(|error| error == TIMED_OUT)
     {
-        while Instant::now() < control.overall_deadline && !control.cancelled.load(Ordering::SeqCst)
+        while Instant::now() < control.overall_deadline()
+            && !control.cancelled.load(Ordering::SeqCst)
         {
             std::thread::sleep(
                 Duration::from_millis(5).min(
                     control
-                        .overall_deadline
+                        .overall_deadline()
                         .saturating_duration_since(Instant::now()),
                 ),
             );
@@ -223,15 +316,11 @@ pub fn discover_restore_accounts(
         Ok(discovery) => RestoreDiscoveryOutcome {
             discovery: Some(discovery),
             failure: None,
-            primary_account_already_exists: control
-                .primary_account_already_exists
-                .load(Ordering::SeqCst),
+            primary_account_already_exists: control.primary_account_already_exists(),
         },
         Err(error) => RestoreDiscoveryOutcome {
             discovery: None,
-            primary_account_already_exists: control
-                .primary_account_already_exists
-                .load(Ordering::SeqCst),
+            primary_account_already_exists: control.primary_account_already_exists(),
             failure: Some(classify_failure(&error, &control)),
         },
     }
@@ -240,7 +329,7 @@ pub fn discover_restore_accounts(
 fn classify_failure(error: &str, control: &DiscoveryControl) -> RestoreDiscoveryFailure {
     if control.cancelled.load(Ordering::SeqCst) || error == CANCELLED {
         RestoreDiscoveryFailure::Cancelled
-    } else if Instant::now() >= control.overall_deadline {
+    } else if Instant::now() >= control.overall_deadline() {
         RestoreDiscoveryFailure::TimedOut
     } else if error == BIRTHDAY_AFTER_TIP {
         RestoreDiscoveryFailure::BirthdayAfterTip
@@ -359,15 +448,10 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_and_absolute_deadline_drop_future() {
-        let control = Arc::new(DiscoveryControl {
-            deadline: Instant::now() + Duration::from_millis(40),
-            overall_deadline: Instant::now() + Duration::from_millis(40),
-            cancelled: AtomicBool::new(false),
-            changed: tokio::sync::Notify::new(),
-            primary_account_already_exists: AtomicBool::new(false),
-            #[cfg(test)]
-            rpc_timeout: Duration::from_secs(20),
-        });
+        let control = Arc::new(DiscoveryControl::new(
+            Duration::from_millis(40),
+            Duration::from_millis(40),
+        ));
         let start = Instant::now();
         assert_eq!(
             control
@@ -386,6 +470,94 @@ mod tests {
             CANCELLED
         );
     }
+
+    fn register(control: DiscoveryControl) -> (u64, Arc<DiscoveryControl>) {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let control = Arc::new(control);
+        ATTEMPTS.lock().unwrap().insert(id, control.clone());
+        (id, control)
+    }
+
+    #[tokio::test]
+    async fn a_private_lookup_outlives_the_short_budget_and_still_cancels() {
+        let (id, control) = register(DiscoveryControl::new(
+            Duration::from_millis(40),
+            Duration::from_millis(40),
+        ));
+        // The wait is armed against the short budget before the lookup starts.
+        let waiting = control.clone();
+        let slow = tokio::spawn(async move {
+            waiting
+                .run(
+                    async {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        Ok(7)
+                    },
+                    false,
+                )
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let lookup = control.extend_for_private_lookup(Duration::from_millis(400));
+        assert!(lookup > Instant::now() + Duration::from_millis(300));
+        assert!(!control.stopped());
+        assert_eq!(slow.await.unwrap(), Ok(7));
+        assert!(restore_discovery_status(id).unwrap().remaining_ms > 100);
+
+        let waiting = control.clone();
+        let cancelled =
+            tokio::spawn(async move { waiting.run::<()>(std::future::pending(), false).await });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        cancel_restore_discovery(id);
+        assert_eq!(cancelled.await.unwrap().unwrap_err(), CANCELLED);
+        assert!(restore_discovery_status(id).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_extended_attempt_times_out_at_its_new_deadline() {
+        let (id, control) = register(DiscoveryControl::new(
+            Duration::from_millis(40),
+            Duration::from_millis(40),
+        ));
+        control.extend_for_private_lookup(Duration::from_millis(120));
+        let start = Instant::now();
+        assert_eq!(
+            control
+                .run::<()>(std::future::pending(), false)
+                .await
+                .unwrap_err(),
+            TIMED_OUT
+        );
+        assert!(start.elapsed() >= Duration::from_millis(100));
+        cancel_restore_discovery(id);
+    }
+
+    #[test]
+    fn a_private_lookup_never_shortens_an_attempt() {
+        let control = DiscoveryControl::new(Duration::from_secs(60), Duration::from_secs(62));
+        let before = control.deadline();
+        control.extend_for_private_lookup(Duration::ZERO);
+        assert_eq!(control.deadline(), before);
+    }
+
+    #[test]
+    fn status_reports_account_zero_only_once_checked() {
+        let (id, control) = register(DiscoveryControl::new(
+            Duration::from_secs(28),
+            Duration::from_secs(30),
+        ));
+        let status = restore_discovery_status(id).unwrap();
+        assert_eq!(status.primary_account_already_exists, None);
+        assert!(status.remaining_ms > 29_000 && status.remaining_ms <= 30_000);
+        control.set_primary_account_already_exists(true);
+        assert_eq!(
+            restore_discovery_status(id)
+                .unwrap()
+                .primary_account_already_exists,
+            Some(true)
+        );
+        cancel_restore_discovery(id);
+    }
 }
 
 #[cfg(test)]
@@ -403,12 +575,8 @@ mod localhost_tests {
         ATTEMPTS.lock().unwrap().insert(
             id,
             Arc::new(DiscoveryControl {
-                deadline: Instant::now() + Duration::from_millis(ms),
-                overall_deadline: Instant::now() + Duration::from_millis(ms),
-                cancelled: AtomicBool::new(false),
-                changed: tokio::sync::Notify::new(),
-                primary_account_already_exists: AtomicBool::new(false),
                 rpc_timeout: Duration::from_millis(rpc_ms),
+                ..DiscoveryControl::new(Duration::from_millis(ms), Duration::from_millis(ms))
             }),
         );
         id
@@ -543,9 +711,13 @@ mod localhost_tests {
         let (url, task) = server(1).await;
         let id = attempt(80, 1000);
         // Work stops first; the visible timeout belongs to the overall budget.
-        let mut control = ATTEMPTS.lock().unwrap().remove(&id).unwrap();
-        Arc::get_mut(&mut control).unwrap().deadline = Instant::now() + Duration::from_millis(20);
-        ATTEMPTS.lock().unwrap().insert(id, control);
+        ATTEMPTS
+            .lock()
+            .unwrap()
+            .get(&id)
+            .unwrap()
+            .deadline_ms
+            .store(20, Ordering::SeqCst);
         let start = Instant::now();
         assert_eq!(
             discover(id, url, 1).await.failure,

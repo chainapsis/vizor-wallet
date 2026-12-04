@@ -667,10 +667,7 @@ pub(crate) fn discover_software_wallet_import_accounts_inner(
             .as_ref()
             .is_some_and(|state| state.contains(0));
         if let Some(control) = &control {
-            control.primary_account_already_exists.store(
-                primary_account_already_exists,
-                std::sync::atomic::Ordering::SeqCst,
-            );
+            control.set_primary_account_already_exists(primary_account_already_exists);
         }
         let gate = import_gate(
             network,
