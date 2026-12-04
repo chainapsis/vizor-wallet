@@ -1396,6 +1396,7 @@ checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
 dependencies = [
  "opaque-debug",
  "polyval 0.6.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -2564,6 +2565,7 @@ dependencies = [
  "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash 0.5.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3082,6 +3084,7 @@ dependencies = [
  "flutter_rust_bridge",
  "futures",
  "getrandom 0.2.17",
+ "ghash",
  "hex",
  "hidapi",
  "http",
@@ -3099,6 +3102,7 @@ dependencies = [
  "nonempty",
  "oslog",
  "pbkdf2",
+ "polyval 0.6.2",
  "prost 0.13.5",
  "prost 0.14.4",
  "rand 0.8.8",
