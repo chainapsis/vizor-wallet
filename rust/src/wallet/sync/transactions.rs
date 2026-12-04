@@ -788,6 +788,10 @@ struct TxBase {
     created: Option<String>,
     created_time: u64,
     spent_orchard_note: bool,
+    /// The funding transaction of the ZIP 320 pair this transaction belongs
+    /// to, when the pair is known only by its spend (see
+    /// [`link_funding_steps`]). Set on both transactions of the pair.
+    funding_link: Option<i64>,
     history: HistoryCompleteness,
 }
 
@@ -1906,6 +1910,7 @@ fn read_history_base_by_txid(
                     created: row.get(12)?,
                     created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                     spent_orchard_note: row.get(14)?,
+                    funding_link: None,
                     history: HistoryCompleteness::unread(fee),
                 })
             },
@@ -1926,10 +1931,77 @@ fn read_history_bases(
 ) -> Result<Vec<TxBase>, String> {
     #[cfg(test)]
     history_summary_tests::targeted::record_summary();
-    wallet_db_on(conn, db_path, network)
+    let mut bases: Vec<TxBase> = wallet_db_on(conn, db_path, network)
         .transaction_history_summaries(account)
         .map(|summaries| summaries.into_iter().map(TxBase::from).collect())
-        .map_err(|e| format!("Failed to read history summaries: {e}"))
+        .map_err(|e| format!("Failed to read history summaries: {e}"))?;
+    link_funding_steps(conn, account, &mut bases)?;
+    Ok(bases)
+}
+
+/// `addresses.key_scope` of a ZIP 320 ephemeral address.
+const EPHEMERAL_KEY_SCOPE: i64 = 2;
+
+/// Marks the ZIP 320 pairs that their creation time cannot identify: a
+/// transaction that spends one of the account's ephemeral outputs, and the
+/// transaction that made the output.
+///
+/// History pairs a payment with its funding step, and loads the two together,
+/// by [`TxBase::pair_group`]. A software send stores both at once and they
+/// share a creation time. A hardware send stores each signed round on its
+/// own, so the times differ; a pair this wallet did not store as its own
+/// construction (sent from another device, or kept through the chain-style
+/// fallback) has none. The spend is the actual link between the two.
+fn link_funding_steps(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    bases: &mut [TxBase],
+) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT o.transaction_id, s.transaction_id
+             FROM transparent_received_output_spends s
+             JOIN transparent_received_outputs o ON o.id = s.transparent_received_output_id
+             JOIN addresses a ON a.id = o.address_id
+             JOIN accounts acc ON acc.id = o.account_id
+             WHERE acc.uuid = ?1 AND a.key_scope = ?2
+               AND o.transaction_id != s.transaction_id",
+        )
+        .map_err(|e| format!("SQL error: {e}"))?;
+    let links = stmt
+        .query_map(
+            rusqlite::params![account.expose_uuid().as_bytes(), EPHEMERAL_KEY_SCOPE],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(|e| format!("Query error: {e}"))?;
+    if links.is_empty() {
+        return Ok(());
+    }
+    let index: HashMap<i64, usize> = bases
+        .iter()
+        .enumerate()
+        .map(|(position, base)| (base.transaction_id, position))
+        .collect();
+    for (funding_id, spender_id) in links {
+        let (Some(&funding), Some(&spender)) = (index.get(&funding_id), index.get(&spender_id))
+        else {
+            continue;
+        };
+        let linked = match (&bases[funding].created, &bases[spender].created) {
+            // Built together: the creation time already pairs them.
+            (Some(funding), Some(spender)) if funding == spender => false,
+            // Stored one round at a time. A later spend of the output, with
+            // its own expiry, is not the output's payment round.
+            (Some(_), Some(_)) => bases[funding].expiry_key() == bases[spender].expiry_key(),
+            _ => true,
+        };
+        if linked {
+            bases[funding].funding_link = Some(funding_id);
+            bases[spender].funding_link = Some(funding_id);
+        }
+    }
+    Ok(())
 }
 
 impl From<TransactionSummary> for TxBase {
@@ -1952,6 +2024,7 @@ impl From<TransactionSummary> for TxBase {
             created: summary.created,
             created_time: summary.created_time.map(i64::unsigned_abs).unwrap_or(0),
             spent_orchard_note: summary.has_orchard_spend,
+            funding_link: None,
             history: HistoryCompleteness::unread(summary.fee),
         }
     }
@@ -2326,7 +2399,54 @@ fn build_suppressed_funding_step_fees(
     let mut funding_by_key: HashMap<FundingStepMatchKey, Vec<(i64, Fee)>> = HashMap::new();
     let mut external_by_key: HashMap<FundingStepMatchKey, Vec<i64>> = HashMap::new();
 
+    let mut matched = SuppressedFundingStepFees::default();
+
+    // A pair known by its spend needs no amounts to match: the payment spends
+    // the funding step's output. While private recovery has not covered the
+    // pair, the amounts are not all known.
+    let spender_of: HashMap<i64, i64> = bases
+        .iter()
+        .filter_map(|base| Some((base.funding_link?, base.transaction_id)))
+        .filter(|(funding, spender)| funding != spender)
+        .collect();
     for base in bases {
+        if base.funding_link != Some(base.transaction_id) {
+            continue;
+        }
+        let Some(&spender) = spender_of.get(&base.transaction_id) else {
+            continue;
+        };
+        let summary = summaries.get(&base.txid).cloned().unwrap_or_default();
+        // Only a step that pays nobody: the account lost no more than the
+        // fee. Until recovery links the ephemeral output to its sender it
+        // reads as a receipt, so receipts are not what decides this.
+        let cost = base.account_balance_delta.min(0).unsigned_abs();
+        let only_fee = match base.history.fee {
+            Fee::Known(fee) => cost <= fee,
+            Fee::Unknown | Fee::NotApplicable => true,
+        };
+        if base.is_shielding
+            || base.account_balance_delta > 0
+            || summary.sent.amount > 0
+            || !only_fee
+        {
+            continue;
+        }
+        matched
+            .funding_parent_by_payment_txid
+            .insert(spender, base.transaction_id);
+        matched.suppressed_funding_txids.insert(base.transaction_id);
+        let entry = matched
+            .extra_fee_by_payment_txid
+            .entry(spender)
+            .or_insert(Fee::NotApplicable);
+        *entry = entry.plus(base.history.fee);
+    }
+
+    for base in bases {
+        if base.funding_link.is_some() {
+            continue;
+        }
         let summary = summaries.get(&base.txid).cloned().unwrap_or_default();
         if let Some(key) = transparent_send_key(base, &summary) {
             external_by_key
@@ -2345,7 +2465,6 @@ fn build_suppressed_funding_step_fees(
         }
     }
 
-    let mut matched = SuppressedFundingStepFees::default();
     for (key, mut funding_steps) in funding_by_key {
         let Some(mut external_sends) = external_by_key.remove(&key) else {
             continue;
@@ -2389,9 +2508,8 @@ fn transparent_send_key(base: &TxBase, summary: &ActivitySummary) -> Option<Fund
         return None;
     }
 
-    base.created
-        .as_ref()
-        .map(|created| (created.clone(), base.expiry_key(), base.total_spent))
+    base.pair_group()
+        .map(|(group, expiry)| (group, expiry, base.total_spent))
 }
 
 fn funding_step_key(base: &TxBase, summary: &ActivitySummary) -> Option<FundingStepMatchKey> {
@@ -2399,13 +2517,8 @@ fn funding_step_key(base: &TxBase, summary: &ActivitySummary) -> Option<FundingS
         return None;
     }
 
-    base.created.as_ref().map(|created| {
-        (
-            created.clone(),
-            base.expiry_key(),
-            summary.own_transparent_output_amount,
-        )
-    })
+    base.pair_group()
+        .map(|(group, expiry)| (group, expiry, summary.own_transparent_output_amount))
 }
 
 fn should_suppress_funding_step(
@@ -2417,7 +2530,7 @@ fn should_suppress_funding_step(
         && base.total_spent > 0
         && base.total_received > 0
         && base.account_balance_delta <= 0
-        && base.created.is_some()
+        && base.pair_group().is_some()
         && summary.sent.amount == 0
         && summary.received.amount == 0
         && summary.has_own_transparent_output
@@ -2718,6 +2831,16 @@ impl TxBase {
 
     fn expiry_key(&self) -> i64 {
         self.expiry_height.unwrap_or(-1)
+    }
+
+    /// What the two transactions of a ZIP 320 pair share: the spend that
+    /// links them, or else their creation time and expiry.
+    fn pair_group(&self) -> Option<(String, i64)> {
+        match (self.funding_link, &self.created) {
+            (Some(funding), _) => Some((format!("spend:{funding}"), 0)),
+            (None, Some(created)) => Some((created.clone(), self.expiry_key())),
+            (None, None) => None,
+        }
     }
 
     fn display_timestamp(&self) -> u64 {
@@ -3273,6 +3396,7 @@ mod tests {
             created: None,
             created_time: 0,
             spent_orchard_note: true,
+            funding_link: None,
             history: HistoryCompleteness {
                 has_transparent_outputs: None,
                 details_complete: true,
@@ -4847,6 +4971,7 @@ mod tests {
                         created: row.get(12)?,
                         created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                         spent_orchard_note: row.get(14)?,
+                        funding_link: None,
                         history: HistoryCompleteness::unread(fee),
                     })
                 },
