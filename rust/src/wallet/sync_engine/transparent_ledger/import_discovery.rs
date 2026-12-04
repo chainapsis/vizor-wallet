@@ -96,6 +96,10 @@ impl<F: FilterSource> FilterSource for CheckedFilters<F> {
     fn filter(&mut self, shard: u64) -> Result<(Vec<u8>, u64), BoxError> {
         self.source.filter(shard)
     }
+
+    fn prefetch_charged(&mut self, shards: &[u64]) -> u64 {
+        self.source.prefetch_charged(shards)
+    }
 }
 
 impl PrivateAccountDiscovery {

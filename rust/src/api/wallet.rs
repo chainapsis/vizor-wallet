@@ -2633,14 +2633,15 @@ pub(crate) async fn verify_withdrawal_address(
     account: &str,
     address: &str,
     url: &str,
-) -> Result<u64, String> {
+) -> Result<Option<crate::wallet::sync::withdrawal::CheckedWithdrawalBlock>, String> {
     crate::wallet::withdrawal_addresses::check_local(db_path, account, address)?;
-    let (height, used) = withdrawal_history(db_path, network, address, url).await?;
+    let (block, used) = withdrawal_history(db_path, network, address, url).await?;
     if used {
-        return Err("Withdrawal address already has transaction history".into());
+        crate::wallet::withdrawal_addresses::retire(db_path, account, address)?;
+        return Ok(None);
     }
     crate::wallet::withdrawal_addresses::check_local(db_path, account, address)?;
-    Ok(height)
+    Ok(Some(block))
 }
 
 pub(crate) async fn withdrawal_history(
@@ -2648,7 +2649,13 @@ pub(crate) async fn withdrawal_history(
     network: WalletNetwork,
     address: &str,
     url: &str,
-) -> Result<(u64, bool), String> {
+) -> Result<
+    (
+        crate::wallet::sync::withdrawal::CheckedWithdrawalBlock,
+        bool,
+    ),
+    String,
+> {
     use crate::wallet::sync_engine as engine;
     use zcash_client_backend::data_api::WalletRead;
     use zcash_keys::encoding::AddressCodec;
@@ -2698,15 +2705,31 @@ pub(crate) async fn withdrawal_history(
             .map_err(|_| "Private address history is incomplete at the chain tip")?
             .is_empty()
     };
+    let current = engine::get_latest_block_recorded(&mut client, url, network, scope, || false)
+        .await
+        .map_err(|e| e.to_string())?;
+    if current.height != tip.height {
+        return Err("Chain tip changed during the withdrawal history check".into());
+    }
     let hash = engine::get_compact_block_hash(&mut client, tip.height)
         .await
         .map_err(|e| e.to_string())?;
-    if hash != block.block_hash() {
+    scope.ensure_current(|| false).map_err(|e| e.to_string())?;
+    if hash != block.block_hash()
+        || (!tip.hash.is_empty() && tip.hash != hash.0)
+        || (!current.hash.is_empty() && current.hash != hash.0)
+    {
         return Err("Address history and wallet disagree about the chain tip".into());
     }
     let progress = crate::wallet::sync::get_sync_progress(db_path, network)?;
     if !progress.is_complete || progress.chain_tip_height != tip.height {
         return Err("Wallet must finish syncing to the checked block before withdrawing".into());
     }
-    Ok((tip.height, used))
+    Ok((
+        crate::wallet::sync::withdrawal::CheckedWithdrawalBlock {
+            height: block.block_height(),
+            hash,
+        },
+        used,
+    ))
 }

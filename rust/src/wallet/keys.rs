@@ -2110,7 +2110,7 @@ mod tests {
 
     #[test]
     fn withdrawal_reservations_survive_reopening_and_receive_skips_them() {
-        use crate::wallet::withdrawal_addresses::{candidate, check_local, reserve_checked};
+        use crate::wallet::withdrawal_addresses::{check_local, reserve};
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("wallet.db");
         let path = path.to_str().unwrap();
@@ -2126,16 +2126,13 @@ mod tests {
             .unwrap()
         };
         let original = receive();
-        let first = candidate(path, &uuid).unwrap();
-        let results = std::thread::scope(|scope| {
-            let a = scope.spawn(|| reserve_checked(path, &uuid, &first));
-            let b = scope.spawn(|| reserve_checked(path, &uuid, &first));
+        let leases = std::thread::scope(|scope| {
+            let a = scope.spawn(|| reserve(path, &uuid).unwrap());
+            let b = scope.spawn(|| reserve(path, &uuid).unwrap());
             [a.join().unwrap(), b.join().unwrap()]
         });
-        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
-        let second = candidate(path, &uuid).unwrap();
-        reserve_checked(path, &uuid, &second).unwrap();
-        let reserved = [first, second];
+        let reserved = leases.each_ref().map(|lease| lease.address.clone());
+        drop(leases);
         assert_ne!(reserved[0], reserved[1]);
         assert!(!reserved.contains(&original));
         assert_eq!(receive(), original);
@@ -3588,6 +3585,59 @@ mod tests {
             rusqlite::params![transaction_id, account_id, address, height, address_id],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn transparent_withdrawal_reuses_canceled_addresses_but_skips_live_and_used_ones() {
+        use crate::wallet::withdrawal_addresses::{check_local, reserve, retire};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let seed = mnemonic_to_seed(&generate_mnemonic()).unwrap();
+        let (uuid, _) =
+            init_db_and_create_account(path, WalletNetwork::Main, &seed, None, "test").unwrap();
+        // A wallet that already reserved a destination has the original table.
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE ext_vizor_withdrawal_addresses (
+            address TEXT PRIMARY KEY NOT NULL,
+            account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE
+        )",
+        )
+        .unwrap();
+        let original = reserve(path, &uuid).unwrap();
+        let canceled = original.address.clone();
+        let concurrent = reserve(path, &uuid).unwrap();
+        assert_ne!(canceled, concurrent.address);
+        drop(original);
+        for _ in 0..20 {
+            assert_eq!(reserve(path, &uuid).unwrap().address, canceled);
+        }
+        let ordinary = crate::api::wallet::get_transparent_receive_address(
+            path.into(),
+            "main".into(),
+            Some(uuid.clone()),
+        )
+        .unwrap();
+        assert_ne!(ordinary, canceled);
+        assert_ne!(ordinary, concurrent.address);
+
+        let rows = external_transparent_address_rows(&conn, &uuid);
+        let (id, _) = rows
+            .iter()
+            .find(|(_, address)| *address == canceled)
+            .unwrap();
+        mark_transparent_address_received(&conn, &uuid, *id, &canceled, 1);
+        assert!(check_local(path, &uuid, &canceled).is_err());
+        let remotely_used = concurrent.address.clone();
+        retire(path, &uuid, &remotely_used).unwrap();
+        drop(concurrent);
+        assert!(check_local(path, &uuid, &remotely_used).is_err());
+        let next = reserve(path, &uuid).unwrap();
+        assert_ne!(next.address, canceled);
+        assert_ne!(next.address, remotely_used);
+        assert_ne!(next.address, ordinary);
     }
 
     #[test]

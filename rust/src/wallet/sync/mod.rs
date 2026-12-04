@@ -593,7 +593,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub(super) struct StoredProposal {
-    pub withdrawal_address: Option<String>,
+    pub withdrawal_reservation: Option<crate::wallet::withdrawal_addresses::Reservation>,
     pub proposal_id: u64,
     pub proposal: zcash_client_backend::proposal::Proposal<
         send::WalletFeeRule,

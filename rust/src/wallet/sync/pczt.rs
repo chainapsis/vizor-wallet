@@ -103,7 +103,7 @@ use super::{
 /// PCZT creation always uses the sender's OVK, so a proposal that requires
 /// `Discard` must not reach it. Releases the consumed proposal's input lock.
 fn reject_software_only_proposal(stored: &StoredProposal) -> Result<(), String> {
-    let error = if stored.withdrawal_address.is_some() {
+    let error = if stored.withdrawal_reservation.is_some() {
         "Withdrawals require a qualified signer"
     } else if stored.ovk_policy == StoredOvkPolicy::Discard {
         "Gift Card claim proposals cannot be signed as a PCZT"
@@ -4119,7 +4119,7 @@ mod tests {
             store.proposals.insert(
                 id,
                 StoredProposal {
-                    withdrawal_address: None,
+                    withdrawal_reservation: None,
                     proposal_id: id,
                     proposal,
                     proposed_tx_version: None,

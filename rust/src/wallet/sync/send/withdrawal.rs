@@ -4,6 +4,34 @@ use crate::api::sync::TransparentWithdrawalReview;
 use crate::wallet::withdrawal_addresses;
 use zcash_client_backend::data_api::wallet::input_selection::NonEmptyBTreeSet;
 
+/// The block through which the destination's history was checked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CheckedWithdrawalBlock {
+    pub(crate) height: BlockHeight,
+    pub(crate) hash: BlockHash,
+}
+
+impl CheckedWithdrawalBlock {
+    /// Called under the wallet write lock before saving or signing a proposal.
+    pub(crate) fn require_current(&self, db: &WalletDatabase) -> Result<(), String> {
+        let tip = db.chain_height().map_err(|e| e.to_string())?;
+        let scanned = db.block_fully_scanned().map_err(|e| e.to_string())?;
+        self.require_match(tip, scanned.map(|b| (b.block_height(), b.block_hash())))
+    }
+
+    fn require_match(
+        &self,
+        tip: Option<BlockHeight>,
+        scanned: Option<(BlockHeight, BlockHash)>,
+    ) -> Result<(), String> {
+        if tip == Some(self.height) && scanned == Some((self.height, self.hash)) {
+            Ok(())
+        } else {
+            Err("Wallet chain changed during the withdrawal history check. Review again.".into())
+        }
+    }
+}
+
 pub(crate) async fn prepare(
     db_path: &str,
     network: WalletNetwork,
@@ -25,20 +53,27 @@ pub(crate) async fn prepare(
         return Err("Withdrawal has not been qualified for this hardware signer".into());
     }
     drop(db);
-    let (address, checked_height) = loop {
-        let address = withdrawal_addresses::candidate(db_path, account)?;
-        let (height, used) =
-            crate::api::wallet::withdrawal_history(db_path, network, &address, url).await?;
-        if !used {
-            break (address, height);
+    let (reservation, checked_block) = loop {
+        let reservation = withdrawal_addresses::reserve(db_path, account)?;
+        if let Some(block) = crate::api::wallet::verify_withdrawal_address(
+            db_path,
+            network,
+            account,
+            &reservation.address,
+            url,
+        )
+        .await?
+        {
+            break (reservation, block);
         }
-        with_wallet_db_write_lock("withdrawal.used_address", || {
-            withdrawal_addresses::reserve_checked(db_path, account, &address)
-        })?;
     };
+    let address = reservation.address.clone();
     with_wallet_db_write_lock("withdrawal.propose", || {
         super::super::proposal_locks::require_active_session()?;
+        withdrawal_addresses::check_local(db_path, account, &address)?;
         let mut db = open_wallet_db(db_path, network)?;
+        checked_block.require_current(&db)?;
+        let checked_height = u64::from(u32::from(checked_block.height));
         let balance = super::super::get_wallet_balance(db_path, network, account)?;
         if balance.availability != super::super::WalletBalanceAvailability::Available
             || balance.transparent_authority != super::super::TransparentBalanceAuthority::Current
@@ -73,7 +108,6 @@ pub(crate) async fn prepare(
             return Err("All spendable funds cannot be included in one withdrawal".into());
         }
         let version = proposed_tx_version_for_wallet_db(&db, network, "withdrawing")?;
-        withdrawal_addresses::reserve_checked(db_path, account, &address)?;
         let saved = store_send_proposal(
             &mut db,
             db_path,
@@ -83,7 +117,7 @@ pub(crate) async fn prepare(
             proposal,
             version,
             StoredOvkPolicy::Sender,
-            Some(address.clone()),
+            Some(reservation),
         )?;
         Ok(TransparentWithdrawalReview {
             account_uuid: account.into(),
@@ -197,9 +231,6 @@ pub(super) fn revalidate(
     owner: LockOwner,
 ) -> Result<(), String> {
     let account = stored.account_id.expose_uuid().to_string();
-    if crate::api::sync::active_sync_account().is_some_and(|active| active != account) {
-        return Err("Withdrawal account changed. Review a new withdrawal.".into());
-    }
     withdrawal_addresses::check_local(db_path, &account, address)?;
     let policy = LockedInputPolicy::PreferLocked(NonEmptyBTreeSet::singleton(owner));
     let proposal = build(db, db_path, network, &account, address, &policy)?;
@@ -214,4 +245,25 @@ pub(super) fn revalidate(
         return Err("Withdrawal inputs or fee changed. Review a new withdrawal.".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod checked_block_tests {
+    use super::*;
+
+    #[test]
+    fn transparent_withdrawal_requires_the_same_fully_scanned_block_at_construction() {
+        let height = BlockHeight::from_u32(100);
+        let block = CheckedWithdrawalBlock {
+            height,
+            hash: BlockHash([1; 32]),
+        };
+        let scanned = Some((height, block.hash));
+        assert!(block.require_match(Some(height), scanned).is_ok());
+        assert!(block
+            .require_match(Some(height), Some((height, BlockHash([2; 32]))))
+            .is_err());
+        assert!(block.require_match(Some(height + 1), scanned).is_err());
+        assert!(block.require_match(Some(height), None).is_err());
+    }
 }
