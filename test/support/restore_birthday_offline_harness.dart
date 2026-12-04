@@ -22,7 +22,7 @@ import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_onboarding_pr
 import 'package:zcash_wallet/src/features/onboarding/shared/onboarding_flow_args.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/rust/api/restore.dart';
-import 'package:zcash_wallet/src/rust/api/wallet.dart';
+import 'package:zcash_wallet/src/rust/api/wallet.dart' hide AccountInfo;
 import 'restore_birthday_fixture.dart';
 import 'app_test_fonts.dart';
 
@@ -109,6 +109,118 @@ void restoreBirthdayOfflineTests({required bool mobile}) {
         );
       }
     }
+  }
+
+  for (final mode in ['height', 'date', 'unknown']) {
+    testWidgets(
+      '$mode: a long check offers Skip, which imports only the first account',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final account = OfflineAccounts(
+          pending: Completer<SoftwareWalletImportDiscoveryResult>(),
+        );
+        final results = <CustomiseAccountArgs>[];
+        var releases = 0;
+        await tester.pumpWidget(
+          _harness(
+            mobile,
+            account,
+            results.add,
+            onRelease: () => releases++,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _enter(tester, mobile, mode, settle: false);
+        final waitingSkip = find.byKey(
+          const ValueKey('restore_discovery_skip_waiting'),
+        );
+        const hint =
+            'This is taking a while. If you skip, only the first account will be imported.';
+        // The connection budget has not passed: this may still be a dead link.
+        await tester.pump(const Duration(seconds: 29));
+        expect(waitingSkip, findsNothing);
+        expect(find.text(hint), findsNothing);
+        await tester.pump(const Duration(seconds: 2));
+        expect(waitingSkip, findsOneWidget);
+        expect(find.text(hint), findsOneWidget);
+        expect(find.byKey(const ValueKey('restore_discovery_retry')), findsNothing);
+
+        await tester.tap(waitingSkip);
+        await tester.pumpAndSettle();
+        expect(find.text('customise route'), findsOneWidget);
+        expect(releases, 1);
+        final height = mode == 'height'
+            ? 2500000
+            : mode == 'date'
+            ? 1000000
+            : 419200;
+        expect(account.heights, [height]);
+        expect(results.single.setupArgs.importBirthdayHeight, height);
+        expect(
+          results.single.setupArgs.selectedAdditionalAccountIndices,
+          isEmpty,
+        );
+        // The abandoned check answers late and changes nothing.
+        account.pending!.complete(
+          const SoftwareWalletImportDiscoveryResult(
+            primaryAccountAlreadyExists: false,
+            accounts: [
+              SoftwareWalletDiscoveredAccount(
+                zip32AccountIndex: 1,
+                firstTransparentAddress: 't1late',
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(results, hasLength(1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final primary in [null, true, false]) {
+    testWidgets(
+      'a long check in a wallet with accounts offers Skip only when the first account is known to be missing ($primary)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1512, 982),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final account = ExistingAccounts(
+          pending: Completer<SoftwareWalletImportDiscoveryResult>(),
+        );
+        await tester.pumpWidget(
+          _harness(
+            mobile,
+            account,
+            (_) {},
+            status: (_) => RestoreDiscoveryStatus(
+              remainingMs: BigInt.from(300000),
+              primaryAccountAlreadyExists: primary,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _enter(tester, mobile, 'height', settle: false);
+        await tester.pump(const Duration(seconds: 31));
+        expect(
+          find.byKey(const ValueKey('restore_discovery_skip_waiting')),
+          primary == false ? findsOneWidget : findsNothing,
+        );
+        account.pending!.complete(
+          const SoftwareWalletImportDiscoveryResult(
+            primaryAccountAlreadyExists: false,
+            accounts: [],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('back cancels native attempt and ignores its late response', (
@@ -601,6 +713,8 @@ Widget _harness(
   OfflineAccounts account,
   ValueChanged<CustomiseAccountArgs> onResult, {
   String locale = 'en',
+  VoidCallback? onRelease,
+  RestoreDiscoveryStatus? Function(BigInt)? status,
 }) {
   final router = GoRouter(
     initialLocation: '/import/birthday',
@@ -624,7 +738,14 @@ Widget _harness(
         ),
     ],
   );
-  return _scope(mobile, account, router, locale: locale);
+  return _scope(
+    mobile,
+    account,
+    router,
+    locale: locale,
+    onRelease: onRelease,
+    status: status,
+  );
 }
 
 Widget _scope(
@@ -633,6 +754,7 @@ Widget _scope(
   GoRouter router, {
   VoidCallback? onRelease,
   String locale = 'en',
+  RestoreDiscoveryStatus? Function(BigInt)? status,
 }) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
@@ -647,6 +769,7 @@ Widget _scope(
         BigInt.one,
         const Duration(seconds: 30),
         (_) => onRelease?.call(),
+        status: status,
       ),
     ),
   ],
@@ -774,6 +897,15 @@ class OfflineAccounts extends AccountNotifier {
       accounts: [],
     );
   }
+}
+
+class ExistingAccounts extends OfflineAccounts {
+  ExistingAccounts({super.pending});
+  @override
+  FutureOr<AccountState> build() => const AccountState(
+    accounts: [AccountInfo(uuid: 'account-1', name: 'Account 1', order: 0)],
+    activeAccountUuid: 'account-1',
+  );
 }
 
 class ReviewAccounts extends OfflineAccounts {

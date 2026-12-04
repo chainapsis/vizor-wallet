@@ -97,10 +97,27 @@ class _MobileImportBirthdayScreenState
   int? _estimatedBirthday;
   int _dateEstimateSeq = 0;
 
+  /// Set once a check has outlasted the connection budget, so it is a lookup
+  /// in progress that the user may skip.
+  bool _discoverySlow = false;
+  Timer? _discoverySlowTimer;
+
   void _cancelDiscovery() {
     _attemptId++;
+    _discoverySlowTimer?.cancel();
+    _discoverySlow = false;
     _discoveryAttempt?.cancel();
     _discoveryAttempt = null;
+  }
+
+  void _skipSlowDiscovery() {
+    if (!_discoverySlow) return;
+    _cancelDiscovery();
+    setState(() {
+      _submitPhase = _MobileImportSubmitPhase.idle;
+      _discoveryAllowsSkip = true;
+    });
+    unawaited(_retryDiscovery(skip: true));
   }
 
   ImportBirthdayMetadata? _metadata;
@@ -503,6 +520,17 @@ class _MobileImportBirthdayScreenState
       privacy.targetTorEnabled ?? privacy.torEnabled,
     );
     _discoveryAttempt = attempt;
+    final firstAccount =
+        ref.read(accountProvider).value?.accounts.isEmpty ?? true;
+    _discoverySlowTimer?.cancel();
+    _discoverySlowTimer = Timer(attempt.budget, () {
+      if (!mounted || !identical(_discoveryAttempt, attempt)) return;
+      // Skipping imports the first account, so it is offered only when the
+      // wallet is known not to hold it yet.
+      if (firstAccount || attempt.primaryAccountAlreadyExists == false) {
+        setState(() => _discoverySlow = true);
+      }
+    });
     late final rust_wallet.SoftwareWalletImportDiscoveryResult discovery;
     try {
       discovery = await ref
@@ -520,7 +548,11 @@ class _MobileImportBirthdayScreenState
       );
     } finally {
       attempt.close();
-      if (identical(_discoveryAttempt, attempt)) _discoveryAttempt = null;
+      if (identical(_discoveryAttempt, attempt)) {
+        _discoveryAttempt = null;
+        _discoverySlowTimer?.cancel();
+        _discoverySlow = false;
+      }
     }
     if (!mounted || attemptId != _attemptId) return null;
     if (discovery.primaryAccountAlreadyExists && discovery.accounts.isEmpty) {
@@ -639,18 +671,49 @@ class _MobileImportBirthdayScreenState
                 child: Text(context.l10n.commonSkip),
               ),
           ] else ...[
-            AppButton(
-              key: const ValueKey('mobile_import_birthday_skip'),
-              variant: AppButtonVariant.ghost,
-              expand: true,
-              constrainContent: true,
-              onPressed: _busy ? null : () => unawaited(_skipBirthday()),
-              child: Text(
-                context.l10n.onboardingBirthdayDontRemember,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+            // A long check keeps both buttons where they are: the hint grows
+            // in above them and Skip takes the secondary slot, so nothing
+            // lands under a finger resting on the disabled Next.
+            AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: const Cubic(0.23, 1, 0.32, 1),
+              alignment: Alignment.bottomCenter,
+              child: _discoverySlow
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: Text(
+                        context.l10n.onboardingBirthdayDiscoverySlowHint,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: colors.text.muted,
+                        ),
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
             ),
+            if (_discoverySlow)
+              AppButton(
+                key: const ValueKey('restore_discovery_skip_waiting'),
+                expand: true,
+                variant: AppButtonVariant.ghost,
+                onPressed: _skipSlowDiscovery,
+                child: Text(context.l10n.commonSkip),
+              )
+            else
+              AppButton(
+                key: const ValueKey('mobile_import_birthday_skip'),
+                variant: AppButtonVariant.ghost,
+                expand: true,
+                constrainContent: true,
+                onPressed: _busy ? null : () => unawaited(_skipBirthday()),
+                child: Text(
+                  context.l10n.onboardingBirthdayDontRemember,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             const SizedBox(height: AppSpacing.xs),
             AppButton(
               key: const ValueKey('mobile_import_birthday_continue'),

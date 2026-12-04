@@ -1732,6 +1732,7 @@
   "onboardingBirthdayDiscoveryFailed": "无法检查其他账户。请检查网络或 VPN 连接，然后重试或跳过此检查。",
   "onboardingBirthdayDiscoveryRetryOnly": "无法检查其他账户。请重试或返回。",
   "onboardingBirthdayDiscoverySkipHint": "如果跳过，将仅导入第一个账户。",
+  "onboardingBirthdayDiscoverySlowHint": "检查需要一些时间。如果跳过，将仅导入第一个账户。",
   "onboardingBirthdayDiscoveryTimedOut": "检查其他账户超时。请重试或跳过此检查。",
   "onboardingBirthdayDiscoveryUnavailable": "无法检查其他账户。请重试或跳过此检查。",
   "onboardingBirthdayDontRemember": "我不记得了",

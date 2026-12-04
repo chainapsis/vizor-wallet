@@ -6450,6 +6450,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'If you skip, only the first account will be imported.';
 
   @override
+  String get onboardingBirthdayDiscoverySlowHint =>
+      'This is taking a while. If you skip, only the first account will be imported.';
+
+  @override
   String get onboardingBirthdayDiscoveryTimedOut =>
       'Checking for other accounts timed out. Try again or skip this check.';
 

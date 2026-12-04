@@ -10550,6 +10550,12 @@ abstract class AppLocalizations {
   /// **'If you skip, only the first account will be imported.'**
   String get onboardingBirthdayDiscoverySkipHint;
 
+  /// Restore birthday screen: shown above Skip while the check for other accounts is still running after a long wait.
+  ///
+  /// In en, this message translates to:
+  /// **'This is taking a while. If you skip, only the first account will be imported.'**
+  String get onboardingBirthdayDiscoverySlowHint;
+
   /// Restore birthday screen: account discovery exceeded its time budget.
   ///
   /// In en, this message translates to:

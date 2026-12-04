@@ -5986,6 +5986,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingBirthdayDiscoverySkipHint => '如果跳过，将仅导入第一个账户。';
 
   @override
+  String get onboardingBirthdayDiscoverySlowHint => '检查需要一些时间。如果跳过，将仅导入第一个账户。';
+
+  @override
   String get onboardingBirthdayDiscoveryTimedOut => '检查其他账户超时。请重试或跳过此检查。';
 
   @override

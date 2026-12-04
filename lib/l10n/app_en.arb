@@ -8289,6 +8289,10 @@
   "@onboardingBirthdayDiscoverySkipHint": {
     "description": "Restore birthday screen: explanation beside Skip; first account is ZIP32 account zero."
   },
+  "onboardingBirthdayDiscoverySlowHint": "This is taking a while. If you skip, only the first account will be imported.",
+  "@onboardingBirthdayDiscoverySlowHint": {
+    "description": "Restore birthday screen: shown above Skip while the check for other accounts is still running after a long wait."
+  },
   "onboardingBirthdayDiscoveryTimedOut": "Checking for other accounts timed out. Try again or skip this check.",
   "@onboardingBirthdayDiscoveryTimedOut": {
     "description": "Restore birthday screen: account discovery exceeded its time budget."

@@ -6363,6 +6363,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '건‍너‍뛰‍면 첫 번‍째 계‍정‍만 가‍져‍와‍요.';
 
   @override
+  String get onboardingBirthdayDiscoverySlowHint =>
+      '확‍인‍에 시‍간‍이 걸‍리‍고 있‍어‍요. 건‍너‍뛰‍면 첫 번‍째 계‍정‍만 가‍져‍와‍요.';
+
+  @override
   String get onboardingBirthdayDiscoveryTimedOut =>
       '다‍른 계‍정 확‍인 시‍간‍이 초‍과‍됐‍어‍요. 다‍시 시‍도‍하‍거‍나 이 단‍계‍를 건‍너‍뛰‍어 주‍세‍요.';
 
