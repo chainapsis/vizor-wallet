@@ -1346,7 +1346,7 @@ mod tests {
 
         fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
             match nu {
-                NetworkUpgrade::Nu6_3 | NetworkUpgrade::Nu7 => None,
+                NetworkUpgrade::Nu6_3 | NetworkUpgrade::Nu7 | NetworkUpgrade::Nu8 => None,
                 _ => Some(BlockHeight::from_u32(1)),
             }
         }
