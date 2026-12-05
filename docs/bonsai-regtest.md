@@ -33,3 +33,9 @@ The wallet-library Regtest test exercises legacy funding, spending with fresh Bo
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
 
 The wallet-library signing test with automatic input selection runs at `a4bfe1c293e888c52770d28c0dd43618da51f27e`. Vizor exposes receiving in this revision. Ordinary Send, Activity, and the balance display still need Bonsai integration. A shared development network must identify as Regtest and serve the Bonsai address index for the same protocol and activation schedule.
+
+## Check a Ledger connection on desktop
+
+In a debug Bonsai Regtest build, open **Receive → Transparent → Check Ledger over USB** from your existing wallet. Connect one Ledger with a USB data cable, unlock it, and open its Zcash app. Select **Try again** to read the connected app after changing the cable or opening the app. A successful check shows the Zcash app version reported by the device.
+
+This operation reads the open app through Vizor's USB transport. Ledger Bonsai address provisioning and payment approval require the Ledger to reproduce the software wallet's key derivation. They remain gated.

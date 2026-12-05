@@ -8653,6 +8653,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Address couldn\'t be loaded. Try again.';
 
   @override
+  String get bonsaiLedgerUsbCheck => 'Check Ledger over USB';
+
+  @override
+  String bonsaiLedgerAppVersion(String version) {
+    return 'Connected to the Zcash app $version over USB.';
+  }
+
+  @override
+  String get bonsaiLedgerDerivationPending =>
+      'Ledger Bonsai addresses and signing are unavailable until Ledger derives the same keys as the software wallet.';
+
+  @override
   String get receiveBonsaiTransparent => 'Bonsai transparent';
 
   @override

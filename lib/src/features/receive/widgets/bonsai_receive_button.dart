@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,9 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/receive_address_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
+import '../../ledger/ledger_capability.dart';
+import 'bonsai_ledger_usb_check.dart';
 import 'receive_address_widgets.dart';
 
 class BonsaiReceiveButton extends ConsumerWidget {
@@ -15,9 +19,14 @@ class BonsaiReceiveButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!bonsaiRegtestConfigured) return const SizedBox.shrink();
-    final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    return TextButton(
-      onPressed: account == null
+    final wallet = ref.watch(accountProvider).value;
+    final account = wallet?.activeAccountUuid;
+    final hasUsbCheck =
+        kDebugMode &&
+        ledgerSupportsUsb(ref.watch(ledgerTargetPlatformProvider)) &&
+        ref.watch(rpcEndpointProvider).networkName == 'regtest';
+    final receiveButton = TextButton(
+      onPressed: account == null || wallet?.activeAccount?.isLedger == true
           ? null
           : () {
               final address = ref
@@ -43,7 +52,9 @@ class BonsaiReceiveButton extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(context.l10n.receiveAddressLoadFailed),
-                                UntranslatedDetailsButton(details: snapshot.error.toString()),
+                                UntranslatedDetailsButton(
+                                  details: snapshot.error.toString(),
+                                ),
                               ],
                             );
                           }
@@ -91,6 +102,20 @@ class BonsaiReceiveButton extends ConsumerWidget {
               );
             },
       child: Text(context.l10n.receiveBonsaiTransparent),
+    );
+    if (!hasUsbCheck) return receiveButton;
+    return Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        if (wallet?.activeAccount?.isLedger != true) receiveButton,
+        TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => const BonsaiLedgerUsbCheck(),
+          ),
+          child: Text(context.l10n.bonsaiLedgerUsbCheck),
+        ),
+      ],
     );
   }
 }

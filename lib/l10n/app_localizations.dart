@@ -14144,6 +14144,24 @@ abstract class AppLocalizations {
   /// **'Address couldn\'t be loaded. Try again.'**
   String get receiveAddressCouldNotLoad;
 
+  /// Read the open device app on a Regtest desktop over USB.
+  ///
+  /// In en, this message translates to:
+  /// **'Check Ledger over USB'**
+  String get bonsaiLedgerUsbCheck;
+
+  /// Regtest device check result; version is reported by the Ledger app.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to the Zcash app {version} over USB.'**
+  String bonsaiLedgerAppVersion(String version);
+
+  /// Explains why the Regtest Ledger check cannot provision Bonsai keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Ledger Bonsai addresses and signing are unavailable until Ledger derives the same keys as the software wallet.'**
+  String get bonsaiLedgerDerivationPending;
+
   /// Regtest receive option for a transparent address secured by Bonsai.
   ///
   /// In en, this message translates to:
