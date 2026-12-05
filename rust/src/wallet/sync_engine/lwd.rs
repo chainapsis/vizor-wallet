@@ -30,8 +30,8 @@ use zcash_client_backend::{
     proto::compact_formats::CompactBlock,
     proto::service::{
         self, compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec,
-        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, RawTransaction,
-        SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
+        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, LightdInfo,
+        RawTransaction, SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
     },
 };
 use zcash_primitives::{block::BlockHash, transaction::TxId};
@@ -530,6 +530,18 @@ pub(crate) async fn get_latest_block(
     )
     .await
     .map_err(|e| status_to_network_error("get_latest_block", e))
+}
+
+pub(crate) async fn get_lightd_info(
+    client: &mut CompactTxStreamerClient<Channel>,
+) -> Result<LightdInfo, SyncError> {
+    await_tonic_response(
+        "get_lightd_info",
+        LIGHTWALLETD_UNARY_RPC_TIMEOUT,
+        client.get_lightd_info(timed_request(Empty {}, LIGHTWALLETD_UNARY_RPC_TIMEOUT)),
+    )
+    .await
+    .map_err(|e| status_to_network_error("get_lightd_info", e))
 }
 
 /// Fetch and validate the hash of one compact block.

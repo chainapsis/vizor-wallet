@@ -3924,6 +3924,27 @@ async fn run_sync_impl(
     // initial tip response, before the scan queue has been created.
     let mut main_rewinds_this_run: u32 = 0;
 
+    // 1.5. Refresh allowlisted unscheduled upgrade state from the active
+    // endpoint when needed (no-op when no unscheduled upgrade is allowlisted).
+    // Best-effort so a transient GetLightdInfo failure never blocks syncing.
+    if network.needs_rpc_upgrade_check(lightwalletd_url) {
+        match unless_exiting(&should_exit, lwd::get_lightd_info(&mut client)).await {
+            Some(Ok(info)) => {
+                network.observe_lightd_info(lightwalletd_url, &info);
+            }
+            Some(Err(err)) => {
+                log::debug!(
+                    "[{}] sync: get_lightd_info upgrade check skipped: {err}",
+                    elapsed()
+                );
+            }
+            None => {
+                log::info!("[{}] sync: exiting during upgrade info check", elapsed());
+                return Ok(());
+            }
+        }
+    }
+
     // 2. Get the chain tip. Reconcile it with the DB before treating it as
     // authoritative: `WalletDb::update_chain_tip` deliberately ignores a
     // height below the maximum scanned block, so assigning the server height
