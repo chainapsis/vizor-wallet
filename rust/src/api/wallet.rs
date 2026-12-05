@@ -396,6 +396,7 @@ pub fn get_chain_upgrade_status(
             .map_err(|_| "get_lightd_info: timed out waiting for response".to_string())?
             .map_err(|e| format!("get_lightd_info: {e}"))?
             .into_inner();
+            network.observe_lightd_info(&lightwalletd_url, &info);
 
             let expected_network = network_name(network).to_string();
             Ok(ChainUpgradeStatus {
