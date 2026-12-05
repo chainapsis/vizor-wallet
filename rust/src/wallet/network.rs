@@ -4,6 +4,11 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use zcash_protocol::consensus::{BlockHeight, Network, NetworkType, NetworkUpgrade, Parameters};
 
+/// Compiled-in unscheduled network upgrades eligible for stateless send-time
+/// activation from `GetLightdInfo`. Kept empty until a specific emergency
+/// upgrade is explicitly enabled.
+pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[];
+
 // Keep ordinary regtest builds Orchard-only unless an Ironwood E2E explicitly
 // configures a controlled activation height.
 const DEFAULT_REGTEST_NU6_3_ACTIVATION_HEIGHT: u32 = u32::MAX;
@@ -110,6 +115,83 @@ impl Parameters for WalletNetwork {
             },
         }
     }
+}
+
+/// Stack-scoped [`Parameters`] for a single send or broadcast check.
+///
+/// Overrides at most one allowlisted unscheduled upgrade without mutating
+/// global [`WalletNetwork`] state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RuntimeNetwork {
+    base: WalletNetwork,
+    upgrade_override: Option<(NetworkUpgrade, BlockHeight)>,
+}
+
+impl RuntimeNetwork {
+    pub(crate) fn from_base(base: WalletNetwork) -> Self {
+        Self {
+            base,
+            upgrade_override: None,
+        }
+    }
+
+    pub(crate) fn with_upgrade_activation(
+        base: WalletNetwork,
+        upgrade: NetworkUpgrade,
+        activation_height: BlockHeight,
+    ) -> Self {
+        Self {
+            base,
+            upgrade_override: Some((upgrade, activation_height)),
+        }
+    }
+}
+
+impl Parameters for RuntimeNetwork {
+    fn network_type(&self) -> NetworkType {
+        self.base.network_type()
+    }
+
+    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        if let Some((overridden, height)) = self.upgrade_override {
+            if overridden == nu {
+                return Some(height);
+            }
+        }
+        self.base.activation_height(nu)
+    }
+}
+
+/// Highest statically-known activation height on `network` strictly preceding
+/// `upgrade` (excluding regtest's `u32::MAX` inactive sentinel).
+pub(crate) fn highest_known_activation_before(
+    network: WalletNetwork,
+    upgrade: NetworkUpgrade,
+) -> Option<u32> {
+    let predecessor = |nu| match nu {
+        NetworkUpgrade::Overwinter => None,
+        NetworkUpgrade::Sapling => Some(NetworkUpgrade::Overwinter),
+        NetworkUpgrade::Blossom => Some(NetworkUpgrade::Sapling),
+        NetworkUpgrade::Heartwood => Some(NetworkUpgrade::Blossom),
+        NetworkUpgrade::Canopy => Some(NetworkUpgrade::Heartwood),
+        NetworkUpgrade::Nu5 => Some(NetworkUpgrade::Canopy),
+        NetworkUpgrade::Nu6 => Some(NetworkUpgrade::Nu5),
+        NetworkUpgrade::Nu6_1 => Some(NetworkUpgrade::Nu6),
+        NetworkUpgrade::Nu6_2 => Some(NetworkUpgrade::Nu6_1),
+        NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
+        NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
+    };
+    let mut best = None;
+    let mut cursor = predecessor(upgrade);
+    while let Some(nu) = cursor {
+        if let Some(height) = network.activation_height(nu).map(u32::from) {
+            if height != u32::MAX {
+                best = Some(best.map_or(height, |prev: u32| prev.max(height)));
+            }
+        }
+        cursor = predecessor(nu);
+    }
+    best
 }
 
 #[cfg(test)]

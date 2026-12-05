@@ -67,6 +67,7 @@ pub(crate) mod mempool;
 mod private_recovery_reorg_tests;
 mod progress_work;
 mod retry_progress;
+mod rpc_upgrades;
 pub(crate) mod scan_power;
 mod swap_private;
 pub(crate) use swap_private::{
@@ -84,7 +85,8 @@ use enhancement::{queue_stored_transactions, EnhancementPolicy, EnhancementSessi
 pub(crate) use error::SyncError;
 use error::{RecoveryStrategy, MAX_REWINDS_PER_RUN};
 pub(crate) use lwd::{
-    dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, next_stream_message,
+    dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, get_lightd_info,
+    get_lightd_info_with_timeout, next_stream_message,
     open_background_direct_lwd_channel, open_background_direct_lwd_transport,
     open_isolated_lwd_channel, open_isolated_lwd_transport, open_lwd_channel,
     open_lwd_channel_with_cancel, open_lwd_transport, open_lwd_transport_with_cancel,
@@ -96,6 +98,9 @@ use lwd::{
     open_isolated_lwd_transport_until,
 };
 use progress_work::{JobProgress, WorkModel};
+pub(crate) use rpc_upgrades::{
+    resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
+};
 #[cfg(test)]
 pub(crate) use tip_cache::record_latest_block;
 pub(crate) use tip_cache::{

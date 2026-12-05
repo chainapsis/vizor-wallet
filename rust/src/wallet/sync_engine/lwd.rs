@@ -30,8 +30,8 @@ use zcash_client_backend::{
     proto::compact_formats::CompactBlock,
     proto::service::{
         self, compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec,
-        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, RawTransaction,
-        SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
+        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, LightdInfo,
+        RawTransaction, SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
     },
 };
 use zcash_primitives::{block::BlockHash, transaction::TxId};
@@ -530,6 +530,27 @@ pub(crate) async fn get_latest_block(
     )
     .await
     .map_err(|e| status_to_network_error("get_latest_block", e))
+}
+
+/// Return server metadata (`GetLightdInfo`) with a bounded response wait.
+pub(crate) async fn get_lightd_info(
+    client: &mut CompactTxStreamerClient<Channel>,
+) -> Result<LightdInfo, SyncError> {
+    get_lightd_info_with_timeout(client, LIGHTWALLETD_UNARY_RPC_TIMEOUT).await
+}
+
+/// Return server metadata (`GetLightdInfo`) with a caller-chosen timeout.
+pub(crate) async fn get_lightd_info_with_timeout(
+    client: &mut CompactTxStreamerClient<Channel>,
+    timeout: Duration,
+) -> Result<LightdInfo, SyncError> {
+    await_tonic_response(
+        "get_lightd_info",
+        timeout,
+        client.get_lightd_info(timed_request(Empty {}, timeout)),
+    )
+    .await
+    .map_err(|e| status_to_network_error("get_lightd_info", e))
 }
 
 /// Fetch and validate the hash of one compact block.
