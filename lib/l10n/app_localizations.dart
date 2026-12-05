@@ -21567,6 +21567,12 @@ abstract class AppLocalizations {
   /// **'Remaining at review: {pending} pending, {locked} locked.'**
   String withdrawalRemaining(String pending, String locked);
 
+  /// [security] Mobile Send withdrawal row subtitle identifying the destination as a new transparent address owned by this account.
+  ///
+  /// In en, this message translates to:
+  /// **'To a new transparent address you own'**
+  String get withdrawalRowSubtitle;
+
   /// [security] Shielded input total on withdrawal review.
   ///
   /// In en, this message translates to:

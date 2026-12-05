@@ -3564,6 +3564,7 @@
   "withdrawalHistory": "截至区块 {height} 未发现交易记录。",
   "withdrawalReceived": "转入你的公开地址：{amount}",
   "withdrawalRemaining": "核对时剩余：待处理 {pending}，已锁定 {locked}。",
+  "withdrawalRowSubtitle": "转到你自己的新公开地址",
   "withdrawalShielded": "来自隐私资金：{amount}",
   "withdrawalTitle": "提取到新的公开地址",
   "withdrawalTooLarge": "无法在一笔交易中包含全部可用资金。资金尚未发送。",

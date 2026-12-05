@@ -13268,6 +13268,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get withdrawalRowSubtitle => 'To a new transparent address you own';
+
+  @override
   String withdrawalShielded(String amount) {
     return 'From shielded funds: $amount';
   }

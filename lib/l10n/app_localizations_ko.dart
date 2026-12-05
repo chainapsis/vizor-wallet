@@ -13018,6 +13018,9 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get withdrawalRowSubtitle => '내 소‍유‍의 새 공‍개 주‍소‍로';
+
+  @override
   String withdrawalShielded(String amount) {
     return '비‍공‍개 자‍금‍에‍서: $amount';
   }

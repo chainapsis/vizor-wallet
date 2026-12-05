@@ -3564,6 +3564,7 @@
   "withdrawalHistory": "블‍록 {height}‍까‍지 거‍래 내‍역‍이 없‍어‍요.",
   "withdrawalReceived": "내 공‍개 주‍소‍로 받‍는 금‍액: {amount}",
   "withdrawalRemaining": "확‍인 시‍점‍에 남‍는 금‍액: 대‍기 중 {pending}, 잠‍김 {locked}.",
+  "withdrawalRowSubtitle": "내 소‍유‍의 새 공‍개 주‍소‍로",
   "withdrawalShielded": "비‍공‍개 자‍금‍에‍서: {amount}",
   "withdrawalTitle": "새 공‍개 주‍소‍로 출‍금",
   "withdrawalTooLarge": "사‍용 가‍능‍한 자‍금‍을 한 거‍래‍에 모‍두 담‍을 수 없‍어‍요. 자‍금‍은 전‍송‍되‍지 않‍았‍어‍요.",

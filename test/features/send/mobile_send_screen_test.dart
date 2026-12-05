@@ -1001,6 +1001,45 @@ void main() {
   });
 
   testWidgets(
+    'withdrawal sits directly below scan with its own security icon',
+    (tester) async {
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+      final scan = find.byKey(const ValueKey('mobile_send_scan_row'));
+      final withdrawal = find.byKey(
+        const ValueKey('mobile_send_withdrawal_row'),
+      );
+      final scanRect = tester.getRect(scan);
+      final withdrawalRect = tester.getRect(withdrawal);
+      expect(withdrawalRect.topLeft, scanRect.bottomLeft);
+      expect(withdrawalRect.size, scanRect.size);
+      expect(
+        tester
+            .widget<AppIcon>(
+              find.descendant(of: scan, matching: find.byType(AppIcon)),
+            )
+            .name,
+        AppIcons.qr,
+      );
+      expect(
+        tester
+            .widget<AppIcon>(
+              find.descendant(of: withdrawal, matching: find.byType(AppIcon)),
+            )
+            .name,
+        AppIcons.shieldKeyhole,
+      );
+      expect(
+        find.descendant(
+          of: withdrawal,
+          matching: find.text(testL10n.withdrawalRowSubtitle),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
     (tester) async {
       final semantics = tester.ensureSemantics();

@@ -17,7 +17,9 @@ import '../../../rust/api/sync.dart' as rust;
 import '../services/send_flow.dart';
 
 class TransparentWithdrawalButton extends ConsumerStatefulWidget {
-  const TransparentWithdrawalButton({super.key});
+  const TransparentWithdrawalButton({super.key, this.actionBuilder});
+
+  final Widget Function(VoidCallback? onPressed)? actionBuilder;
 
   @override
   ConsumerState<TransparentWithdrawalButton> createState() =>
@@ -51,8 +53,11 @@ class _WithdrawalState extends ConsumerState<TransparentWithdrawalButton> {
     if (account == null || account.hardwareSignerKind != null) {
       return const SizedBox.shrink();
     }
+    final onPressed = _busy ? null : _open;
+    final actionBuilder = widget.actionBuilder;
+    if (actionBuilder != null) return actionBuilder(onPressed);
     return TextButton(
-      onPressed: _busy ? null : _open,
+      onPressed: onPressed,
       child: _busy
           ? const SizedBox.square(
               dimension: 18,

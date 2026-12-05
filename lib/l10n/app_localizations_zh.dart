@@ -12198,6 +12198,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get withdrawalRowSubtitle => '转到你自己的新公开地址';
+
+  @override
   String withdrawalShielded(String amount) {
     return '来自隐私资金：$amount';
   }

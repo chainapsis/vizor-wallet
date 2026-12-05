@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart'
-    show InputDecoration, Scaffold, TextField, Theme;
+    show CircularProgressIndicator, InputDecoration, Scaffold, TextField, Theme;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -2633,7 +2633,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     BuildContext context, {
     required bool hasFocusedRecipient,
   }) {
-    final colors = context.colors;
     final suggestions = _recipientSuggestions();
     final allContacts =
         ref.watch(addressBookProvider).value?.contacts ??
@@ -2676,71 +2675,29 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     AppSpacing.md,
                   ),
                   children: [
-                    Semantics(
-                      button: true,
-                      child: GestureDetector(
-                        key: const ValueKey('mobile_send_scan_row'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => unawaited(_openScanner()),
-                        child: SizedBox(
-                          height: 44,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppAssetSize.padding,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  key: const ValueKey(
-                                    'mobile_send_scan_icon_frame',
-                                  ),
-                                  width: AppAssetSize.size,
-                                  height: AppAssetSize.size,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        colors.background.neutralSubtleOpacity,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadii.full,
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: AppIcon(
-                                      AppIcons.qr,
-                                      size: AppAssetSize.icon,
-                                      color: colors.icon.accent,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.s),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _RecipientLineText(
-                                        context.l10n.sendScanQrTitle,
-                                        color: colors.text.accent,
-                                      ),
-                                      const SizedBox(height: AppSpacing.xxs),
-                                      _RecipientLineText(
-                                        context.l10n.sendScanQrSubtitle,
-                                        color: colors.text.secondary,
-                                        fontWeight: FontWeight.w400,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                    _MobileSendActionRow(
+                      rowKey: const ValueKey('mobile_send_scan_row'),
+                      iconKey: const ValueKey('mobile_send_scan_icon_frame'),
+                      iconName: AppIcons.qr,
+                      title: context.l10n.sendScanQrTitle,
+                      subtitle: context.l10n.sendScanQrSubtitle,
+                      onTap: () => unawaited(_openScanner()),
                     ),
                     if (!_isDonation &&
                         !widget.isPaymentRequest &&
                         _addressController.text.trim().isEmpty)
-                      const TransparentWithdrawalButton(),
+                      TransparentWithdrawalButton(
+                        actionBuilder: (onPressed) => _MobileSendActionRow(
+                          rowKey: const ValueKey('mobile_send_withdrawal_row'),
+                          iconKey: const ValueKey(
+                            'mobile_send_withdrawal_icon_frame',
+                          ),
+                          iconName: AppIcons.shieldKeyhole,
+                          title: context.l10n.withdrawalConfirm,
+                          subtitle: context.l10n.withdrawalRowSubtitle,
+                          onTap: onPressed,
+                        ),
+                      ),
                     if (suggestions != null &&
                         suggestions.recents.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.md),
@@ -4433,6 +4390,89 @@ class MobileSaplingParamsSheet extends StatelessWidget {
             child: Text(context.l10n.commonCancel),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MobileSendActionRow extends StatelessWidget {
+  const _MobileSendActionRow({
+    required this.rowKey,
+    required this.iconKey,
+    required this.iconName,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final Key rowKey;
+  final Key iconKey;
+  final String iconName;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        key: rowKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppAssetSize.padding,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  key: iconKey,
+                  width: AppAssetSize.size,
+                  height: AppAssetSize.size,
+                  decoration: BoxDecoration(
+                    color: colors.background.neutralSubtleOpacity,
+                    borderRadius: BorderRadius.circular(AppRadii.full),
+                  ),
+                  child: Center(
+                    child: onTap == null
+                        ? SizedBox.square(
+                            dimension: AppAssetSize.icon,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.icon.accent,
+                            ),
+                          )
+                        : AppIcon(
+                            iconName,
+                            size: AppAssetSize.icon,
+                            color: colors.icon.accent,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.s),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _RecipientLineText(title, color: colors.text.accent),
+                      const SizedBox(height: AppSpacing.xxs),
+                      _RecipientLineText(
+                        subtitle,
+                        color: colors.text.secondary,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
