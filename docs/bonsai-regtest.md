@@ -7,11 +7,14 @@ Build the Flutter app with its native Bonsai feature and matching activation hei
 ```sh
 VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
+  --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="${BONSAI_ZTREAMER_URL:-http://127.0.0.1:9067}" \
   --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=103 \
   --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=103 \
   --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT=103 \
   --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT=104
 ```
+
+The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
 
 After sync reaches height 103, open **Receive → Transparent → Bonsai transparent**. The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions four public keys at a time. Subsequent addresses can be issued from that window while the signer is disconnected. The wallet library also supports restoring the window from the seed. Ledger provisioning is gated pending matching derivation vectors.
 
