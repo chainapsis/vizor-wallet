@@ -91,6 +91,35 @@ class ReceiveAddressService {
     return transparentAddress;
   }
 
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+    final path = await getWalletDbPath();
+    final network = _network;
+    final ready = await rust_wallet.getBonsaiReceiveAddress(
+      dbPath: path,
+      network: network,
+      accountUuid: accountUuid,
+    );
+    if (ready != null) return ready;
+    final mnemonic = await _ref
+        .read(accountProvider.notifier)
+        .getMnemonicBytesForAccount(accountUuid);
+    if (mnemonic == null) {
+      throw StateError('Unlock the wallet to refill its Bonsai keys.');
+    }
+    try {
+      final address = await rust_wallet.getBonsaiReceiveAddress(
+        dbPath: path,
+        network: network,
+        accountUuid: accountUuid,
+        mnemonicBytes: mnemonic,
+      );
+      if (address == null) throw StateError('Bonsai key refill is incomplete.');
+      return address;
+    } finally {
+      mnemonic.fillRange(0, mnemonic.length, 0);
+    }
+  }
+
   Future<String> renewShieldedAddress({required String accountUuid}) async {
     final accountNotifier = _ref.read(accountProvider.notifier);
 

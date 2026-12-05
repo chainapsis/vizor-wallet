@@ -44,10 +44,10 @@ fn regtest_nu6_3_activation_height() -> BlockHeight {
     BlockHeight::from_u32(height)
 }
 
-/// Activates NU7 on regtest. It must follow NU6.3, which carries Ironwood.
+/// Activates NU7 on regtest. It can activate in the same block as NU6.3.
 pub fn configure_regtest_nu7_activation_height(height: u32) -> Result<(), String> {
-    if height <= u32::from(regtest_nu6_3_activation_height()) {
-        return Err("Regtest NU7 activation height must follow NU6.3".to_string());
+    if height < u32::from(regtest_nu6_3_activation_height()) {
+        return Err("Regtest NU7 activation height precedes NU6.3".to_string());
     }
     #[cfg(not(test))]
     REGTEST_NU7_ACTIVATION_HEIGHT.store(height, Ordering::SeqCst);
@@ -62,6 +62,41 @@ fn regtest_nu7_activation_height() -> Option<BlockHeight> {
     #[cfg(test)]
     let height = REGTEST_NU7_ACTIVATION_HEIGHT.get();
     (height != DEFAULT_REGTEST_NU7_ACTIVATION_HEIGHT).then(|| BlockHeight::from_u32(height))
+}
+
+#[cfg(feature = "bonsai-regtest")]
+fn with_bonsai_activation<T>(
+    read: impl FnOnce(&std::sync::OnceLock<(BlockHeight, BlockHeight)>) -> T,
+) -> T {
+    #[cfg(not(test))]
+    {
+        static ACTIVATION: std::sync::OnceLock<(BlockHeight, BlockHeight)> =
+            std::sync::OnceLock::new();
+        read(&ACTIVATION)
+    }
+    #[cfg(test)]
+    {
+        thread_local! { static ACTIVATION: std::sync::OnceLock<(BlockHeight, BlockHeight)> = const { std::sync::OnceLock::new() }; }
+        ACTIVATION.with(read)
+    }
+}
+
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
+    let nu7 = regtest_nu7_activation_height().ok_or("Configure Regtest NU7 first")?;
+    if nu7_1 < u32::from(nu7) || pq < nu7_1 {
+        return Err("Regtest NU7.1 must activate between NU7 and Bonsai".into());
+    }
+    let activation = (nu7_1.into(), pq.into());
+    if with_bonsai_activation(|state| *state.get_or_init(|| activation)) != activation {
+        return Err("Regtest activation already configured for another chain".into());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn bonsai_activation() -> Option<BlockHeight> {
+    with_bonsai_activation(|state| state.get().map(|(_, pq)| *pq))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -80,6 +115,20 @@ impl WalletNetwork {
             _ => None,
         }
     }
+}
+
+/// Converts a duration measured in 75-second reference blocks to whole blocks
+/// at the target spacing in effect at the supplied height.
+pub(crate) fn blocks_at_spacing(
+    network: WalletNetwork,
+    height: BlockHeight,
+    reference_blocks: u32,
+) -> u32 {
+    let seconds =
+        zcash_protocol::zip318::BlockSpacing::for_network(&network).target_spacing_seconds(height);
+    let duration =
+        u64::from(reference_blocks) * u64::from(zcash_protocol::consensus::SECONDS_PER_BLOCK);
+    u32::try_from(duration.div_ceil(u64::from(seconds))).unwrap_or(u32::MAX)
 }
 
 impl Parameters for WalletNetwork {
@@ -101,12 +150,23 @@ impl Parameters for WalletNetwork {
                 | NetworkUpgrade::Blossom
                 | NetworkUpgrade::Heartwood
                 | NetworkUpgrade::Canopy
-                | NetworkUpgrade::Nu5
-                | NetworkUpgrade::Nu6
+                | NetworkUpgrade::Nu5 => Some(BlockHeight::from_u32(1)),
+                NetworkUpgrade::Nu6
                 | NetworkUpgrade::Nu6_1
-                | NetworkUpgrade::Nu6_2 => Some(BlockHeight::from_u32(1)),
+                | NetworkUpgrade::Nu6_2 => {
+                    // The Bonsai demo chain activates NU6 through NU6.3 together.
+                    #[cfg(feature = "bonsai-regtest")]
+                    if bonsai_activation().is_some() {
+                        return Some(regtest_nu6_3_activation_height());
+                    }
+                    Some(BlockHeight::from_u32(1))
+                },
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
+                #[cfg(feature = "bonsai-regtest")]
+                NetworkUpgrade::Nu7_1 => with_bonsai_activation(|state| state.get().map(|(height, _)| *height)),
+                #[cfg(not(feature = "bonsai-regtest"))]
+                NetworkUpgrade::Nu7_1 => None,
             },
         }
     }

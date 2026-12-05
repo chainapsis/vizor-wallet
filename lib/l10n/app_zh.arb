@@ -2329,6 +2329,7 @@
   "profilePictureUpdateFailed": "无法更改头像。",
   "receiveAboutAddressType": "关于此地址类型",
   "receiveAddressCouldNotLoad": "无法加载地址。请重试。",
+  "receiveBonsaiTransparent": "Bonsai 透明地址",
   "receiveAddressLoadFailed": "无法加载你的地址。请稍后重试。",
   "receiveCopyTransparentAddress": "复制公开地址",
   "receiveGenerateNewShieldedAddress": "生成新的隐私地址",

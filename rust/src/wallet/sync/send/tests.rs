@@ -2828,8 +2828,7 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(orchard_recipient),
                 None,
-                None,
-            )
+                None, None, None)
             .expect("UA with an Orchard receiver is valid");
             Address::from(ua).to_zcash_address(&network)
         }
@@ -4503,7 +4502,7 @@ fn execute_result_distinguishes_rejection_without_asserting_finality() {
 fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
     let path = path.to_str().unwrap();
@@ -4516,7 +4515,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4693,7 +4692,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
 fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     const DISCOVERY_FORBIDDEN: &str = "Public transparent discovery is forbidden";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
@@ -4710,7 +4709,7 @@ fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4869,8 +4868,7 @@ fn gift_card_batch_address(index: u32) -> String {
     let ua = zcash_keys::address::UnifiedAddress::from_receivers(
         Some(gift_card_batch_orchard_receiver(index)),
         None,
-        None,
-    )
+        None, None, None)
     .expect("UA with an Orchard receiver is valid");
     Address::from(ua)
         .to_zcash_address(&WalletNetwork::Main)
@@ -4945,8 +4943,7 @@ fn fabricated_batch_step(
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(gift_card_batch_orchard_receiver(index + 1)),
                 None,
-                None,
-            )
+                None, None, None)
             .unwrap();
             Payment::new(
                 Address::from(ua).to_zcash_address(&network),

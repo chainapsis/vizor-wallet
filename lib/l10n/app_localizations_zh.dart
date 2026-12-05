@@ -8000,6 +8000,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveAddressCouldNotLoad => '无法加载地址。请重试。';
 
   @override
+  String get receiveBonsaiTransparent => 'Bonsai 透明地址';
+
+  @override
   String get receiveAddressLoadFailed => '无法加载你的地址。请稍后重试。';
 
   @override

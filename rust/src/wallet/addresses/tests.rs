@@ -52,11 +52,11 @@ fn account_ufvk(seed: &SecretVec<u8>) -> UnifiedFullViewingKey {
 }
 
 fn hardware_ufvk(seed: &SecretVec<u8>) -> UnifiedFullViewingKey {
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     use zcash_protocol::consensus::NetworkType;
 
     let full = account_ufvk(seed);
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(full.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(full.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -236,8 +236,7 @@ fn old_default_nonzero_index_keeps_its_orchard_receiver_without_writes() {
     let mixed = zcash_keys::address::UnifiedAddress::from_receivers(
         own_address.orchard().cloned(),
         foreign_address.sapling().cloned(),
-        None,
-    )
+        None, None, None)
     .unwrap()
     .encode(&WalletNetwork::Main);
     assert!(super::same_orchard_receiver(

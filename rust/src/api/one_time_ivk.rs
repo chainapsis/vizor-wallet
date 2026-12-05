@@ -199,10 +199,10 @@ pub fn reserve_swap_address(
         })
     })?;
     let index = key.key_id().index();
-    let address = UnifiedAddress::from_receivers(Some(key.receiver()), None, None)
+    let address = UnifiedAddress::from_receivers(Some(key.receiver()), None, None, None, None)
         .ok_or("Invalid swap receiver".to_string())?;
     Ok(SwapAddress {
-        address: Address::Unified(address)
+        address: Address::Unified(Box::new(address))
             .to_zcash_address(&network)
             .to_string(),
         refund_index: (!incoming).then_some(index),

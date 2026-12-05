@@ -785,6 +785,8 @@ mod tests {
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(0),
             transparent: None,
+            #[cfg(feature = "bonsai-regtest")]
+            pq_transparent: None,
             sapling: None,
             orchard,
             ironwood,

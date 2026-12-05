@@ -406,7 +406,7 @@ fn paid_receipts_are_credited_spent_and_not_resurrected_on_another_device() {
 
     // The recovered notes are spendable through the app's ordinary send path.
     let ordinary = phone.balance(&account) - 2_900_000;
-    let to = zcash_keys::address::Address::Unified(
+    let to = zcash_keys::address::Address::from(
         zcash_keys::address::UnifiedAddress::from_receivers(
             Some(
                 orchard::keys::FullViewingKey::from(
@@ -415,8 +415,7 @@ fn paid_receipts_are_credited_spent_and_not_resurrected_on_another_device() {
                 .address_at(0u32, orchard::keys::Scope::External),
             ),
             None,
-            None,
-        )
+            None, None, None)
         .unwrap(),
     )
     .encode(&NETWORK);

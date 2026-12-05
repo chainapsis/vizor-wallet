@@ -11,8 +11,8 @@ pub(crate) fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool,
     let decode = |encoded: &str| {
         // Decoder errors can contain key bytes. Return no key material to callers.
         let invalid = || "Invalid Ledger account viewing key".to_owned();
-        let (network, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
-        if network != NetworkType::Main {
+        let (network, revision, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
+        if network != NetworkType::Main || revision != zcash_address::unified::Revision::R0 {
             return Err(invalid());
         }
         UnifiedFullViewingKey::parse(&key).map_err(|_| invalid())?;
@@ -47,8 +47,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&MAIN_NETWORK);
-        Ufvk::decode(&key).unwrap().1.items()
+        .encode(&MAIN_NETWORK).unwrap();
+        Ufvk::decode(&key).unwrap().2.items()
     }
 
     fn ledger(items: &[Fvk]) -> Vec<Fvk> {
@@ -60,7 +60,7 @@ mod tests {
     }
 
     fn encode(items: Vec<Fvk>) -> String {
-        Ufvk::try_from_items(items)
+        crate::wallet::keys::test_legacy_ufvk(items)
             .unwrap()
             .encode(&NetworkType::Main)
     }
@@ -164,7 +164,7 @@ mod tests {
     fn malformed_wrong_network_and_invalid_key_material_fail_without_key_disclosure() {
         let items = ledger(&full(1, 0));
         let valid = encode(items.clone());
-        let testnet = Ufvk::try_from_items(items.clone())
+        let testnet = crate::wallet::keys::test_legacy_ufvk(items.clone())
             .unwrap()
             .encode(&NetworkType::Test);
         let mut corrupt = items.clone();

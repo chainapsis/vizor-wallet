@@ -19,6 +19,7 @@ import 'src/providers/account_provider.dart';
 import 'src/core/lifecycle/signing_shutdown_host.dart';
 import 'src/core/lifecycle/app_shutdown_signal.dart';
 import 'src/core/config/swap_feature_config.dart';
+import 'src/core/config/bonsai_regtest.dart';
 import 'src/core/config/network_config.dart';
 import 'src/core/layout/app_layout.dart';
 import 'src/core/layout/mobile/mobile_window_policy.dart';
@@ -239,6 +240,12 @@ Future<void> initializeZcashWalletRuntime() async {
     if (kZcashRegtestNu7ActivationHeight != 0xFFFFFFFF) {
       await rust_simple.configureRegtestNu7ActivationHeight(
         height: kZcashRegtestNu7ActivationHeight,
+      );
+    }
+    if (bonsaiRegtestConfigured) {
+      await rust_simple.configureBonsaiRegtest(
+        nu71Height: kBonsaiNu71Height,
+        pqHeight: kBonsaiActivationHeight,
       );
     }
   }
