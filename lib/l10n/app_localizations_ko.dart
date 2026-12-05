@@ -2251,6 +2251,28 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homePayInUsdc => 'USDC‍로 결‍제';
 
   @override
+  String homeQuantumSafeAvailable(String amount) {
+    return '사‍용 가‍능: $amount';
+  }
+
+  @override
+  String get homeQuantumSafeChecking => '동‍기‍화 후 사‍용 가‍능 잔‍액‍을 확‍인‍하‍세‍요';
+
+  @override
+  String get homeQuantumSafeDetails => '상‍세 정‍보';
+
+  @override
+  String get homeQuantumSafeHideDetails => '상‍세 정‍보 숨‍기‍기';
+
+  @override
+  String get homeQuantumSafePublic => '주‍소‍와 금‍액‍은 공‍개‍됩‍니‍다';
+
+  @override
+  String homeQuantumSafeUnspendable(String amount) {
+    return '사‍용 불‍가: $amount';
+  }
+
+  @override
   String get homeReceive => '받‍기';
 
   @override

@@ -1255,7 +1255,7 @@ pub fn get_balance(
             uneconomic_value: b.uneconomic_value,
             spendable,
             locked,
-            total: total_spendable + locked + pending + quantum.map_or(0, |v| v.0),
+            total: total_spendable + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries

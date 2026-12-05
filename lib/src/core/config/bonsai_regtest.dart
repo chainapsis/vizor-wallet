@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'network_config.dart' show kZcashDefaultNetworkName;
 
 const kBonsaiNu71Height = int.fromEnvironment(
@@ -12,3 +14,8 @@ bool get bonsaiRegtestConfigured =>
     kZcashDefaultNetworkName == 'regtest' &&
     kBonsaiNu71Height > 0 &&
     kBonsaiActivationHeight >= kBonsaiNu71Height;
+
+/// Observable presentation gate, overridden only by deterministic UI fixtures.
+final bonsaiRegtestConfiguredProvider = Provider<bool>(
+  (_) => bonsaiRegtestConfigured,
+);

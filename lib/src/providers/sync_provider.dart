@@ -190,6 +190,7 @@ class SyncState {
   final BigInt transparentBalance;
   final BigInt quantumSafeBalance;
   final BigInt quantumSafeTotalBalance;
+  final bool hasQuantumSafeBalanceData;
   final BigInt saplingBalance;
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
@@ -479,6 +480,9 @@ class SyncState {
           ? balance.quantumSafeSpendable
           : BigInt.zero,
       quantumSafeTotalBalance: balance?.quantumSafeTotal,
+      hasQuantumSafeBalanceData: balance == null
+          ? null
+          : balance.quantumSafeTotal != null,
       saplingBalance: balance?.sapling,
       orchardBalance: balance?.orchard,
       ironwoodBalance: balance?.ironwood,
@@ -561,6 +565,7 @@ class SyncState {
     BigInt? transparentBalance,
     BigInt? quantumSafeBalance,
     BigInt? quantumSafeTotalBalance,
+    bool? hasQuantumSafeBalanceData,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
@@ -606,6 +611,8 @@ class SyncState {
        transparentBalance = transparentBalance ?? BigInt.zero,
        quantumSafeBalance = quantumSafeBalance ?? BigInt.zero,
        quantumSafeTotalBalance = quantumSafeTotalBalance ?? BigInt.zero,
+       hasQuantumSafeBalanceData =
+           hasQuantumSafeBalanceData ?? (quantumSafeTotalBalance != null),
        saplingBalance = saplingBalance ?? BigInt.zero,
        orchardBalance = orchardBalance ?? BigInt.zero,
        ironwoodBalance = ironwoodBalance ?? BigInt.zero,
@@ -673,6 +680,7 @@ class SyncState {
     BigInt? transparentBalance,
     BigInt? quantumSafeBalance,
     BigInt? quantumSafeTotalBalance,
+    bool? hasQuantumSafeBalanceData,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
@@ -747,6 +755,8 @@ class SyncState {
       quantumSafeBalance: quantumSafeBalance ?? this.quantumSafeBalance,
       quantumSafeTotalBalance:
           quantumSafeTotalBalance ?? this.quantumSafeTotalBalance,
+      hasQuantumSafeBalanceData:
+          hasQuantumSafeBalanceData ?? this.hasQuantumSafeBalanceData,
       saplingBalance: saplingBalance ?? this.saplingBalance,
       orchardBalance: orchardBalance ?? this.orchardBalance,
       ironwoodBalance: ironwoodBalance ?? this.ironwoodBalance,
@@ -2515,6 +2525,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentBalance: carried?.transparentBalance,
         quantumSafeBalance: carried?.quantumSafeBalance,
         quantumSafeTotalBalance: carried?.quantumSafeTotalBalance,
+        hasQuantumSafeBalanceData: carried?.hasQuantumSafeBalanceData ?? false,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -2951,6 +2962,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentBalance: scopedPrev?.transparentBalance,
         quantumSafeBalance: scopedPrev?.quantumSafeBalance,
         quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
+        hasQuantumSafeBalanceData:
+            scopedPrev?.hasQuantumSafeBalanceData ?? false,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -3091,6 +3104,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentBalance: scopedPrev?.transparentBalance,
         quantumSafeBalance: scopedPrev?.quantumSafeBalance,
         quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
+        hasQuantumSafeBalanceData:
+            scopedPrev?.hasQuantumSafeBalanceData ?? false,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -4351,6 +4366,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
             ? fetchedBalance?.quantumSafeTotal
             : stateScopedPrev?.quantumSafeTotalBalance,
+        hasQuantumSafeBalanceData:
+            useFetchedBalance &&
+                event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
+            ? fetchedBalance?.quantumSafeTotal != null
+            : stateScopedPrev?.hasQuantumSafeBalanceData ?? false,
         isSyncing: event.isSyncing && !event.isComplete,
         isBackgroundMode: false,
         isSyncComplete: event.isComplete,

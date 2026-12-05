@@ -153,6 +153,16 @@ impl Fixture {
 }
 
 #[test]
+fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
+    let f = Fixture::new();
+    let b =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    assert_eq!(b.quantum_safe_total, Some(1_000_000));
+    assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
+    assert_eq!(b.total, 0);
+}
+
+#[test]
 fn quotes_do_not_issue_change_or_lock_inputs() {
     let f = Fixture::new();
     let conn = open_readonly_conn(f.path()).unwrap();

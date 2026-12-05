@@ -2175,6 +2175,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homePayInUsdc => '使用 USDC 支付';
 
   @override
+  String homeQuantumSafeAvailable(String amount) {
+    return '可用：$amount';
+  }
+
+  @override
+  String get homeQuantumSafeChecking => '同步后查看可用余额';
+
+  @override
+  String get homeQuantumSafeDetails => '详情';
+
+  @override
+  String get homeQuantumSafeHideDetails => '收起详情';
+
+  @override
+  String get homeQuantumSafePublic => '地址和金额公开可见';
+
+  @override
+  String homeQuantumSafeUnspendable(String amount) {
+    return '不可用：$amount';
+  }
+
+  @override
   String get homeReceive => '接收';
 
   @override

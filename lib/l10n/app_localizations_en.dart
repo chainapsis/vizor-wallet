@@ -2277,6 +2277,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homePayInUsdc => 'Pay in USDC';
 
   @override
+  String homeQuantumSafeAvailable(String amount) {
+    return 'Available: $amount';
+  }
+
+  @override
+  String get homeQuantumSafeChecking => 'Sync to check available balance';
+
+  @override
+  String get homeQuantumSafeDetails => 'Details';
+
+  @override
+  String get homeQuantumSafeHideDetails => 'Hide details';
+
+  @override
+  String get homeQuantumSafePublic => 'Addresses and amounts are public';
+
+  @override
+  String homeQuantumSafeUnspendable(String amount) {
+    return 'Not spendable: $amount';
+  }
+
+  @override
   String get homeReceive => 'Receive';
 
   @override

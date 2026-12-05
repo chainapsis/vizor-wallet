@@ -173,6 +173,13 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
+  `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
+  from an unknown zero; cached ordinary balances never set it. Home's companion
+  card uses this flag and the active account, masks holdings through privacy mode,
+  and shows spendability only at the synced tip. Cache decoding rebuilds the
+  ordinary total from its pools so older preview caches cannot restore a combined
+  Bonsai total.
 - Only completed-sync or explicit-release balance reads enqueue display-only
   snapshots through `walletBalanceCacheProvider`; intermediate reads leave the
   saved snapshot intact. Deletion/reset suspend and drain its writes.

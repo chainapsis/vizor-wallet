@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+
 import 'dart:async';
 import '../../support/home_initialization_checks.dart';
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
@@ -289,6 +291,7 @@ Widget _app(
   Nu7AnnouncementState nu7Announcement = const Nu7AnnouncementState.hidden(),
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
+  bool quantumSafe = false,
 }) {
   final effectiveSyncNotifier = syncNotifier ?? FakeSyncNotifier(syncState);
   final ironwoodAnnouncementStore = _FakeIronwoodAnnouncementStore();
@@ -388,6 +391,7 @@ Widget _app(
 
   return ProviderScope(
     overrides: [
+      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
       if (etaLabels != null)
         activityEtaLabelsProvider.overrideWithValue(etaLabels),
       if (participationGuards != null)
@@ -790,6 +794,139 @@ void main() {
     );
     return feedback;
   }
+
+  testWidgets(
+    'Quantum-Safe Home fits a long balance at large text on a narrow phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 1100);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        _app(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            quantumSafeTotalBalance: BigInt.from(2100000012345678),
+          ),
+          quantumSafe: true,
+          showVoting: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home_quantum_safe_card')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a Quantum-Safe-only wallet retains the normal Send action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          quantumSafeTotalBalance: BigInt.from(480000000),
+          quantumSafeBalance: BigInt.from(425000000),
+        ),
+        quantumSafe: true,
+        showVoting: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home_quantum_safe_card')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('mobile_home_send')), findsOneWidget);
+    expect(find.text('4.80 ZEC'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Quantum-Safe is a separate vertical Home card with private amounts',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            isSyncComplete: true,
+            scannedHeight: 100,
+            chainTipHeight: 100,
+            orchardBalance: BigInt.from(1245000000),
+            totalBalance: BigInt.from(1245000000),
+            quantumSafeTotalBalance: BigInt.from(480000000),
+            quantumSafeBalance: BigInt.from(425000000),
+          ),
+          quantumSafe: true,
+          showVoting: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('home_quantum_safe_card'));
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('4.80 ZEC')),
+        findsOneWidget,
+      );
+      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
+      expect(
+        tester
+                .widget<Text>(
+                  find.byKey(const ValueKey('mobile_home_shielded_balance')),
+                )
+                .data ??
+            tester
+                .widget<Text>(
+                  find.byKey(const ValueKey('mobile_home_shielded_balance')),
+                )
+                .textSpan!
+                .toPlainText(),
+        contains('12.45'),
+      );
+      expect(
+        tester.getTopLeft(card).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey('mobile_home_shielded_balance')),
+              )
+              .dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('mobile_home_send'))).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(card).dy),
+      );
+      await tester.tap(find.byKey(const ValueKey('home_quantum_safe_details')));
+      await tester.pumpAndSettle();
+      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
+      final context = tester.element(card);
+      await ProviderScope.containerOf(
+        context,
+      ).read(privacyModeProvider.notifier).set(true);
+      await tester.pumpAndSettle();
+      expect(find.text('4.80 ZEC'), findsNothing);
+      expect(find.text('Available: 4.25 ZEC'), findsNothing);
+      expect(find.text('Not spendable: 0.55 ZEC'), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp(r'4\.80 ZEC|4\.25 ZEC|0\.55 ZEC')),
+        findsNothing,
+      );
+      expect(find.text('Available: •••••• ZEC'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Home displays ETA in place of the pool subtitle', (
     tester,

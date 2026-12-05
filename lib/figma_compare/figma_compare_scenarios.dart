@@ -1034,6 +1034,44 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-home-quantum-safe',
+    description:
+        'Separate Quantum-Safe balance below the existing Shielded card',
+    builder: buildDesktopHomeQuantumSafeUseCase,
+    platform: TargetPlatform.macOS,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-quantum-safe',
+    description: 'Separate Quantum-Safe balance in the existing mobile Home',
+    builder: buildMobileHomeQuantumSafeUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-home-quantum-safe-hidden',
+    allowPointer: true,
+    description: 'Expanded Quantum-Safe Home details follow balance hiding',
+    builder: buildDesktopHomeQuantumSafeUseCase,
+    platform: TargetPlatform.macOS,
+    tapBeforeCaptureKeys: [
+      'home_quantum_safe_details',
+      'home_desktop_privacy_button',
+    ],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-quantum-safe-hidden',
+    allowPointer: true,
+    description:
+        'Expanded mobile Quantum-Safe Home details follow balance hiding',
+    builder: buildMobileHomeQuantumSafeUseCase,
+    desktop: false,
+    mobile: true,
+    tapBeforeCaptureKeys: [
+      'home_quantum_safe_details',
+      'mobile_home_privacy_button',
+    ],
+  ),
+  FigmaCompareScenario(
     id: 'desktop-home-setup',
     description: 'Desktop Home backup and education reminders',
     builder: buildDesktopHomeSetupUseCase,

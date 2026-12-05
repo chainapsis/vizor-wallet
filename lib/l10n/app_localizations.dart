@@ -3926,6 +3926,42 @@ abstract class AppLocalizations {
   /// **'Pay in USDC'**
   String get homePayInUsdc;
 
+  /// Available Quantum-Safe funds on the separate Home balance card. The amount is privacy-masked when balances are hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Available: {amount}'**
+  String homeQuantumSafeAvailable(String amount);
+
+  /// Home Quantum-Safe card when current spendability is not established.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync to check available balance'**
+  String get homeQuantumSafeChecking;
+
+  /// Button expanding the separate Home Quantum-Safe balance card.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get homeQuantumSafeDetails;
+
+  /// Button collapsing the separate Home Quantum-Safe balance card.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide details'**
+  String get homeQuantumSafeHideDetails;
+
+  /// [security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Addresses and amounts are public'**
+  String get homeQuantumSafePublic;
+
+  /// Expanded Home Quantum-Safe card: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.
+  ///
+  /// In en, this message translates to:
+  /// **'Not spendable: {amount}'**
+  String homeQuantumSafeUnspendable(String amount);
+
   /// Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title.
   ///
   /// In en, this message translates to:

@@ -34,6 +34,26 @@ void main() {
   });
 
   group('persisted balance snapshot', () {
+    test(
+      'old cached total does not reintroduce separately held Bonsai funds',
+      () {
+        final old = CachedWalletBalance(
+          _balance(
+            orchard: BigInt.from(40),
+            ironwood: BigInt.zero,
+            spendable: BigInt.from(40),
+            total: BigInt.from(140),
+          ),
+          DateTime.utc(2026),
+        );
+        final restored = CachedWalletBalance.decode(old.encode())!;
+        expect(restored.balance.total, BigInt.from(40));
+        final state = SyncState().withCachedBalance(restored);
+        expect(state.displayTotalBalance, BigInt.from(40));
+        expect(state.hasQuantumSafeBalanceData, isFalse);
+      },
+    );
+
     SyncState restoreSnapshot() {
       final saved = CachedWalletBalance(
         _balance(

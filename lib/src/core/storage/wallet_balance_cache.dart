@@ -82,7 +82,18 @@ class CachedWalletBalance {
         uneconomicValue: amount('uneconomicValue'),
         spendable: amount('spendable'),
         locked: amount('locked'),
-        total: amount('total'),
+        // Older Bonsai previews added PQ funds to total without caching their
+        // separate fields. Rebuild the ordinary total from its cached pools.
+        total:
+            amount('transparent') +
+            amount('sapling') +
+            amount('orchard') +
+            amount('ironwood') +
+            amount('locked') +
+            amount('transparentPending') +
+            amount('saplingPending') +
+            amount('orchardPending') +
+            amount('ironwoodPending'),
       );
       return CachedWalletBalance(
         balance,

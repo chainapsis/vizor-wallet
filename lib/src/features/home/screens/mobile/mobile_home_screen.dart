@@ -74,6 +74,7 @@ import '../../../swap/providers/swap_payout_discovery_provider.dart';
 import '../../../swap/providers/swap_state_provider.dart';
 import '../../../swap/widgets/swap_activity_status_auto_refresh.dart';
 import '../../services/transparent_balance_display.dart';
+import '../../widgets/quantum_safe_home_balance_card.dart';
 import '../../widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../providers/backup_reminder_provider.dart';
 import '../../providers/nu7_announcement_provider.dart';
@@ -1132,7 +1133,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
         shieldedBalance > BigInt.zero ||
-        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero;
+        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
+        (sync.hasQuantumSafeBalanceData &&
+            sync.quantumSafeTotalBalance > BigInt.zero);
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
       shieldedBalance,
@@ -1344,6 +1347,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
             ),
+            const QuantumSafeHomeBalanceCard(),
             const SizedBox(height: AppSpacing.s),
             if (hasBalance || !sync.hasDisplayBalance)
               Row(

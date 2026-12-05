@@ -1,3 +1,5 @@
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import '../../support/home_initialization_checks.dart';
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
@@ -92,6 +94,165 @@ void main() {
       await loader.load();
     }
   });
+  for (final kind in HardwareSignerKind.values) {
+    testWidgets('Quantum-Safe Home card is hidden for $kind', (tester) async {
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home_quantum_safe_card')),
+        findsNothing,
+      );
+    });
+  }
+
+  testWidgets(
+    'Quantum-Safe Home does not turn an unknown or foreign balance into zero',
+    (tester) async {
+      final sync = FakeSyncNotifier(
+        SyncState(accountUuid: 'account-1', hasAccountScopedData: true),
+      );
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      final amount = find.byKey(const ValueKey('home_quantum_safe_total'));
+      expect(tester.widget<Text>(amount).data, '—');
+      sync.emit(
+        SyncState(
+          accountUuid: 'other-account',
+          hasAccountScopedData: true,
+          quantumSafeTotalBalance: BigInt.from(480000000),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(amount).data, '—');
+      sync.emit(
+        SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          quantumSafeTotalBalance: BigInt.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(amount).data, '0 ZEC');
+    },
+  );
+
+  testWidgets('a Quantum-Safe-only wallet retains the normal Send action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          quantumSafeTotalBalance: BigInt.from(480000000),
+          quantumSafeBalance: BigInt.from(425000000),
+        ),
+        quantumSafe: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home_quantum_safe_card')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(find.text('4.80 ZEC'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Quantum-Safe is a separate vertical Home card with private amounts',
+    (tester) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            isSyncComplete: true,
+            scannedHeight: 100,
+            chainTipHeight: 100,
+            orchardBalance: BigInt.from(1245000000),
+            totalBalance: BigInt.from(1245000000),
+            quantumSafeTotalBalance: BigInt.from(480000000),
+            quantumSafeBalance: BigInt.from(425000000),
+          ),
+          quantumSafe: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('home_quantum_safe_card'));
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text('4.80 ZEC')),
+        findsOneWidget,
+      );
+      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
+      expect(
+        tester
+                .widget<Text>(
+                  find.byKey(
+                    const ValueKey('home_desktop_balance_amount_text'),
+                  ),
+                )
+                .data ??
+            tester
+                .widget<Text>(
+                  find.byKey(
+                    const ValueKey('home_desktop_balance_amount_text'),
+                  ),
+                )
+                .textSpan!
+                .toPlainText(),
+        contains('12.45'),
+      );
+      expect(
+        tester.getTopLeft(card).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+              )
+              .dy,
+        ),
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('home_desktop_send_button')))
+            .dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(card).dy),
+      );
+      await tester.tap(find.byKey(const ValueKey('home_quantum_safe_details')));
+      await tester.pumpAndSettle();
+      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
+      final context = tester.element(card);
+      await ProviderScope.containerOf(
+        context,
+      ).read(privacyModeProvider.notifier).set(true);
+      await tester.pumpAndSettle();
+      expect(find.text('4.80 ZEC'), findsNothing);
+      expect(find.text('Available: 4.25 ZEC'), findsNothing);
+      expect(find.text('Not spendable: 0.55 ZEC'), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp(r'4\.80 ZEC|4\.25 ZEC|0\.55 ZEC')),
+        findsNothing,
+      );
+      expect(find.text('Available: •••••• ZEC'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'home privacy mode masks desktop balance without duplicate ticker',
     (tester) async {
@@ -2273,6 +2434,13 @@ rust_sync.MigrationStatus _migrationStatus(
   );
 }
 
+class _QuantumHomePrivacyNotifier extends PrivacyModeNotifier {
+  @override
+  Future<void> set(bool enabled) async {
+    state = enabled;
+  }
+}
+
 Widget _appHarness(
   String initialLocation, {
   Map<String, ActivityEta>? etaLabels,
@@ -2302,10 +2470,14 @@ Widget _appHarness(
   Nu7AnnouncementState nu7Announcement = const Nu7AnnouncementState.hidden(),
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
+  bool quantumSafe = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
+      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      if (quantumSafe)
+        privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(
         (ref) async => nu7Store.seen.contains(nu7Announcement.network)
             ? const Nu7AnnouncementState.hidden()

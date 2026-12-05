@@ -4,6 +4,7 @@ import '../../../core/l10n/l10n.dart';
 import '../providers/home_activity_state.dart';
 import '../providers/home_initialization_provider.dart';
 import '../widgets/home_activity_skeleton.dart';
+import '../widgets/quantum_safe_home_balance_card.dart';
 import '../../activity/widgets/deferred_gift_card_recovery.dart';
 import '../../activity/widgets/private_check_notice.dart';
 import '../../activity/transaction_completeness.dart';
@@ -663,11 +664,15 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       homeInitializationPresentationProvider,
     );
     final isImporting = initialPresentation.showImporting;
-    final hasBalance = widget.showsIronwoodOnlyBalance
-        ? widget.sync.displayIronwoodBalance +
-                  widget.sync.displayIronwoodPendingBalance >
-              BigInt.zero
-        : widget.sync.displayTotalBalance > BigInt.zero;
+    final hasBalance =
+        (widget.showsIronwoodOnlyBalance
+            ? widget.sync.displayIronwoodBalance +
+                      widget.sync.displayIronwoodPendingBalance >
+                  BigInt.zero
+            : widget.sync.displayTotalBalance > BigInt.zero) ||
+        (widget.sync.accountUuid == activeAccountUuid &&
+            widget.sync.hasQuantumSafeBalanceData &&
+            widget.sync.quantumSafeTotalBalance > BigInt.zero);
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;
@@ -1896,6 +1901,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
               ),
             ),
           ),
+          const QuantumSafeHomeBalanceCard(),
           const SizedBox(height: AppSpacing.s),
           if (showIronwoodMigrationState) ...[
             Row(

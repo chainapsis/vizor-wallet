@@ -3018,6 +3018,40 @@
   "@homePayInUsdc": {
     "description": "Screen-reader and tooltip label of the icon-only Pay button on desktop Home."
   },
+  "homeQuantumSafeAvailable": "Available: {amount}",
+  "@homeQuantumSafeAvailable": {
+    "description": "Available Quantum-Safe funds on the separate Home balance card. The amount is privacy-masked when balances are hidden.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "homeQuantumSafeChecking": "Sync to check available balance",
+  "@homeQuantumSafeChecking": {
+    "description": "Home Quantum-Safe card when current spendability is not established."
+  },
+  "homeQuantumSafeDetails": "Details",
+  "@homeQuantumSafeDetails": {
+    "description": "Button expanding the separate Home Quantum-Safe balance card."
+  },
+  "homeQuantumSafeHideDetails": "Hide details",
+  "@homeQuantumSafeHideDetails": {
+    "description": "Button collapsing the separate Home Quantum-Safe balance card."
+  },
+  "homeQuantumSafePublic": "Addresses and amounts are public",
+  "@homeQuantumSafePublic": {
+    "description": "[security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts."
+  },
+  "homeQuantumSafeUnspendable": "Not spendable: {amount}",
+  "@homeQuantumSafeUnspendable": {
+    "description": "Expanded Home Quantum-Safe card: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "homeReceive": "Receive",
   "@homeReceive": {
     "description": "Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title."

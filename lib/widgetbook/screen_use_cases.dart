@@ -1,3 +1,4 @@
+import '../src/core/config/bonsai_regtest.dart';
 import '../src/core/navigation/external_action_guard_provider.dart';
 import '../src/core/layout/mobile/mobile_adaptive_frame.dart';
 import '../src/core/layout/mobile/mobile_navigation_scope.dart';
@@ -1236,6 +1237,34 @@ Widget buildSettingsSecretPassphraseGateUseCase(BuildContext context) {
     const SettingsSeedPhraseScreen(),
   );
 }
+
+SyncState _homeQuantumSafeState() =>
+    _homeSyncedState(
+      orchardBalance: BigInt.from(1245000000),
+      recentTransactions: [for (var i = 3; i >= 1; i--) _homeTx(i)],
+    ).copyWith(
+      quantumSafeTotalBalance: BigInt.from(480000000),
+      quantumSafeBalance: BigInt.from(425000000),
+      hasQuantumSafeBalanceData: true,
+    );
+
+Widget buildDesktopHomeQuantumSafeUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+
+Widget buildMobileHomeQuantumSafeUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
 
 Widget buildDesktopHomeSetupUseCase(BuildContext context) =>
     _buildDesktopSetupHomeUseCase();
@@ -3923,6 +3952,7 @@ Widget _buildMobileHomeUseCase({
   GiftCardActivityIndex giftCardActivityIndex = GiftCardActivityIndex.empty,
   NetworkPrivacyState? networkPrivacyState,
   Map<String, ReceivedSpendableWait>? receivedSpendableWaits,
+  bool quantumSafe = false,
 }) {
   final harness = _MobileHomeHarness(
     adaptive: adaptive,
@@ -3935,6 +3965,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
+      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,
@@ -4090,9 +4121,11 @@ Widget _buildDesktopHomeUseCase({
   Map<String, ReceivedSpendableWait>? receivedSpendableWaits,
   SpendableWait? spendableWait,
   Widget? sendScreen,
+  bool quantumSafe = false,
 }) {
   return ProviderScope(
     overrides: [
+      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,

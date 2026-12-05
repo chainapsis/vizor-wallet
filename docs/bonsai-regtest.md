@@ -41,6 +41,14 @@ support software-account v7 payments. A selected Bonsai receiver is labeled `Qua
 This means post-quantum signature protection; addresses and amounts remain public. Memos
 are not supported. Ledger and Keystone remain blocked.
 
+Home shows Quantum-Safe holdings in a separate companion card below the existing
+Shielded card on desktop and mobile. Quantum-Safe funds are excluded from the
+ordinary balance total and its persisted cache. The card waits for an account-scoped
+Quantum-Safe read instead of treating an unknown balance as zero, and shows available
+funds only after sync establishes the current tip. Its Receive action reuses the
+Bonsai address flow; Details shows funds that are not currently spendable, including
+confirmation waits and reservations. Hide balance masks all of these amounts.
+
 The adapter supports legacy transparent funds, Quantum-Safe funds, and their combination
 paying a Quantum-Safe receiver. A wallet with Quantum-Safe funds and no spendable shielded
 funds can also pay a legacy transparent receiver. Shielded inputs and shielded recipients

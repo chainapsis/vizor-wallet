@@ -99,7 +99,7 @@ void main() {
     testWidgets('${signer?.name ?? "software"} Bonsai receive availability', (
       tester,
     ) async {
-      final container = _container(signer);
+      final container = _container(signer, bonsai: true);
       addTearDown(container.dispose);
       await container.read(accountProvider.future);
       await tester.pumpWidget(
@@ -114,10 +114,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Bonsai transparent'),
+        find.text('Quantum-Safe'),
         signer == null ? findsOneWidget : findsNothing,
       );
-    }, skip: !bonsaiRegtestConfigured);
+    });
 
     test(
       '${signer?.name ?? "software"} renewal updates receive state while reservation stays separate',
@@ -177,8 +177,12 @@ void main() {
   });
 }
 
-ProviderContainer _container(HardwareSignerKind? signer) => ProviderContainer(
+ProviderContainer _container(
+  HardwareSignerKind? signer, {
+  bool bonsai = false,
+}) => ProviderContainer(
   overrides: [
+    bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(
         initialLocation: '/home',

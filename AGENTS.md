@@ -1369,6 +1369,10 @@ change. The subsections below this list carry the detailed rules.
 - Cards are `MobileSurfaceCard`: ground fill with the `mobileSurfaceShadows`
   lift and no stroke. Borders mark structure (hairlines, a selected choice,
   inputs), never elevation.
+- The Bonsai Regtest Home companion is `QuantumSafeHomeBalanceCard`, below the
+  existing balance card and above its actions on both form factors. Keep its
+  holdings separate from the Shielded hero and the ordinary total; use
+  `MobileSurfaceCard` on mobile and mask every holdings line in privacy mode.
 - A titled group is a `MobileSection`: a 16px `text.secondary` label, 12
   above the card, sections 24 apart, rows split by `MobileSectionDivider`
   (0.5px `border.subtle`).
