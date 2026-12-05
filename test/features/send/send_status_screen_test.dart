@@ -99,24 +99,8 @@ void main() {
     tester,
   ) async {
     rustApi.executeResult = _executeResult(status: 'broadcasted');
-    final args = _reviewArgs();
-    final withdrawal = TransparentWithdrawalReview(
-      accountUuid: args.proposalAccountUuid,
-      address: args.address,
-      checkedHeight: BigInt.from(1000),
-      proposalId: args.proposalId,
-      needsSaplingParams: false,
-      shieldedZatoshi: args.amountZatoshi + args.feeZatoshi,
-      transparentZatoshi: BigInt.zero,
-      amountZatoshi: args.amountZatoshi,
-      feeZatoshi: args.feeZatoshi,
-      pendingZatoshi: BigInt.zero,
-      lockedZatoshi: BigInt.zero,
-    );
     await _setDesktopViewport(tester);
-    await tester.pumpWidget(
-      _harness(_reviewArgs(withdrawal: withdrawal), hideBalance: true),
-    );
+    await tester.pumpWidget(_harness(_withdrawalArgs(), hideBalance: true));
     await tester.pump();
     await _flushBroadcast(tester);
     expect(find.text('Sent successfully'), findsOneWidget);
@@ -125,6 +109,52 @@ void main() {
     expect(find.text('0.00012 ZEC'), findsNothing);
     expect(find.text('•••••• ZEC'), findsWidgets);
   });
+
+  testWidgets(
+    'leaving during withdrawal setup releases the proposal before signing',
+    (tester) async {
+      final paths = PathProviderPlatform.instance as _FakePathProviderPlatform;
+      var left = false;
+      SendBroadcastOutcome? result;
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _withdrawalArgs(),
+          broadcastRunner:
+              ({
+                required ref,
+                required l10n,
+                required args,
+                keystone,
+                ledger,
+                required confirmSaplingParamsDownload,
+                shouldAbort,
+              }) async {
+                result = await runSendBroadcast(
+                  ref: ref,
+                  l10n: l10n,
+                  args: args,
+                  confirmSaplingParamsDownload: confirmSaplingParamsDownload,
+                  shouldAbort: () async {
+                    // Leave during the next filesystem lookup for proving parameters.
+                    paths.onRead = () {
+                      left = true;
+                    };
+                    return left;
+                  },
+                );
+                return result!;
+              },
+        ),
+      );
+      await tester.pump();
+      await _flushBroadcast(tester);
+      expect(left, isTrue);
+      expect(rustApi.macosExecuteCalls + rustApi.mnemonicExecuteCalls, 0);
+      expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+      expect(result?.phase, SendBroadcastPhase.aborted);
+    },
+  );
 
   testWidgets('a whitespace-only memo keeps its Message row on the receipt', (
     tester,
@@ -1462,6 +1492,24 @@ AppBootstrapState _bootstrap(bool isHardware, {bool hideBalance = false}) {
   );
 }
 
+SendReviewArgs _withdrawalArgs() {
+  final args = _reviewArgs();
+  final withdrawal = TransparentWithdrawalReview(
+    accountUuid: args.proposalAccountUuid,
+    address: args.address,
+    checkedHeight: BigInt.from(1000),
+    proposalId: args.proposalId,
+    needsSaplingParams: false,
+    shieldedZatoshi: args.amountZatoshi + args.feeZatoshi,
+    transparentZatoshi: BigInt.zero,
+    amountZatoshi: args.amountZatoshi,
+    feeZatoshi: args.feeZatoshi,
+    pendingZatoshi: BigInt.zero,
+    lockedZatoshi: BigInt.zero,
+  );
+  return _reviewArgs(withdrawal: withdrawal);
+}
+
 SendReviewArgs _reviewArgs({
   String address = _address,
   String addressType = 'unified',
@@ -1508,7 +1556,12 @@ class _FakePathProviderPlatform extends Fake
   final String root;
 
   @override
-  Future<String?> getApplicationSupportPath() async => root;
+  Future<String?> getApplicationSupportPath() async {
+    onRead?.call();
+    return root;
+  }
+
+  VoidCallback? onRead;
 }
 
 class _FailingPathProviderPlatform extends Fake

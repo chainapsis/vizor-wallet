@@ -926,6 +926,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       }
     }
 
+    if (args.withdrawal != null && await abortRequested()) return aborted();
     secretGuard.check();
     final accountNotifier = ref.read(accountProvider.notifier);
     final isHardware = accountNotifier.isHardwareAccount(
@@ -1104,7 +1105,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         );
         late final Future<rust_sync.ExecuteProposalResult> resultFuture;
         try {
-          if (secretGuard.enabled) {
+          if (secretGuard.enabled || args.withdrawal != null) {
             if (await abortRequested()) return aborted();
             secretGuard.check();
           }
