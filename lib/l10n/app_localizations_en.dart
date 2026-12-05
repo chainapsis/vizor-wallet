@@ -8653,11 +8653,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Address couldn\'t be loaded. Try again.';
 
   @override
-  String get receiveBonsaiTransparent => 'Bonsai transparent';
-
-  @override
   String get receiveAddressLoadFailed =>
       'We couldn\'t load your address. Try again in a moment.';
+
+  @override
+  String get receiveBonsaiTransparent => 'Bonsai transparent';
 
   @override
   String get receiveCopyTransparentAddress => 'Copy transparent address';

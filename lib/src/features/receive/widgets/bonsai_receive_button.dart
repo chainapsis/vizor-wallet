@@ -15,7 +15,11 @@ class BonsaiReceiveButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!bonsaiRegtestConfigured) return const SizedBox.shrink();
-    final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    final wallet = ref.watch(accountProvider).value;
+    if (wallet?.activeAccount?.isHardware != false) {
+      return const SizedBox.shrink();
+    }
+    final account = wallet?.activeAccountUuid;
     return TextButton(
       onPressed: account == null
           ? null
@@ -43,7 +47,9 @@ class BonsaiReceiveButton extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(context.l10n.receiveAddressLoadFailed),
-                                UntranslatedDetailsButton(details: snapshot.error.toString()),
+                                UntranslatedDetailsButton(
+                                  details: snapshot.error.toString(),
+                                ),
                               ],
                             );
                           }

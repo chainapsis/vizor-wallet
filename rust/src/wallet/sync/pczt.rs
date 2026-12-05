@@ -238,6 +238,7 @@ fn prepare_tex_pczt_for_keystone(
 ) -> Result<Vec<u8>, String> {
     use pczt::roles::updater::Updater;
 
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse TEX PCZT: {e:?}"))?;
     let output_addresses = pczt
         .transparent()
@@ -953,6 +954,7 @@ fn checked_keystone_batch_signature_count(count: usize) -> Result<u32, WalletFai
 pub fn prepare_pczt_for_keystone_batch(
     pczt_bytes: &[u8],
 ) -> Result<KeystoneBatchPczt, WalletFailure> {
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes)
         .map_err(|e| format!("Parse PCZT for Keystone batch signing: {e:?}"))?;
     if !pczt.transparent().inputs().is_empty() {
@@ -1042,6 +1044,7 @@ fn apply_signer_redaction(pczt: pczt::Pczt, for_batch: bool) -> pczt::Pczt {
 /// Shared parser and serializer for [`redact_pczt_for_signer`] and
 /// [`redact_pczt_for_batch_signer`].
 fn redact_pczt_for_signer_inner(pczt_bytes: &[u8], for_batch: bool) -> Result<Vec<u8>, String> {
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
 
     serialize_signer_view(apply_signer_redaction(pczt, for_batch))
@@ -2500,6 +2503,22 @@ mod tests {
     use super::*;
     use zcash_client_backend::data_api::{WalletRead, WalletWrite};
     use zcash_protocol::consensus::BlockHeight;
+
+    #[test]
+    fn rejects_bonsai_before_preparing_keystone_signer_views() {
+        let bytes = b"PCZT\x03\x00\x00\x00";
+        let expected = "Keystone Bonsai signing is not supported";
+        assert_eq!(
+            prepare_pczt_for_keystone_batch(bytes).unwrap_err().message,
+            expected
+        );
+        assert_eq!(redact_pczt_for_signer(bytes).unwrap_err(), expected);
+        assert_eq!(redact_pczt_for_batch_signer(bytes).unwrap_err(), expected);
+        assert_eq!(
+            prepare_tex_pczt_for_keystone(bytes, WalletNetwork::Regtest, None).unwrap_err(),
+            expected,
+        );
+    }
 
     fn expiry_message<P: Parameters>(
         network: &P,

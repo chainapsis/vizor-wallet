@@ -1,13 +1,16 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -93,6 +96,29 @@ void main() {
   );
 
   for (final signer in [null, ...HardwareSignerKind.values]) {
+    testWidgets('${signer?.name ?? "software"} Bonsai receive availability', (
+      tester,
+    ) async {
+      final container = _container(signer);
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: appSupportedLocales(),
+            home: const BonsaiReceiveButton(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Bonsai transparent'),
+        signer == null ? findsOneWidget : findsNothing,
+      );
+    }, skip: !bonsaiRegtestConfigured);
+
     test(
       '${signer?.name ?? "software"} renewal updates receive state while reservation stays separate',
       () async {

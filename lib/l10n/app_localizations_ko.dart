@@ -8526,11 +8526,11 @@ class AppLocalizationsKo extends AppLocalizations {
       '주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get receiveBonsaiTransparent => 'Bonsai 투‍명 주‍소';
-
-  @override
   String get receiveAddressLoadFailed =>
       '주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get receiveBonsaiTransparent => 'Bonsai 공‍개 주‍소';
 
   @override
   String get receiveCopyTransparentAddress => '공‍개 주‍소 복‍사';

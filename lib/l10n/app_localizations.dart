@@ -14144,17 +14144,17 @@ abstract class AppLocalizations {
   /// **'Address couldn\'t be loaded. Try again.'**
   String get receiveAddressCouldNotLoad;
 
-  /// Regtest receive option for a transparent address secured by Bonsai.
-  ///
-  /// In en, this message translates to:
-  /// **'Bonsai transparent'**
-  String get receiveBonsaiTransparent;
-
   /// Message shown in place of the QR code when the address could not be loaded.
   ///
   /// In en, this message translates to:
   /// **'We couldn\'t load your address. Try again in a moment.'**
   String get receiveAddressLoadFailed;
+
+  /// Regtest receive option for a transparent address secured by Bonsai.
+  ///
+  /// In en, this message translates to:
+  /// **'Bonsai transparent'**
+  String get receiveBonsaiTransparent;
 
   /// Button label and accessibility label that copies the transparent address.
   ///

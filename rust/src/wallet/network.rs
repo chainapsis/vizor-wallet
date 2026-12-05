@@ -177,12 +177,17 @@ mod regtest_tests {
     use super::*;
 
     #[test]
-    fn regtest_nu7_activates_only_when_configured_after_nu6_3() {
+    fn regtest_nu7_activates_at_or_after_nu6_3() {
         let network = WalletNetwork::Regtest;
         assert_eq!(network.activation_height(NetworkUpgrade::Nu7), None);
 
         configure_regtest_nu6_3_activation_height(400).unwrap();
-        assert!(configure_regtest_nu7_activation_height(400).is_err());
+        assert!(configure_regtest_nu7_activation_height(399).is_err());
+        configure_regtest_nu7_activation_height(400).unwrap();
+        assert_eq!(
+            network.activation_height(NetworkUpgrade::Nu7),
+            Some(BlockHeight::from_u32(400))
+        );
         configure_regtest_nu7_activation_height(1200).unwrap();
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu7),

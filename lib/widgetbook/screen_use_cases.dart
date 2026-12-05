@@ -7133,6 +7133,11 @@ class _PreviewReceiveAddressService implements ReceiveAddressService {
   const _PreviewReceiveAddressService();
 
   @override
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+    throw UnsupportedError('Bonsai Regtest is unavailable in this fixture.');
+  }
+
+  @override
   String? getCachedTransparentAddress(String accountUuid) =>
       't1WidgetbookTransparentAddress';
 
