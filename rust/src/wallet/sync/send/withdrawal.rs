@@ -183,7 +183,7 @@ fn build(
             LockFilter::Policy(policy),
         )
         .map_err(|e| e.to_string())?;
-    let inputs = outputs
+    let inputs: Vec<_> = outputs
         .into_iter()
         .map(|input| {
             if input.recipient_account() != Some(&id)
@@ -206,6 +206,23 @@ fn build(
             .ok_or("Invalid transparent input")
         })
         .collect::<Result<_, _>>()?;
+    let sapling = notes.sapling().len();
+    let actions = |count| {
+        orchard::builder::BundleType::DEFAULT
+            .num_actions(
+                orchard::bundle::BundleVersion::ironwood_v3().default_flags(),
+                count,
+                0,
+            )
+            .map_err(|e| e.to_string())
+    };
+    check_size(
+        inputs.len(),
+        sapling,
+        sapling_crypto::builder::BundleType::DEFAULT.num_outputs(sapling, 0)?,
+        actions(notes.orchard().len())?,
+        actions(notes.ironwood().len())?,
+    )?;
     let proposal = build_transparent_recipient_max_from_inputs(
         network,
         target,
@@ -220,6 +237,40 @@ fn build(
         .validate_shielded_budget(&network)
         .map_err(|e| e.to_string())?;
     Ok(proposal)
+}
+
+/// Conservative signed wire size for this one-output P2PKH proposal.
+/// Reserve the same 10% block-space budget as the backend's default input selector.
+fn check_size(
+    transparent: usize,
+    sapling_spends: usize,
+    sapling_outputs: usize,
+    orchard: usize,
+    ironwood: usize,
+) -> Result<(), String> {
+    use zcash_primitives::transaction::components::orchard::ACTION_SIZE;
+    const BUDGET: usize = zcash_protocol::constants::MAX_BLOCK_BYTES / 10;
+    // 512 bytes cover the header, CompactSize counts, the transparent output,
+    // shared anchors, balances and binding signatures of all three shielded pools.
+    // Sapling's 384-byte spend includes the anchor even when it is shared.
+    let mut bytes = 512u128
+        + (transparent as u128) * P2PKH_STANDARD_INPUT_SIZE as u128
+        + (sapling_spends as u128) * 384
+        + (sapling_outputs as u128) * 948;
+    for n in [orchard, ironwood] {
+        if n > BUDGET {
+            return Err("All spendable funds cannot be included in one withdrawal".into());
+        }
+        if n > 0 {
+            bytes += (n as u128) * (ACTION_SIZE + 64) as u128
+                + ::orchard::Proof::expected_proof_size(n) as u128;
+        }
+    }
+    if bytes > BUDGET as u128 {
+        Err("All spendable funds cannot be included in one withdrawal".into())
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) fn revalidate(
@@ -265,5 +316,15 @@ mod checked_block_tests {
             .is_err());
         assert!(block.require_match(Some(height + 1), scanned).is_err());
         assert!(block.require_match(Some(height), None).is_err());
+    }
+    #[test]
+    fn withdrawal_budget_counts_transparent_and_shielded_bytes_together() {
+        let limit =
+            (zcash_protocol::constants::MAX_BLOCK_BYTES / 10 - 512) / P2PKH_STANDARD_INPUT_SIZE;
+        assert!(check_size(limit, 0, 0, 0, 0).is_ok());
+        assert!(check_size(limit + 1, 0, 0, 0, 0).is_err());
+        assert!(check_size(limit, 1, 2, 0, 0).is_err());
+        assert!(check_size(limit, 0, 0, 2, 0).is_err());
+        assert!(check_size(limit, 0, 0, 0, 2).is_err());
     }
 }
