@@ -111,10 +111,32 @@ impl Chain {
     }
 
     fn restart(&self, miner: Option<&str>) {
-        docker(&["stop", &self.node]);
+        // Each restart changes the miner. Preserve the actual funding blocks
+        // so any tip lost at shutdown can be replayed to the original payee.
+        let tip: u64 = self.cli(&["getblockcount"]).parse().unwrap();
+        let blocks: Vec<_> = (1..=tip)
+            .map(|height| {
+                let hash = self.cli(&["getblockhash", &height.to_string()]);
+                let raw = self.cli(&["getblock", &hash, "0"]);
+                (height, hash, raw)
+            })
+            .collect();
+        self.cli(&["stop"]);
+        assert_eq!(docker(&["wait", &self.node]), "0", "node shutdown failed");
         self.config(miner);
         docker(&["start", &self.node]);
         self.ready();
+        let restored_tip: u64 = self.cli(&["getblockcount"]).parse().unwrap();
+        for (height, hash, raw) in blocks {
+            if height > restored_tip {
+                self.cli(&["submitblock", &raw]);
+            }
+            assert_eq!(
+                self.cli(&["getblockhash", &height.to_string()]),
+                hash,
+                "the original funding block must survive the miner change"
+            );
+        }
     }
 }
 
