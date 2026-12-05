@@ -169,6 +169,12 @@ fn with_rpc_meta<T>(network: WalletNetwork, f: impl FnOnce(&mut RpcUpgradeMeta) 
     }
 }
 
+fn upgrade_name_matches(raw: &str, nu: NetworkUpgrade) -> bool {
+    let normalize = |s: &str| s.trim().replace('_', ".");
+    let candidate = normalize(raw);
+    !candidate.is_empty() && candidate.eq_ignore_ascii_case(&normalize(&nu.to_string()))
+}
+
 fn parse_branch_id_hex(raw: &str) -> Result<Option<BranchId>, ()> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -368,10 +374,8 @@ impl WalletNetwork {
 
             // 2. Upcoming allowlisted upgrade reported via upgradeName + upgradeHeight.
             if info.upgrade_height > 0 {
-                let upgrade_name = info.upgrade_name.trim();
                 if let Some(&nu) = allowlist.iter().find(|&&nu| {
-                    !upgrade_name.is_empty()
-                        && upgrade_name.eq_ignore_ascii_case(&nu.to_string())
+                    upgrade_name_matches(&info.upgrade_name, nu)
                         && self.static_activation_height(nu).is_none()
                 }) {
                     let Ok(height) = u32::try_from(info.upgrade_height) else {
@@ -587,6 +591,9 @@ mod regtest_tests {
     #[test]
     fn rpc_upgrade_check_skips_when_unneeded_and_throttles_per_endpoint() {
         assert!(!WalletNetwork::Main.needs_rpc_upgrade_check("https://lwd"));
+        assert!(upgrade_name_matches("Nu6_3", NetworkUpgrade::Nu6_3));
+        assert!(upgrade_name_matches("NU6.3", NetworkUpgrade::Nu6_3));
+        assert!(!upgrade_name_matches("", NetworkUpgrade::Nu7));
 
         let network = WalletNetwork::Regtest;
         let allow = [NetworkUpgrade::Nu7];

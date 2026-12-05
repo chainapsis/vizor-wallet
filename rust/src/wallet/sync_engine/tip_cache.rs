@@ -11,7 +11,7 @@ use zcash_client_backend::proto::service::{
 
 use crate::{network_privacy, wallet::network::WalletNetwork};
 
-use super::{get_latest_block, open_lwd_channel, SyncError};
+use super::{get_latest_block, lwd::get_lightd_info, open_lwd_channel, SyncError};
 
 const TRANSACTION_TIP_MAX_AGE: Duration = Duration::from_secs(15);
 
@@ -175,6 +175,31 @@ pub(crate) async fn get_latest_block_recorded(
     Ok(tip)
 }
 
+/// Refreshes allowlisted unscheduled upgrade state before a transaction send
+/// when the active endpoint has not been checked recently (no-op when no
+/// unscheduled upgrade is allowlisted). Best-effort: RPC failures never abort.
+async fn refresh_rpc_upgrades_if_needed(
+    client: &mut CompactTxStreamerClient<Channel>,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    scope: TipRequestScope,
+) -> Result<(), SyncError> {
+    if !network.needs_rpc_upgrade_check(lightwalletd_url) {
+        return Ok(());
+    }
+    scope.ensure_current(|| false)?;
+    match get_lightd_info(client).await {
+        Ok(info) => {
+            scope.ensure_current(|| false)?;
+            network.observe_lightd_info(lightwalletd_url, &info);
+        }
+        Err(err) => {
+            log::debug!("tx-tip: get_lightd_info upgrade check skipped: {err}");
+        }
+    }
+    Ok(())
+}
+
 /// Returns a recent observation owned by the current route, or refreshes it
 /// from lightwalletd when no successful observation is available within 15s.
 pub(crate) async fn latest_block_for_transaction(
@@ -182,11 +207,19 @@ pub(crate) async fn latest_block_for_transaction(
     network: WalletNetwork,
 ) -> Result<BlockId, SyncError> {
     let scope = TipRequestScope::capture();
-    if let Some(tip) = recent_transaction_tip(lightwalletd_url, network, scope)? {
+    let cached_tip = recent_transaction_tip(lightwalletd_url, network, scope)?;
+    if let Some(tip) = cached_tip {
+        if !network.needs_rpc_upgrade_check(lightwalletd_url) {
+            scope.ensure_current(|| false)?;
+            return Ok(tip);
+        }
+        let mut client = open_lwd_channel(lightwalletd_url).await?;
+        refresh_rpc_upgrades_if_needed(&mut client, lightwalletd_url, network, scope).await?;
         scope.ensure_current(|| false)?;
         return Ok(tip);
     }
     let mut client = open_lwd_channel(lightwalletd_url).await?;
+    refresh_rpc_upgrades_if_needed(&mut client, lightwalletd_url, network, scope).await?;
     get_latest_block_recorded(&mut client, lightwalletd_url, network, scope, || false).await
 }
 
@@ -198,6 +231,7 @@ pub(crate) async fn latest_block_for_transaction_with_client(
     network: WalletNetwork,
     scope: TipRequestScope,
 ) -> Result<BlockId, SyncError> {
+    refresh_rpc_upgrades_if_needed(client, lightwalletd_url, network, scope).await?;
     if let Some(tip) = recent_transaction_tip(lightwalletd_url, network, scope)? {
         scope.ensure_current(|| false)?;
         return Ok(tip);
