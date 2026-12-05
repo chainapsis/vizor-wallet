@@ -29,3 +29,12 @@ Future<void> configureFastTestnetMigration({required bool enabled}) => RustLib
     .instance
     .api
     .crateApiSimpleConfigureFastTestnetMigration(enabled: enabled);
+
+/// Configures the explicitly activated Bonsai Regtest used by this Vizor build.
+Future<void> configureBonsaiRegtest({
+  required int nu71Height,
+  required int pqHeight,
+}) => RustLib.instance.api.crateApiSimpleConfigureBonsaiRegtest(
+  nu71Height: nu71Height,
+  pqHeight: pqHeight,
+);

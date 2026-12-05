@@ -1565,6 +1565,33 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
+/// Issues a Bonsai Regtest address from stored public keys. A software wallet
+/// returns None when its unlocked seed is needed to replenish the key window.
+pub fn get_bonsai_receive_address(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    mnemonic_bytes: Option<Vec<u8>>,
+) -> Result<Option<String>, String> {
+    let mnemonic = mnemonic_bytes.map(zeroize::Zeroizing::new);
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        catch(|| {
+            keys::receive_bonsai_address(
+                &db_path,
+                keys::parse_network(&network)?,
+                &account_uuid,
+                mnemonic.as_ref().map(|bytes| bytes.as_slice()),
+            )
+        })
+    }
+    #[cfg(not(feature = "bonsai-regtest"))]
+    {
+        let _ = (db_path, network, account_uuid, mnemonic);
+        Err("This build does not include Bonsai Regtest".into())
+    }
+}
+
 /// Get the next transparent receive address for a specific account.
 ///
 /// This is read-only: it returns the first tracked external transparent address
@@ -1839,7 +1866,7 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main);
+        .encode(&WalletNetwork::Main).unwrap();
         let fingerprint = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes()

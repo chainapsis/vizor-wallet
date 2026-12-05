@@ -69,6 +69,7 @@ fn local_network() -> LocalNetwork {
         nu6_2: height(NetworkUpgrade::Nu6_2),
         nu6_3: Some(activation().into()),
         nu7: None,
+        nu7_1: None,
     }
 }
 
@@ -236,7 +237,7 @@ impl Chain {
         self.st
             .cache()
             .with_blocks::<_, ()>(Some(height.into()), Some(1), |block| {
-                found = Some(block);
+                found = Some(block.clone());
                 Ok(())
             })
             .unwrap();

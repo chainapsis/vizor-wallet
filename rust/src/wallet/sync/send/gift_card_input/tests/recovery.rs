@@ -14,7 +14,7 @@ impl zcash_client_backend::data_api::chain::BlockSource for TestBlocks {
     ) -> Result<(), zcash_client_backend::data_api::chain::error::Error<E, Self::Error>>
     where
         F: FnMut(
-            CompactBlock,
+            &CompactBlock,
         )
             -> Result<(), zcash_client_backend::data_api::chain::error::Error<E, Self::Error>>,
     {
@@ -24,7 +24,7 @@ impl zcash_client_backend::data_api::chain::BlockSource for TestBlocks {
             .filter(|b| from.is_none_or(|h| b.height >= u32::from(h) as u64))
             .take(limit.unwrap_or(usize::MAX))
         {
-            f(b.clone())?;
+            f(b)?;
         }
         Ok(())
     }

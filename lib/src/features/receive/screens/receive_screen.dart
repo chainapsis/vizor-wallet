@@ -29,6 +29,7 @@ import '../../../providers/zec_price_change_provider.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
+import '../widgets/bonsai_receive_button.dart';
 import '../widgets/request/request_amount_card.dart';
 import '../widgets/request/request_amount_model.dart';
 import '../../../core/widgets/app_tooltip.dart';
@@ -982,6 +983,7 @@ class _ReceiveContentLayout extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
+                                if (!_isShielded) const BonsaiReceiveButton(),
                                 AppButton(
                                   key: const ValueKey('receive_request_button'),
                                   variant: AppButtonVariant.ghost,
