@@ -500,6 +500,20 @@ Future<void> ensureWalletDbMigrated({
 bool validateMnemonic({required String mnemonic}) =>
     RustLib.instance.api.crateApiWalletValidateMnemonic(mnemonic: mnemonic);
 
+/// Issues a Bonsai Regtest address from stored public keys. A software wallet
+/// returns None when its unlocked seed is needed to replenish the key window.
+Future<String?> getBonsaiReceiveAddress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  Uint8List? mnemonicBytes,
+}) => RustLib.instance.api.crateApiWalletGetBonsaiReceiveAddress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  mnemonicBytes: mnemonicBytes,
+);
+
 /// Get the next transparent receive address for a specific account.
 ///
 /// This is read-only: it returns the first tracked external transparent address

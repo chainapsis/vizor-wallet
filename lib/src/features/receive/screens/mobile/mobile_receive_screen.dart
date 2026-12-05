@@ -24,6 +24,7 @@ import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/receive_address_widgets.dart';
+import '../../widgets/bonsai_receive_button.dart';
 import 'mobile_receive_request_screen.dart';
 
 bool _shouldRefreshTransparentAddressAfterSyncUpdate(
@@ -366,6 +367,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                               ),
                             ),
                             const SizedBox(height: AppSpacing.s),
+                            if (!_isShielded) const BonsaiReceiveButton(),
                             AppButton(
                               key: const ValueKey('mobile_receive_request'),
                               expand: true,
@@ -571,6 +573,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s),
+        if (!_isShielded) const BonsaiReceiveButton(),
         AppButton(
           key: const ValueKey('mobile_receive_request'),
           expand: true,

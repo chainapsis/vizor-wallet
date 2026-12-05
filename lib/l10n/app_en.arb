@@ -11029,6 +11029,27 @@
   "@receiveAddressCouldNotLoad": {
     "description": "Text shown in the address line when the address is empty because loading failed."
   },
+  "bonsaiLedgerUsbCheck": "Check Ledger over USB",
+  "@bonsaiLedgerUsbCheck": {
+    "description": "Read the open device app on a Regtest desktop over USB."
+  },
+  "bonsaiLedgerAppVersion": "Connected to the Zcash app {version} over USB.",
+  "@bonsaiLedgerAppVersion": {
+    "description": "Regtest device check result; version is reported by the Ledger app.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "bonsaiLedgerDerivationPending": "Ledger Bonsai addresses and signing are unavailable until Ledger derives the same keys as the software wallet.",
+  "@bonsaiLedgerDerivationPending": {
+    "description": "Explains why the Regtest Ledger check cannot provision Bonsai keys."
+  },
+  "receiveBonsaiTransparent": "Bonsai transparent",
+  "@receiveBonsaiTransparent": {
+    "description": "Regtest receive option for a transparent address secured by Bonsai."
+  },
   "receiveAddressLoadFailed": "We couldn't load your address. Try again in a moment.",
   "@receiveAddressLoadFailed": {
     "description": "Message shown in place of the QR code when the address could not be loaded."

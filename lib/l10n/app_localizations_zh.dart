@@ -8000,6 +8000,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveAddressCouldNotLoad => '无法加载地址。请重试。';
 
   @override
+  String get bonsaiLedgerUsbCheck => '通过 USB 检查 Ledger';
+
+  @override
+  String bonsaiLedgerAppVersion(String version) {
+    return '已通过 USB 连接到 Zcash 应用 $version。';
+  }
+
+  @override
+  String get bonsaiLedgerDerivationPending =>
+      '在 Ledger 能够派生与软件钱包相同的密钥之前，Ledger 的 Bonsai 地址和签名暂不可用。';
+
+  @override
+  String get receiveBonsaiTransparent => 'Bonsai 透明地址';
+
+  @override
   String get receiveAddressLoadFailed => '无法加载你的地址。请稍后重试。';
 
   @override

@@ -636,7 +636,7 @@ pub(super) fn import_main_ledger(path: &str) -> String {
         path,
         WalletNetwork::Main,
         "Ledger",
-        &ufvk.encode(&WalletNetwork::Main),
+        &ufvk.encode(&WalletNetwork::Main).unwrap(),
         &fingerprint,
         0,
         Some(u64::from(BIRTHDAY)),

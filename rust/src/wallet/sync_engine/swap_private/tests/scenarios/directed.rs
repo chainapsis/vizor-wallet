@@ -257,8 +257,8 @@ fn a_receipt_a_reorg_moved_is_placed_again() {
     payer.sync(&world.chain).unwrap();
     let fvk = world.key(MAIN, true, 0);
     let receiver = fvk.address_at(0u32, orchard::keys::Scope::External);
-    let address = zcash_keys::address::Address::Unified(
-        zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None).unwrap(),
+    let address = zcash_keys::address::Address::from(
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None, None, None).unwrap(),
     )
     .to_zcash_address(&NETWORK)
     .to_string();
@@ -977,7 +977,7 @@ fn three_accounts_share_one_filter_download() {
         zcash_keys::keys::UnifiedSpendingKey::from_seed(&NETWORK, &[7; 32], zip32::AccountId::ZERO)
             .unwrap()
             .to_unified_full_viewing_key()
-            .encode(&NETWORK);
+            .encode(&NETWORK).unwrap();
     crate::wallet::keys::import_hardware_account(
         &world.devices[0].wallet.path,
         NETWORK,

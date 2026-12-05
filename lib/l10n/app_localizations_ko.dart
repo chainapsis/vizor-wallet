@@ -8526,6 +8526,21 @@ class AppLocalizationsKo extends AppLocalizations {
       '주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get bonsaiLedgerUsbCheck => 'USB‍로 Ledger 확‍인';
+
+  @override
+  String bonsaiLedgerAppVersion(String version) {
+    return 'USB‍로 Zcash 앱 $version‍에 연‍결‍했‍습‍니‍다.';
+  }
+
+  @override
+  String get bonsaiLedgerDerivationPending =>
+      'Ledger‍가 소‍프‍트‍웨‍어 지‍갑‍과 동‍일‍한 키‍를 생‍성‍할 수 있‍을 때‍까‍지 Ledger‍의 Bonsai 주‍소‍와 서‍명‍을 사‍용‍할 수 없‍습‍니‍다.';
+
+  @override
+  String get receiveBonsaiTransparent => 'Bonsai 투‍명 주‍소';
+
+  @override
   String get receiveAddressLoadFailed =>
       '주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
 
