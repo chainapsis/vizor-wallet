@@ -58,6 +58,7 @@ struct Snapshot {
     peers: HashMap<(String, i64), Vec<usize>>,
     details: HashMap<Vec<u8>, HistoryCompleteness>,
     outputs: HashMap<Vec<u8>, Vec<TxOutput>>,
+    quantum: Vec<TransactionInfo>,
 }
 
 struct HistorySlot {
@@ -311,7 +312,7 @@ fn with_snapshot<T>(
                 return Ok(None);
             }
             let bases = read_history_bases_with_claim_state(&tx, path, network, account)?;
-            if bases != saved.bases {
+            if bases != saved.bases || quantum_rows(&tx, network, account)? != saved.quantum {
                 return Ok(None);
             }
             // Scanning often commits blocks unrelated to this account between
@@ -361,9 +362,35 @@ fn with_snapshot<T>(
             peers,
             details: HashMap::new(),
             outputs: HashMap::new(),
+            quantum: quantum_rows(&tx, network, account)?,
         });
     }
     read(&tx, snapshot.as_mut().unwrap()).map(Some)
+}
+
+fn quantum_rows(
+    conn: &rusqlite::Connection,
+    network: WalletNetwork,
+    account: AccountUuid,
+) -> Result<Vec<TransactionInfo>, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+        let enabled: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='bonsai_receipts')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if enabled {
+            return super::super::bonsai::history::rows_on(
+                conn,
+                &account.expose_uuid().to_string(),
+            );
+        }
+    }
+    let _ = (conn, network, account);
+    Ok(vec![])
 }
 
 fn load_details(
@@ -406,7 +433,7 @@ pub(crate) fn index(
 ) -> Result<HistoryIndex, String> {
     Ok(
         with_snapshot(path, network, account, None, false, |_, snapshot| {
-            Ok(HistoryIndex {
+            let mut index = HistoryIndex {
                 snapshot_id: snapshot.id.clone(),
                 summaries: snapshot
                     .order
@@ -424,7 +451,19 @@ pub(crate) fn index(
                         }
                     })
                     .collect(),
-            })
+            };
+            for row in &snapshot.quantum {
+                index.summaries.retain(|s| s.txid_hex != row.txid_hex);
+                index.summaries.push(HistorySummary {
+                    txid_hex: row.txid_hex.clone(),
+                    mined_height: row.mined_height,
+                    expired_unmined: row.expired_unmined,
+                    block_time: row.block_time,
+                    created_time: row.created_time,
+                    source_order: index.summaries.len() as u32,
+                });
+            }
+            Ok(index)
         })?
         .unwrap(),
     )
@@ -520,6 +559,17 @@ fn requested_rows(
     );
     let hexes: HashSet<_> = requested.iter().map(hex::encode).collect();
     rows.retain(|row| hexes.contains(&row.txid_hex));
+    #[cfg(feature = "bonsai-regtest")]
+    let rows = super::super::bonsai::history::combine(
+        rows,
+        snapshot
+            .quantum
+            .iter()
+            .filter(|r| hexes.contains(&r.txid_hex))
+            .cloned()
+            .collect(),
+        None,
+    )?;
     Ok(rows)
 }
 
@@ -534,7 +584,7 @@ pub(crate) fn recent(
     }
     Ok(
         with_snapshot(path, network, account, None, false, |conn, snapshot| {
-            recent_history::assemble_recent_history(
+            let rows = recent_history::assemble_recent_history(
                 snapshot.bases.clone(),
                 account.expose_uuid().as_bytes(),
                 limit,
@@ -550,7 +600,15 @@ pub(crate) fn recent(
                         })
                         .collect())
                 },
-            )
+            )?;
+            #[cfg(feature = "bonsai-regtest")]
+            {
+                super::super::bonsai::history::combine(rows, snapshot.quantum.clone(), Some(limit))
+            }
+            #[cfg(not(feature = "bonsai-regtest"))]
+            {
+                Ok(rows)
+            }
         })?
         .unwrap(),
     )

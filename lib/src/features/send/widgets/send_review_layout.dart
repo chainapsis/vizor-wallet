@@ -112,12 +112,14 @@ class SendReviewInfoSection extends StatelessWidget {
   bool get _recipientBadgeIsShielded =>
       switch (_normalizedRecipientAddressType) {
         'unified' || 'sapling' => true,
-        'transparent' || 'tex' => false,
+        'transparent' || 'tex' || 'quantum_safe' => false,
         _ => isShieldedRecipient,
       };
 
   String _recipientBadgeText(AppLocalizations l10n) =>
-      _normalizedRecipientAddressType == 'tex'
+      _normalizedRecipientAddressType == 'quantum_safe'
+      ? l10n.poolQuantumSafe
+      : _normalizedRecipientAddressType == 'tex'
       ? 'TEX' // l10n-ignore: protocol name
       : _recipientBadgeIsShielded
       ? l10n.poolShielded
@@ -126,10 +128,19 @@ class SendReviewInfoSection extends StatelessWidget {
   bool get _recipientBadgeIsTex => _normalizedRecipientAddressType == 'tex';
 
   String? get _contactRecipientBottomLeftIconName =>
-      _recipientBadgeIsTex ? AppIcons.transparentBalance : null;
+      (_recipientBadgeIsTex ||
+          _normalizedRecipientAddressType == 'quantum_safe')
+      ? AppIcons.transparentBalance
+      : null;
 
-  String _contactRecipientBottomLeftText(String address) {
+  String _contactRecipientBottomLeftText(
+    String address,
+    AppLocalizations l10n,
+  ) {
     final displayAddress = truncatedAddress(address);
+    if (_normalizedRecipientAddressType == 'quantum_safe') {
+      return '${l10n.poolQuantumSafe} - $displayAddress';
+    }
     return _recipientBadgeIsTex
         ? 'TEX - $displayAddress' // l10n-ignore: protocol name and address
         : displayAddress;
@@ -217,7 +228,10 @@ class SendReviewInfoSection extends StatelessWidget {
           ),
           struckThrough: recipientStruckThrough,
           bottomLeftIconName: _contactRecipientBottomLeftIconName,
-          bottomLeftText: _contactRecipientBottomLeftText(address),
+          bottomLeftText: _contactRecipientBottomLeftText(
+            address,
+            context.l10n,
+          ),
           trailingActionLabel: context.l10n.commonShowFullAddress,
           onTrailingAction: onShowFullAddress,
         ),

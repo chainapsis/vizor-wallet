@@ -32,7 +32,42 @@ The wallet-library Regtest test exercises legacy funding, spending with fresh Bo
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
 
-The wallet-library signing test with automatic input selection runs at `a4bfe1c293e888c52770d28c0dd43618da51f27e`. Vizor exposes receiving in this revision. Ordinary Send, Activity, and the balance display still need Bonsai integration. A shared development network must identify as Regtest and serve the Bonsai address index for the same protocol and activation schedule.
+The wallet-library signing test with automatic input selection runs at `a4bfe1c293e888c52770d28c0dd43618da51f27e`. Vizor keeps the revisions above unified with voting and ports the verified coin-reader into its Regtest Send adapter. A shared development network must identify as Regtest and serve the Bonsai address index for the same protocol and activation schedule.
+
+## Quantum-Safe Send
+
+The existing desktop and mobile Send composer, Review, authentication and result screens
+support software-account v7 payments. A selected Bonsai receiver is labeled `Quantum-Safe`.
+This means post-quantum signature protection; addresses and amounts remain public. Memos
+are not supported. Ledger and Keystone remain blocked.
+
+The adapter supports legacy transparent funds, Quantum-Safe funds, and their combination
+paying a Quantum-Safe receiver. A wallet with Quantum-Safe funds and no spendable shielded
+funds can also pay a legacy transparent receiver. Shielded inputs and shielded recipients
+are not supported by the current v3 signing envelope; the app does not automatically
+unshield funds to work around that limitation.
+
+Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exact payment;
+canceling an unsigned review releases its inputs and returns an unexposed change key when
+no later issuance has advanced the key pool. Signed requests and their input reservations
+survive broadcast timeouts and are retried with identical bytes during indexed discovery.
+Discovery runs after foreground scan completion for provisioned accounts; entering a
+Quantum-Safe recipient also completes discovery and requests missing public keys through
+the unlocked software signer. Funds require six confirmations before spending.
+
+The prototype uses the existing four-key recoverable window for receive and change.
+After its paid window is exhausted, the library waits for the 1,000-block settlement
+threshold before advancing it. This is an address-window rule, not a requirement to wait
+1,000 confirmations before spending a received coin. Do not lower it to accelerate a
+shared-chain test.
+
+For `pqnet`, all four activation-height defines in the launch command are `2`, rather
+than the local demo's `103`/`104`. Obtain its current endpoint, deployed SHAs and block-2
+chain ID from the operator status output. Verify `GetLightdInfo.chainName == regtest`,
+`pqTransparentSupport == true`, and the matching `fffffffe` branch before connecting.
+Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
+identity fix rather than weakening the wallet's Testnet/Regtest separation. Use a fresh
+disposable Regtest seed/database for each chain generation.
 
 ## SHA-2 acceleration
 

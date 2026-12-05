@@ -166,7 +166,7 @@ fn send_expiry_height_for_target<P: Parameters>(
 
 /// Refuses a transaction whose expiry the next upgrade cuts so short that
 /// nodes would reject it as expiring soon.
-fn ensure_send_outside_upgrade_edge<P: Parameters>(
+pub(super) fn ensure_send_outside_upgrade_edge<P: Parameters>(
     network: &P,
     target_height: BlockHeight,
 ) -> Result<(), String> {
@@ -937,6 +937,20 @@ pub(crate) fn propose_send(
     amount_zatoshi: u64,
     memo_str: Option<&str>,
 ) -> Result<ProposalResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::propose(
+            db_path,
+            account_uuid,
+            to_address,
+            amount_zatoshi,
+            send_flow_id,
+        )
+        .map_err(Into::into);
+    }
     propose_send_for_purpose(
         db_path,
         network,
@@ -1132,6 +1146,15 @@ pub fn estimate_fee(
     amount_zatoshi: u64,
     memo_str: Option<&str>,
 ) -> Result<u64, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, Some(amount_zatoshi))
+            .map(|(_, fee)| fee)
+            .map_err(Into::into);
+    }
     estimate_fee_with_request(
         db_path,
         network,
@@ -1329,6 +1352,19 @@ pub(crate) fn estimate_send_max(
     to_address: &str,
     memo_str: Option<&str>,
 ) -> Result<SendMaxEstimateResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, None).map(
+            |(amount_zatoshi, fee_zatoshi)| SendMaxEstimateResult {
+                amount_zatoshi,
+                fee_zatoshi,
+                needs_sapling_params: false,
+            },
+        );
+    }
     estimate_send_max_for_purpose(
         db_path,
         network,
@@ -1705,6 +1741,11 @@ pub async fn execute_proposal(
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
 ) -> Result<ExecuteProposalResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::request_context(proposal_id, send_flow_id)?.is_some() {
+        return super::bonsai::execute(db_path, lightwalletd_url, proposal_id, send_flow_id, seed)
+            .await;
+    }
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
@@ -1733,6 +1774,17 @@ pub async fn execute_proposal_with_seed_loader<F>(
 where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
+    #[cfg(feature = "bonsai-regtest")]
+    if let Some((network, account)) = super::bonsai::request_context(proposal_id, send_flow_id)? {
+        return super::bonsai::execute(
+            db_path,
+            lightwalletd_url,
+            proposal_id,
+            send_flow_id,
+            load_seed(network, account)?,
+        )
+        .await;
+    }
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
@@ -4396,9 +4448,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
 
     if proposal.steps().len() != 1 {
         return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchNotOneTransaction,
-                    format_args!("can’t be funded in one transaction."),
-                ));
+            FailureCode::PaymentLinkBatchNotOneTransaction,
+            format_args!("can’t be funded in one transaction."),
+        ));
     }
     let Some(signer) = signer else { return Ok(()) };
     let step = proposal.steps().first();
@@ -4407,7 +4459,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
             if step.input_count_in_pool(PoolType::SAPLING) > 0 {
                 return Err(payment_link_batch_rejection(
                     FailureCode::PaymentLinkBatchKeystoneSapling,
-                    format_args!("would spend older Sapling funds, which your Keystone can’t sign."),
+                    format_args!(
+                        "would spend older Sapling funds, which your Keystone can’t sign."
+                    ),
                 ));
             }
             let signatures = step.input_count_in_pool(PoolType::ORCHARD)
@@ -4459,9 +4513,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
                 let max = crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL;
                 if actions > max {
                     return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchLedgerTooLarge,
-                    format_args!("is too large for your Ledger to sign."),
-                ));
+                        FailureCode::PaymentLinkBatchLedgerTooLarge,
+                        format_args!("is too large for your Ledger to sign."),
+                    ));
                 }
             }
         }
@@ -7146,10 +7200,8 @@ async fn broadcast_created_transactions(
         ) {
             Ok(raw_tx) => raw_tx,
             Err(e) => {
-                let notice = BroadcastNotice::raw_transaction_unavailable(
-                    txid.to_string(),
-                    e.to_string(),
-                );
+                let notice =
+                    BroadcastNotice::raw_transaction_unavailable(txid.to_string(), e.to_string());
                 let message = notice.sentence();
                 log::warn!("{log_label}: {message}");
                 return CreatedBroadcastResult {

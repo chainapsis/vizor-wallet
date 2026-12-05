@@ -8596,6 +8596,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String get poolQuantumSafe => 'Quantum-Safe';
+
+  @override
   String get poolShielded => 'Shielded';
 
   @override
@@ -8657,7 +8660,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'We couldn\'t load your address. Try again in a moment.';
 
   @override
-  String get receiveBonsaiTransparent => 'Bonsai transparent';
+  String get receiveBonsaiTransparent => 'Quantum-Safe';
 
   @override
   String get receiveCopyTransparentAddress => 'Copy transparent address';
@@ -9341,6 +9344,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendQrScannerOpenFailed =>
       'Couldn\'t open the QR scanner. Try again.';
+
+  @override
+  String get sendQuantumSafeInsufficient =>
+      'Not enough Quantum-Safe or transparent funds.';
 
   @override
   String get sendRecentsSection => 'Recents';
@@ -11955,6 +11962,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get txFeeInfoTitle => 'Tx fee';
+
+  @override
+  String get unknownQuantumSafeAddress => 'Unknown Quantum-Safe address';
 
   @override
   String get updateFailedMessage => 'Couldn\'t complete the update. Try again.';

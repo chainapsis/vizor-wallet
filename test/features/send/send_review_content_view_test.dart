@@ -86,6 +86,34 @@ void main() {
     expect(find.text('Shielded'), findsNothing);
   });
 
+  for (final (type, label) in [
+    ('quantum_safe', 'Quantum-Safe'),
+    ('transparent', 'Transparent'),
+    ('unified', 'Shielded'),
+  ]) {
+    testWidgets('review labels the selected $type receiver', (tester) async {
+      await _pump(
+        tester,
+        SendReviewContentView(
+          amountText: '1 ZEC',
+          recipient: const SendReviewAddressRecipient(address: _address),
+          recipientAddressType: type,
+          feeText: '0.001 ZEC',
+          onConfirm: () {},
+          onCancel: () {},
+        ),
+      );
+      expect(find.text(label), findsOneWidget);
+      for (final other in [
+        'Quantum-Safe',
+        'Transparent',
+        'Shielded',
+      ].where((v) => v != label)) {
+        expect(find.text(other), findsNothing);
+      }
+    });
+  }
+
   testWidgets('address variant can render the TEX badge', (tester) async {
     await _pump(
       tester,

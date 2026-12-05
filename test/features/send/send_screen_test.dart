@@ -109,6 +109,31 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Quantum-Safe recipient keeps the existing composer and hides memo/TEX controls',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'pq-recipient',
+            source: 'test',
+            address: _quantumSafeAddress,
+            amountText: '0.1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Quantum-Safe'), findsOneWidget);
+      expect(find.text('Add a memo'), findsNothing);
+      expect(find.byKey(const ValueKey('send_memo_field')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+        findsNothing,
+      );
+    },
+  );
+
   for (final (kind, name, ownAccount) in [
     ('unnamed', null, false),
     ('contact', 'Exchange deposit', false),
@@ -2761,6 +2786,13 @@ class _RustApiFake implements RustLibApi {
     required String network,
   }) async {
     lastValidateNetwork = network;
+    if (address == _quantumSafeAddress) {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'quantum_safe',
+        wrongNetwork: false,
+      );
+    }
     if (address == _otherNetworkAddress) {
       return const AddressValidationResult(
         isValid: false,
@@ -2910,3 +2942,6 @@ PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
         required String accountUuid,
       }) async => true,
 );
+
+const _quantumSafeAddress =
+    'turegtest1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq';

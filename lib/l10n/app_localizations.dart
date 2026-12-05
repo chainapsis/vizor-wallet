@@ -14078,6 +14078,12 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe'**
+  String get poolQuantumSafe;
+
   /// Badge naming a shielded pool or address. See the glossary entry for shielded.
   ///
   /// In en, this message translates to:
@@ -14153,7 +14159,7 @@ abstract class AppLocalizations {
   /// Regtest receive option for a transparent address secured by Bonsai.
   ///
   /// In en, this message translates to:
-  /// **'Bonsai transparent'**
+  /// **'Quantum-Safe'**
   String get receiveBonsaiTransparent;
 
   /// Button label and accessibility label that copies the transparent address.
@@ -15277,6 +15283,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t open the QR scanner. Try again.'**
   String get sendQrScannerOpenFailed;
+
+  /// Send composer error when the selected Quantum-Safe funding route cannot cover a payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough Quantum-Safe or transparent funds.'**
+  String get sendQuantumSafeInsufficient;
 
   /// Section header above recently used recipients on the mobile recipient step.
   ///
@@ -19576,6 +19588,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tx fee'**
   String get txFeeInfoTitle;
+
+  /// Unknown recipient title in the Send full-address verification dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown Quantum-Safe address'**
+  String get unknownQuantumSafeAddress;
 
   /// Message when installing a Vizor update failed.
   ///

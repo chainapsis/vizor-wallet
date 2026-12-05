@@ -75,6 +75,7 @@ class MobileRecipientRow extends StatelessWidget {
     this.name,
     this.profilePictureId,
     this.isShielded,
+    this.isQuantumSafe = false,
     this.amountText,
     this.timeLabel,
     this.selected = false,
@@ -97,6 +98,7 @@ class MobileRecipientRow extends StatelessWidget {
   /// The pool of a bare address, shown under it as the shared [PoolBadge],
   /// as activity rows show it.
   final bool? isShielded;
+  final bool isQuantumSafe;
   final String? amountText;
   final String? timeLabel;
   final bool selected;
@@ -174,7 +176,10 @@ class MobileRecipientRow extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: MediaQuery.withNoTextScaling(
-                        child: PoolBadge(isShielded: isShielded!),
+                        child: PoolBadge(
+                          isShielded: isShielded!,
+                          isQuantumSafe: isQuantumSafe,
+                        ),
                       ),
                     ),
                   ),

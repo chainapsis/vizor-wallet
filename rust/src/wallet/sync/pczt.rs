@@ -832,6 +832,8 @@ pub async fn create_tex_pczts_from_proposal(
 /// safe to call for a proposal that has already been consumed or
 /// never existed.
 pub fn discard_proposal(proposal_id: u64, send_flow_id: &str) -> Result<(), String> {
+    #[cfg(feature = "bonsai-regtest")]
+    super::bonsai::discard(proposal_id, send_flow_id)?;
     discard_stored_proposal(proposal_id, send_flow_id)
 }
 
@@ -1394,9 +1396,7 @@ fn pczt_broadcast_step(
     attempt: PcztBroadcastAttempt,
 ) -> PcztBroadcastStep {
     match attempt {
-        PcztBroadcastAttempt::Accepted if index + 1 < total_count => {
-            PcztBroadcastStep::Continue
-        }
+        PcztBroadcastAttempt::Accepted if index + 1 < total_count => PcztBroadcastStep::Continue,
         PcztBroadcastAttempt::Accepted => PcztBroadcastStep::Stop(PcztBroadcastPlan {
             persisted_prefix_len: index + 1,
             broadcasted_count: (index + 1) as u32,
@@ -3088,27 +3088,20 @@ mod tests {
         let capped_expiry = activation - 1;
 
         // Built at A - 5, the last tip a capped expiry still clears.
-        assert!(expiry_message(
-            &network,
-            &txid,
-            capped_expiry,
-            u64::from(activation - 5),
-        )
-        .is_none());
+        assert!(
+            expiry_message(&network, &txid, capped_expiry, u64::from(activation - 5),).is_none()
+        );
         // One block arrived during device approval.
         assert_eq!(
             expiry_message(&network, &txid, capped_expiry, u64::from(activation - 4)),
             Some(crate::wallet::network_upgrade::SEND_HOLD_MESSAGE.to_string())
         );
         // Once its last block is the tip, a new transaction can target NU7.
-        assert!(expiry_message(
-            &network,
-            &txid,
-            capped_expiry,
-            u64::from(activation - 1),
-        )
-        .unwrap()
-        .contains("expired before broadcast"));
+        assert!(
+            expiry_message(&network, &txid, capped_expiry, u64::from(activation - 1),)
+                .unwrap()
+                .contains("expired before broadcast")
+        );
     }
 
     #[test]

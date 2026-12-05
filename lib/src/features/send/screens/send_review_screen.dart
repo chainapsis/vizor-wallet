@@ -1319,6 +1319,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                   accountUuid: _reviewArgs.proposalAccountUuid,
                   address: _reviewArgs.address.trim(),
                   isShieldedAddress: _reviewArgs.isShielded,
+                  isQuantumSafeAddress:
+                      _reviewArgs.addressType == 'quantum_safe',
                   onClose: () => setState(() => _showVerifyAddress = false),
                 ),
               // The review's outer hold protects its proposal inputs. This

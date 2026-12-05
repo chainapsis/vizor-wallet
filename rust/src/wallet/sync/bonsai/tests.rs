@@ -1,0 +1,542 @@
+use super::*;
+use zcash_client_backend::data_api::WalletWrite;
+use zcash_primitives::transaction::{
+    v7::{PqParts, PqTxOut, V7Fields},
+    Authorized, TransactionData,
+};
+
+struct Fixture {
+    file: tempfile::NamedTempFile,
+    uuid: String,
+    seed: SecretVec<u8>,
+    address: String,
+}
+impl Fixture {
+    fn path(&self) -> &str {
+        self.file.path().to_str().unwrap()
+    }
+    fn add_legacy(&self, value: u64) {
+        use zcash_client_backend::wallet::WalletTransparentOutput;
+        let id = keys::parse_account_uuid(&self.uuid).unwrap();
+        let mut db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
+        let receivers = db.get_transparent_receivers(id, true, false).unwrap();
+        let address = *receivers
+            .iter()
+            .find(|(_, m)| m.scope().is_some() && m.address_index().is_some())
+            .unwrap()
+            .0;
+        let coin = transparent::bundle::TxOut::new(
+            Zatoshis::from_u64(value).unwrap(),
+            address.script().into(),
+        );
+        let funding = TransactionData::<Authorized>::from_parts(
+            zcash_primitives::transaction::TxVersion::V5,
+            zcash_protocol::consensus::BranchId::Nu7_1,
+            0,
+            0.into(),
+            Some(transparent::bundle::Bundle {
+                vin: vec![transparent::bundle::TxIn::from_parts(
+                    OutPoint::new([9; 32], 0),
+                    transparent::address::Script::default(),
+                    u32::MAX,
+                )],
+                vout: vec![coin.clone()],
+                authorization: transparent::bundle::Authorized,
+            }),
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+        let point = OutPoint::new(*funding.txid().as_ref(), 0);
+        db.put_received_transparent_utxo(
+            &WalletTransparentOutput::from_parts(point, coin, Some(10.into()), None, None, None)
+                .unwrap(),
+        )
+        .unwrap();
+        let mut raw = vec![];
+        funding.write(&mut raw).unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(self.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        conn.execute(
+            "UPDATE transactions SET raw=?2 WHERE txid=?1",
+            params![funding.txid().as_ref(), raw],
+        )
+        .unwrap();
+    }
+    fn new() -> Self {
+        use crate::wallet::network::{
+            configure_bonsai, configure_regtest_nu6_3_activation_height,
+            configure_regtest_nu7_activation_height,
+        };
+        configure_regtest_nu6_3_activation_height(2).unwrap();
+        configure_regtest_nu7_activation_height(2).unwrap();
+        configure_bonsai(2, 5).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let mnemonic = keys::generate_mnemonic();
+        let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
+        let (uuid, _) =
+            keys::init_db_and_create_account(path, WalletNetwork::Regtest, &seed, None, "Test")
+                .unwrap();
+        let id = keys::parse_account_uuid(&uuid).unwrap();
+        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
+        db.update_chain_tip(20.into()).unwrap();
+        let keys = SeedPqSigner::new(&seed, NetworkType::Regtest)
+            .keygen_public(
+                zip32::AccountId::ZERO,
+                PqKeyPolicy::first_slice(window()),
+                PqKeyIndex::ZERO..PqKeyIndex::new(4).unwrap(),
+            )
+            .unwrap();
+        db.provision_bonsai_keys(id, bonsai_activation(), &keys)
+            .unwrap();
+        let address = match db.issue_bonsai_receiver(id, bonsai_activation()).unwrap() {
+            IssuedReceiver::Fresh(a) => a,
+            _ => panic!(),
+        };
+        let receiver =
+            BonsaiReceiver::from_provisioned_key(&keys[0], bonsai_activation(), 21.into()).unwrap();
+        // A synthetic ancestor: the spent output is fully encoded and checked. Its earlier
+        // input's consensus validity belongs to the node, outside these wallet unit tests.
+        let funding = TransactionData::<Authorized>::from_parts_v7_with_pq(
+            zcash_protocol::consensus::BranchId::Nu7_1,
+            0,
+            0.into(),
+            Some(transparent::bundle::Bundle {
+                vin: vec![transparent::bundle::TxIn::from_parts(
+                    OutPoint::new([7; 32], 0),
+                    transparent::address::Script::default(),
+                    u32::MAX,
+                )],
+                vout: vec![],
+                authorization: transparent::bundle::Authorized,
+            }),
+            None,
+            None,
+            None,
+            V7Fields::default(),
+            Some(PqParts::from_parts(
+                vec![],
+                vec![PqTxOut::new(
+                    Zatoshis::const_from_u64(1_000_000),
+                    transparent::pq::ParameterSet::Bonsai,
+                    *receiver.commitment(),
+                )],
+            )),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap();
+        let mut raw = vec![];
+        funding.write(&mut raw).unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+        conn.execute(
+            "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(20,?1,1000,X'000000')",
+            [vec![0u8; 32]],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE bonsai_keys SET scanned_height=20,scanned_hash=?1",
+            [vec![0u8; 32]],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO bonsai_transactions(account_id,key_index,txid,mined_height,raw) SELECT id,0,?2,10,?3 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),raw]).unwrap();
+        conn.execute("INSERT INTO bonsai_receipts(txid,output_index,account_id,key_index,value_zat,mined_height) SELECT ?2,0,id,0,1000000,10 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        Self {
+            file,
+            uuid,
+            seed,
+            address,
+        }
+    }
+}
+
+#[test]
+fn quotes_do_not_issue_change_or_lock_inputs() {
+    let f = Fixture::new();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let before: u32 = conn
+        .query_row("SELECT issued_end FROM bonsai_key_pools", [], |r| r.get(0))
+        .unwrap();
+    let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
+    assert_eq!(a, 100_000);
+    assert!(fee > 2000);
+    let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + max_fee, 1_000_000);
+    assert_eq!(
+        conn.query_row("SELECT issued_end FROM bonsai_key_pools", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        before
+    );
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM bonsai_reserved_inputs", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn cancelled_review_releases_inputs_and_unexposed_change() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "flow").unwrap();
+    assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "other").is_err());
+    assert!(request_context(p.proposal_id, "other").is_err());
+    super::super::pczt::discard_proposal(p.proposal_id, "flow").unwrap();
+    let next = propose(f.path(), &f.uuid, &f.address, 100_000, "next").unwrap();
+    super::super::pczt::discard_proposal(next.proposal_id, "next").unwrap();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT issued_end FROM bonsai_key_pools", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn software_send_persists_verified_v7_and_retains_signed_reservations() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "send").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "send",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted");
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu7_1).unwrap();
+    assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
+    assert_eq!(tx.pq_parts().unwrap().outputs().len(), 2);
+    assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "repeat").is_err());
+    let rows = history::rows(f.path(), &f.uuid).unwrap();
+    assert!(rows
+        .iter()
+        .any(|r| r.tx_kind == "sent" && r.display_amount == 100_000));
+    let expiry: u32 = conn
+        .query_row(
+            "SELECT expiry_height FROM ext_vizor_bonsai_payments",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    conn.execute(
+        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(?1,?2,1200,X'000000')",
+        params![expiry + 1, vec![3u8; 32]],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM bonsai_proposals", []).unwrap();
+    assert!(history::rows(f.path(), &f.uuid)
+        .unwrap()
+        .iter()
+        .any(|r| r.tx_kind == "sent" && r.expired_unmined));
+}
+
+#[test]
+fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute("UPDATE bonsai_receipts SET value_zat=value_zat+1", [])
+        .unwrap();
+    assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
+        .unwrap_err()
+        .contains("funding"));
+    conn.execute("UPDATE bonsai_keys SET scanned_hash=?1", [vec![3u8; 32]])
+        .unwrap();
+    assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
+        .unwrap_err()
+        .contains("Sync"));
+}
+
+#[test]
+fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let mut source = inputs(f.path(), &db, id, 21.into()).unwrap();
+    let usk = UnifiedSpendingKey::from_seed(
+        &WalletNetwork::Regtest,
+        f.seed.expose_secret(),
+        zip32::AccountId::ZERO,
+    )
+    .unwrap();
+    let public_key = usk
+        .transparent()
+        .to_account_pubkey()
+        .derive_address_pubkey(TransparentKeyScope::EXTERNAL, NonHardenedChildIndex::ZERO)
+        .unwrap();
+    let point = OutPoint::new([8; 32], 0);
+    source.selected.push(SelectedCoin::Legacy {
+        outpoint: point.clone(),
+        coin: transparent::bundle::TxOut::new(
+            Zatoshis::const_from_u64(2_000_000),
+            transparent::address::TransparentAddress::from_pubkey(&public_key)
+                .script()
+                .into(),
+        ),
+        public_key,
+    });
+    source.funding.push(source.funding[0].clone());
+    source
+        .legacy
+        .push((TransparentKeyScope::EXTERNAL, NonHardenedChildIndex::ZERO));
+    source
+        .locks
+        .push(OutputRef::new(*point.txid(), PoolType::Transparent, 0));
+    let to = Destination::from_payment_address(
+        &WalletNetwork::Regtest,
+        bonsai_activation(),
+        21.into(),
+        &f.address,
+    )
+    .unwrap()
+    .unwrap();
+    let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
+    let quote = select_quote(&mut source, true, |coins| {
+        payment::propose(
+            &WalletNetwork::Regtest,
+            bonsai_activation(),
+            21.into(),
+            coins,
+            &to,
+            PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+            Some(&to),
+            &rule,
+        )
+    })
+    .unwrap();
+    assert_eq!(quote.recipient_value.into_u64(), 100_000);
+    assert_eq!(source.selected.len(), 1);
+    assert!(source.legacy.is_empty());
+    assert!(source.locks.is_empty());
+    assert_eq!(source.funding.len(), 1);
+}
+
+#[test]
+fn failed_metadata_commit_unwinds_the_complete_draft() {
+    let f = Fixture::new();
+    schema(f.path()).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch("CREATE TRIGGER reject_draft_commit BEFORE UPDATE OF proposal_id ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected draft commit failure'); END").unwrap();
+    assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "fail")
+        .err()
+        .unwrap()
+        .contains("injected"));
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM bonsai_reserved_inputs", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM bonsai_proposals", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT issued_end FROM bonsai_key_pools", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    conn.execute_batch("DROP TRIGGER reject_draft_commit")
+        .unwrap();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "retry").unwrap();
+    super::super::pczt::discard_proposal(p.proposal_id, "retry").unwrap();
+}
+
+#[test]
+fn activity_snapshot_rejects_changed_quantum_safe_effects() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let index =
+        super::super::transactions::history_pages::index(f.path(), WalletNetwork::Regtest, id)
+            .unwrap();
+    assert_eq!(index.summaries.len(), 1);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute("UPDATE bonsai_receipts SET value_zat=value_zat+1", [])
+        .unwrap();
+    let page = super::super::transactions::history_pages::rows(
+        f.path(),
+        WalletNetwork::Regtest,
+        id,
+        &index.snapshot_id,
+        &[index.summaries[0].txid_hex.clone()],
+    )
+    .unwrap();
+    assert!(page.stale);
+    assert!(page.transactions.is_empty());
+}
+
+#[tokio::test]
+async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
+    for legacy_only in [false, true] {
+        let f = Fixture::new();
+        f.add_legacy(2_000_000);
+        if legacy_only {
+            let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+            conn.execute("DELETE FROM bonsai_receipts", []).unwrap();
+            conn.execute("DELETE FROM bonsai_transactions", []).unwrap();
+        }
+        let amount = if legacy_only { 100_000 } else { 1_500_000 };
+        let p = propose(f.path(), &f.uuid, &f.address, amount, "legacy").unwrap();
+        let r = REQUESTS
+            .lock()
+            .unwrap()
+            .get(&p.proposal_id)
+            .cloned()
+            .unwrap();
+        assert_eq!(r.legacy.len(), 1);
+        assert_eq!(r.pq_keys.len(), usize::from(!legacy_only));
+        let server =
+            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(20).await;
+        let result = execute(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "legacy",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "broadcasted");
+        let conn = open_readonly_conn(f.path()).unwrap();
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu7_1).unwrap();
+        assert_eq!(tx.transparent_bundle().unwrap().vin.len(), 1);
+        assert_eq!(
+            tx.pq_parts().unwrap().inputs().len(),
+            usize::from(!legacy_only)
+        );
+    }
+}
+
+#[tokio::test]
+async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "stored").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "stored",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    let before: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    assert!(!server
+        .requests()
+        .iter()
+        .any(|p| p.ends_with("/SendTransaction")));
+    conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    rebroadcast_pending(
+        f.path(),
+        &mut server.client.clone(),
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .await
+    .unwrap();
+    let after: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+    assert!(server
+        .requests()
+        .iter()
+        .any(|p| p.ends_with("/SendTransaction")));
+    let txid: Option<String> = conn
+        .query_row("SELECT txid FROM ext_vizor_bonsai_payments", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(txid.is_some());
+}
+
+#[tokio::test]
+async fn another_tip_hash_is_rejected_before_signing_or_submission() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "fork").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute("UPDATE blocks SET hash=?1 WHERE height=20", [vec![9u8; 32]])
+        .unwrap();
+    conn.execute("UPDATE bonsai_keys SET scanned_hash=?1", [vec![9u8; 32]])
+        .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(20).await;
+    assert!(execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "fork",
+        SecretVec::new(f.seed.expose_secret().to_vec())
+    )
+    .await
+    .err()
+    .unwrap()
+    .contains("tips differ"));
+    let raw: Option<Vec<u8>> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    assert!(raw.is_none());
+    assert!(!server
+        .requests()
+        .iter()
+        .any(|p| p.ends_with("/SendTransaction")));
+    super::super::pczt::discard_proposal(p.proposal_id, "fork").unwrap();
+}
+
+#[tokio::test]
+async fn seedless_discovery_retries_signed_bytes_while_new_keys_are_needed() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "window").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "window",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let before: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    conn.execute("UPDATE ext_vizor_bonsai_payments SET last_attempt=0", [])
+        .unwrap();
+    conn.execute(
+        "UPDATE bonsai_key_pools SET highest_used=1,highest_settled=0",
+        [],
+    )
+    .unwrap();
+    let sent = server.count("/SendTransaction");
+    assert!(!refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert_eq!(server.count("/SendTransaction"), sent + 1);
+    let after: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM bonsai_proposals", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+}

@@ -355,21 +355,26 @@ void main() {
         'progress cache write follows current completion (complete=$complete, superseded=$superseded)',
         () async {
           final cache = _TestBalanceCacheStore();
-          final notifier = _BalanceRefreshTestSyncNotifier(
-            () async => 'wallet.db',
-            initialState:
-                SyncState(
-                  accountUuid: _accountUuid,
-                  isSyncing: true,
-                  scannedHeight: 50,
-                  chainTipHeight: 100,
-                ).withCachedBalance(
-                  CachedWalletBalance(
-                    _availableBalance(BigInt.from(75)),
-                    DateTime.utc(2026),
-                  ),
-                ),
-          )..balance = _availableBalance(BigInt.zero);
+          final notifier =
+              _BalanceRefreshTestSyncNotifier(
+                  () async => 'wallet.db',
+                  initialState:
+                      SyncState(
+                        accountUuid: _accountUuid,
+                        isSyncing: true,
+                        scannedHeight: 50,
+                        chainTipHeight: 100,
+                      ).withCachedBalance(
+                        CachedWalletBalance(
+                          _availableBalance(BigInt.from(75)),
+                          DateTime.utc(2026),
+                        ),
+                      ),
+                )
+                ..balance = _availableBalance(
+                  BigInt.zero,
+                  quantumSafe: BigInt.from(11),
+                );
           final container = ProviderContainer(
             overrides: [
               appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
@@ -415,6 +420,10 @@ void main() {
           await handling;
           final current = container.read(syncProvider).requireValue;
           expect(current.spendableBalance, BigInt.zero);
+          expect(
+            current.quantumSafeBalance,
+            superseded ? BigInt.zero : BigInt.from(11),
+          );
           if (complete && !superseded) {
             // A completed balance of zero is real and must replace the cache.
             expect(current.displaySpendableBalance, BigInt.zero);
@@ -2291,7 +2300,10 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  BigInt? quantumSafe,
 }) => rust_sync.WalletBalance(
+  quantumSafeSpendable: quantumSafe,
+  quantumSafeTotal: quantumSafe,
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,
@@ -2309,7 +2321,7 @@ rust_sync.WalletBalance _availableBalance(
   ironwoodPending: BigInt.zero,
   changePendingConfirmation: BigInt.zero,
   pendingSpendable: const [],
-  pendingSpendableTipHeight: 0,
+  pendingSpendableTipHeight: quantumSafe == null ? 0 : 100,
   valuePendingSpendability: BigInt.zero,
   uneconomicValue: BigInt.zero,
   spendable: amount,

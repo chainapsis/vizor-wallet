@@ -188,6 +188,8 @@ class SyncState {
   final int scannedHeight;
   final int chainTipHeight;
   final BigInt transparentBalance;
+  final BigInt quantumSafeBalance;
+  final BigInt quantumSafeTotalBalance;
   final BigInt saplingBalance;
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
@@ -471,6 +473,12 @@ class SyncState {
       hasRecentTransactionsError:
           fetchedRecentTransactions == null && hasRecentTransactionsError,
       transparentBalance: balance?.transparent,
+      quantumSafeBalance: balance == null
+          ? null
+          : balance.pendingSpendableTipHeight >= chainTipHeight
+          ? balance.quantumSafeSpendable
+          : BigInt.zero,
+      quantumSafeTotalBalance: balance?.quantumSafeTotal,
       saplingBalance: balance?.sapling,
       orchardBalance: balance?.orchard,
       ironwoodBalance: balance?.ironwood,
@@ -551,6 +559,8 @@ class SyncState {
     this.scannedHeight = 0,
     this.chainTipHeight = 0,
     BigInt? transparentBalance,
+    BigInt? quantumSafeBalance,
+    BigInt? quantumSafeTotalBalance,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
@@ -594,6 +604,8 @@ class SyncState {
            hasRecentTransactionsData ?? hasAccountScopedData,
        displayTargetPercentage = displayTargetPercentage ?? percentage,
        transparentBalance = transparentBalance ?? BigInt.zero,
+       quantumSafeBalance = quantumSafeBalance ?? BigInt.zero,
+       quantumSafeTotalBalance = quantumSafeTotalBalance ?? BigInt.zero,
        saplingBalance = saplingBalance ?? BigInt.zero,
        orchardBalance = orchardBalance ?? BigInt.zero,
        ironwoodBalance = ironwoodBalance ?? BigInt.zero,
@@ -659,6 +671,8 @@ class SyncState {
     int? scannedHeight,
     int? chainTipHeight,
     BigInt? transparentBalance,
+    BigInt? quantumSafeBalance,
+    BigInt? quantumSafeTotalBalance,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
     BigInt? ironwoodBalance,
@@ -730,6 +744,9 @@ class SyncState {
       scannedHeight: scannedHeight ?? this.scannedHeight,
       chainTipHeight: chainTipHeight ?? this.chainTipHeight,
       transparentBalance: transparentBalance ?? this.transparentBalance,
+      quantumSafeBalance: quantumSafeBalance ?? this.quantumSafeBalance,
+      quantumSafeTotalBalance:
+          quantumSafeTotalBalance ?? this.quantumSafeTotalBalance,
       saplingBalance: saplingBalance ?? this.saplingBalance,
       orchardBalance: orchardBalance ?? this.orchardBalance,
       ironwoodBalance: ironwoodBalance ?? this.ironwoodBalance,
@@ -2496,6 +2513,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         scannedHeight: previousScannedHeight,
         chainTipHeight: nextChainTipHeight,
         transparentBalance: carried?.transparentBalance,
+        quantumSafeBalance: carried?.quantumSafeBalance,
+        quantumSafeTotalBalance: carried?.quantumSafeTotalBalance,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -2930,6 +2949,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         syncJobId: prev?.syncJobId ?? '',
         sessionStartPercentage: prev?.sessionStartPercentage ?? 0,
         transparentBalance: scopedPrev?.transparentBalance,
+        quantumSafeBalance: scopedPrev?.quantumSafeBalance,
+        quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -3068,6 +3089,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         syncJobId: prev?.syncJobId ?? '',
         sessionStartPercentage: prev?.sessionStartPercentage ?? 0,
         transparentBalance: scopedPrev?.transparentBalance,
+        quantumSafeBalance: scopedPrev?.quantumSafeBalance,
+        quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
         saplingBalance: scopedPrev?.saplingBalance,
         orchardBalance: scopedPrev?.orchardBalance,
         ironwoodBalance: scopedPrev?.ironwoodBalance,
@@ -4318,6 +4341,16 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         hasRecentTransactionsError:
             !useFetchedRecentTxs &&
             (stateScopedPrev?.hasRecentTransactionsError ?? false),
+        quantumSafeBalance:
+            useFetchedBalance &&
+                event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
+            ? fetchedBalance?.quantumSafeSpendable
+            : stateScopedPrev?.quantumSafeBalance,
+        quantumSafeTotalBalance:
+            useFetchedBalance &&
+                event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
+            ? fetchedBalance?.quantumSafeTotal
+            : stateScopedPrev?.quantumSafeTotalBalance,
         isSyncing: event.isSyncing && !event.isComplete,
         isBackgroundMode: false,
         isSyncComplete: event.isComplete,

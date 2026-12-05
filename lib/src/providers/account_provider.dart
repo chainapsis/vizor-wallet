@@ -1,3 +1,4 @@
+import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
 import 'account_initialization_provider.dart';
 import 'dart:convert';
@@ -1831,11 +1832,13 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     final giftTracking = ref.read(giftCardTrackingLifecycleProvider);
     final shareTracking = ref.read(votingShareTrackingRegistryProvider);
     final ledgerLifecycle = ref.read(ledgerOperationLifecycleProvider);
+    final quantumLifecycle = ref.read(quantumSafeOperationLifecycleProvider);
     final publicLoads = ref.read(publicDetailsLoadsProvider);
     final balanceCache = ref.read(walletBalanceCacheProvider);
     final cacheDrained = balanceCache.suspendAndDrain();
     try {
       await cacheDrained;
+      await quantumLifecycle.quiesceAndDrain();
       await ledgerLifecycle.quiesceAndDrain();
       await publicLoads.quiesceAndDrain();
       _storage.invalidatePendingSecretOperations();
@@ -1857,6 +1860,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     } finally {
       balanceCache.resume();
       ledgerLifecycle.resume();
+      quantumLifecycle.resume();
       publicLoads.resume();
       claimLifecycle.resume();
       giftTracking.resume();
@@ -2070,6 +2074,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     final giftTracking = ref.read(giftCardTrackingLifecycleProvider);
     final shareTracking = ref.read(votingShareTrackingRegistryProvider);
     final ledgerLifecycle = ref.read(ledgerOperationLifecycleProvider);
+    final quantumLifecycle = ref.read(quantumSafeOperationLifecycleProvider);
     final publicLoads = ref.read(publicDetailsLoadsProvider);
     final balanceCache = ref.read(walletBalanceCacheProvider);
     var restoreAfterFailure = false;
@@ -2080,6 +2085,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     try {
       final cacheDrained = balanceCache.suspendAndDrain();
       await cacheDrained;
+      await quantumLifecycle.quiesceAndDrain();
       await ledgerLifecycle.quiesceAndDrain();
       await publicLoads.quiesceAndDrain();
       _storage.invalidatePendingSecretOperations();
@@ -2100,6 +2106,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     } finally {
       balanceCache.resume();
       ledgerLifecycle.resume();
+      quantumLifecycle.resume();
       publicLoads.resume();
       if (resumeClaimLifecycle) claimLifecycle.resume();
       // Release only after all destructive work has finished. New onboarding

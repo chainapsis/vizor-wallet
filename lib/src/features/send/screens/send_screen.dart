@@ -435,6 +435,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       );
       if (!mounted || seq != _addressSeq) return;
       final nextAddressType = result.isValid ? result.addressType : 'invalid';
+      if (nextAddressType == 'quantum_safe' &&
+          widget.activeAccountUuid != null) {
+        await prepareQuantumSafeSend(ref, widget.activeAccountUuid!);
+        if (!mounted || seq != _addressSeq) return;
+      }
       setState(() {
         _addressType = nextAddressType;
         _texAddress = result.isValid ? result.texAddress : null;
@@ -720,7 +725,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool get _isTransparentLikeAddress => _isTransparentLikeType(_addressType);
 
   bool _isTransparentLikeType(String addressType) =>
-      addressType == 'transparent' || addressType == 'tex';
+      addressType == 'transparent' ||
+      addressType == 'tex' ||
+      addressType == 'quantum_safe';
 
   String get _effectiveMemo {
     if (_isTransparentLikeAddress) return '';
@@ -728,21 +735,44 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _preserveMemoWhitespace ? memo : memo.trim();
   }
 
-  BigInt get _availableBalanceForCurrentAddress =>
-      widget.displaySpendableBalance;
-  String get _insufficientBalanceText => _isTexAddress
+  BigInt get _availableBalanceForCurrentAddress {
+    final state = ref.watch(syncProvider).value;
+    if (state?.accountUuid == widget.activeAccountUuid &&
+        (_addressType == 'quantum_safe' ||
+            (_addressType == 'transparent' &&
+                state!.spendableBalance == BigInt.zero &&
+                state.quantumSafeBalance > BigInt.zero))) {
+      return state!.quantumSafeBalance + state.transparentBalance;
+    }
+    return widget.displaySpendableBalance;
+  }
+
+  String get _insufficientBalanceText => _addressType == 'quantum_safe'
+      ? context.l10n.sendQuantumSafeInsufficient
+      : _isTexAddress
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
-  String get _insufficientBalanceToCoverFeeText => _isTexAddress
+  String get _insufficientBalanceToCoverFeeText =>
+      _addressType == 'quantum_safe'
+      ? context.l10n.sendQuantumSafeInsufficient
+      : _isTexAddress
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
-  String get _insufficientBalanceIncludingFeeText => _isTexAddress
+  String get _insufficientBalanceIncludingFeeText =>
+      _addressType == 'quantum_safe'
+      ? context.l10n.sendQuantumSafeInsufficient
+      : _isTexAddress
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
-  String _insufficientBalanceWithFeeText(String feeText) => _isTexAddress
+  String _insufficientBalanceWithFeeText(String feeText) =>
+      _addressType == 'quantum_safe'
+      ? context.l10n.sendQuantumSafeInsufficient
+      : _isTexAddress
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
-  String get _insufficientBalanceSentenceText => _isTexAddress
+  String get _insufficientBalanceSentenceText => _addressType == 'quantum_safe'
+      ? context.l10n.sendQuantumSafeInsufficient
+      : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
   bool get _showAmountError =>
@@ -1363,7 +1393,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
             ? context.l10n.sendRecipientUnreadableRequestLink
             : context.l10n.sendInvalidAddress,
       'error' => context.l10n.sendAddressValidationFailed,
-      _ => matchedRecipientName,
+      _ =>
+        matchedRecipientName ??
+            (_addressType == 'quantum_safe'
+                ? context.l10n.poolQuantumSafe
+                : null),
     };
     final hasAddressMessage = addressMessage?.trim().isNotEmpty ?? false;
     final addressMessageIcon = switch (_addressType) {
@@ -1380,12 +1414,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final addressHasText = _addressController.text.trim().isNotEmpty;
     final addressLeadingIcon = switch (_addressType) {
       'unified' || 'sapling' => AppIcons.shieldKeyhole,
-      'transparent' || 'tex' => AppIcons.transparentBalance,
+      'transparent' || 'tex' || 'quantum_safe' => AppIcons.transparentBalance,
       _ => AppIcons.plane,
     };
     final addressLeadingColor = switch (_addressType) {
       'unified' || 'sapling' => colors.icon.brandCrimson,
-      'transparent' || 'tex' => colors.icon.muted,
+      'transparent' || 'tex' || 'quantum_safe' => colors.icon.muted,
       _ => addressHasText ? colors.icon.accent : colors.icon.regular,
     };
     final hideMemoControls = _isTransparentLikeAddress;

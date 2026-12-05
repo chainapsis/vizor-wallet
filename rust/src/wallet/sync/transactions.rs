@@ -632,7 +632,8 @@ pub fn set_transaction_status(
 
 // ======================== Transaction History ========================
 
-#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+#[cfg_attr(test, derive(Debug))]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TransactionInfo {
     pub txid_hex: String,
     pub mined_height: u64,
@@ -1187,6 +1188,11 @@ pub(crate) fn get_transaction_history(
     limit: Option<u32>,
     account_uuid: &str,
 ) -> Result<Vec<TransactionInfo>, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+        let account = parse_account_uuid(account_uuid)?;
+        return history_pages::recent(db_path, network, account, limit.unwrap_or(u32::MAX));
+    }
     let account = parse_account_uuid(account_uuid)?;
     if let Some(limit) = limit {
         return history_pages::recent(db_path, network, account, limit);
@@ -1220,7 +1226,8 @@ pub(crate) fn get_transaction_rows_for_txids(
         .iter()
         .map(|txid| hex::decode(txid).map_err(|e| format!("Invalid txid: {e}")))
         .collect::<Result<HashSet<_>, _>>()?;
-    history_pages::targeted(db_path, network, account, &txids)
+    let result = history_pages::targeted(db_path, network, account, &txids)?;
+    Ok(result)
 }
 
 fn read_transaction_history(
@@ -1596,6 +1603,12 @@ pub(crate) fn get_transaction_detail(
     txid_hex: &str,
     tx_kind: &str,
 ) -> Result<TransactionDetail, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+        if let Some(detail) = super::bonsai::history::detail(db_path, account_uuid, txid_hex)? {
+            return Ok(detail);
+        }
+    }
     let account = parse_account_uuid(account_uuid)?;
     let conn = open_readonly_conn(db_path)?;
     let read_tx = conn

@@ -1441,6 +1441,24 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Seed material is optional and zeroized on every path.
+Future<bool> refreshBonsaiAccount({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String accountUuid,
+  Uint8List? mnemonicBytes,
+  String? password,
+}) => RustLib.instance.api.crateApiSyncRefreshBonsaiAccount(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  accountUuid: accountUuid,
+  mnemonicBytes: mnemonicBytes,
+  password: password,
+);
+
 /// Lightweight account-wide ordering metadata. Reused while this DB snapshot
 /// remains current; it does not establish payment amounts or completeness.
 class ActivityHistoryIndex {
@@ -3916,6 +3934,10 @@ class WalletBalance {
   /// current amount lasts only until the chain moves past the private
   /// ledger's coverage.
   final bool transparentPrivate;
+
+  /// Confirmed Quantum-Safe funds; separate from legacy transparent/shielding balances.
+  final BigInt? quantumSafeTotal;
+  final BigInt? quantumSafeSpendable;
   final BigInt transparent;
   final BigInt sapling;
   final BigInt orchard;
@@ -3963,6 +3985,8 @@ class WalletBalance {
     this.transparentLastKnown,
     this.transparentStop,
     required this.transparentPrivate,
+    this.quantumSafeTotal,
+    this.quantumSafeSpendable,
     required this.transparent,
     required this.sapling,
     required this.orchard,
@@ -3992,6 +4016,8 @@ class WalletBalance {
       transparentLastKnown.hashCode ^
       transparentStop.hashCode ^
       transparentPrivate.hashCode ^
+      quantumSafeTotal.hashCode ^
+      quantumSafeSpendable.hashCode ^
       transparent.hashCode ^
       sapling.hashCode ^
       orchard.hashCode ^
@@ -4023,6 +4049,8 @@ class WalletBalance {
           transparentLastKnown == other.transparentLastKnown &&
           transparentStop == other.transparentStop &&
           transparentPrivate == other.transparentPrivate &&
+          quantumSafeTotal == other.quantumSafeTotal &&
+          quantumSafeSpendable == other.quantumSafeSpendable &&
           transparent == other.transparent &&
           sapling == other.sapling &&
           orchard == other.orchard &&

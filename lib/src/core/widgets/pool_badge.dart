@@ -20,9 +20,14 @@ import 'app_icon.dart';
 /// colours (`icon.brandCrimson`, `icon.muted`) and the 16px label at regular
 /// weight.
 class PoolBadge extends StatelessWidget {
-  const PoolBadge({required this.isShielded, super.key});
+  const PoolBadge({
+    required this.isShielded,
+    this.isQuantumSafe = false,
+    super.key,
+  });
 
   final bool isShielded;
+  final bool isQuantumSafe;
 
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
@@ -34,20 +39,28 @@ class PoolBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final iconColor = _mobile
-        ? (isShielded ? colors.icon.brandCrimson : colors.icon.muted)
-        : (isShielded ? colors.text.brandCrimson : colors.text.secondary);
+        ? (isShielded && !isQuantumSafe
+              ? colors.icon.brandCrimson
+              : colors.icon.muted)
+        : (isShielded && !isQuantumSafe
+              ? colors.text.brandCrimson
+              : colors.text.secondary);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         AppIcon(
-          isShielded ? AppIcons.shieldKeyhole : AppIcons.transparentBalance,
+          isShielded && !isQuantumSafe
+              ? AppIcons.shieldKeyhole
+              : AppIcons.transparentBalance,
           size: AppIconSize.medium,
           color: iconColor,
         ),
         const SizedBox(width: AppSpacing.xxs),
         Flexible(
           child: Text(
-            isShielded
+            isQuantumSafe
+                ? context.l10n.poolQuantumSafe
+                : isShielded
                 ? context.l10n.poolShielded
                 : context.l10n.poolTransparent,
             maxLines: 1,

@@ -5895,6 +5895,32 @@ async fn run_sync_impl(
         final_scanned_height,
         final_tip_height,
     );
+    #[cfg(feature = "bonsai-regtest")]
+    if network == WalletNetwork::Regtest
+        && crate::wallet::network::bonsai_activation().is_some()
+        && !should_exit()
+    {
+        for id in db
+            .get_account_ids()
+            .map_err(|e| SyncError::db(e.to_string()))?
+        {
+            let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
+                "SELECT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+                [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
+            if has_keys && !should_exit() {
+                if let Err(error) = sync::bonsai::refresh(
+                    db_data_path,
+                    lightwalletd_url,
+                    &id.expose_uuid().to_string(),
+                    None,
+                )
+                .await
+                {
+                    log::warn!("Quantum-Safe discovery incomplete: {error}");
+                }
+            }
+        }
+    }
     refresh_transparent_receive_cache(&mut reader, network, final_scanned_height);
     with_wallet_db_write_lock("sync_engine.mark_sync_completed", || {
         mark_sync_completed(db_data_path, final_tip_height)

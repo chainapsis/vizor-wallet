@@ -7947,6 +7947,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String get poolQuantumSafe => 'Quantum-Safe';
+
+  @override
   String get poolShielded => '隐私';
 
   @override
@@ -8003,7 +8006,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveAddressLoadFailed => '无法加载你的地址。请稍后重试。';
 
   @override
-  String get receiveBonsaiTransparent => 'Bonsai 公开地址';
+  String get receiveBonsaiTransparent => 'Quantum-Safe';
 
   @override
   String get receiveCopyTransparentAddress => '复制公开地址';
@@ -8614,6 +8617,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendQrScannerOpenFailed => '无法打开二维码扫描器，请重试。';
+
+  @override
+  String get sendQuantumSafeInsufficient => 'Quantum-Safe 或公开资金不足。';
 
   @override
   String get sendRecentsSection => '最近';
@@ -11032,6 +11038,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get txFeeInfoTitle => '交易手续费';
+
+  @override
+  String get unknownQuantumSafeAddress => '未知的 Quantum-Safe 地址';
 
   @override
   String get updateFailedMessage => '无法完成更新。请重试。';

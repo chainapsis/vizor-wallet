@@ -1001,6 +1001,33 @@ void main() {
   });
 
   testWidgets(
+    'Quantum-Safe review uses the selected receiver label and hides memo',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          initialReview: true,
+          initialRecipient:
+              'turegtest1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq',
+          initialAmount: '1',
+          initialAmountReady: true,
+          initialFeeZatoshi: BigInt.from(53000),
+          validateAddress: ({required address, required network}) async =>
+              const AddressValidationResult(
+                isValid: true,
+                addressType: 'quantum_safe',
+                wrongNetwork: false,
+              ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Quantum-Safe'), findsOneWidget);
+      expect(find.text('Shielded address'), findsNothing);
+      expect(find.text('Transparent address'), findsNothing);
+      expect(find.byKey(const ValueKey('mobile_send_memo_row')), findsNothing);
+    },
+  );
+
+  testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
     (tester) async {
       final semantics = tester.ensureSemantics();

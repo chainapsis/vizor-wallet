@@ -909,6 +909,9 @@ pub struct WalletBalance {
     /// current amount lasts only until the chain moves past the private
     /// ledger's coverage.
     pub transparent_private: bool,
+    /// Confirmed Quantum-Safe funds; separate from legacy transparent/shielding balances.
+    pub quantum_safe_total: Option<u64>,
+    pub quantum_safe_spendable: Option<u64>,
     pub transparent: u64,
     pub sapling: u64,
     pub orchard: u64,
@@ -1219,7 +1222,17 @@ pub fn get_balance(
         let locked = b.transparent_locked + b.sapling_locked + b.orchard_locked + b.ironwood_locked;
         let pending =
             b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
+        #[allow(unused_mut)]
+        let mut quantum = None;
+        #[cfg(feature = "bonsai-regtest")]
+        if network == WalletNetwork::Regtest
+            && crate::wallet::network::bonsai_activation().is_some()
+        {
+            quantum = Some(wallet_sync::bonsai::balance(&db_path, &account_uuid)?);
+        }
         Ok(WalletBalance {
+            quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
+            quantum_safe_spendable: quantum.map(|v: (u64, u64)| v.1),
             availability,
             transparent_authority,
             transparent_last_known: b.transparent_last_known,
@@ -1242,7 +1255,7 @@ pub fn get_balance(
             uneconomic_value: b.uneconomic_value,
             spendable,
             locked,
-            total: total_spendable + locked + pending,
+            total: total_spendable + locked + pending + quantum.map_or(0, |v| v.0),
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries
@@ -4145,5 +4158,50 @@ pub fn estimate_swap_funding_fee(
             &deposit_address,
             amount_zatoshi,
         )
+    })
+}
+
+/// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
+/// Seed material is optional and zeroized on every path.
+pub fn refresh_bonsai_account(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+    mnemonic_bytes: Option<Vec<u8>>,
+    password: Option<String>,
+) -> Result<bool, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        if network != WalletNetwork::Regtest {
+            return Err("Quantum-Safe payments require Regtest".into());
+        }
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let seed = if let Some(bytes) = mnemonic_bytes {
+                let bytes = Zeroizing::new(bytes);
+                Some(keys::mnemonic_bytes_to_seed(&bytes)?)
+            } else if let Some(password) = password {
+                Some(secret_store::seed_from_macos_stored_mnemonic(
+                    network,
+                    &account_uuid,
+                    Zeroizing::new(password.into_bytes()),
+                )?)
+            } else {
+                None
+            };
+            let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+            rt.block_on(wallet_sync::bonsai::refresh(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+                seed,
+            ))
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (lightwalletd_url, account_uuid, mnemonic_bytes, password);
+            Err("This build does not include Quantum-Safe Regtest".into())
+        }
     })
 }

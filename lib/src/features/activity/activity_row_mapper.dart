@@ -349,6 +349,7 @@ String? _poolLabel(
   bool ordinary = false,
 }) {
   return switch (pool) {
+    'quantum_safe' => l10n.poolQuantumSafe,
     'transparent' => l10n.poolTransparent,
     'shielded' => l10n.poolShielded,
     'orchard' when ordinary => 'Orchard', // l10n-ignore: product name
@@ -361,7 +362,7 @@ String? _poolLabel(
 
 String? _poolIcon(String pool, {bool ordinary = false}) {
   return switch (pool) {
-    'transparent' => AppIcons.transparentBalance,
+    'quantum_safe' || 'transparent' => AppIcons.transparentBalance,
     'shielded' => AppIcons.shieldKeyhole,
     'orchard' || 'sapling' when ordinary => AppIcons.shieldKeyhole,
     'ironwood' => AppIcons.shieldKeyhole,

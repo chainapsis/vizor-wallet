@@ -10980,6 +10980,10 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "poolQuantumSafe": "Quantum-Safe",
+  "@poolQuantumSafe": {
+    "description": "Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy."
+  },
   "poolShielded": "Shielded",
   "@poolShielded": {
     "description": "Badge naming a shielded pool or address. See the glossary entry for shielded."
@@ -11033,7 +11037,7 @@
   "@receiveAddressLoadFailed": {
     "description": "Message shown in place of the QR code when the address could not be loaded."
   },
-  "receiveBonsaiTransparent": "Bonsai transparent",
+  "receiveBonsaiTransparent": "Quantum-Safe",
   "@receiveBonsaiTransparent": {
     "description": "Regtest receive option for a transparent address secured by Bonsai."
   },
@@ -11862,6 +11866,10 @@
   "sendQrScannerOpenFailed": "Couldn't open the QR scanner. Try again.",
   "@sendQrScannerOpenFailed": {
     "description": "Toast shown when the payment-request QR scanner could not be opened."
+  },
+  "sendQuantumSafeInsufficient": "Not enough Quantum-Safe or transparent funds.",
+  "@sendQuantumSafeInsufficient": {
+    "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
   },
   "sendRecentsSection": "Recents",
   "@sendRecentsSection": {
@@ -15262,6 +15270,10 @@
   "txFeeInfoTitle": "Tx fee",
   "@txFeeInfoTitle": {
     "description": "Title of the transaction fee info sheet. Shared by: activity, swap, tx."
+  },
+  "unknownQuantumSafeAddress": "Unknown Quantum-Safe address",
+  "@unknownQuantumSafeAddress": {
+    "description": "Unknown recipient title in the Send full-address verification dialog."
   },
   "updateFailedMessage": "Couldn't complete the update. Try again.",
   "@updateFailedMessage": {

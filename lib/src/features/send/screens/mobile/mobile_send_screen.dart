@@ -842,6 +842,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             network: ref.read(rpcEndpointProvider).networkName,
           );
       if (!mounted || seq != _addressSeq) return;
+      if (result.isValid &&
+          result.addressType == 'quantum_safe' &&
+          _activeAccountUuid != null) {
+        await prepareQuantumSafeSend(ref, _activeAccountUuid!);
+        if (!mounted || seq != _addressSeq) return;
+      }
       setState(() {
         _addressType = result.isValid ? result.addressType : 'invalid';
         _texAddress = result.isValid ? result.texAddress : null;
@@ -1189,6 +1195,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   BigInt get _spendable {
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
+    final sync = ref.read(syncProvider).value;
+    if (sync?.accountUuid == accountUuid &&
+        (_addressType == 'quantum_safe' ||
+            (_addressType == 'transparent' &&
+                sync!.spendableBalance == BigInt.zero &&
+                sync.quantumSafeBalance > BigInt.zero))) {
+      return sync!.quantumSafeBalance + sync.transparentBalance;
+    }
     return ref.read(_mobileSendSpendableStateProvider(accountUuid)).balance;
   }
 
@@ -2313,6 +2327,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   String _fallbackAddressTypeLabel() {
     return switch (_addressType) {
+      'quantum_safe' => context.l10n.poolQuantumSafe,
       'unified' => context.l10n.commonShieldedAddress,
       'sapling' => context.l10n.commonShieldedAddress,
       'transparent' => context.l10n.commonTransparentAddress,
@@ -2654,6 +2669,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         profilePictureId: named?.profilePictureId,
         address: recent.address,
         isShielded: recent.isShielded,
+        isQuantumSafe: recent.addressType == 'quantum_safe',
         onTap: () => _selectRecent(recent),
       );
     }
@@ -3620,7 +3636,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       bottomLeftIconColor: _isShieldedAddress
           ? colors.icon.brandCrimson
           : colors.icon.muted,
-      bottomLeftText: _isTexAddressType(_addressType)
+      bottomLeftText: _addressType == 'quantum_safe'
+          ? '${context.l10n.poolQuantumSafe} - $compactAddress'
+          : _isTexAddressType(_addressType)
           ? 'TEX - $compactAddress' // l10n-ignore: protocol name and address
           : compactAddress,
       trailingActionLabel: context.l10n.commonFullAddress,

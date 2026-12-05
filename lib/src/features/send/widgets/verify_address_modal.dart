@@ -19,7 +19,12 @@ enum VerifyAddressModalVariant {
 }
 
 /// Address pool copy/icon used by the unknown-recipient modal header.
-enum VerifyAddressModalAddressKind { shielded, transparent, external }
+enum VerifyAddressModalAddressKind {
+  shielded,
+  transparent,
+  quantumSafe,
+  external,
+}
 
 /// The address verification modal opened from "Show full address" on the
 /// send review screen (and later the received receipt).
@@ -128,6 +133,10 @@ class VerifyAddressModal extends StatelessWidget {
           VerifyAddressModalAddressKind.transparent => (
             AppIcons.transparentBalance,
             'Unknown transparent address',
+          ),
+          VerifyAddressModalAddressKind.quantumSafe => (
+            AppIcons.transparentBalance,
+            context.l10n.unknownQuantumSafeAddress,
           ),
           VerifyAddressModalAddressKind.external => (
             AppIcons.wallet,

@@ -5,6 +5,9 @@
 /// every non-consuming exit path runs the idempotent discard.
 library;
 
+import '../../../core/config/bonsai_regtest.dart';
+import 'quantum_safe_operation_lifecycle.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -782,6 +785,19 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     confirmSaplingParamsDownload: confirmSaplingParamsDownload,
     shouldAbort: shouldAbort,
   );
+  if (ledger == null &&
+      keystone == null &&
+      (args.addressType == 'quantum_safe' || bonsaiRegtestConfigured)) {
+    try {
+      return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
+    } catch (error) {
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.failed,
+        proposalConsumed: false,
+        error: friendlyBroadcastError(l10n, error.toString()),
+      );
+    }
+  }
   if (ledger == null) return execute();
   try {
     return await ref.read(ledgerOperationLifecycleProvider).run(execute);
@@ -1188,6 +1204,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               recipient: SendRecentRecipient(
                 address: args.address,
                 isShielded: args.isShielded,
+                addressType: args.addressType,
               ),
             );
             revision.bump();
@@ -1255,4 +1272,67 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       errorHold: networkUpgradeHoldKind(e),
     );
   }
+}
+
+/// Completes the public-key discovery window before quoting or reserving PQ inputs.
+Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) {
+  if (!bonsaiRegtestConfigured) return Future.value();
+  return ref
+      .read(quantumSafeOperationLifecycleProvider)
+      .run(() => _prepareQuantumSafeSend(ref, accountUuid));
+}
+
+Future<void> _prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
+  if (!bonsaiRegtestConfigured) return;
+  final endpoint = await ref
+      .read(rpcEndpointFailoverProvider.notifier)
+      .ensureReady();
+  final path = await getWalletDbPath();
+  final ready = await rust_sync.refreshBonsaiAccount(
+    dbPath: path,
+    network: endpoint.networkName,
+    lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+    accountUuid: accountUuid,
+  );
+  if (!ready) {
+    final guard = LinuxSecretOperationGuard(
+      store: ref.read(linuxSecretOperationStoreProvider),
+      coordinator: ref.read(linuxKeyringCoordinatorProvider),
+      isRequestCurrent: () => ref.context.mounted,
+      readAccounts: () => ref.read(accountProvider).value,
+      accountUuid: accountUuid,
+    );
+    if (Platform.isMacOS && !guard.enabled) {
+      final password = ref
+          .read(appSecurityProvider.notifier)
+          .requireSessionPasswordForNativeSecretUse();
+      await rust_sync.refreshBonsaiAccount(
+        dbPath: path,
+        network: endpoint.networkName,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+        accountUuid: accountUuid,
+        password: password,
+      );
+    } else {
+      final bytes = await ref
+          .read(accountProvider.notifier)
+          .getMnemonicBytesForAccount(accountUuid);
+      try {
+        guard.check();
+        if (bytes == null || bytes.isEmpty) {
+          throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
+        }
+        await rust_sync.refreshBonsaiAccount(
+          dbPath: path,
+          network: endpoint.networkName,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          accountUuid: accountUuid,
+          mnemonicBytes: bytes,
+        );
+      } finally {
+        bytes?.fillRange(0, bytes.length, 0);
+      }
+    }
+  }
+  await ref.read(syncProvider.notifier).refreshAfterSend();
 }

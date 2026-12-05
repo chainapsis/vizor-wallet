@@ -161,6 +161,44 @@ impl CapturingLwd {
         served: Served,
         tip_hash: Vec<u8>,
     ) -> Self {
+        Self::start_inner_config(
+            history_tx,
+            tip_height,
+            on_request,
+            accept_broadcast,
+            send_gate,
+            served,
+            tip_hash,
+            false,
+        )
+        .await
+    }
+
+    pub(crate) async fn start_for_bonsai(tip_height: u64) -> Self {
+        Self::start_inner_config(
+            Vec::new(),
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_inner_config(
+        history_tx: Vec<u8>,
+        tip_height: u64,
+        on_request: impl Fn(&str) + Send + Sync + 'static,
+        accept_broadcast: bool,
+        send_gate: Option<Arc<tokio::sync::Notify>>,
+        served: Served,
+        tip_hash: Vec<u8>,
+        pq: bool,
+    ) -> Self {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let response_gates = Arc::new(Mutex::new(std::collections::HashMap::<
             &'static str,
@@ -182,8 +220,8 @@ impl CapturingLwd {
                 let served = served.clone();
                 let tip_hash = tip_hash.clone();
                 tokio::spawn(async move {
-                    let service =
-                        service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                    let service = service_fn(
+                        move |request: hyper::Request<hyper::body::Incoming>| {
                             let path = request.uri().path().to_owned();
                             recorded.lock().unwrap().push(path.clone());
                             on_request(&path);
@@ -247,10 +285,14 @@ impl CapturingLwd {
                                 } else if path.ends_with("/GetLightdInfo") {
                                     grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
                                         &LightdInfo {
-                                            chain_name: "main".to_string(),
+                                            chain_name: if pq { "regtest" } else { "main" }
+                                                .to_string(),
+                                            pq_transparent_support: pq,
                                             ..Default::default()
                                         },
                                     )))
+                                } else if path.ends_with("/GetAddressUtxos") && pq {
+                                    grpc.header("grpc-status","0").body(Full::new(grpc_frame(&zcash_client_backend::proto::service::GetAddressUtxosReplyList::default())))
                                 } else if path.ends_with("/GetLatestBlock") {
                                     let message = BlockId {
                                         height: tip_height,
@@ -275,7 +317,8 @@ impl CapturingLwd {
                                 };
                                 Ok::<_, std::convert::Infallible>(response.unwrap())
                             }
-                        });
+                        },
+                    );
                     let _ = hyper::server::conn::http2::Builder::new(
                         hyper_util::rt::TokioExecutor::new(),
                     )

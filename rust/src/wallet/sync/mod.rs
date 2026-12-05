@@ -65,11 +65,11 @@ pub(crate) use migration::{
 };
 pub use pczt::{
     add_proofs_to_pczt, create_pczt_from_proposal, create_tex_pczts_from_proposal,
-    discard_proposal, prepare_pczt_for_keystone_batch,
-    redact_pczt_for_signer, retain_proposal_lock_until_expiry, start_orchard_proving_key_warmup,
+    discard_proposal, prepare_pczt_for_keystone_batch, redact_pczt_for_signer,
+    retain_proposal_lock_until_expiry, start_orchard_proving_key_warmup,
     store_and_broadcast_pczts_with_compact_signatures_for_proposal,
-    store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt,
-    StoreAndBroadcastPcztsResult, TexPcztPair,
+    store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt, StoreAndBroadcastPcztsResult,
+    TexPcztPair,
 };
 pub(crate) use pczt::{
     expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
@@ -503,6 +503,9 @@ pub fn rewind_to_height(db_path: &str, network: WalletNetwork, height: u64) -> R
     Ok(actual)
 }
 
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) mod bonsai;
+
 // ======================== Address Validation ========================
 
 /// What checking a user-entered address against the wallet's network found.
@@ -551,6 +554,11 @@ pub fn validate_address(
         .convert::<Address>()
         .map_err(|e| format!("Invalid: {e}"))?
     {
+        Address::Unified(ref a)
+            if !a.has_orchard() && !a.has_sapling() && !a.pq_transparent_receivers().is_empty() =>
+        {
+            "quantum_safe"
+        }
         Address::Unified(_) => "unified",
         Address::Sapling(_) => "sapling",
         Address::Transparent(_) => "transparent",
