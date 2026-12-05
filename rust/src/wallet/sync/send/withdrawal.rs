@@ -11,7 +11,41 @@ pub(crate) struct CheckedWithdrawalBlock {
     pub(crate) hash: BlockHash,
 }
 
+pub(crate) struct ReviewedWithdrawal {
+    pub reservation: withdrawal_addresses::Reservation,
+    pub block: CheckedWithdrawalBlock,
+}
+
 impl CheckedWithdrawalBlock {
+    /// A confirmed block commits to all preceding address history. Require the
+    /// same block at signing without repeating discovery with secrets in memory.
+    pub(super) async fn require_live(
+        &self,
+        url: &str,
+        network: WalletNetwork,
+    ) -> Result<(), String> {
+        let scope = sync_engine::TipRequestScope::capture();
+        let mut client = sync_engine::open_lwd_channel(url)
+            .await
+            .map_err(|e| e.to_string())?;
+        let tip =
+            sync_engine::get_latest_block_recorded(&mut client, url, network, scope, || false)
+                .await
+                .map_err(|e| e.to_string())?;
+        if tip.height != u64::from(u32::from(self.height)) {
+            return Err("Chain tip changed since withdrawal review. Review again.".into());
+        }
+        let hash = if tip.hash.is_empty() {
+            sync_engine::get_compact_block_hash(&mut client, tip.height)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            BlockHash::try_from_slice(&tip.hash).ok_or("Invalid live tip hash")?
+        };
+        scope.ensure_current(|| false).map_err(|e| e.to_string())?;
+        self.require_match(Some(self.height), Some((self.height, hash)))
+    }
+
     /// Called under the wallet write lock before saving or signing a proposal.
     pub(crate) fn require_current(&self, db: &WalletDatabase) -> Result<(), String> {
         let tip = db.chain_height().map_err(|e| e.to_string())?;
@@ -117,7 +151,10 @@ pub(crate) async fn prepare(
             proposal,
             version,
             StoredOvkPolicy::Sender,
-            Some(reservation),
+            Some(ReviewedWithdrawal {
+                reservation,
+                block: checked_block,
+            }),
         )?;
         Ok(TransparentWithdrawalReview {
             account_uuid: account.into(),

@@ -160,6 +160,20 @@ queries. Returned funds to ephemeral addresses used by
 another wallet sharing the seed, arbitrary derivation paths, Sprout shielded
 funds, and Keystone device signing are outside this change.
 
+### Withdrawal destinations
+
+Withdrawal uses an external address in the initial ten-child restore window.
+Receive keeps its current address. Cancelling a review releases the destination
+for another withdrawal, which checks its history again. An account that has
+already used every eligible destination in this window cannot withdraw to a new
+one through this flow.
+
+The proposal records the block height and hash through which Vizor checked
+the destination. Confirming requires that both the configured endpoint and the
+fully scanned wallet still have that block as their tip. If the chain changes,
+sync and open a new review. The wallet budgets the signed transaction at 10%
+of the block byte limit, including all transparent inputs and shielded proofs.
+
 ## Validation
 
 Run the focused offline tests with:

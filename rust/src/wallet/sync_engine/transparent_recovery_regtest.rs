@@ -487,14 +487,33 @@ fn transparent_withdrawal_restores_and_spends_mixed_funds() {
     execute(path, regular.proposal_id, "fund-transparent");
     mine();
     sync(path);
-    let review = api::prepare_transparent_withdrawal(
-        path.into(),
-        "regtest".into(),
-        account,
-        "withdraw".into(),
-        endpoint.clone(),
-    )
-    .unwrap();
+    let prepare = |flow: &str| {
+        api::prepare_transparent_withdrawal(
+            path.into(),
+            "regtest".into(),
+            account.clone(),
+            flow.into(),
+            endpoint.clone(),
+        )
+        .unwrap()
+    };
+    let stale = prepare("before-new-block");
+    mine();
+    // The endpoint has advanced while the wallet still has the reviewed block.
+    // Reject before asking the native key store for the seed and release the inputs.
+    let result = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
+        path,
+        &endpoint,
+        stale.proposal_id,
+        "before-new-block",
+        |_, _| panic!("stale withdrawal requested the signing seed"),
+        None,
+        None,
+    ));
+    assert!(matches!(result, Err(error) if error.contains("Chain tip changed")));
+    sync(path);
+    let review = prepare("withdraw");
+    assert_eq!(stale.address, review.address);
     assert_eq!(review.transparent_zatoshi, 100_000);
     assert!(review.shielded_zatoshi > 0);
     assert_eq!(

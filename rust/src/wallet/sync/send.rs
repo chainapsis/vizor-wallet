@@ -1070,15 +1070,31 @@ fn propose_send_with_request(
             "creating a send",
         )?;
 
-        store_send_proposal(&mut db, db_path, network, account_id, send_flow_id, proposal,
-            stored_tx_version, purpose.ovk_policy(), None)
+        store_send_proposal(
+            &mut db,
+            db_path,
+            network,
+            account_id,
+            send_flow_id,
+            proposal,
+            stored_tx_version,
+            purpose.ovk_policy(),
+            None,
+        )
     })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn store_send_proposal(db: &mut WalletDatabase, db_path: &str, network: WalletNetwork,
-    account_id: AccountUuid, send_flow_id: &str, proposal: Proposal<WalletFeeRule, ReceivedNoteId>,
-    stored_tx_version: Option<TxVersion>, ovk_policy: StoredOvkPolicy, withdrawal_reservation: Option<crate::wallet::withdrawal_addresses::Reservation>,
+fn store_send_proposal(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    send_flow_id: &str,
+    proposal: Proposal<WalletFeeRule, ReceivedNoteId>,
+    stored_tx_version: Option<TxVersion>,
+    ovk_policy: StoredOvkPolicy,
+    withdrawal: Option<withdrawal::ReviewedWithdrawal>,
 ) -> Result<ProposalResult, WalletFailure> {
     let needs_sapling = proposal
         .steps()
@@ -1091,10 +1107,7 @@ fn store_send_proposal(db: &mut WalletDatabase, db_path: &str, network: WalletNe
         .map(|step| u64::from(step.balance().fee_required()))
         .sum();
 
-    ensure_send_outside_upgrade_edge(
-        &network,
-        BlockHeight::from(proposal.min_target_height()),
-    )?;
+    ensure_send_outside_upgrade_edge(&network, BlockHeight::from(proposal.min_target_height()))?;
     let input_refs = proposal_input_refs(&proposal);
     let lock_expiry_height =
         send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
@@ -1119,7 +1132,7 @@ fn store_send_proposal(db: &mut WalletDatabase, db_path: &str, network: WalletNe
             account_id,
             send_flow_id: send_flow_id.to_string(),
             ovk_policy,
-            withdrawal_reservation,
+            withdrawal,
         },
     );
 
@@ -1714,16 +1727,12 @@ pub async fn execute_proposal(
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
 ) -> Result<ExecuteProposalResult, String> {
-    let stored = consume_stored_proposal(
-        proposal_id,
-        send_flow_id,
-        "Proposal not found (expired or already executed)",
-    )?;
-    execute_stored_proposal(
+    execute_proposal_with_seed_loader(
         db_path,
         lightwalletd_url,
-        stored,
-        seed,
+        proposal_id,
+        send_flow_id,
+        move |_, _| Ok(seed),
         spend_params_path,
         output_params_path,
     )
@@ -1747,36 +1756,6 @@ where
         send_flow_id,
         "Proposal not found (expired or already executed)",
     )?;
-    let seed = match load_seed(stored.network, stored.account_id) {
-        Ok(seed) => seed,
-        Err(error) => {
-            return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
-            };
-        }
-    };
-    execute_stored_proposal(
-        db_path,
-        lightwalletd_url,
-        stored,
-        seed,
-        spend_params_path,
-        output_params_path,
-    )
-    .await
-}
-
-async fn execute_stored_proposal(
-    db_path: &str,
-    lightwalletd_url: &str,
-    stored: StoredProposal,
-    seed: SecretVec<u8>,
-    spend_params_path: Option<&str>,
-    output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String> {
     let network = stored.network;
     let proposal_id = stored.proposal_id;
     let send_flow_id = stored.send_flow_id.clone();
@@ -1801,35 +1780,19 @@ async fn execute_stored_proposal(
         };
     }
 
-    let checked_block = if let Some(reservation) = &stored.withdrawal_reservation {
-        let account = stored.account_id.expose_uuid().to_string();
-        match crate::api::wallet::verify_withdrawal_address(
-            db_path,
-            network,
-            &account,
-            &reservation.address,
-            lightwalletd_url,
-        )
-        .await
-        {
-            Ok(Some(block)) => Some(block),
-            Ok(None) => {
-                finish_stored_proposal(proposal_id, &send_flow_id, true)?;
-                return Err("Withdrawal address already has transaction history".into());
-            }
-            Err(error) => {
-                finish_stored_proposal(proposal_id, &send_flow_id, true)?;
-                return Err(error);
-            }
-        }
-    } else {
-        None
-    };
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let expiry = match checked_block {
-        Some(block) => {
-            send_expiry_height_for_live_tip(&network, min_target_height, block.height.into())
-        }
+    let expiry = match &stored.withdrawal {
+        Some(reviewed) => reviewed
+            .block
+            .require_live(lightwalletd_url, network)
+            .await
+            .and_then(|()| {
+                send_expiry_height_for_live_tip(
+                    &network,
+                    min_target_height,
+                    reviewed.block.height.into(),
+                )
+            }),
         None => live_send_expiry_height(lightwalletd_url, network, min_target_height).await,
     };
     let live_expiry_height = match expiry {
@@ -1844,6 +1807,17 @@ async fn execute_stored_proposal(
         }
     };
 
+    let seed = match load_seed(stored.network, stored.account_id) {
+        Ok(seed) => seed,
+        Err(error) => {
+            return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(format!(
+                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                )),
+            };
+        }
+    };
     // Scope DB writes and signing material so they are dropped before network I/O (broadcast).
     let send_flow_id_for_create = send_flow_id.clone();
     let create_result =
@@ -1860,11 +1834,16 @@ async fn execute_stored_proposal(
                 return Err("Send proposal input lock changed while refreshing chain tip".into());
             }
             let mut db = open_wallet_db(db_path, network)?;
-            if let Some(block) = &checked_block {
-                block.require_current(&db)?;
-            }
-            if let Some(reservation) = &stored.withdrawal_reservation {
-                withdrawal::revalidate(&db, db_path, network, &stored, &reservation.address, current_lock.owner)?;
+            if let Some(reviewed) = &stored.withdrawal {
+                reviewed.block.require_current(&db)?;
+                withdrawal::revalidate(
+                    &db,
+                    db_path,
+                    network,
+                    &stored,
+                    &reviewed.reservation.address,
+                    current_lock.owner,
+                )?;
             }
             // The proposal already fixed its anchor; expiry needs only the tip.
             let target_height = wallet_target_height(&db)
