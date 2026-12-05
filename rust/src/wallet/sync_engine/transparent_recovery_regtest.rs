@@ -74,6 +74,23 @@ impl Chain {
         }
     }
 
+    /// Mine up to the requested height on the active chain, including after
+    /// a daemon restart that lost its most recently generated block.
+    fn mine_to(&self, target: u64) {
+        for _ in 0..4 {
+            let height: u64 = self.cli(&["getblockcount"]).parse().unwrap();
+            if height >= target {
+                return;
+            }
+            self.cli(&["generate", &(target - height).to_string()]);
+        }
+        let height: u64 = self.cli(&["getblockcount"]).parse().unwrap();
+        assert!(
+            height >= target,
+            "node stopped mining at {height}, expected {target}"
+        );
+    }
+
     fn config(&self, miner: Option<&str>) {
         let mut config = String::from("regtest=1\nserver=1\nlisten=0\ndiscover=0\ndnsseed=0\ntxindex=1\nexperimentalfeatures=1\nlightwalletd=1\ninsightexplorer=1\nrpcuser=recovery\nrpcpassword=recovery\nrpcport=18232\nrpcbind=127.0.0.1\nrpcallowip=127.0.0.1\ni-am-aware-zcashd-will-be-replaced-by-zebrad-and-zallet-in-2025=1\n");
         // All upgrades used by the ordinary regtest wallet are active by import.
@@ -143,11 +160,11 @@ fn funded_chain(addresses: &[String], ironwood: bool) -> (Chain, String) {
         "-printtoconsole",
     ]);
     chain.ready();
-    chain.cli(&["generate", "1"]);
+    chain.mine_to(1);
     chain.restart(Some(&addresses[1]));
-    chain.cli(&["generate", "1"]);
+    chain.mine_to(2);
     chain.restart(None);
-    chain.cli(&["generate", "348"]);
+    chain.mine_to(350);
     fs::write(
         chain.dir.path().join("lightwalletd.conf"),
         "rpcuser=recovery\nrpcpassword=recovery\nrpcconnect=127.0.0.1\nrpcport=18232\n",
@@ -382,7 +399,7 @@ fn transparent_withdrawal_restores_and_spends_mixed_funds() {
     };
     let mine = || {
         let tip: u64 = chain.cli(&["getblockcount"]).parse().unwrap();
-        chain.cli(&["generate", "10"]);
+        chain.mine_to(tip + 10);
         let deadline = Instant::now() + Duration::from_secs(60);
         while wallet::get_latest_block_height(endpoint.clone(), "regtest".into()).unwrap()
             < tip + 10
