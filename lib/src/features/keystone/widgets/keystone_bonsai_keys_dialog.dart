@@ -12,6 +12,8 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../send/screens/keystone_send_scan_screen.dart';
+import '../../send/services/send_flow.dart'
+    show retryAfterQuantumSafeTipRace;
 import '../services/keystone_qr_config.dart';
 import 'keystone_pczt_qr_stage.dart';
 
@@ -42,7 +44,8 @@ Future<bool> shareKeystoneBonsaiKeys(
 }
 
 /// The UR parts of the account's next key request, or null when it has every
-/// key it needs.
+/// key it needs. The request runs discovery, so a block that lands meanwhile
+/// syncs the wallet and asks again.
 Future<List<String>?> _keyRequest(
   ProviderContainer container,
   String accountUuid,
@@ -50,11 +53,15 @@ Future<List<String>?> _keyRequest(
   final endpoint = await container
       .read(rpcEndpointFailoverProvider.notifier)
       .ensureReady();
-  final request = await rust_sync.bonsaiKeystoneKeyRequest(
-    dbPath: await container.read(quantumSafeWalletDbPathProvider)(),
-    network: endpoint.networkName,
-    lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-    accountUuid: accountUuid,
+  final dbPath = await container.read(quantumSafeWalletDbPathProvider)();
+  final request = await retryAfterQuantumSafeTipRace(
+    () => rust_sync.bonsaiKeystoneKeyRequest(
+      dbPath: dbPath,
+      network: endpoint.networkName,
+      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+      accountUuid: accountUuid,
+    ),
+    catchUp: () => container.read(syncProvider.notifier).catchUpToTip(),
   );
   if (request == null) return null;
   return rust_keystone.encodePcztUrParts(
