@@ -587,3 +587,37 @@ Future<void> openBonsaiHome(WidgetTester tester) async {
   }
   await waitForBonsaiHome(tester);
 }
+
+/// Opens Activity and waits for the active account's row for [txid] in [role]
+/// (`received` or `sent`) to show every text in [shows]. Returns the row's text.
+Future<String> waitForActivityRow(
+  WidgetTester tester, {
+  required String txid,
+  required String role,
+  required List<String> shows,
+  Duration timeout = const Duration(minutes: 2),
+}) async {
+  await tapAppWidget(tester, const ValueKey('sidebar_activity_button'));
+  final row = find.byKey(ValueKey('tx:$txid:$role'));
+  String rowText() => tester
+      .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+      .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
+      .where((text) => text.isNotEmpty)
+      .join(' | ');
+  try {
+    await pumpUntil(
+      tester,
+      () => tester.any(row) && shows.every(rowText().contains),
+      description: 'Activity row $role $txid showing ${shows.join(', ')}',
+      timeout: timeout,
+    );
+  } on TestFailure catch (e) {
+    fail(
+      '${e.message} Row: ${tester.any(row) ? rowText() : 'absent'}. '
+      'Screen: ${_visibleText(tester)}',
+    );
+  }
+  final text = rowText();
+  e2eLog('Activity row $role $txid: $text');
+  return text;
+}
