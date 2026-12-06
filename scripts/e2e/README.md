@@ -180,3 +180,116 @@ card is raised the way a real deep link raises it. It then answers the card
 through Review and broadcasts a real regtest transaction. It needs only the
 three defines `run_mobile_e2e` already injects; no payment-link or deeplink
 define applies.
+
+## Bonsai
+
+These macOS runners test Quantum-Safe (Bonsai PQ transparent) payments on a chain
+chosen by a network profile. Every run creates fresh wallets in the app, so it never
+uses a shared mnemonic, and funds them from coins it claims for itself.
+
+```bash
+# A fresh wallet receives Quantum-Safe funds and discovery shows them.
+BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-receive.sh
+
+# A wallet with only Quantum-Safe funds pays another wallet's Quantum-Safe address.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-pq-send.sh
+```
+
+Each run saves `driver.log` and `flutter.log` under
+`.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
+app's regtest wallet storage, so run one app test at a time per machine. Runs on
+different machines can share a chain.
+
+### Network profiles
+
+| Profile | Chain | Funding | Blocks |
+| --- | --- | --- | --- |
+| `devnet` (default) | the shared devnet, `68.183.126.12` | anyone-can-spend coinbase | `generate`, at most 12 per request; it also mines every 25 s |
+| `local` | `scripts/bonsai-regtest`, the same parameters on this machine | anyone-can-spend coinbase | `generate` |
+| `testnet` | stub for the public Bonsai Testnet | funded key (not built yet) | waits for real blocks |
+
+The devnet is shared with other teams. Never reset it, and mine only what a test
+needs. `BONSAI_DEVNET_LIGHTWALLETD` and `BONSAI_DEVNET_RPC` override its endpoints
+after a move. Its lightwalletd is plaintext gRPC and the app accepts `http://`
+endpoints only on localhost, so the driver relays it to a loopback port and
+`GET /profile` reports that URL as `appLightwalletdUrl`.
+
+Before a run starts, the driver checks that lightwalletd reports chain `regtest`,
+PQ transparent and receiver history support, and the NU8 branch `42e13092`. It
+also checks that the node's tip branch, NU6.3/NU7/NU8 heights and genesis match the
+heights the app is built with, and that lightwalletd and the node are at the same
+tip. Any mismatch stops the run with the list of differences. Check a profile
+without running a test:
+
+```bash
+scripts/e2e/bonsai-devnet-driver.py check --profile devnet
+```
+
+### Binaries
+
+`BONSAI_FUNDER` must point at Zakura's `pqnet-smoke` with `--to` support (Zakura
+`main` once the funder change lands). The `local` profile also needs `zakurad` and
+`ztreamerd`:
+
+```bash
+# In a Zakura checkout:
+cargo build --release -p zakura-utils --features pqnet-smoke --bin pqnet-smoke
+cargo build --release -p zakura --features nu8-private --bin zakurad
+export BONSAI_FUNDER="$PWD/target/release/pqnet-smoke"
+export BONSAI_ZAKURAD="$PWD/target/release/zakurad"
+
+# In a ztreamer checkout with Regtest PQ receiver history:
+cargo build --release -p ztreamerd --features bonsai-regtest
+export BONSAI_ZTREAMERD="$PWD/target/release/ztreamerd"
+```
+
+The ztreamer build must serve PQ receiver history on Regtest and report the
+node's activation heights. `scripts/bonsai-regtest/up.sh` starts both processes on
+ports 38232 (RPC) and 39067 (lightwalletd), or reuses running ones.
+`scripts/bonsai-regtest/down.sh --reset` stops them and deletes the chain.
+
+### Coin claims
+
+The `op-true` profiles spend the anyone-can-spend coinbase address
+`t2SRyAR26tXTnZHfpa3jPqeyYmxCbAZxUnh`. Under an exclusive file lock, the driver
+picks a random mature output that no run on this machine has claimed, records the
+claim in `~/.cache/vizor-bonsai-e2e/`, and spends it to the test's address with
+`pqnet-smoke --to ADDRESS --outpoint TXID:INDEX`. If another machine spent the coin
+first, it keeps that coin claimed and tries the next one. Claims are keyed by the
+chain's block 1 hash, so a chain reset starts a fresh list.
+
+### Driver API
+
+Scenarios talk to `bonsai-devnet-driver.py` over HTTP at `ZCASH_E2E_DRIVER_URL`.
+`integration_test/support/bonsai_flow.dart` wraps it as `BonsaiDriver`. This API is
+stable: add endpoints rather than change these.
+
+| Request | Body or query | Response |
+| --- | --- | --- |
+| `GET /health` | | `{ok}` |
+| `GET /profile` | | profile fields, including `name`, `lightwalletdUrl`, `appLightwalletdUrl`, heights, `funding`, `blocks`, `max_generate` |
+| `GET /identity` | | reruns the identity check; HTTP 500 with the differences on mismatch |
+| `GET /status` | | `{height, branchId, lightwalletdHeight, lightwalletdBranchId}` |
+| `POST /fund` | `{address, zatoshi}` | `{txid, outpoint, fundedOutpoint, zatoshi, fee}`; the funding is in the mempool, unmined |
+| `POST /mine` | `{blocks}` | `{height}` after lightwalletd serves it; waits for real blocks on `testnet` |
+| `POST /confirm` | `{txid, confirmations}` | `{txid, height, confirmations, tipHeight}` after mining or waiting just enough |
+| `GET /address` | `?address=` | `{address, balance, utxos}` from the node's address index; PQ `turegtest` addresses work |
+| `GET /tx` | `?txid=` | `{txid, known, height, confirmations}` |
+
+`/fund` accepts a Quantum-Safe `turegtest1…` address or a legacy transparent
+address. Errors return HTTP 500 with `{error}`. The wallet spends a received
+Quantum-Safe coin once it has one confirmation (`bonsaiSpendableConfirmations`).
+
+### Adding a scenario
+
+1. Write `integration_test/bonsai_<name>_test.dart`. Start from
+   `bonsai_receive_test.dart`: clean up, pump the app, `createBonsaiWallet`, then
+   use `BonsaiDriver` and the helpers in `support/bonsai_flow.dart`
+   (`addBonsaiAccount`, `readQuantumSafeAddress`, `waitForQuantumSafeBalance`,
+   `sendFromHome`, `switchBonsaiAccount`). End with `finishBonsaiScenario`,
+   which lets Home's Gift Card recovery settle before the app is torn down.
+2. Add `scripts/e2e/flutter-macos-bonsai-<name>.sh` calling
+   `run_bonsai_macos_e2e <name> integration_test/bonsai_<name>_test.dart`.
+3. Use only the driver API for chain access, so the scenario runs unchanged on
+   every profile. Never assume a block height or that nobody else mines.
+4. Run it on `local`, then on `devnet`, and keep both logs.

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Shared runner for Bonsai (Quantum-Safe) macOS E2Es. Source it and call
+# run_bonsai_macos_e2e <scenario> <test file> [extra flutter test args].
+#
+# BONSAI_PROFILE selects the chain: devnet (default), local or testnet. The run
+# checks the chain's identity, starts bonsai-devnet-driver.py, and saves the driver
+# and Flutter logs under .bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/.
+set -euo pipefail
+
+BONSAI_E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+run_bonsai_macos_e2e() {
+  local scenario="$1" test_file="$2"
+  shift 2
+  local profile="${BONSAI_PROFILE:-devnet}"
+  local driver="$BONSAI_E2E_ROOT/scripts/e2e/bonsai-devnet-driver.py"
+
+  for cmd in fvm grpcurl python3 curl; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      echo "missing required command: $cmd" >&2
+      return 1
+    fi
+  done
+  if [[ ! -x "${BONSAI_FUNDER:-}" ]]; then
+    echo "set BONSAI_FUNDER to Zakura's pqnet-smoke; see scripts/e2e/README.md \"Bonsai\"" >&2
+    return 1
+  fi
+  if [[ "$profile" == "local" ]]; then
+    "$BONSAI_E2E_ROOT/scripts/bonsai-regtest/up.sh"
+  fi
+
+  local log_dir
+  log_dir="$BONSAI_E2E_ROOT/.bonsai-e2e-logs/$(date -u +%Y%m%dT%H%M%SZ)-$scenario-$profile"
+  mkdir -p "$log_dir"
+  local profile_json
+  profile_json="$(python3 "$driver" profile --profile "$profile")"
+  _bonsai_field() { python3 -c 'import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$profile_json" "$1"; }
+
+  local port_file="$log_dir/driver.port"
+  python3 -u "$driver" serve --profile "$profile" \
+    --port "${E2E_DRIVER_PORT:-0}" --port-file "$port_file" \
+    >"$log_dir/driver.log" 2>&1 &
+  local driver_pid="$!"
+  # shellcheck disable=SC2064 # expand the PID now
+  trap "kill $driver_pid >/dev/null 2>&1 || true" EXIT
+  for ((attempt = 0; attempt < 300; attempt++)); do
+    [[ -s "$port_file" ]] && break
+    kill -0 "$driver_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ ! -s "$port_file" ]]; then
+    echo "Bonsai driver did not start; see $log_dir/driver.log" >&2
+    cat "$log_dir/driver.log" >&2
+    return 1
+  fi
+  grep '^\[bonsai-driver\] identity' "$log_dir/driver.log"
+  local driver_url
+  driver_url="http://127.0.0.1:$(<"$port_file")"
+  # The driver relays a remote lightwalletd to loopback, since the app allows
+  # http:// endpoints only on localhost.
+  local app_lightwalletd_url
+  app_lightwalletd_url="$(curl -fsS "$driver_url/profile" | python3 -c 'import json,sys; print(json.load(sys.stdin)["appLightwalletdUrl"])')"
+
+  echo "running $test_file on $profile; logs in $log_dir"
+  local status=0
+  VIZOR_BONSAI_REGTEST=1 fvm flutter test "$test_file" -d macos \
+    --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
+    --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
+    --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$app_lightwalletd_url" \
+    --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT="$(_bonsai_field ironwood_height)" \
+    --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT="$(_bonsai_field nu7_height)" \
+    --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
+    --dart-define=ZCASH_E2E_DRIVER_URL="$driver_url" \
+    --dart-define=VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
+    "$@" 2>&1 | tee "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
+  echo "$scenario on $profile exited $status; logs in $log_dir"
+  return "$status"
+}
