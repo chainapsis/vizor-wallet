@@ -502,17 +502,22 @@ Future<void> sendFromHome(
   );
   if (quantumSafeLabel) expect(labelled, isTrue, reason: 'Review label');
   await tapAppButton(tester, const ValueKey('send_confirm_button'));
-  await pumpUntil(
-    tester,
-    () {
-      if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
-        fail('Send failed: ${_visibleText(tester)}');
-      }
-      return tester.any(find.byKey(const ValueKey('send_status_completed')));
-    },
-    description: 'send to complete',
-    timeout: const Duration(minutes: 5),
-  );
+  try {
+    await pumpUntil(
+      tester,
+      () {
+        if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
+          fail('Send failed: ${_visibleText(tester)}');
+        }
+        return tester.any(find.byKey(const ValueKey('send_status_completed')));
+      },
+      description: 'send to complete',
+      timeout: const Duration(minutes: 5),
+    );
+  } on TestFailure catch (e) {
+    // Name what the status screen still shows, so a stuck send is diagnosable.
+    fail('${e.message} Screen: ${_visibleText(tester)}');
+  }
   e2eLog('send completed');
 }
 
