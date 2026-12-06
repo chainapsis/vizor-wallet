@@ -21,7 +21,7 @@ with a column per network. Every property is listed, including the ones no run t
 
 Device runs write the same records with `signer` (ledger or keystone), `profile` set to
 the firmware label, `network` (local when absent), an optional `firmware` description,
-an optional `role` (old or new), and `expected: fail` when that firmware is known not to
+an optional `role` (old, new or fork), and `expected: fail` when that firmware is known not to
 support the property yet.
 """
 import argparse
@@ -169,7 +169,7 @@ def run_wallet(
 
 NETWORKS = ("local", "devnet", "testnet")
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
-ROLES = ("old", "new")
+ROLES = ("old", "new", "fork")
 
 
 def signer_of(record: dict) -> str:
@@ -247,16 +247,16 @@ class Column:
 
     @property
     def subtitle(self) -> str:
-        """The firmware under the old/new label, with what the run recorded about it."""
+        """The firmware under the role label, with what the run recorded about it."""
         if self.signer == "software":
             return ""
         return f"{self.firmware}: {self.note}" if self.note else self.firmware
 
 
 def wallet_columns(latest: Dict[tuple, dict]) -> List[Column]:
-    """Software, then each device's firmwares old before new.
+    """Software, then each device's firmwares: old, new, then a fork build.
 
-    A record's `role` names old or new. Without one, a device's first firmware run is old
+    A record's `role` names old, new or fork. Without one, a device's first firmware run is old
     and its last is new."""
     columns = [Column("software")]
     for signer in DEVICES:
