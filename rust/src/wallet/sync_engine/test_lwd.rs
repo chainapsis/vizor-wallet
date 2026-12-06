@@ -13,6 +13,7 @@ use tonic::transport::Channel;
 use zcash_client_backend::data_api::transparent_ledger::{
     TransparentLedgerMode, TransparentLedgerWrite,
 };
+use zcash_client_backend::proto::compact_formats::CompactBlock;
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, BlockId, LightdInfo, RawTransaction,
     SendResponse, TxFilter,
@@ -339,7 +340,6 @@ impl CapturingLwd {
                                             chain_name: if pq { "regtest" } else { "main" }
                                                 .to_string(),
                                             pq_transparent_support: pq,
-                                            pq_receiver_history_support: pq,
                                             ..Default::default()
                                         },
                                     )))
@@ -353,6 +353,15 @@ impl CapturingLwd {
                                 } else if path.ends_with("/GetAddressUtxos") && pq {
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&*utxos.lock().unwrap())))
+                                } else if path.ends_with("/GetBlock") && pq {
+                                    // PQ discovery checks the tip hash after each key's read.
+                                    let message = CompactBlock {
+                                        height: tip_height,
+                                        hash: tip_hash,
+                                        ..Default::default()
+                                    };
+                                    grpc.header("grpc-status", "0")
+                                        .body(Full::new(grpc_frame(&message)))
                                 } else if path.ends_with("/GetLatestBlock") {
                                     let message = BlockId {
                                         height: tip_height,
