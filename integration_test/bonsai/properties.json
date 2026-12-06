@@ -1184,7 +1184,7 @@
    "statement": "Received Quantum-Safe funds are not spendable before 6 confirmations.",
    "expect": {
     "outcome": "behaves",
-    "text": "available stays 0 while unconfirmed"
+    "text": "total shows the payment and available stays 0 below 6 confirmations"
    },
    "profiles": [
     "local",
@@ -1192,8 +1192,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Next batch."
+    "kind": "wallet",
+    "scenario": "receive"
    },
    "sources": [
     "vizor:integration_test/support/bonsai_flow.dart (bonsaiSpendableConfirmations)"
@@ -1250,7 +1250,7 @@
    "statement": "Activity lists Quantum-Safe sends and receives with their amounts.",
    "expect": {
     "outcome": "behaves",
-    "text": "rows for each payment"
+    "text": "Activity rows for the funding received, the payment sent and the payment received, each with its amount and the Quantum-Safe pool"
    },
    "profiles": [
     "local",
@@ -1258,8 +1258,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Next batch."
+    "kind": "wallet",
+    "scenario": "pq-send"
    },
    "sources": [
     "vizor:lib/src/features/activity/activity_row_mapper.dart"

@@ -1,7 +1,7 @@
 // Bonsai scenario: a wallet holding only Quantum-Safe funds pays another
 // wallet's Quantum-Safe address, and both sides see the result. Run with
 // scripts/e2e/flutter-macos-bonsai-pq-send.sh. Checks catalog properties
-// W-ACCT-01, W-SEND-01, W-CHANGE-01 and W-RECV-03.
+// W-ACCT-01, W-SEND-01, W-CHANGE-01, W-RECV-03 and W-HISTORY-01.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -116,6 +116,31 @@ void main() {
         available: _payment,
       );
       evidence.addAll({'txid': sendTxid, 'zatoshi': _payment.toInt()});
+    });
+    await checkProperty(driver, 'W-HISTORY-01', (evidence) async {
+      final fundingTxid = funding['txid']! as String;
+      // The recipient is active after W-RECV-03.
+      evidence['recipientReceived'] = await waitForActivityRow(
+        tester,
+        txid: sendTxid,
+        role: 'received',
+        shows: [_paymentText, 'Quantum-Safe'],
+      );
+      await openBonsaiHome(tester);
+      await switchBonsaiAccount(tester, sender);
+      evidence['senderSent'] = await waitForActivityRow(
+        tester,
+        txid: sendTxid,
+        role: 'sent',
+        shows: [_paymentText, 'Quantum-Safe'],
+      );
+      evidence['senderReceived'] = await waitForActivityRow(
+        tester,
+        txid: fundingTxid,
+        role: 'received',
+        shows: ['0.5', 'Quantum-Safe'],
+      );
+      evidence['txids'] = [fundingTxid, sendTxid];
     });
     await finishBonsaiScenario(tester);
   });
