@@ -925,6 +925,55 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How long a signed payment waits for the app's sync to index a block that
+/// landed during its broadcast check, before it is left for rebroadcast.
+const BROADCAST_CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Returns a signed payment's bytes once its broadcast check passes. That check
+/// needs the address index at the live tip, so a block that lands during it fails
+/// it. Then this waits for the app's own sync to index the new tip and checks
+/// again, until [`BROADCAST_CHECK_WAIT`]. Any other failure returns at once.
+async fn checked_for_broadcast(
+    path: &str,
+    account: AccountUuid,
+    proposal: Uuid,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+) -> Result<Vec<u8>, String> {
+    let deadline = tokio::time::Instant::now() + BROADCAST_CHECK_WAIT;
+    loop {
+        let before = crate::wallet::sync_engine::get_latest_block(client)
+            .await
+            .map_err(error)?;
+        let failure = match open_wallet_db_for_read(path, WalletNetwork::Regtest)?
+            .pq_transparent_payment_for_broadcast(proposal, client)
+            .await
+        {
+            Ok(raw) => return Ok(raw),
+            Err(e) => error(e),
+        };
+        let mut live = crate::wallet::sync_engine::get_latest_block(client)
+            .await
+            .map_err(error)?;
+        let tip_unchanged = live == before && require_live_index(path, account, &live).is_ok();
+        if tip_unchanged || tokio::time::Instant::now() >= deadline {
+            return Err(failure);
+        }
+        log::info!(
+            "Quantum-Safe: tip moved during the broadcast check ({failure}); waiting for sync"
+        );
+        while require_live_index(path, account, &live).is_err() {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(failure);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            proposal_locks::require_active_session()?;
+            live = crate::wallet::sync_engine::get_latest_block(client)
+                .await
+                .map_err(error)?;
+        }
+    }
+}
+
 pub(crate) async fn execute(
     path: &str,
     url: &str,
@@ -1057,11 +1106,7 @@ pub(crate) async fn execute(
             return Err(e);
         }
     };
-    let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
-    if let Err(e) = db
-        .pq_transparent_payment_for_broadcast(r.durable_id, &mut client)
-        .await
-    {
+    if let Err(e) = checked_for_broadcast(path, r.account, r.durable_id, &mut client).await {
         REQUESTS.lock().map_err(error)?.remove(&handle);
         let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
