@@ -1,3 +1,5 @@
+import 'restore_birthday_fixture.dart';
+import '../src/features/onboarding/import/import_birthday_estimator.dart';
 // ignore_for_file: depend_on_referenced_packages
 // Preview boundaries are in memory; no wallet, network, storage or Rust calls.
 import 'dart:async';
@@ -316,6 +318,12 @@ class _GiftPreviewState extends State<_GiftPreview> {
       height: 852,
       child: ProviderScope(
         overrides: [
+          restoreBirthdayBoundsProvider.overrideWithValue(
+            widgetbookRestoreBirthdayBounds,
+          ),
+          restoreBirthdayDateEstimatorProvider.overrideWithValue(
+            widgetbookRestoreBirthdayDate,
+          ),
           appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
           if (widget.fundingFound)
             giftCardCheckProgressProvider.overrideWith(

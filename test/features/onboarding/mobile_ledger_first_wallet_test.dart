@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import '../../support/restore_birthday_fixture.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_estimator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -214,6 +216,7 @@ Widget _harness(
   LedgerAccountImporter? importer,
 ) => ProviderScope(
   overrides: [
+    restoreBirthdayBoundsProvider.overrideWithValue(restoreBirthdayTestBounds),
     appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
     appSecurityProvider.overrideWith(() => security),
     syncProvider.overrideWith(_Sync.new),

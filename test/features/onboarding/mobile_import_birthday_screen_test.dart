@@ -1,6 +1,9 @@
 @Tags(['mobile'])
 library;
 
+import '../../support/restore_birthday_fixture.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_estimator.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -39,7 +42,19 @@ AppBootstrapState _bootstrap() => AppBootstrapState(
 
 Widget _app({Future<void> Function(int height)? onHeightConfirmed}) {
   return ProviderScope(
-    overrides: [appBootstrapProvider.overrideWithValue(_bootstrap())],
+    overrides: [
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
+      restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
+        testRestoreAttempt,
+      ),
+      restoreBirthdayDateEstimatorProvider.overrideWithValue(
+        (endpoint, date) async =>
+            const RestoreBirthday(height: 1000000, tableLimited: true),
+      ),
+      appBootstrapProvider.overrideWithValue(_bootstrap()),
+    ],
     child: MaterialApp(
       localizationsDelegates: appLocalizationsDelegates,
       builder: (_, c) => AppTheme(
@@ -85,6 +100,16 @@ Widget _routerApp({
 
   return ProviderScope(
     overrides: [
+      restoreBirthdayBoundsProvider.overrideWithValue(
+        restoreBirthdayTestBounds,
+      ),
+      restoreDiscoveryAttemptFactoryProvider.overrideWithValue(
+        testRestoreAttempt,
+      ),
+      restoreBirthdayDateEstimatorProvider.overrideWithValue(
+        (endpoint, date) async =>
+            const RestoreBirthday(height: 1000000, tableLimited: true),
+      ),
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       accountProvider.overrideWith(() => accountNotifier),
       appSecurityProvider.overrideWith(() => appSecurityNotifier),
@@ -547,7 +572,8 @@ class _RecordingAccountNotifier extends AccountNotifier {
 
   @override
   Future<rust_wallet.SoftwareWalletImportDiscoveryResult>
-  discoverAdditionalSoftwareAccounts({
+  discoverAdditionalSoftwareAccountsForRestore({
+    required RestoreDiscoveryAttempt attempt,
     required String mnemonic,
     String bip39Passphrase = '',
     int? birthdayHeight,
