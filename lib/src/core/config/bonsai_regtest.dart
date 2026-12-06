@@ -32,7 +32,7 @@ void validateBonsaiReleaseConfiguration() {
       kBonsaiActivationHeight != 2 ||
       uri == null ||
       !uri.hasAuthority ||
-      !const {'http', 'https'}.contains(uri.scheme)) {
+      uri.scheme != 'https') {
     throw StateError('Invalid Bonsai preview network configuration');
   }
 }
