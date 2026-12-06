@@ -282,7 +282,7 @@ def runs_signer(prop: dict, signer: str) -> bool:
 
 
 def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, dict]) -> str:
-    if not runs_signer(prop, column.signer):
+    if not runs_signer(prop, column.signer) or column.role not in prop.get("roles", [column.role]):
         return "n/a"
     record = latest.get((prop["id"], column.signer, column.firmware, network))
     if record:
