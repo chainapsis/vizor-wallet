@@ -353,6 +353,43 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
 }
 
 #[test]
+fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (max, fee) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 2_000_000);
+    let p = propose_transparent(f.path(), &f.uuid, &f.address, 100_000, "vault-in").unwrap();
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .cloned()
+        .unwrap();
+    assert!(request.pq_keys.is_empty());
+    assert_eq!(request.legacy.len(), 1);
+    let envelope = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+    assert_eq!(envelope.pq_transparent().outputs().len(), 1);
+    assert_eq!(envelope.transparent().outputs().len(), 1);
+    assert_eq!(
+        envelope.transparent().outputs()[0].value().into_u64(),
+        2_000_000 - 100_000 - p.fee_zatoshi
+    );
+    assert_eq!(request.change_index, None);
+    super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
+    // Ordinary Send retains the existing mixed-input Max behavior.
+    let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 3_000_000);
+}
+
+#[test]
+fn transparent_source_does_not_borrow_an_available_quantum_safe_balance() {
+    let f = Fixture::new();
+    assert!(quote_transparent(f.path(), &f.uuid, &f.address, None).is_err());
+    assert!(propose_transparent(f.path(), &f.uuid, &f.address, 100_000, "no-legacy").is_err());
+    assert!(quote(f.path(), &f.uuid, &f.address, None).is_ok());
+}
+
+#[test]
 fn failed_metadata_commit_unwinds_the_complete_draft() {
     let f = Fixture::new();
     schema(f.path()).unwrap();
@@ -419,7 +456,7 @@ fn activity_snapshot_rejects_changed_quantum_safe_effects() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
-    for legacy_only in [false, true] {
+    for (legacy_only, explicit_transparent) in [(false, false), (true, false), (false, true)] {
         let f = Fixture::new();
         f.add_legacy(2_000_000);
         if legacy_only {
@@ -429,8 +466,17 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             conn.execute("DELETE FROM pq_transparent_transactions", [])
                 .unwrap();
         }
-        let amount = if legacy_only { 100_000 } else { 1_500_000 };
-        let p = propose(f.path(), &f.uuid, &f.address, amount, "legacy").unwrap();
+        let amount = if legacy_only || explicit_transparent {
+            100_000
+        } else {
+            1_500_000
+        };
+        let p = if explicit_transparent {
+            propose_transparent(f.path(), &f.uuid, &f.address, amount, "legacy")
+        } else {
+            propose(f.path(), &f.uuid, &f.address, amount, "legacy")
+        }
+        .unwrap();
         let r = REQUESTS
             .lock()
             .unwrap()
@@ -438,7 +484,10 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             .cloned()
             .unwrap();
         assert_eq!(r.legacy.len(), 1);
-        assert_eq!(r.pq_keys.len(), usize::from(!legacy_only));
+        assert_eq!(
+            r.pq_keys.len(),
+            usize::from(!legacy_only && !explicit_transparent)
+        );
         let served = r
             .funding
             .iter()
@@ -495,8 +544,16 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         assert_eq!(tx.transparent_bundle().unwrap().vin.len(), 1);
         assert_eq!(
             tx.pq_parts().unwrap().inputs().len(),
-            usize::from(!legacy_only)
+            usize::from(!legacy_only && !explicit_transparent)
         );
+        if explicit_transparent {
+            assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+            assert_eq!(tx.transparent_bundle().unwrap().vout.len(), 1);
+            assert_eq!(
+                tx.transparent_bundle().unwrap().vout[0].value().into_u64(),
+                2_000_000 - amount - p.fee_zatoshi
+            );
+        }
     }
 }
 
