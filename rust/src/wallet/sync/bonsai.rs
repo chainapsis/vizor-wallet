@@ -422,11 +422,17 @@ async fn rebroadcast_pending(
     db: &mut WalletDatabase,
     id: AccountUuid,
 ) -> Result<(), String> {
+    // Like legacy resubmission, skip payments that can no longer be mined at the next block.
+    let Some(tip) = db.chain_height().map_err(error)? else {
+        return Ok(());
+    };
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     let mut stmt=conn.prepare("SELECT m.proposal_id FROM ext_vizor_bonsai_payments m JOIN pq_transparent_proposals p ON p.id=m.proposal_id
-        WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND m.last_attempt<unixepoch()-20 AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)").map_err(error)?;
+        WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20 AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)").map_err(error)?;
     let pending = stmt
-        .query_map([id.expose_uuid()], |r| r.get::<_, Uuid>(0))
+        .query_map(params![id.expose_uuid(), u32::from(tip)], |r| {
+            r.get::<_, Uuid>(0)
+        })
         .map_err(error)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(error)?;
@@ -1128,9 +1134,14 @@ pub(crate) async fn execute(
     )?;
     let response =
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
-    let message = match response {
-        Ok(resp) => super::broadcast::send_response_rejection_error(&resp),
-        Err(e) => Some(e.to_string()),
+    // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
+    // transit. Either way the payment stays pending and is rebroadcast until it expires.
+    let (message, failure_kind) = match response {
+        Ok(resp) => match super::broadcast::send_response_rejection_error(&resp) {
+            Some(rejection) => (Some(rejection), Some("rejected")),
+            None => (None, None),
+        },
+        Err(e) => (Some(e.to_string()), Some("unknown")),
     };
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;
@@ -1147,7 +1158,7 @@ pub(crate) async fn execute(
         total_count: 1,
         message,
         notices: vec![],
-        broadcast_failure_kind: None,
+        broadcast_failure_kind: failure_kind.map(str::to_owned),
     })
 }
 

@@ -555,6 +555,45 @@ async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rebroadcast_skips_a_payment_that_has_expired() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "expired").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // Keep the signed payment unsent, as in the test above.
+    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "expired",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let tip = u32::from(db.chain_height().unwrap().unwrap());
+    // The payment can be mined at most at the wallet's tip, which has passed.
+    conn.execute(
+        "UPDATE pq_transparent_proposals SET expiry_height=?1",
+        [tip],
+    )
+    .unwrap();
+
+    let retry = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    rebroadcast_pending(
+        f.path(),
+        &mut retry.client.clone(),
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(retry.requests().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn another_tip_hash_is_rejected_before_signing_or_submission() {
     let f = Fixture::new();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "fork").unwrap();
