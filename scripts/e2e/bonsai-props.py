@@ -294,10 +294,10 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
     return "untested" if prop["test"]["kind"] == "none" else "not run"
 
 
-def report_networks(latest: Dict[tuple, dict]) -> List[str]:
-    """local and devnet always, testnet once any run used it."""
-    used = {key[3] for key in latest}
-    return [n for n in NETWORKS if n in ("local", "devnet") or n in used]
+def report_networks(props: List[dict], latest: Dict[tuple, dict]) -> List[str]:
+    """Every network the catalog lists or a run used, in `NETWORKS` order."""
+    listed = {n for p in props for n in p["profiles"]} | {key[3] for key in latest}
+    return [n for n in NETWORKS if n in listed]
 
 
 def wallet_groups(props: List[dict]) -> List[tuple]:
@@ -320,7 +320,7 @@ def markdown_report(props, latest, dirs) -> str:
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
     evidence = []
-    for network in report_networks(latest):
+    for network in report_networks(props, latest):
         lines += ["", f"## Wallet on {network}", ""]
         for column in columns:
             label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
@@ -338,7 +338,7 @@ def markdown_report(props, latest, dirs) -> str:
                     if record:
                         evidence.append(f"- **{prop['id']}**, {c.title} on {network}: {wallet_status(prop, c, network, latest)}. "
                                         + evidence_text(record) + (f" (log `{record['log']}`)" if record.get("log") else ""))
-    networks = report_networks(latest)
+    networks = report_networks(props, latest)
     lines += ["", "## Chain rules", "", "| ID | Property | Expected | " + " | ".join(networks) + " |"]
     lines.append("|" + " --- |" * (3 + len(networks)))
     for prop in chain:
@@ -407,9 +407,9 @@ def html_wallet(props, network, columns, latest) -> str:
         for c in columns
     )
     return (
-        f"<section><h2>Wallet on {network}</h2><div class=cards>{cards}</div>"
-        f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th>{heads}</tr>"
-        f"{''.join(rows)}</table></div></section>"
+        f"<div class=cards>{cards}{chain_card(props, network, latest)}</div>"
+        f"<h2>Wallet</h2><div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th>{heads}</tr>"
+        f"{''.join(rows)}</table></div>"
     )
 
 
@@ -422,25 +422,57 @@ def tally(props, column, network, latest) -> Dict[str, int]:
     return counts
 
 
-def html_chain(props, networks, latest) -> str:
+def chain_card(props, network, latest) -> str:
+    """The summary card counting one network's chain rule statuses."""
+    counts: Dict[str, int] = {}
+    for p in props:
+        if p["layer"] == "chain":
+            status = chain_status(p, network, latest)
+            counts[status] = counts.get(status, 0) + 1
+    return ("<div class=card><h3>Chain rules</h3>"
+            + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
+
+
+def html_chain(props, network, latest) -> str:
+    """One network's chain rules, with a single status column."""
     rows = "".join(
-        f"<tr>{html_prop(p)}"
-        + "".join(html_cell(chain_status(p, n, latest), latest.get((p["id"], "software", "", n))) for n in networks)
-        + "</tr>"
+        f"<tr>{html_prop(p)}{html_cell(chain_status(p, network, latest), latest.get((p['id'], 'software', '', network)))}</tr>"
         for p in props
         if p["layer"] == "chain"
     )
-    heads = "".join(f"<th>{n}</th>" for n in networks)
     return (
-        "<section><h2>Chain rules</h2><p>Consensus and mempool rules, checked against the node. No signer is involved.</p>"
-        f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th>{heads}</tr>{rows}</table></div></section>"
+        "<h2>Chain rules</h2><p>Consensus and mempool rules, checked against the node. No signer is involved.</p>"
+        f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th><th>Status</th></tr>{rows}</table></div>"
+    )
+
+
+def html_tabs(props, networks, columns, latest) -> str:
+    """CSS-only tabs: radio inputs, then the label bar, then one panel per network."""
+    inputs = "".join(
+        f'<input type=radio name=net id="t-{n}" aria-controls="p-{n}"{" checked" if i == 0 else ""}>'
+        for i, n in enumerate(networks)
+    )
+    labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
+    panels = "".join(
+        f'<section class=panel id="p-{n}">{html_wallet(props, n, columns, latest)}{html_chain(props, n, latest)}</section>'
+        for n in networks
+    )
+    return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
+
+
+def tab_css(networks) -> str:
+    """Shows the checked tab's panel and marks its label, one rule set per network."""
+    return "".join(
+        f"#t-{n}:checked~#p-{n}{{display:block}}"
+        f"#t-{n}:checked~.bar label[for=t-{n}]{{border-color:var(--rule);border-bottom-color:var(--bg);font-weight:600;opacity:1}}"
+        f"#t-{n}:focus-visible~.bar label[for=t-{n}]{{outline:2px solid #0969da;outline-offset:-2px}}"
+        for n in networks
     )
 
 
 def html_report(props, latest, dirs) -> str:
     columns = wallet_columns(latest)
-    networks = report_networks(latest)
-    sections = [html_wallet(props, n, columns, latest) for n in networks] + [html_chain(props, networks, latest)]
+    networks = report_networks(props, latest)
     headline = []
     for n in networks:
         for c in columns:
@@ -462,13 +494,18 @@ table{{border-collapse:collapse;width:100%;min-width:900px}} td,th{{border-botto
 tr.group td{{background:var(--band);font-weight:600}}
 .s{{display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:var(--c);font-size:12px;white-space:nowrap}}
 .ev,.log,.how,.src,.note{{font-size:13px;opacity:.75;overflow-wrap:anywhere}} .log{{font-family:ui-monospace,monospace}} th .note{{font-weight:normal}}
+.tabs>input{{position:absolute;opacity:0;pointer-events:none}}
+.bar{{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-top:24px}}
+.bar label{{padding:8px 16px;border:1px solid transparent;border-radius:8px 8px 0 0;margin-bottom:-1px;cursor:pointer;opacity:.7;background:var(--bg)}}
+.bar label:hover{{opacity:1}}
+.panel{{display:none}} {tab_css(networks)}
 details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 16px}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
 <p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
-{''.join(sections)}
+{html_tabs(props, networks, columns, latest)}
 """
 
 
