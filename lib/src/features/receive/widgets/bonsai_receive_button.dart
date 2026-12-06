@@ -8,6 +8,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/receive_address_provider.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import 'receive_address_widgets.dart';
 
 class BonsaiReceiveButton extends ConsumerWidget {
@@ -21,16 +22,26 @@ class BonsaiReceiveButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final wallet = ref.watch(accountProvider).value;
-    if (wallet?.activeAccount?.isHardware != false) {
+    if (wallet?.activeAccount?.isLedger != false) {
       return const SizedBox.shrink();
     }
     final account = wallet?.activeAccountUuid;
+    final keystone = wallet?.activeAccount?.isKeystone == true;
     final VoidCallback? onPressed = account == null
         ? null
-        : () {
-            final address = ref
-                .read(receiveAddressServiceProvider)
-                .loadBonsaiReceiveAddress(account);
+        : () async {
+            final service = ref.read(receiveAddressServiceProvider);
+            Future<String> address;
+            try {
+              if (keystone &&
+                  !await shareKeystoneBonsaiKeys(context, account)) {
+                return;
+              }
+              address = service.loadBonsaiReceiveAddress(account);
+            } catch (error) {
+              address = Future.error(error);
+            }
+            if (!context.mounted) return;
             showDialog<void>(
               context: context,
               builder: (context) => Consumer(

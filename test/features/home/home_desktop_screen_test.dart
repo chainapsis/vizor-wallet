@@ -148,16 +148,16 @@ void main() {
     },
   );
 
-  for (final kind in HardwareSignerKind.values) {
-    testWidgets('Quantum-Safe Home card is hidden for $kind', (tester) async {
+  for (final (kind, shown) in [
+    (HardwareSignerKind.keystone, findsOneWidget),
+    (HardwareSignerKind.ledger, findsNothing),
+  ]) {
+    testWidgets('Quantum-Safe Home card for $kind', (tester) async {
       await tester.pumpWidget(
         _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('home_quantum_safe_card')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('home_quantum_safe_card')), shown);
     });
   }
 

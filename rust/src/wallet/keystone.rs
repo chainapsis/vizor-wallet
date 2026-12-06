@@ -184,8 +184,8 @@ fn decode_single_part_ur(ur_string: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// PCZT v3 is the Bonsai Regtest transport. Physical Keystone firmware and
-/// QR approval have not been qualified for it; reject before building a request.
+/// Keystone reads a Bonsai Regtest payment only inside the signing request that
+/// `sync::bonsai::keystone` builds, never as a bare PCZT v3.
 pub(crate) fn ensure_supported_pczt(pczt_bytes: &[u8]) -> Result<(), String> {
     if pczt_bytes.starts_with(b"PCZT\x03\x00\x00\x00") {
         return Err("Keystone Bonsai signing is not supported".into());
