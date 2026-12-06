@@ -588,8 +588,8 @@ Future<void> openBonsaiHome(WidgetTester tester) async {
   await waitForBonsaiHome(tester);
 }
 
-/// Opens Activity and waits for the active account's row for [txid] in [role]
-/// (`received` or `sent`) to show every text in [shows]. Returns the row's text.
+/// Opens Activity and waits for the active account's row for [txid] (as the
+/// node reports it) in [role] (`received` or `sent`) to show every text in [shows]. Returns the row's text.
 Future<String> waitForActivityRow(
   WidgetTester tester, {
   required String txid,
@@ -598,7 +598,12 @@ Future<String> waitForActivityRow(
   Duration timeout = const Duration(minutes: 2),
 }) async {
   await tapAppWidget(tester, const ValueKey('sidebar_activity_button'));
-  final row = find.byKey(ValueKey('tx:$txid:$role'));
+  // Rows are keyed by `txidHex`, the txid bytes in internal order. The node
+  // reports txids in display order, which reverses the bytes.
+  final internal = [
+    for (var i = txid.length - 2; i >= 0; i -= 2) txid.substring(i, i + 2),
+  ].join();
+  final row = find.byKey(ValueKey('tx:$internal:$role'));
   String rowText() => tester
       .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
       .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
