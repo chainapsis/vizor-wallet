@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Shared runner for Bonsai (Quantum-Safe) macOS E2Es. Source it and call
-# run_bonsai_macos_e2e <scenario> <test file> [extra flutter test args].
+# run_bonsai_macos_e2e <scenario> <test file>[,<test file>...] [extra flutter test args].
 #
 # BONSAI_PROFILE selects the chain: devnet (default), local or testnet. The run
 # checks the chain's identity, starts bonsai-devnet-driver.py, and saves the driver
-# and Flutter logs under .bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/.
+# and Flutter logs under .bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/, or
+# BONSAI_LOG_DIR. Property result records go to BONSAI_RESULTS, or results.jsonl
+# in the log directory.
 set -euo pipefail
 
 BONSAI_E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,8 +31,9 @@ run_bonsai_macos_e2e() {
     "$BONSAI_E2E_ROOT/scripts/bonsai-regtest/up.sh"
   fi
 
-  local log_dir
-  log_dir="$BONSAI_E2E_ROOT/.bonsai-e2e-logs/$(date -u +%Y%m%dT%H%M%SZ)-$scenario-$profile"
+  local log_dir="${BONSAI_LOG_DIR:-}"
+  [[ -n "$log_dir" ]] ||
+    log_dir="$BONSAI_E2E_ROOT/.bonsai-e2e-logs/$(date -u +%Y%m%dT%H%M%SZ)-$scenario-$profile"
   mkdir -p "$log_dir"
   local profile_json
   profile_json="$(python3 "$driver" profile --profile "$profile")"
@@ -39,6 +42,8 @@ run_bonsai_macos_e2e() {
   local port_file="$log_dir/driver.port"
   python3 -u "$driver" serve --profile "$profile" \
     --port "${E2E_DRIVER_PORT:-0}" --port-file "$port_file" \
+    --results "${BONSAI_RESULTS:-$log_dir/results.jsonl}" \
+    --scenario "$scenario" --log "$log_dir/flutter.log" \
     >"$log_dir/driver.log" 2>&1 &
   local driver_pid="$!"
   # shellcheck disable=SC2064 # expand the PID now
@@ -61,21 +66,29 @@ run_bonsai_macos_e2e() {
   local app_lightwalletd_url
   app_lightwalletd_url="$(curl -fsS "$driver_url/profile" | python3 -c 'import json,sys; print(json.load(sys.stdin)["appLightwalletdUrl"])')"
 
-  echo "running $test_file on $profile; logs in $log_dir"
-  local status=0
-  # The app reads the NU8 height from the NU7_1 define. These profiles activate
-  # NU8 and PQ outputs at the same height.
-  VIZOR_BONSAI_REGTEST=1 fvm flutter test "$test_file" -d macos \
-    --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
-    --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
-    --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$app_lightwalletd_url" \
-    --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT="$(_bonsai_field ironwood_height)" \
-    --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT="$(_bonsai_field nu7_height)" \
-    --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
-    --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
-    --dart-define=ZCASH_E2E_DRIVER_URL="$driver_url" \
-    --dart-define=VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
-    "$@" 2>&1 | tee "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
+  # A scenario may be several test files, such as a run before and after a restart.
+  # They run in order as separate app processes against one driver, and stop at the
+  # first failure.
+  local status=0 file
+  local -a files
+  IFS=, read -r -a files <<<"$test_file"
+  for file in "${files[@]}"; do
+    echo "running $file on $profile; logs in $log_dir"
+    # The app reads the NU8 height from the NU7_1 define. These profiles activate
+    # NU8 and PQ outputs at the same height.
+    VIZOR_BONSAI_REGTEST=1 fvm flutter test "$file" -d macos \
+      --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
+      --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
+      --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$app_lightwalletd_url" \
+      --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT="$(_bonsai_field ironwood_height)" \
+      --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT="$(_bonsai_field nu7_height)" \
+      --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
+      --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
+      --dart-define=ZCASH_E2E_DRIVER_URL="$driver_url" \
+      --dart-define=VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
+      "$@" 2>&1 | tee -a "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
+    [[ "$status" -eq 0 ]] || break
+  done
   echo "$scenario on $profile exited $status; logs in $log_dir"
   return "$status"
 }

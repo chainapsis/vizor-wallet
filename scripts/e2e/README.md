@@ -193,12 +193,54 @@ BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-receive.sh
 
 # A wallet with only Quantum-Safe funds pays another wallet's Quantum-Safe address.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-pq-send.sh
+
+# Too large a payment is refused, and cancelling at Review releases the coins.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cancel.sh
+
+# PQ to legacy, legacy to PQ, and a payment spending both kinds of coin.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
+
+# A fresh install restores a seed and rediscovers its Quantum-Safe funds.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under
 `.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
 app's regtest wallet storage, so run one app test at a time per machine. Runs on
 different machines can share a chain.
+
+### Properties and report
+
+`integration_test/bonsai/properties.json` lists every property the harness checks,
+tested or not. Each has a stable ID, a one-line statement, its layer, the expected
+outcome (accepted, or rejected with the error text a Zakura node returns), the profiles
+it applies to, how it is tested, and the spec and code it comes from.
+
+- **Chain** properties (`C-…`) are consensus and mempool rules checked straight
+  against the node, with no app. Zakura's `pqnet-smoke --case NAME` builds each case's
+  transactions offline; `scripts/e2e/bonsai_chain_checks.py` funds the case's coins,
+  submits the transactions with `sendrawtransaction`, and compares the answer. A batch
+  mines one block for all funding and one for all accepted spends.
+- **Wallet** properties (`W-…`) are app scenarios. A scenario wraps each property's
+  steps in `checkProperty(driver, 'W-…', …)`, which posts a pass or fail record with
+  its evidence to the driver's `POST /record`.
+
+```bash
+# Run chosen properties on one profile, then write report.md and report.html.
+scripts/e2e/bonsai-props.py run --profile local --layer chain
+scripts/e2e/bonsai-props.py run --profile devnet --only W-RECV-01,W-RECV-02
+
+# Merge runs, for example one per profile, into one report.
+scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET --md report.md --html report.html
+```
+
+Each run writes `results.jsonl` (one record per property: ID, status, profile,
+evidence such as txids, heights and error text, and the log path), `chain.log`, and a
+log directory per wallet scenario. The report lists every catalog property with its
+status on each profile: `pass`, `fail`, `skip`, `not run` (has a test, not run here),
+`untested` (no test yet, with the reason) or `n/a` (not for this profile).
+`C-CHAIN-01` and `C-CB-02` run only on `local`, since they need a chain nobody else
+mines. Chain properties need a `pqnet-smoke` with `--case` support.
 
 ### Network profiles
 
@@ -270,11 +312,14 @@ stable: add endpoints rather than change these.
 | `GET /profile` | | profile fields, including `name`, `lightwalletdUrl`, `appLightwalletdUrl`, heights, `funding`, `blocks`, `max_generate` |
 | `GET /identity` | | reruns the identity check; HTTP 500 with the differences on mismatch |
 | `GET /status` | | `{height, branchId, lightwalletdHeight, lightwalletdBranchId}` |
-| `POST /fund` | `{address, zatoshi}` | `{txid, outpoint, fundedOutpoint, zatoshi, fee}`; the funding is in the mempool, unmined |
+| `POST /fund` | `{address, zatoshi}` | `{txid, outpoint, outpoints, fundedOutpoint, zatoshi, fee}`; the funding is in the mempool, unmined |
 | `POST /mine` | `{blocks}` | `{height}` after lightwalletd serves it; waits for real blocks on `testnet` |
 | `POST /confirm` | `{txid, confirmations}` | `{txid, height, confirmations, tipHeight}` after mining or waiting just enough |
+| `POST /record` | `{property, status, evidence}` | appends a result record to the run's `results.jsonl` |
+| `POST /stash` | `{key, value}` | keeps `value` for a later test file of the same scenario |
+| `GET /stash` | `?key=` | `{key, value}` |
 | `GET /address` | `?address=` | `{address, balance, utxos}` from the node's address index; PQ `turegtest` addresses work |
-| `GET /tx` | `?txid=` | `{txid, known, height, confirmations}` |
+| `GET /tx` | `?txid=` | `{txid, known, height, confirmations, version, legacyInputs, pqInputs, legacyOutputs, pqOutputs}` |
 
 `/fund` accepts a Quantum-Safe `turegtest1…` address or a legacy transparent
 address. Errors return HTTP 500 with `{error}`. The wallet spends a received
@@ -286,10 +331,15 @@ Quantum-Safe coin once it has six confirmations (`bonsaiSpendableConfirmations`)
    `bonsai_receive_test.dart`: clean up, pump the app, `createBonsaiWallet`, then
    use `BonsaiDriver` and the helpers in `support/bonsai_flow.dart`
    (`addBonsaiAccount`, `readQuantumSafeAddress`, `waitForQuantumSafeBalance`,
-   `sendFromHome`, `switchBonsaiAccount`). End with `finishBonsaiScenario`,
-   which lets Home's Gift Card recovery settle before the app is torn down.
+   `sendFromHome`, `switchBonsaiAccount`). Wrap each property's steps in
+   `checkProperty(driver, 'W-…', …)` and add the property to
+   `integration_test/bonsai/properties.json` with `"scenario": "<name>"`. End with
+   `finishBonsaiScenario`, which lets Home's Gift Card recovery settle before the app
+   is torn down.
 2. Add `scripts/e2e/flutter-macos-bonsai-<name>.sh` calling
-   `run_bonsai_macos_e2e <name> integration_test/bonsai_<name>_test.dart`.
+   `run_bonsai_macos_e2e <name> integration_test/bonsai_<name>_test.dart`. A scenario
+   that spans an app restart lists several files, comma-separated; they run in order
+   against one driver and share values through `/stash`.
 3. Use only the driver API for chain access, so the scenario runs unchanged on
    every profile. Never assume a block height or that nobody else mines.
 4. Run it on `local`, then on `devnet`, and keep both logs.
