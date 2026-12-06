@@ -4166,8 +4166,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+            ref.read(accountProvider).value?.activeAccount?.isLedger == false) {
           try {
             await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
             if (!ref.mounted ||

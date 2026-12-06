@@ -3454,6 +3454,22 @@
   "@keystoneBirthdaySubtitle": {
     "description": "Subtitle under the wallet birthday heading explaining why the date is asked."
   },
+  "keystoneBonsaiKeysBody": "Scan this QR with your Keystone. Then scan the keys it shows.",
+  "@keystoneBonsaiKeysBody": {
+    "description": "Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
+  "keystoneBonsaiKeysFailed": "Keystone's keys couldn't be saved. Scan the QR again.",
+  "@keystoneBonsaiKeysFailed": {
+    "description": "Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored."
+  },
+  "keystoneBonsaiKeysScan": "Scan keys",
+  "@keystoneBonsaiKeysScan": {
+    "description": "Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply."
+  },
+  "keystoneBonsaiKeysTitle": "Share Quantum-Safe keys",
+  "@keystoneBonsaiKeysTitle": {
+    "description": "Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
   "keystoneCameraDeniedTitle": "You've denied the Camera access",
   "@keystoneCameraDeniedTitle": {
     "description": "Title when camera access was denied."

@@ -36,7 +36,7 @@ class _QuantumSafeHomeBalanceCardState
     final account = ref.watch(accountProvider).value?.activeAccount;
     if (!ref.watch(bonsaiRegtestConfiguredProvider) ||
         account == null ||
-        account.isHardware) {
+        account.isLedger) {
       return const SizedBox.shrink();
     }
     final sync = ref.watch(syncProvider).value;

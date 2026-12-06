@@ -1474,6 +1474,61 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
+/// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
+/// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
+Future<Uint8List?> bonsaiKeystoneKeyRequest({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneKeyRequest(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  accountUuid: accountUuid,
+);
+
+/// Stores the receiver keys from the Keystone's reply to [`bonsai_keystone_key_request`].
+Future<void> bonsaiKeystoneProvision({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneProvision(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  reply: reply,
+);
+
+/// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
+/// when the proposal is an ordinary one.
+Future<Uint8List?> bonsaiKeystoneSignRequest({
+  required String dbPath,
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
+  dbPath: dbPath,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
+/// [`bonsai_keystone_sign_request`].
+Future<ExecuteProposalResult> bonsaiKeystoneFinish({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required BigInt proposalId,
+  required String sendFlowId,
+  required List<int> signedPczt,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneFinish(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  signedPczt: signedPczt,
+);
+
 /// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
 /// Seed material is optional and zeroized on every path.
 Future<bool> refreshBonsaiAccount({

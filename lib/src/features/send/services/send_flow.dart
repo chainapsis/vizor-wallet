@@ -36,6 +36,7 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import 'recent_send_recipients.dart';
@@ -148,11 +149,16 @@ class KeystoneBroadcastArgs {
     required this.pcztWithProofs,
     required this.pcztWithSignatures,
     this.isRecoveryRetry = false,
+    this.quantumSafe = false,
   });
 
   final SendReviewArgs reviewArgs;
   final List<List<int>> pcztWithProofs;
   final List<List<int>> pcztWithSignatures;
+
+  /// A Quantum-Safe payment. Keystone returns the whole signed PCZT as the one
+  /// entry of [pcztWithSignatures], and [pcztWithProofs] is empty.
+  final bool quantumSafe;
 
   /// Rust already retained this batch. Dart must not discard its proposal if
   /// a new attempt fails before reaching Rust.
@@ -165,6 +171,7 @@ class KeystoneBroadcastArgs {
     pcztWithProofs: pcztWithProofs,
     pcztWithSignatures: pcztWithSignatures,
     isRecoveryRetry: true,
+    quantumSafe: quantumSafe,
   );
 }
 
@@ -794,7 +801,7 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     shouldAbort: shouldAbort,
   );
   if (ledger == null &&
-      keystone == null &&
+      (keystone == null || keystone.quantumSafe) &&
       (args.addressType == 'quantum_safe' || bonsaiRegtestConfigured)) {
     try {
       return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
@@ -1027,8 +1034,24 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 notices: result.notices,
               );
         broadcastMessageForFallback = result.message;
+      } else if (keystone!.quantumSafe) {
+        final result = await rust_sync.bonsaiKeystoneFinish(
+          dbPath: dbPath,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          signedPczt: Uint8List.fromList(keystone.pcztWithSignatures.single),
+        );
+        txids = result.txids;
+        broadcastComplete = result.status == 'broadcasted';
+        broadcastExpired = false;
+        receiptTxid = _firstTxid(txids);
+        pendingStatusMessage = broadcastComplete
+            ? null
+            : _broadcastStatusMessage(l10n, result);
+        broadcastMessageForFallback = result.message;
       } else {
-        final payload = keystone!;
+        final payload = keystone;
         if (payload.pcztWithProofs.length !=
                 payload.pcztWithSignatures.length ||
             payload.pcztWithProofs.isEmpty) {
@@ -1303,10 +1326,20 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
-  await retryAfterQuantumSafeTipRace(
-    () => ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid),
+  final discovery = ref.read(quantumSafeDiscoveryProvider);
+  Future<void> refresh() => retryAfterQuantumSafeTipRace(
+    () => discovery.refresh(accountUuid),
     catchUp: ref.read(syncProvider.notifier).catchUpToTip,
   );
+  try {
+    await refresh();
+  } on KeystoneBonsaiKeysNeeded {
+    if (!ref.context.mounted ||
+        !await shareKeystoneBonsaiKeys(ref.context, accountUuid)) {
+      rethrow;
+    }
+    await refresh();
+  }
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
   }
