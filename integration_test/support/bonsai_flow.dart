@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/formatting/zec_amount.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/review_buttons_stack.dart';
 import 'package:zcash_wallet/src/core/widgets/untranslated_details.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -80,6 +81,45 @@ class BonsaiDriver {
   Future<Map<String, Object?>> tx(String txid) =>
       ironwoodDriverGet(url, '/tx?txid=${Uri.encodeQueryComponent(txid)}');
 
+  /// Appends a result record for catalog property [property] to the run's
+  /// results file. [status] is `pass`, `fail` or `skip`.
+  Future<void> record(
+    String property,
+    String status, {
+    Map<String, Object?> evidence = const {},
+  }) => ironwoodDriverPost(
+    url,
+    '/record',
+    payload: {'property': property, 'status': status, 'evidence': evidence},
+  );
+
+  /// Keeps [value] in the driver for a later test file of the same scenario.
+  Future<void> stashPut(String key, Object? value) =>
+      ironwoodDriverPost(url, '/stash', payload: {'key': key, 'value': value});
+
+  /// Returns what an earlier test file of this scenario stashed under [key].
+  Future<Object?> stashGet(String key) async => (await ironwoodDriverGet(
+    url,
+    '/stash?key=${Uri.encodeQueryComponent(key)}',
+  ))['value'];
+
+  /// Waits for the node's index to list a coin of [zatoshi] at [address].
+  Future<Map<String, Object?>> waitForCoinOf(
+    String address,
+    BigInt zatoshi, {
+    Duration timeout = const Duration(minutes: 5),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final utxos = (await this.address(address))['utxos']! as List<Object?>;
+      for (final utxo in utxos.cast<Map<String, Object?>>()) {
+        if (utxo['satoshis'] == zatoshi.toInt()) return utxo;
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    fail('No coin of $zatoshi zats reached $address within $timeout.');
+  }
+
   /// Waits for the node's index to list a coin at [address], and returns it.
   Future<Map<String, Object?>> waitForCoin(
     String address, {
@@ -92,6 +132,30 @@ class BonsaiDriver {
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     fail('No coin reached $address within $timeout.');
+  }
+}
+
+/// Runs [body] as the check for catalog property [id] (see
+/// `integration_test/bonsai/properties.json`) and records the outcome. [body]
+/// adds txids, heights and other evidence to the map it gets. A failure is
+/// recorded with its error text and rethrown, so the scenario stops there.
+Future<T> checkProperty<T>(
+  BonsaiDriver driver,
+  String id,
+  Future<T> Function(Map<String, Object?> evidence) body,
+) async {
+  final evidence = <String, Object?>{};
+  e2eLog('property $id: start');
+  try {
+    final result = await body(evidence);
+    await driver.record(id, 'pass', evidence: evidence);
+    e2eLog('property $id: pass $evidence');
+    return result;
+  } catch (error) {
+    evidence['error'] = error.toString();
+    await driver.record(id, 'fail', evidence: evidence);
+    e2eLog('property $id: fail $evidence');
+    rethrow;
   }
 }
 
@@ -127,6 +191,50 @@ Future<void> createBonsaiWallet(WidgetTester tester) async {
   );
   await tapAppButton(tester, const ValueKey('set_password_submit_button'));
   await waitForBonsaiHome(tester);
+}
+
+/// Creates the first wallet by importing [mnemonic] with an unknown birthday, so
+/// the app scans the whole chain.
+Future<void> importBonsaiWallet(WidgetTester tester, String mnemonic) async {
+  e2eLog('importing a wallet from a seed phrase');
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
+  await tapAppWidget(
+    tester,
+    const ValueKey('desktop_import_secret_passphrase_card'),
+  );
+  await enterAppText(
+    tester,
+    const ValueKey('import_mnemonic_first_word_field'),
+    mnemonic,
+  );
+  await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
+  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
+  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await finishDesktopAccountCustomisation(tester);
+  await enterAppText(
+    tester,
+    const ValueKey('set_password_password_field'),
+    bonsaiE2ePassword,
+  );
+  await enterAppText(
+    tester,
+    const ValueKey('set_password_confirm_field'),
+    bonsaiE2ePassword,
+  );
+  await tapAppButton(tester, const ValueKey('set_password_submit_button'));
+  await waitForBonsaiHome(tester);
+}
+
+/// The active account's legacy transparent receive address.
+Future<String> readLegacyAddress(String accountUuid) async {
+  final address = await rust_wallet.getTransparentReceiveAddress(
+    dbPath: await getWalletDbPath(),
+    network: kZcashDefaultNetworkName,
+    accountUuid: accountUuid,
+  );
+  expect(address, startsWith('t'));
+  e2eLog('legacy address $address');
+  return address;
 }
 
 /// Adds another account with its own new seed, which becomes the active account.
@@ -357,14 +465,14 @@ Future<void> waitForQuantumSafeBalance(
   );
 }
 
-/// Sends [amount] (a decimal ZEC string) to [address] through Send, Review and
-/// the status screen. The review must label the recipient Quantum-Safe.
-Future<void> sendFromHome(
+/// Fills in Send with [address] and [amount] (a decimal ZEC string) and opens
+/// Review. Returns whether Review labels the payment Quantum-Safe.
+Future<bool> openSendReview(
   WidgetTester tester, {
   required String address,
   required String amount,
 }) async {
-  e2eLog('sending $amount to $address');
+  e2eLog('reviewing $amount to $address');
   await tapAppWidget(tester, const ValueKey('home_desktop_send_button'));
   await enterAppText(tester, const ValueKey('send_address_field'), address);
   await enterAppText(tester, const ValueKey('send_amount_field'), amount);
@@ -375,20 +483,83 @@ Future<void> sendFromHome(
     description: 'send review',
     timeout: const Duration(minutes: 2),
   );
-  expect(find.text('Quantum-Safe'), findsWidgets);
+  return tester.any(find.text('Quantum-Safe'));
+}
+
+/// Sends [amount] (a decimal ZEC string) to [address] through Send, Review and
+/// the status screen. With [quantumSafeLabel], Review must label the payment
+/// Quantum-Safe.
+Future<void> sendFromHome(
+  WidgetTester tester, {
+  required String address,
+  required String amount,
+  bool quantumSafeLabel = true,
+}) async {
+  final labelled = await openSendReview(
+    tester,
+    address: address,
+    amount: amount,
+  );
+  if (quantumSafeLabel) expect(labelled, isTrue, reason: 'Review label');
   await tapAppButton(tester, const ValueKey('send_confirm_button'));
+  try {
+    await pumpUntil(
+      tester,
+      () {
+        if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
+          fail('Send failed: ${_visibleText(tester)}');
+        }
+        return tester.any(find.byKey(const ValueKey('send_status_completed')));
+      },
+      description: 'send to complete',
+      timeout: const Duration(minutes: 5),
+    );
+  } on TestFailure catch (e) {
+    // Name what the status screen still shows, so a stuck send is diagnosable.
+    fail('${e.message} Screen: ${_visibleText(tester)}');
+  }
+  e2eLog('send completed');
+}
+
+/// Leaves Review with its Cancel button and waits for the Send form.
+Future<void> cancelSendReview(WidgetTester tester) async {
+  final cancel = find.descendant(
+    of: find.byType(ReviewButtonsStack),
+    matching: find.text('Cancel'),
+  );
+  await tester.ensureVisible(cancel.first);
+  await tester.tap(cancel.first);
   await pumpUntil(
     tester,
-    () {
-      if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
-        fail('Send failed: ${_visibleText(tester)}');
-      }
-      return tester.any(find.byKey(const ValueKey('send_status_completed')));
-    },
-    description: 'send to complete',
-    timeout: const Duration(minutes: 5),
+    () =>
+        !tester.any(find.byKey(const ValueKey('send_confirm_button'))) &&
+        tester.any(find.byKey(const ValueKey('send_review_button'))),
+    description: 'Send form after cancelling Review',
+    timeout: const Duration(minutes: 1),
   );
-  e2eLog('send completed');
+  e2eLog('cancelled Review');
+}
+
+/// Fills in Send with an amount the account cannot pay and returns the amount
+/// error Send shows. Review must stay closed.
+Future<String> sendAmountError(
+  WidgetTester tester, {
+  required String address,
+  required String amount,
+}) async {
+  await tapAppWidget(tester, const ValueKey('home_desktop_send_button'));
+  await enterAppText(tester, const ValueKey('send_address_field'), address);
+  await enterAppText(tester, const ValueKey('send_amount_field'), amount);
+  const errorKey = ValueKey('send_amount_error_text');
+  await pumpUntil(
+    tester,
+    () => (textForKey(tester, errorKey) ?? '').isNotEmpty,
+    description: 'Send amount error',
+    timeout: const Duration(minutes: 1),
+  );
+  final error = textForKey(tester, errorKey)!;
+  e2eLog('Send amount error: $error');
+  return error;
 }
 
 String _visibleText(WidgetTester tester) => tester
@@ -396,6 +567,18 @@ String _visibleText(WidgetTester tester) => tester
     .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
     .where((text) => text.isNotEmpty)
     .join(' | ');
+
+/// Waits until the active account's legacy transparent balance is [zatoshi].
+Future<void> waitForLegacyBalance(
+  WidgetTester tester,
+  BigInt zatoshi, {
+  Duration timeout = const Duration(minutes: 5),
+}) => pumpUntil(
+  tester,
+  () => _syncState(tester)?.transparentBalance == zatoshi,
+  description: 'legacy transparent balance $zatoshi',
+  timeout: timeout,
+);
 
 /// Returns to Home from the send status screen.
 Future<void> openBonsaiHome(WidgetTester tester) async {
