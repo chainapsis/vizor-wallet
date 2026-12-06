@@ -258,7 +258,7 @@ endpoints only on localhost, so the driver relays it to a loopback port and
 `GET /profile` reports that URL as `appLightwalletdUrl`.
 
 Before a run starts, the driver checks that lightwalletd reports chain `regtest`,
-PQ transparent and receiver history support, and the NU8 branch `42e13092`. It
+PQ transparent support, and the NU8 branch `42e13092`. It
 also checks that the node's tip branch, NU6.3/NU7/NU8 heights and genesis match the
 heights the app is built with, and that lightwalletd and the node are at the same
 tip. Any mismatch stops the run with the list of differences. Check a profile
@@ -281,15 +281,21 @@ cargo build --release -p zakura --features nu8-private --bin zakurad
 export BONSAI_FUNDER="$PWD/target/release/pqnet-smoke"
 export BONSAI_ZAKURAD="$PWD/target/release/zakurad"
 
-# In a ztreamer checkout with Regtest PQ receiver history:
+# In a ztreamer checkout at d8d1e6d or later, patched as described below:
 cargo build --release -p ztreamerd --features bonsai-regtest
 export BONSAI_ZTREAMERD="$PWD/target/release/ztreamerd"
 ```
 
-The ztreamer build must serve PQ receiver history on Regtest and report the
-node's activation heights. `scripts/bonsai-regtest/up.sh` starts both processes on
-ports 38232 (RPC) and 39067 (lightwalletd), or reuses running ones.
-`scripts/bonsai-regtest/down.sh --reset` stops them and deletes the chain.
+The ztreamer build must accept Bonsai transparent addresses in
+`GetTaddressTransactions` and report the node's activation heights. Builds before
+`d8d1e6d` reject the wallet's 33-byte receiver with `InvalidArgument`, so
+discovery never finishes and the run times out. Upstream ztreamer still serves
+the default Regtest schedule on a Regtest node, so on this chain it reports the
+Canopy branch `e9ff75a6` and the driver stops. Until it reads the heights from the
+node, build it with a patch that does. `scripts/bonsai-regtest/up.sh`
+starts both processes on ports 38232 (RPC) and 39067 (lightwalletd), or reuses
+running ones, so run `scripts/bonsai-regtest/down.sh` before switching builds.
+`down.sh --reset` also deletes the chain.
 
 ### Coin claims
 

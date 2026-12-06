@@ -17,6 +17,21 @@ void main() {
     expect(catchUps, 1);
   });
 
+  test('discovery tip races from wallet-libraries are retried', () {
+    // As the bridge reports them after a block lands mid-discovery.
+    for (final message in [
+      'Data DB is corrupted: wallet scan changed during discovery',
+      'wallet and index disagree on the current block',
+      'chain changed during receiver history read',
+    ]) {
+      expect(isQuantumSafeTipRace(Exception(message)), isTrue, reason: message);
+    }
+    expect(
+      isQuantumSafeTipRace(Exception('Data DB is corrupted: bad note')),
+      isFalse,
+    );
+  });
+
   test('other errors and the last attempt are not retried', () async {
     var calls = 0;
     await expectLater(

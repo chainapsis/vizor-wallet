@@ -364,8 +364,8 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
 
 /// Waits until the active account's sync has finished and Quantum-Safe
 /// discovery has reported a balance. Receive starts its own discovery, which
-/// can fail with "database is locked" or "chain changed during discovery" while
-/// sync's discovery runs, and that error escapes the dialog uncaught.
+/// can fail with "database is locked" while sync's discovery runs, and that
+/// error escapes the dialog uncaught.
 Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
   tester,
   () {
