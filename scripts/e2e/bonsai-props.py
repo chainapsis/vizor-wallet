@@ -113,7 +113,9 @@ def run_chain(props: List[dict], profile: str, out: Path, results: Results, fund
 # --- wallet layer -----------------------------------------------------------------
 
 
-def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> List[str]:
+def run_wallet(
+    props: List[dict], profile: str, out: Path, results: Results, funder: Optional[Path]
+) -> List[str]:
     """Runs each scenario the properties need and returns the scenarios that exited nonzero."""
     failed = []
     scenarios: Dict[str, List[dict]] = {}
@@ -134,6 +136,8 @@ def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> 
             "BONSAI_LOG_DIR": str(log_dir),
             "BONSAI_RESULTS": str(results.path),
         }
+        if funder:
+            env["BONSAI_FUNDER"] = str(funder)
         print(f"== wallet scenario {scenario} on {profile}", flush=True)
         status = subprocess.run([str(script)], env=env, cwd=ROOT).returncode
         if status:
@@ -390,7 +394,9 @@ def main() -> None:
         if args.profile == "local":
             subprocess.run([str(ROOT / "scripts" / "bonsai-regtest" / "up.sh")], check=True)
         run_chain(chain_props, args.profile, out, results, Path(args.funder))
-    failed_scenarios = run_wallet(wallet_props, args.profile, out, results) if wallet_props else []
+    failed_scenarios = run_wallet(
+        wallet_props, args.profile, out, results, Path(args.funder) if args.funder else None
+    ) if wallet_props else []
     write_report([out], out / "report.md", out / "report.html")
     failed = [r for r in results.read() if r["status"] == "fail"]
     # A scenario can fail before it records any property, for example in setup.
