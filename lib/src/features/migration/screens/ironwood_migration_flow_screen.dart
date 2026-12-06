@@ -58,6 +58,7 @@ import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../keystone/widgets/keystone_signing_focus.dart';
 import '../../keystone/widgets/keystone_signing_qr.dart';
 import '../../keystone/widgets/keystone_scan_help.dart';
 import '../models/ironwood_migration_presentation.dart';

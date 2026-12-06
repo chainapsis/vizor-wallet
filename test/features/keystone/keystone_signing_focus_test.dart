@@ -61,6 +61,56 @@ Future<FocusNode> _pump(
   return tester.widget<AppButton>(find.byKey(_enlarge)).focusNode!;
 }
 
+FocusNode _buttonFocus(WidgetTester tester, Key key) => Focus.of(
+  tester.element(
+    find
+        .descendant(of: find.byKey(key), matching: find.byType(MouseRegion))
+        .first,
+  ),
+);
+
+double _ring(WidgetTester tester, Key key) => tester
+    .widget<AnimatedOpacity>(
+      find.descendant(
+        of: find.byKey(key),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    )
+    .opacity;
+
+Future<void> _openClose(WidgetTester tester, {bool keyboard = false}) async {
+  if (keyboard) {
+    _buttonFocus(tester, _enlarge).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  } else {
+    await tester.tap(find.byKey(_enlarge), kind: PointerDeviceKind.mouse);
+  }
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.byKey(_focusedQr), findsOneWidget);
+  if (keyboard) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  } else {
+    await tester.tap(
+      find.byKey(const ValueKey('keystone_qr_close_focus')),
+      kind: PointerDeviceKind.mouse,
+    );
+  }
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  expect(find.byKey(_focusedQr), findsNothing);
+}
+
+Future<void> _tabTo(WidgetTester tester, Key key) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    if (_buttonFocus(tester, key).hasPrimaryFocus) return;
+  }
+  fail('Could not reach $key with Tab');
+}
+
 void main() {
   setUpAll(loadAppTestFonts);
   for (final width in [1080.0, 640.0]) {
@@ -117,7 +167,114 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(_focusedQr), findsNothing);
-    expect(enlargeFocus.hasFocus, isTrue);
+    expect(enlargeFocus.hasFocus, isFalse);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final width in [1080.0, 640.0]) {
+    testWidgets('mouse QR round trip leaves no button focus at $width', (
+      tester,
+    ) async {
+      final focus = await _pump(tester, width: width);
+      await _openClose(tester);
+      expect(focus.hasFocus, isFalse);
+      expect(_ring(tester, _enlarge), 0);
+      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(find.byKey(_focusedQr), findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('keyboard QR round trip restores Enlarge at $width', (
+      tester,
+    ) async {
+      final focus = await _pump(tester, width: width);
+      await _openClose(tester, keyboard: true);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(_ring(tester, _enlarge), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(_focusedQr), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final target in ['title', 'instruction', 'QR', 'help', 'primary']) {
+    testWidgets(
+      '$target pointer click clears restored keyboard action but preserves Escape',
+      (tester) async {
+        var dismisses = 0;
+        var primaryCalls = 0;
+        final focus = await _pump(
+          tester,
+          onDismiss: () => dismisses++,
+          onPrimary: () => primaryCalls++,
+        );
+        await _openClose(tester, keyboard: true);
+        expect(focus.hasPrimaryFocus, isTrue);
+        final finder = switch (target) {
+          'title' => find.text('Confirm with Keystone'),
+          'instruction' => find.text('After you scanned, click Get signature.'),
+          'QR' => find.byKey(const ValueKey('keystone_qr_normal')),
+          'help' => find.byKey(_help),
+          _ => find.byKey(const ValueKey('keystone_signing_primary_action')),
+        };
+        await tester.tap(finder, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(focus.hasFocus, isFalse);
+        expect(_ring(tester, _enlarge), 0);
+        expect(primaryCalls, target == 'primary' ? 1 : 0);
+        if (target == 'help') expect(find.byKey(_details), findsOneWidget);
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.space,
+        ]) {
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+          expect(find.byKey(_focusedQr), findsNothing);
+          expect(primaryCalls, target == 'primary' ? 1 : 0);
+          if (target == 'help') expect(find.byKey(_details), findsOneWidget);
+        }
+        expect(dismisses, 0);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(dismisses, 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets(
+    'help and primary remain keyboard reachable after clearing focus',
+    (tester) async {
+      var calls = 0;
+      final focus = await _pump(tester, onPrimary: () => calls++);
+      await _openClose(tester, keyboard: true);
+      await tester.tap(
+        find.text('Confirm with Keystone'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(focus.hasFocus, isFalse);
+      await _tabTo(tester, _help);
+      expect(_ring(tester, _help), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byKey(_details), findsOneWidget);
+      const primary = ValueKey('keystone_signing_primary_action');
+      await _tabTo(tester, primary);
+      expect(_ring(tester, primary), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(calls, 1);
+      expect(find.byKey(_focusedQr), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

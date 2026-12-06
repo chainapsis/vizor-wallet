@@ -7,6 +7,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_modal_card.dart' show appModalShadow;
 import 'keystone_pczt_qr_stage.dart';
 import 'keystone_scan_help.dart';
+import 'keystone_signing_focus.dart';
 import 'keystone_signing_qr.dart';
 
 enum KeystoneSigningModalPhase { preparing, ready, failed }
@@ -95,7 +96,10 @@ class KeystoneSigningModal extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      KeystoneSigningFocus(child: _buildContent(context));
+
+  Widget _buildContent(BuildContext context) {
     final hasInstruction = instruction?.isNotEmpty == true;
     final hasActions = primaryLabel != null || secondaryLabel != null;
     final helpVisible =
