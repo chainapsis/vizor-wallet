@@ -1,0 +1,346 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_routes.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_allocation_screen.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_delegate_directory_screen.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/screens/proxy_round_delegation.dart';
+import 'package:zcash_wallet/src/features/voting/screens/voting_review_screen.dart';
+import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_snapshot_warmup_provider.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
+
+import 'mock_proxy_delegation.dart';
+import 'proxy_test_scenarios.dart';
+
+export 'proxy_test_scenarios.dart';
+
+/// What a pumped proxy route hands back to a test.
+class ProxyTestHarness {
+  /// Creates the harness.
+  ProxyTestHarness(this.mock, this.router, this.container, this.jobs);
+
+  /// The mock behind every screen.
+  final MockProxyDelegation mock;
+
+  /// The router hosting the delegator views.
+  final GoRouter router;
+
+  /// The provider container.
+  final ProviderContainer container;
+
+  /// The submission jobs the vote review started.
+  final RecordingSubmissionJobs jobs;
+
+  /// Location of the top route, pushed or not.
+  String get location => topRouteLocation(router);
+
+  /// The session a delegation submit records its answers in.
+  ProxyTestSession get session =>
+      container.read(votingSubmissionSessionProvider(kProxyTestKey).notifier)
+          as ProxyTestSession;
+}
+
+/// Location of [router]'s top route, pushed or not.
+String topRouteLocation(GoRouter router) {
+  final configuration = router.routerDelegate.currentConfiguration;
+  final top = configuration.matches.last;
+  if (top is ImperativeRouteMatch) return top.matches.uri.toString();
+  return configuration.uri.toString();
+}
+
+/// Pumps [router] at [size] and [textScale] in the light theme under
+/// [overrides], settles it, and returns its provider container.
+Future<ProviderContainer> pumpProxyApp(
+  WidgetTester tester,
+  GoRouter router, {
+  required List<Override> overrides,
+  required Size size,
+  required double textScale,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  addTearDown(router.dispose);
+  // A widget-owned scope disposes the container when the test tree unmounts,
+  // so stream timers stop before flutter_test checks for pending timers.
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: overrides,
+      child: MaterialApp.router(
+        localizationsDelegates: appLocalizationsDelegates,
+        routerConfig: router,
+        builder: (context, child) => AppTheme(
+          data: AppThemeData.light,
+          child: MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+        ),
+      ),
+    ),
+  );
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(MaterialApp)),
+  );
+  await settleProxy(tester);
+  return container;
+}
+
+/// Pumps [location] in a router holding every delegator view and a poll
+/// route with the round screen's delegation line, without the desktop
+/// shell. [backing] replaces the mock behind every screen.
+Future<ProxyTestHarness> pumpProxyRoute(
+  WidgetTester tester,
+  String location, {
+  ProxyMockScenario? scenario,
+  Size size = const Size(1000, 2400),
+  List<RouteBase> extraRoutes = const [],
+  List<RouteBase>? routes,
+  double textScale = 1,
+  MockProxyDelegation? backing,
+  VotingDraftState answers = const VotingDraftState(),
+}) async {
+  final mock = MockProxyDelegation(scenario ?? proxyTestScenario());
+
+  /// Hosts [child] in a [Scaffold] for Material ancestors.
+  Widget page(Widget child) => Scaffold(body: child);
+
+  /// The route's `roundId` parameter.
+  String round(GoRouterState state) => state.pathParameters['roundId'] ?? '';
+  final router = GoRouter(
+    initialLocation: location,
+    routes: routes != null
+        ? [...extraRoutes, ...routes]
+        : [
+            ...extraRoutes,
+            GoRoute(
+              path: '/voting/poll/:roundId',
+              builder: (_, state) => page(
+                SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      Text('poll ${round(state)}'),
+                      ProxyVotingPowerLine(
+                        roundId: round(state),
+                        privacyModeEnabled: false,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: kProxyDelegateDirectoryPath,
+              builder: (_, state) => page(
+                ProxyDelegateDirectoryView(
+                  roundId: round(state),
+                  showDesktopToolbar: true,
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/voting/poll/:roundId/review',
+              builder: (_, state) => page(
+                VotingReviewView(
+                  roundId: round(state),
+                  showDesktopToolbar: true,
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/voting/poll/:roundId/status',
+              builder: (_, state) =>
+                  page(Text('status ${state.uri.queryParameters['account']}')),
+            ),
+            GoRoute(
+              path: kProxyAllocationPath,
+              builder: (_, state) => page(
+                ProxyAllocationView(
+                  roundId: round(state),
+                  showDesktopToolbar: true,
+                ),
+              ),
+            ),
+          ],
+  );
+  final container = await pumpProxyApp(
+    tester,
+    router,
+    size: size,
+    textScale: textScale,
+    overrides: [
+      proxyActiveSessionKeyProvider.overrideWith(
+        (ref, roundId) =>
+            VotingSessionKey(roundId: roundId, accountUuid: kProxyTestAccount),
+      ),
+      ...mockProxyClients(backing ?? mock),
+      proxyClockProvider.overrideWithValue(() => kProxyTestNow),
+      votingSessionProvider(kProxyTestRoundId).overrideWith(
+        () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
+      ),
+      votingSubmissionSessionProvider(kProxyTestKey).overrideWith(
+        () => ProxyTestSession(proxyTestSession(scenario ?? mock.scenario)),
+      ),
+      votingDraftPersistenceProvider.overrideWithValue(
+        MemoryVotingDrafts(answers),
+      ),
+      votingSubmissionJobsProvider.overrideWith(RecordingSubmissionJobs.new),
+    ],
+  );
+  // Kept, so a submit finds the session the screens read.
+  container.listen(votingSubmissionSessionProvider(kProxyTestKey), (_, _) {});
+  return ProxyTestHarness(
+    mock,
+    router,
+    container,
+    container.read(votingSubmissionJobsProvider.notifier)
+        as RecordingSubmissionJobs,
+  );
+}
+
+/// The account every proxy test's voting session belongs to.
+const kProxyTestAccount = 'account-1';
+
+/// The proxy test round for [kProxyTestAccount].
+const kProxyTestKey = VotingSessionKey(
+  roundId: kProxyTestRoundId,
+  accountUuid: kProxyTestAccount,
+);
+
+/// A voting session for [scenario]'s round: eligible, with its proposals
+/// and vote end, and created with proxy delegation unless [proxyRound] is
+/// false.
+VotingSessionState proxyTestSession(
+  ProxyMockScenario scenario, {
+  bool proxyRound = true,
+}) {
+  final round = scenario.round;
+  return VotingSessionState(
+    roundId: kProxyTestRoundId,
+    accountUuid: kProxyTestAccount,
+    eligibleWeightZatoshi: BigInt.from(5000000000),
+    round: VotingRoundDetails(
+      roundId: kProxyTestRoundId,
+      title: scenario.title,
+      status: 'SESSION_STATUS_ACTIVE',
+      snapshotHeight: 100,
+      eaPk: Uint8List(32),
+      ncRoot: Uint8List(32),
+      nullifierImtRoot: Uint8List(32),
+      rawJson: {
+        'vote_end_time': round.voteEndTime.millisecondsSinceEpoch ~/ 1000,
+        if (proxyRound) 'proxy_delegation': {'enabled': true},
+        'proposals': [
+          for (final proposal in scenario.proposals)
+            {
+              'id': proposal.id,
+              'title': proposal.title,
+              'options': [
+                for (final option in proposal.options)
+                  {'index': option.index, 'label': option.label},
+              ],
+            },
+        ],
+      },
+    ),
+  );
+}
+
+/// A voting session that stays as built.
+class ProxyTestSession extends VotingSubmissionSessionNotifier {
+  /// Creates the session.
+  ProxyTestSession(this._state) : super(kProxyTestKey);
+
+  final VotingSessionState _state;
+
+  @override
+  Future<VotingSessionState> build() async => _state;
+
+  @override
+  Future<BigInt?> refreshEligibleWeight() async => _state.eligibleWeightZatoshi;
+
+  @override
+  Future<VotingSnapshotWarmupResult> precomputeSnapshotBundles({
+    required String accountUuid,
+  }) async => const VotingSnapshotWarmupResult.ready();
+}
+
+/// Ballot drafts kept in memory, starting from [initial].
+class MemoryVotingDrafts implements VotingDraftPersistence {
+  /// Creates the store holding [initial].
+  MemoryVotingDrafts(this.initial);
+
+  /// The stored draft.
+  VotingDraftState initial;
+
+  @override
+  Future<VotingDraftState> load(VotingSessionKey key) async => initial;
+
+  @override
+  Future<void> save(VotingSessionKey key, VotingDraftState draft) async =>
+      initial = draft;
+
+  @override
+  Future<void> deleteForAccount(String accountUuid) async {}
+}
+
+/// Submission jobs that record which job the vote review started.
+class RecordingSubmissionJobs extends VotingSubmissionJobsNotifier {
+  /// Vote jobs started, by round.
+  final started = <String>[];
+
+  /// The account of every job started, in order.
+  final accounts = <String?>[];
+
+  @override
+  Future<VotingSessionKey?> start(String roundId, {String? accountUuid}) async {
+    started.add(roundId);
+    accounts.add(accountUuid);
+    return VotingSessionKey(
+      roundId: roundId,
+      accountUuid: accountUuid ?? kProxyTestAccount,
+    );
+  }
+}
+
+/// A vote job that stays as [fixed].
+class FixedSubmissionJob extends VotingSubmissionJobNotifier {
+  /// Creates the job for [key].
+  FixedSubmissionJob(super.key, this.fixed);
+
+  /// The state it keeps.
+  final VotingSubmissionJobState fixed;
+
+  @override
+  VotingSubmissionJobState build() => fixed;
+}
+
+/// Lets providers resolve and page transitions finish without waiting for
+/// spinners to stop.
+Future<void> settleProxy(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(milliseconds: 20));
+}
+
+/// Every string rendered by a [Text] or [RichText] under the app.
+List<String> renderedTexts(WidgetTester tester) => [
+  for (final widget in tester.widgetList<Text>(find.byType(Text)))
+    widget.data ?? widget.textSpan?.toPlainText() ?? '',
+  for (final widget in tester.widgetList<RichText>(find.byType(RichText)))
+    widget.text.toPlainText(),
+];

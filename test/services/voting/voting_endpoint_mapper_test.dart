@@ -97,6 +97,7 @@ class _RecordingVotingHttpClient implements VotingHttpClient {
     Map<String, String>? headers,
     Duration? timeout,
     Future<void>? cancelSignal,
+    int? maxBodyBytes,
   }) async {
     getUris.add(uri);
     return VotingHttpResponse(statusCode: 200, bodyBytes: Uint8List(0));
@@ -107,6 +108,7 @@ class _RecordingVotingHttpClient implements VotingHttpClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    int? maxBodyBytes,
   }) async {
     postUris.add(uri);
     return VotingHttpResponse(statusCode: 200, bodyBytes: Uint8List(0));

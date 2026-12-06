@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'voting_retry.dart';
 import 'voting_http.dart';
@@ -158,6 +159,60 @@ class VotingApiClient {
       context: 'getProposalTally',
     );
     return tally;
+  }
+
+  /// The vote chain's answer to `GET` [pathSegments] under
+  /// `/shielded-vote/v1`, such as `delegates` with a `limit` [query].
+  ///
+  /// Every answer below HTTP 500 other than 429 is returned unread, so a
+  /// 404 reaches zcash_voting, which reads it. A transport failure or a
+  /// transient status is retried, then the next vote server is tried; the
+  /// last failure is thrown.
+  Future<VotingChainAnswer> getChainAnswer(
+    List<String> pathSegments, {
+    Map<String, String>? query,
+  }) async {
+    final response = await _withVoteServerFailover(
+      policy: _readRetryPolicy,
+      operation: (baseUrl) {
+        final uri = _endpoint(
+          pathSegments,
+          queryParameters: query,
+          baseUrl: baseUrl,
+        );
+        return _runRequestWithRetry(
+          retryPolicy: _readRetryPolicy,
+          operation: () async {
+            final response = await _get(uri, timeout: _timeout);
+            if (response.statusCode == 429 || response.statusCode >= 500) {
+              _throwIfNotSuccess(uri, response);
+            }
+            return response;
+          },
+        );
+      },
+    );
+    return VotingChainAnswer(response.statusCode, response.bodyBytes);
+  }
+
+  /// The body of the vote chain's 2xx answer to `GET` [pathSegments] (see
+  /// [getChainAnswer]), unread: zcash_voting parses it. A 404 is null when
+  /// [allowNotFound]; any other answer throws [VotingHttpException].
+  Future<Uint8List?> getChainBody(
+    List<String> pathSegments, {
+    Map<String, String>? query,
+    bool allowNotFound = false,
+  }) async {
+    final answer = await getChainAnswer(pathSegments, query: query);
+    if (allowNotFound && answer.statusCode == 404) return null;
+    if (answer.statusCode < 200 || answer.statusCode >= 300) {
+      throw VotingHttpException(
+        uri: _endpoint(pathSegments, queryParameters: query),
+        statusCode: answer.statusCode,
+        body: utf8.decode(answer.body, allowMalformed: true),
+      );
+    }
+    return answer.body;
   }
 
   Uri _endpoint(
@@ -342,4 +397,17 @@ void _requireMatchingRoundId({
   if (actual != expected) {
     throw FormatException('$context response round id mismatch');
   }
+}
+
+/// A vote chain answer passed on unread: its HTTP status and body, which
+/// zcash_voting parses.
+class VotingChainAnswer {
+  /// Creates the answer.
+  const VotingChainAnswer(this.statusCode, this.body);
+
+  /// The HTTP status.
+  final int statusCode;
+
+  /// The body.
+  final Uint8List body;
 }

@@ -23,6 +23,14 @@ bool roundPlanNeedsDraftSetup(rust_wire.RoundPlanView? roundPlan) {
   return roundPlan?.needsDraftSetup ?? false;
 }
 
+/// Whether proxy delegations took the weight of every bundle in the round,
+/// so the wallet has nothing left to vote: the plan offers no open
+/// proposal, plans no cast and ignores recorded intents. Only a committed
+/// proxy allocation can make this true.
+bool roundPlanNothingLeftToVote(rust_wire.RoundPlanView? roundPlan) {
+  return roundPlan?.nothingLeftToVote ?? false;
+}
+
 /// Stable key for per-proposal vote state within one note bundle.
 ///
 /// A round can split voting power across bundles, and every bundle/proposal pair
@@ -67,9 +75,29 @@ bool isVoteNextStepKind(rust_wire.NextStepKind kind) {
     rust_wire.NextStepKind.delegate ||
     rust_wire.NextStepKind.advanceDelegation ||
     rust_wire.NextStepKind.advanceImportedDelegation ||
-    rust_wire.NextStepKind.confirmShare => false,
+    rust_wire.NextStepKind.confirmShare ||
+    // Proxy delegation steps hand weight to delegates; they cast no vote.
+    rust_wire.NextStepKind.proxyDelegate ||
+    rust_wire.NextStepKind.advanceProxyBatch => false,
   };
 }
+
+/// Whether [step] casts a vote or delivers a vote's shares: a vote step
+/// kind that names no delegation commitment. A share step carrying a
+/// `dcSlot` delivers a proxy DC's shares into its delegate's pool, which is
+/// no vote.
+bool isVoteNextStep(rust_wire.NextStepView step) =>
+    isVoteNextStepKind(step.kind) && step.dcSlot == null;
+
+/// Whether [step] is proxy delegation work: proving or submitting a proxy
+/// batch, or delivering a DC's shares. Confirming a handed-off DC share is
+/// background share tracking's work, as a vote share's is.
+bool isProxyNextStep(rust_wire.NextStepView step) => switch (step.kind) {
+  rust_wire.NextStepKind.proxyDelegate ||
+  rust_wire.NextStepKind.advanceProxyBatch => true,
+  rust_wire.NextStepKind.submitShares => step.dcSlot != null,
+  _ => false,
+};
 
 /// Bundles this plan still casts the ballot in, ascending.
 ///
@@ -85,7 +113,7 @@ bool isVoteNextStepKind(rust_wire.NextStepKind kind) {
 List<int> voteCarryingBundleIndexes(rust_wire.RoundPlanView? roundPlan) {
   final indexes = <int>{
     for (final step in roundPlan?.nextSteps ?? const <rust_wire.NextStepView>[])
-      if (isVoteNextStepKind(step.kind)) step.bundleIndex,
+      if (isVoteNextStep(step)) step.bundleIndex,
     for (final work
         in roundPlan?.recoveredVoteWork ??
             const <rust_wire.VoteRecoveryWorkView>[])

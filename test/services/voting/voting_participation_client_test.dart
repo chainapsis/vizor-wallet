@@ -74,6 +74,7 @@ class _Bridge extends VotingParticipationBridge {
       'localState': false,
     });
   }
+
 }
 
 void main() {
@@ -204,6 +205,46 @@ void main() {
     },
   );
 
+  test('a fresh check reads cached unspent notes again and reuses cached '
+      'spends', () async {
+    final directory = await Directory.systemTemp.createTemp('voting-client-');
+    addTearDown(() => directory.delete(recursive: true));
+    final cache = VotingFileCache(directory: () async => directory);
+    final unspent = '0100${'a' * 128}';
+    final spent = '0100${'b' * 128}';
+    final bridge = _Bridge()..keys = [unspent, spent];
+    final context = _Context('main');
+    final transport = http();
+    final client = VotingParticipationClient(transport, bridge, cache: cache);
+    await cache.writeNotes(context.accountUuid, client.scopeFor(context), {
+      unspent: {'used': false, 'height': 10},
+      spent: {'used': true, 'height': 10},
+    });
+
+    await client.check(context, () => now, () => true);
+    expect(transport.requests, isEmpty, reason: 'a check reuses the cache');
+
+    // The same seed voted on another device since the note was cached.
+    await client.check(context, () => now, () => true, requeryUnspent: true);
+    expect(
+      [
+        for (final request in transport.requests)
+          if (request.uri.path == '/abci_query')
+            request.uri.queryParameters['data'],
+      ],
+      ['0x$unspent'],
+    );
+    final input = jsonDecode(bridge.evidence!) as Map;
+    expect((input['cached'] as Map).keys, [spent]);
+    expect(
+      (await cache.readNotes(
+        context.accountUuid,
+        client.scopeFor(context),
+      ))[unspent]['used'],
+      true,
+    );
+  });
+
   test(
     'partial transport failure persists successes and retries only unknown notes',
     () async {
@@ -269,6 +310,28 @@ void main() {
       }
     },
   );
+  test('registry evidence reads the participation host for each key in '
+      'order', () async {
+    final transport = http();
+    final client = VotingParticipationClient(transport, _Bridge());
+    final evidence = jsonDecode(
+      await client.registryEvidence('main', [
+        '1a0100000011',
+        '1a0100000004',
+      ], clock: () => now),
+    );
+    expect(transport.requests.map((request) => request.uri.host).toSet(), {
+      'vote-rpc-primary.valargroup.org',
+    });
+    expect(
+      [
+        for (final request in transport.requests.skip(2))
+          request.uri.queryParameters['data'],
+      ],
+      ['0x1a0100000011', '0x1a0100000004'],
+    );
+    expect(evidence['queries'], hasLength(2));
+  });
   test('invalid proof never yields an unavailable result', () async {
     final bridge = _Bridge()..reject = true;
     await expectLater(

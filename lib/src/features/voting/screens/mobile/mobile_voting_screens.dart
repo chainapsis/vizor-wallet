@@ -16,6 +16,7 @@ import '../../../../providers/voting/voting_session_provider.dart';
 import 'mobile_keystone_voting_signing_screen.dart';
 import 'mobile_voting_submitted_screen.dart';
 import 'mobile_voting_submission_progress_screen.dart';
+import '../../proxy/proxy_delegation_providers.dart';
 import '../voting_polls_screen.dart';
 import '../voting_proposal_detail_screen.dart';
 import '../voting_results_screen.dart';
@@ -132,6 +133,10 @@ class _MobileVotingProposalDetailScreenState
     if (draftKey == null) return;
     _draftExitCleanupStarted = true;
     _draftKey = draftKey;
+    // A delegation drafted on the round is part of the same ballot.
+    if (ref.exists(proxyAllocationDraftProvider(draftKey))) {
+      ref.read(proxyAllocationDraftProvider(draftKey).notifier).clear();
+    }
     final notifier = ref.read(votingDraftProvider(draftKey).notifier);
     try {
       await notifier.clearAll();
@@ -199,6 +204,8 @@ class MobileVotingStatusScreen extends StatelessWidget {
             activeStepProgress: presentation.activeStepProgress,
             activeStepDetail: presentation.activeStepDetail,
             warning: presentation.warning,
+            rows: presentation.rows,
+            activeRow: presentation.activeRow,
           ),
       contentWrapper: (_, content) => MobileVotingScaffold(
         title: context.l10n.votingMobileSubmitTitle,
@@ -212,6 +219,8 @@ class MobileVotingStatusScreen extends StatelessWidget {
             activeStepProgress: presentation.activeStepProgress,
             activeStepDetail: presentation.activeStepDetail,
             warning: presentation.warning,
+            rows: presentation.rows,
+            activeRow: presentation.activeRow,
           ),
           MobileLedgerSigningSurface(
             canLeave: panel.onCancel != null,

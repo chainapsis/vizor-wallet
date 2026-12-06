@@ -1,0 +1,60 @@
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+
+import 'mock_proxy_delegation.dart';
+import 'proxy_values.dart';
+
+/// Round every proxy test uses.
+const kProxyTestRoundId = 'round-1';
+
+/// Fixed "now" for proxy tests.
+final kProxyTestNow = DateTime(2026, 10, 7, 12);
+
+/// The development scenario pinned to [kProxyTestNow], with a vote end three
+/// days out unless [voteEnd] says otherwise.
+ProxyMockScenario proxyTestScenario({
+  DateTime? voteEnd,
+  ProxyAvailability availability = const ProxyAvailability(
+    kind: ProxyAvailabilityKind.available,
+    usedElsewhere: false,
+  ),
+  BigInt? eligibleBallots,
+}) {
+  final scenario = ProxyMockScenario.development(now: kProxyTestNow);
+  scenario
+    ..availability = availability
+    ..round = ProxyRoundContext(
+      voteEndTime: voteEnd ?? kProxyTestNow.add(const Duration(days: 3)),
+      eligibleBallots: eligibleBallots ?? BigInt.from(400),
+    );
+  return scenario;
+}
+
+/// The scenario's entry for [handle].
+ProxyDelegateListing proxyEntry(ProxyMockScenario scenario, String handle) =>
+    scenario.delegates.firstWhere((entry) => entry.handle == handle);
+
+/// A committed allocation to [handles] with every delegation at [stage].
+ApiProxyAllocation proxyStatus(
+  ProxyMockScenario scenario,
+  List<String> handles, {
+  ProxyDelegationStage stage = ProxyDelegationStage.handedOff,
+  DelegateBallotView? ballot,
+  int ballotsEach = 100,
+  int keptBallots = 100,
+}) {
+  final delegations = [
+    for (final handle in handles)
+      ProxyDelegationView(
+        delegateIndex: proxyEntry(scenario, handle).index,
+        handle: handle,
+        ballots: BigInt.from(ballotsEach),
+        stage: stage,
+        ballot: ballot ?? proxyBallot(DelegateBallotKind.noBallotYet),
+      ),
+  ];
+  return ApiProxyAllocation(
+    delegations: delegations,
+    keptBallots: BigInt.from(keptBallots),
+    outcome: proxyOutcome(delegations),
+  );
+}

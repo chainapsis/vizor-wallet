@@ -13,6 +13,8 @@ import 'api/ledger.dart';
 import 'api/network_privacy.dart';
 import 'api/one_time_ivk.dart';
 import 'api/pir_config.dart';
+import 'api/proxy_delegator.dart';
+import 'api/proxy_registry.dart';
 import 'api/secret.dart';
 import 'api/simple.dart';
 import 'api/sync.dart';
@@ -176,6 +178,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiProposalRosterEntry dco_decode_api_proposal_roster_entry(dynamic raw);
 
   @protected
+  ApiProxyAllocation dco_decode_api_proxy_allocation(dynamic raw);
+
+  @protected
   ApiRoundDrivePolicy dco_decode_api_round_drive_policy(dynamic raw);
 
   @protected
@@ -275,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiProxyAllocation dco_decode_box_autoadd_api_proxy_allocation(dynamic raw);
+
+  @protected
   ApiRoundDrivePolicy dco_decode_box_autoadd_api_round_drive_policy(
     dynamic raw,
   );
@@ -325,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DelegateBallotView dco_decode_box_autoadd_delegate_ballot_view(dynamic raw);
+
+  @protected
   DelegationProgressKind dco_decode_box_autoadd_delegation_progress_kind(
     dynamic raw,
   );
@@ -372,6 +383,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirLayout dco_decode_box_autoadd_pir_layout(dynamic raw);
+
+  @protected
+  ProxyAllocationPreview dco_decode_box_autoadd_proxy_allocation_preview(
+    dynamic raw,
+  );
+
+  @protected
+  ProxyAllocationRequest dco_decode_box_autoadd_proxy_allocation_request(
+    dynamic raw,
+  );
+
+  @protected
+  ProxyDelegateListing dco_decode_box_autoadd_proxy_delegate_listing(
+    dynamic raw,
+  );
 
   @protected
   ReceiveDeposit dco_decode_box_autoadd_receive_deposit(dynamic raw);
@@ -465,6 +491,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw);
+
+  @protected
   VoteCommitStageKind dco_decode_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
@@ -526,6 +555,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConfigSwitchKind dco_decode_config_switch_kind(dynamic raw);
+
+  @protected
+  ConfirmedDelegate dco_decode_confirmed_delegate(dynamic raw);
+
+  @protected
+  DelegateBallotKind dco_decode_delegate_ballot_kind(dynamic raw);
+
+  @protected
+  DelegateBallotView dco_decode_delegate_ballot_view(dynamic raw);
+
+  @protected
+  DelegateCheck dco_decode_delegate_check(dynamic raw);
+
+  @protected
+  DelegateEntryStatus dco_decode_delegate_entry_status(dynamic raw);
 
   @protected
   DelegationProgressKind dco_decode_delegation_progress_kind(dynamic raw);
@@ -736,6 +780,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ConfigCondition> dco_decode_list_config_condition(dynamic raw);
 
   @protected
+  List<ConfirmedDelegate> dco_decode_list_confirmed_delegate(dynamic raw);
+
+  @protected
   List<DelegationRecoveryWorkView>
   dco_decode_list_delegation_recovery_work_view(dynamic raw);
 
@@ -857,6 +904,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<ProxyDelegateChoice> dco_decode_list_proxy_delegate_choice(dynamic raw);
+
+  @protected
+  List<ProxyDelegateListing> dco_decode_list_proxy_delegate_listing(
+    dynamic raw,
+  );
+
+  @protected
+  List<ProxyDelegationView> dco_decode_list_proxy_delegation_view(dynamic raw);
+
+  @protected
+  List<ProxyPreviewDelegation> dco_decode_list_proxy_preview_delegation(
+    dynamic raw,
+  );
 
   @protected
   List<ResubmittedShareView> dco_decode_list_resubmitted_share_view(
@@ -1017,6 +1080,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_api_delegation_signer_input(dynamic raw);
 
   @protected
+  ApiProxyAllocation? dco_decode_opt_box_autoadd_api_proxy_allocation(
+    dynamic raw,
+  );
+
+  @protected
   ApiRoundDrivePolicy? dco_decode_opt_box_autoadd_api_round_drive_policy(
     dynamic raw,
   );
@@ -1057,6 +1125,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CompletedVoteDisplayView?
   dco_decode_opt_box_autoadd_completed_vote_display_view(dynamic raw);
+
+  @protected
+  DelegateBallotView? dco_decode_opt_box_autoadd_delegate_ballot_view(
+    dynamic raw,
+  );
 
   @protected
   DelegationProgressKind? dco_decode_opt_box_autoadd_delegation_progress_kind(
@@ -1101,6 +1174,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   OrchardMigrationPrivatePlan?
   dco_decode_opt_box_autoadd_orchard_migration_private_plan(dynamic raw);
+
+  @protected
+  ProxyDelegateListing? dco_decode_opt_box_autoadd_proxy_delegate_listing(
+    dynamic raw,
+  );
 
   @protected
   ReceiveDeposit? dco_decode_opt_box_autoadd_receive_deposit(dynamic raw);
@@ -1192,6 +1270,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
+
+  @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
@@ -1205,6 +1286,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<ProxyDelegateListing>? dco_decode_opt_list_proxy_delegate_listing(
+    dynamic raw,
+  );
 
   @protected
   OrchardMigrationImmediatePlan dco_decode_orchard_migration_immediate_plan(
@@ -1236,6 +1322,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProposalResult dco_decode_proposal_result(dynamic raw);
+
+  @protected
+  ProxyAllocationOutcome dco_decode_proxy_allocation_outcome(dynamic raw);
+
+  @protected
+  ProxyAllocationPreview dco_decode_proxy_allocation_preview(dynamic raw);
+
+  @protected
+  ProxyAllocationRequest dco_decode_proxy_allocation_request(dynamic raw);
+
+  @protected
+  ProxyAvailability dco_decode_proxy_availability(dynamic raw);
+
+  @protected
+  ProxyAvailabilityKind dco_decode_proxy_availability_kind(dynamic raw);
+
+  @protected
+  ProxyDelegateChoice dco_decode_proxy_delegate_choice(dynamic raw);
+
+  @protected
+  ProxyDelegateListing dco_decode_proxy_delegate_listing(dynamic raw);
+
+  @protected
+  ProxyDelegationError dco_decode_proxy_delegation_error(dynamic raw);
+
+  @protected
+  ProxyDelegationErrorKind dco_decode_proxy_delegation_error_kind(dynamic raw);
+
+  @protected
+  ProxyDelegationStage dco_decode_proxy_delegation_stage(dynamic raw);
+
+  @protected
+  ProxyDelegationView dco_decode_proxy_delegation_view(dynamic raw);
+
+  @protected
+  ProxyPreviewDelegation dco_decode_proxy_preview_delegation(dynamic raw);
 
   @protected
   ReceiveDeposit dco_decode_receive_deposit(dynamic raw);
@@ -1707,6 +1829,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiProxyAllocation sse_decode_api_proxy_allocation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy sse_decode_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -1844,6 +1971,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiProxyAllocation sse_decode_box_autoadd_api_proxy_allocation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy sse_decode_box_autoadd_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -1902,6 +2034,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CompletedVoteDisplayView sse_decode_box_autoadd_completed_vote_display_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DelegateBallotView sse_decode_box_autoadd_delegate_ballot_view(
     SseDeserializer deserializer,
   );
 
@@ -1965,6 +2102,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirLayout sse_decode_box_autoadd_pir_layout(SseDeserializer deserializer);
+
+  @protected
+  ProxyAllocationPreview sse_decode_box_autoadd_proxy_allocation_preview(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyAllocationRequest sse_decode_box_autoadd_proxy_allocation_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegateListing sse_decode_box_autoadd_proxy_delegate_listing(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ReceiveDeposit sse_decode_box_autoadd_receive_deposit(
@@ -2080,6 +2232,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
   VoteCommitStageKind sse_decode_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
@@ -2155,6 +2310,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ConfigSwitchKind sse_decode_config_switch_kind(SseDeserializer deserializer);
+
+  @protected
+  ConfirmedDelegate sse_decode_confirmed_delegate(SseDeserializer deserializer);
+
+  @protected
+  DelegateBallotKind sse_decode_delegate_ballot_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DelegateBallotView sse_decode_delegate_ballot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DelegateCheck sse_decode_delegate_check(SseDeserializer deserializer);
+
+  @protected
+  DelegateEntryStatus sse_decode_delegate_entry_status(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DelegationProgressKind sse_decode_delegation_progress_kind(
@@ -2435,6 +2611,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ConfirmedDelegate> sse_decode_list_confirmed_delegate(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<DelegationRecoveryWorkView>
   sse_decode_list_delegation_recovery_work_view(SseDeserializer deserializer);
 
@@ -2586,6 +2767,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<ProxyDelegateChoice> sse_decode_list_proxy_delegate_choice(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ProxyDelegateListing> sse_decode_list_proxy_delegate_listing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ProxyDelegationView> sse_decode_list_proxy_delegation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ProxyPreviewDelegation> sse_decode_list_proxy_preview_delegation(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ResubmittedShareView> sse_decode_list_resubmitted_share_view(
@@ -2788,6 +2989,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiProxyAllocation? sse_decode_opt_box_autoadd_api_proxy_allocation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy? sse_decode_opt_box_autoadd_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -2842,6 +3048,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DelegateBallotView? sse_decode_opt_box_autoadd_delegate_ballot_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DelegationProgressKind? sse_decode_opt_box_autoadd_delegation_progress_kind(
     SseDeserializer deserializer,
   );
@@ -2892,6 +3103,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   OrchardMigrationPrivatePlan?
   sse_decode_opt_box_autoadd_orchard_migration_private_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegateListing? sse_decode_opt_box_autoadd_proxy_delegate_listing(
     SseDeserializer deserializer,
   );
 
@@ -3007,6 +3223,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
@@ -3024,6 +3243,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<ProxyDelegateListing>? sse_decode_opt_list_proxy_delegate_listing(
+    SseDeserializer deserializer,
+  );
 
   @protected
   OrchardMigrationImmediatePlan sse_decode_orchard_migration_immediate_plan(
@@ -3061,6 +3285,64 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProposalResult sse_decode_proposal_result(SseDeserializer deserializer);
+
+  @protected
+  ProxyAllocationOutcome sse_decode_proxy_allocation_outcome(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyAllocationPreview sse_decode_proxy_allocation_preview(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyAllocationRequest sse_decode_proxy_allocation_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyAvailability sse_decode_proxy_availability(SseDeserializer deserializer);
+
+  @protected
+  ProxyAvailabilityKind sse_decode_proxy_availability_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegateChoice sse_decode_proxy_delegate_choice(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegateListing sse_decode_proxy_delegate_listing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegationError sse_decode_proxy_delegation_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegationErrorKind sse_decode_proxy_delegation_error_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegationStage sse_decode_proxy_delegation_stage(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyDelegationView sse_decode_proxy_delegation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProxyPreviewDelegation sse_decode_proxy_preview_delegation(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ReceiveDeposit sse_decode_receive_deposit(SseDeserializer deserializer);
@@ -3668,6 +3950,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_proxy_allocation(
+    ApiProxyAllocation self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_api_round_drive_policy(
     ApiRoundDrivePolicy self,
     SseSerializer serializer,
@@ -3836,6 +4124,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_api_proxy_allocation(
+    ApiProxyAllocation self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_api_round_drive_policy(
     ApiRoundDrivePolicy self,
     SseSerializer serializer,
@@ -3901,6 +4195,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_completed_vote_display_view(
     CompletedVoteDisplayView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_delegate_ballot_view(
+    DelegateBallotView self,
     SseSerializer serializer,
   );
 
@@ -3973,6 +4273,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_pir_layout(
     PirLayout self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_proxy_allocation_preview(
+    ProxyAllocationPreview self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_proxy_allocation_request(
+    ProxyAllocationRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_proxy_delegate_listing(
+    ProxyDelegateListing self,
     SseSerializer serializer,
   );
 
@@ -4106,6 +4424,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_vote_commit_stage_kind(
     VoteCommitStageKind self,
     SseSerializer serializer,
@@ -4204,6 +4525,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_config_switch_kind(
     ConfigSwitchKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_confirmed_delegate(
+    ConfirmedDelegate self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_delegate_ballot_kind(
+    DelegateBallotKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_delegate_ballot_view(
+    DelegateBallotView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_delegate_check(DelegateCheck self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_delegate_entry_status(
+    DelegateEntryStatus self,
     SseSerializer serializer,
   );
 
@@ -4550,6 +4898,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_confirmed_delegate(
+    List<ConfirmedDelegate> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_delegation_recovery_work_view(
     List<DelegationRecoveryWorkView> self,
     SseSerializer serializer,
@@ -4735,6 +5089,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_proxy_delegate_choice(
+    List<ProxyDelegateChoice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_proxy_delegate_listing(
+    List<ProxyDelegateListing> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_proxy_delegation_view(
+    List<ProxyDelegationView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_proxy_preview_delegation(
+    List<ProxyPreviewDelegation> self,
     SseSerializer serializer,
   );
 
@@ -4982,6 +5360,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_api_proxy_allocation(
+    ApiProxyAllocation? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_api_round_drive_policy(
     ApiRoundDrivePolicy? self,
     SseSerializer serializer,
@@ -5035,6 +5419,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_completed_vote_display_view(
     CompletedVoteDisplayView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_delegate_ballot_view(
+    DelegateBallotView? self,
     SseSerializer serializer,
   );
 
@@ -5095,6 +5485,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_proxy_delegate_listing(
+    ProxyDelegateListing? self,
     SseSerializer serializer,
   );
 
@@ -5222,6 +5618,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_vote_commit_stage_kind(
     VoteCommitStageKind? self,
     SseSerializer serializer,
@@ -5242,6 +5641,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_proxy_delegate_listing(
+    List<ProxyDelegateListing>? self,
     SseSerializer serializer,
   );
 
@@ -5287,6 +5692,78 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proposal_result(
     ProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_allocation_outcome(
+    ProxyAllocationOutcome self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_allocation_preview(
+    ProxyAllocationPreview self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_allocation_request(
+    ProxyAllocationRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_availability(
+    ProxyAvailability self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_availability_kind(
+    ProxyAvailabilityKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegate_choice(
+    ProxyDelegateChoice self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegate_listing(
+    ProxyDelegateListing self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegation_error(
+    ProxyDelegationError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegation_error_kind(
+    ProxyDelegationErrorKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegation_stage(
+    ProxyDelegationStage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_delegation_view(
+    ProxyDelegationView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_proxy_preview_delegation(
+    ProxyPreviewDelegation self,
     SseSerializer serializer,
   );
 

@@ -39,8 +39,9 @@ class FakeVotingParticipationClient extends VotingParticipationClient {
   Future<VotingParticipationResult> check(
     ApiVotingRoundContext context,
     DateTime Function() clock,
-    bool Function() isCurrent,
-  ) async {
+    bool Function() isCurrent, {
+    bool requeryUnspent = false,
+  }) async {
     calls++;
     await gate?.future;
     if (!isCurrent() || result == null) throw StateError('Unavailable');

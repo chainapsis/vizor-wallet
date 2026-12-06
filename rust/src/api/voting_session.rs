@@ -222,11 +222,11 @@ pub struct ApiShareTrackingRunEvent {
 /// SDK-owned execution of one round for one account.
 #[frb(opaque)]
 pub struct VotingRoundSession {
-    executor: RoutedExecutor,
-    inputs: RoundInputs,
-    binding: ApiRoundSessionBinding,
+    pub(super) executor: RoutedExecutor,
+    pub(super) inputs: RoundInputs,
+    pub(super) binding: ApiRoundSessionBinding,
     pir_layout: zcash_voting::config::PirLayout,
-    hotkey_secret: Option<Zeroizing<Vec<u8>>>,
+    pub(super) hotkey_secret: Option<Zeroizing<Vec<u8>>>,
     pipeline: tokio::sync::OnceCell<Arc<VizorDelegationPipeline>>,
     control: ChainSubmissionControl,
     health: HelperHealth,
@@ -563,6 +563,18 @@ impl VotingRoundSession {
             "share_tracking_driver.run",
             ShareTrackingDriver::new(&database, &client, &self.inputs.round_params.vote_round_id)
                 .with_policy(share_tracking_drive_policy(policy))
+                // Lets tracking plan, deliver and resend a landed DC's
+                // shares, which derive from the round hotkey, on the round's
+                // delayed schedule.
+                .with_round_hotkey_seed(self.hotkey_secret.clone())
+                .with_last_moment_buffer_seconds(
+                    self.binding
+                        .ceremony_start_seconds
+                        .zip(self.binding.vote_end_time_seconds)
+                        .and_then(|(start, end)| {
+                            zcash_voting::share::policy::last_moment_buffer_seconds(start, end)
+                        }),
+                )
                 .run_with_report(
                     &host_source,
                     &self.control,
@@ -579,7 +591,9 @@ impl VotingRoundSession {
         })
     }
 
-    /// Re-reads whether this round's designated immediate share is confirmed.
+    /// Re-reads whether this round's designated immediate share is confirmed,
+    /// or with `dc_slot`, share `share_index` of the DC in that slot of
+    /// `bundle_index` (`proposal_id` is then unused).
     ///
     /// The one confirmation-only exception to the vote-end boundary: a helper
     /// may have confirmed the share before the deadline while the last
@@ -592,6 +606,7 @@ impl VotingRoundSession {
         bundle_index: u32,
         proposal_id: u32,
         share_index: u32,
+        dc_slot: Option<u8>,
     ) -> Result<bool, VotingErrorView> {
         let database = self.database_handle()?;
         let client = helper_client(&self.health);
@@ -604,10 +619,17 @@ impl VotingRoundSession {
                 &database,
                 &zcash_voting::share_tracking::ShareConfirmationParams {
                     round_id: &self.inputs.round_params.vote_round_id,
-                    share: zcash_voting::share_tracking::ShareKey {
-                        bundle_index,
-                        proposal_id,
-                        share_index,
+                    share: match dc_slot {
+                        Some(dc_slot) => zcash_voting::share_tracking::ShareKey::proxy(
+                            bundle_index,
+                            dc_slot,
+                            share_index,
+                        ),
+                        None => zcash_voting::share_tracking::ShareKey::vote(
+                            bundle_index,
+                            proposal_id,
+                            share_index,
+                        ),
                     },
                     configured_server_urls: &self.binding.configured_helper_urls,
                     now_seconds: unix_now_seconds(0),
@@ -707,7 +729,7 @@ impl VotingRoundSession {
 /// The driver reads the context once per dispatch so a long run does not plan
 /// against a frozen clock; a system clock before the epoch is not a reason to
 /// fail a round, so the host's value stands in.
-fn unix_now_seconds(fallback: u64) -> u64 {
+pub(super) fn unix_now_seconds(fallback: u64) -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())

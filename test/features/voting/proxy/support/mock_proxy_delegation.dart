@@ -1,0 +1,336 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegator_client.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_registry_client.dart';
+import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
+import 'proxy_values.dart';
+
+/// Mutable inputs for [MockProxyDelegation]. Tests change fields between
+/// steps to move the mock through every state.
+class ProxyMockScenario {
+  /// Creates a scenario.
+  ProxyMockScenario({
+    required this.round,
+    required this.delegates,
+    this.availability = const ProxyAvailability(
+      kind: ProxyAvailabilityKind.available,
+      usedElsewhere: false,
+    ),
+    this.availabilityCannotVerify = false,
+    Map<int, DelegateCheck>? checks,
+    this.status,
+  }) : checks = checks ?? {};
+
+  /// The shared test round: the delegates and questions below.
+  factory ProxyMockScenario.development({required DateTime now}) {
+    final delegates = [
+      for (final (i, seed) in _developmentDelegates.indexed)
+        _developmentEntry(i + 1, seed),
+    ];
+    return ProxyMockScenario(
+      round: ProxyRoundContext(
+        voteEndTime: now.add(const Duration(days: 3)),
+        eligibleBallots: BigInt.from(400),
+      ),
+      delegates: delegates,
+    );
+  }
+
+  /// Round facts; the mock answers every round id with these.
+  ProxyRoundContext round;
+
+  /// The round's title, as its session shows it.
+  final String title = 'Mock proxy delegation round';
+
+  /// The round's proposals in id order, as its session shows them.
+  final List<VotingProposalView> proposals = _developmentProposals;
+
+  /// Every registered delegate the mock knows. Browse shows the active
+  /// ones in handle order; search and paste find any of them.
+  List<ProxyDelegateListing> delegates;
+
+  /// Result of [MockProxyDelegation.availability].
+  ProxyAvailability availability;
+
+  /// Makes availability fail as a trust-anchor verification failure.
+  bool availabilityCannotVerify;
+
+  /// Pre-proving check per delegate index; missing means ok.
+  Map<int, DelegateCheck> checks;
+
+  /// The committed allocation, or null before delegating.
+  ApiProxyAllocation? status;
+
+  /// Makes the pre-proving check fail as it does when no proof host serves
+  /// evidence the reader verifies.
+  bool checkCannotVerify = false;
+}
+
+/// The delegator screens' test double for both of their clients: the
+/// delegator calls and the registry.
+class MockProxyDelegation implements ProxyDelegatorClient, ProxyRegistryClient {
+  /// Creates a mock over [scenario].
+  MockProxyDelegation(this.scenario);
+
+  /// Inputs; tests may change them between steps.
+  final ProxyMockScenario scenario;
+
+  /// Requests the screens committed, for assertions.
+  final List<ProxyAllocationRequest> commits = [];
+
+  /// The kept share's answers each commit recorded, as each proposal's
+  /// choice.
+  final committedAnswers = <Map<int, int>>[];
+
+  /// Number of availability and check calls, for assertions.
+  int availabilityCalls = 0;
+
+  /// See [availabilityCalls].
+  int checkCalls = 0;
+
+  @override
+  Future<ProxyRoundContext> roundContext() async => scenario.round;
+
+  /// Whether each availability call asked for a fresh read.
+  final freshAvailability = <bool>[];
+
+  @override
+  Future<ProxyAvailability> availability({bool fresh = false}) async {
+    availabilityCalls++;
+    freshAvailability.add(fresh);
+    if (scenario.availabilityCannotVerify) {
+      throw const ProxyDelegationError(
+        kind: ProxyDelegationErrorKind.cannotVerify,
+      );
+    }
+    return scenario.availability;
+  }
+
+  @override
+  Future<List<ProxyDelegateListing>> browse() async => [
+    for (final entry in scenario.delegates)
+      if (entry.status == DelegateEntryStatus.active) entry,
+  ]..sort((a, b) => a.handle.compareTo(b.handle));
+
+  /// Paste or scan of the first word of [text] that is a mock `sv1…`
+  /// address, or else exact handle search over the live entries: the
+  /// handle, case-insensitive and with or without `@`.
+  @override
+  Future<List<ProxyDelegateListing>?> find(String text) async {
+    final address = text
+        .split(RegExp(r'\s+'))
+        .where((word) => word.startsWith('sv1'))
+        .firstOrNull;
+    if (address != null) {
+      final entry = scenario.delegates
+          .where((entry) => entry.address == address)
+          .firstOrNull;
+      return entry == null ? null : [entry];
+    }
+    var needle = text.trim().toLowerCase();
+    if (needle.startsWith('@')) needle = needle.substring(1);
+    return [
+      for (final entry in scenario.delegates)
+        if (entry.handle == needle &&
+            entry.status != DelegateEntryStatus.retired)
+          entry,
+    ];
+  }
+
+  @override
+  Future<ProxyAllocationPreview> preview(
+    ProxyAllocationRequest request,
+  ) async => planMockProxyAllocation(
+    request,
+    eligibleBallots: scenario.round.eligibleBallots,
+  );
+
+  @override
+  Future<List<ConfirmedDelegate>> check(
+    String roundId,
+    List<ProxyDelegateChoice> choices,
+  ) async {
+    checkCalls++;
+    if (scenario.checkCannotVerify) {
+      throw const ProxyDelegationError(
+        kind: ProxyDelegationErrorKind.cannotVerify,
+      );
+    }
+    return [
+      for (final choice in choices)
+        ConfirmedDelegate(
+          check: scenario.checks[choice.delegateIndex] ?? DelegateCheck.ok,
+          listing: scenario.delegates
+              .where((entry) => entry.index == choice.delegateIndex)
+              .firstOrNull,
+        ),
+    ];
+  }
+
+  /// Checks the delegates again, as the real repository does, and commits
+  /// only when every verdict is ok.
+  @override
+  Future<void> commit(
+    ProxyAllocationRequest request, {
+    required ProxyAllocationPreview confirmed,
+    List<VotingDraftVote> answers = const [],
+  }) async {
+    final checked = await check(request.roundId, request.choices);
+    if (checked.any((delegate) => delegate.check != DelegateCheck.ok)) {
+      throw const ProxyReviewChangedException();
+    }
+    final preview = await this.preview(request);
+    commits.add(request);
+    committedAnswers.add({
+      for (final vote in answers) vote.proposalId: vote.choice,
+    });
+    final status = ApiProxyAllocation(
+      delegations: [
+        for (final (i, choice) in request.choices.indexed)
+          ProxyDelegationView(
+            delegateIndex: choice.delegateIndex,
+            handle: choice.handle,
+            ballots: preview.delegations[i].ballots,
+            stage: ProxyDelegationStage.preparing,
+            ballot: proxyBallot(DelegateBallotKind.noBallotYet),
+          ),
+      ],
+      keptBallots: preview.keptBallots,
+      outcome: ProxyAllocationOutcome.preparing,
+    );
+    scenario.status = status;
+  }
+
+  @override
+  Future<ApiProxyAllocation?> status() async => scenario.status;
+
+  @override
+  Future<ApiProxyAllocation?> progress() async => scenario.status;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Overrides the screens' delegator calls, for every round and account,
+/// and their registry with [mock].
+List<Override> mockProxyClients(MockProxyDelegation mock) => [
+  proxyDelegatorClientProvider.overrideWith((_, _) => mock),
+  proxyRegistryClientProvider.overrideWithValue(mock),
+];
+
+/// Stand-in for zcash_voting's planner: each delegate's share of the
+/// ballots rounded down and the rest kept, refusing fewer ballots than
+/// delegates. Packing is not modelled: one bundle, one delegation
+/// commitment per delegate.
+ProxyAllocationPreview planMockProxyAllocation(
+  ProxyAllocationRequest request, {
+  required BigInt eligibleBallots,
+}) {
+  final choices = request.choices;
+  if (eligibleBallots < BigInt.from(choices.length)) {
+    throw const ProxyDelegationError(
+      kind: ProxyDelegationErrorKind.notEnoughVotingPower,
+    );
+  }
+  final ballots = [
+    for (final choice in choices)
+      eligibleBallots *
+          BigInt.from(choice.percentBps) ~/
+          BigInt.from(kProxyFullBps),
+  ];
+  return ProxyAllocationPreview(
+    delegations: [
+      for (final (i, choice) in choices.indexed)
+        ProxyPreviewDelegation(
+          delegateIndex: choice.delegateIndex,
+          ballots: ballots[i],
+        ),
+    ],
+    keptBallots: eligibleBallots - ballots.fold(BigInt.zero, (a, b) => a + b),
+    dcCount: choices.length,
+    bundleCount: 1,
+    singleShare: false,
+  );
+}
+
+/// A deterministic mock `sv1` address for [seed] and its fingerprint, the
+/// address's first 16 data characters. The checksum is not real.
+({String address, String fingerprint}) mockProxyDelegateAddress(String seed) {
+  const alphabet = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  final bytes = [
+    ...sha256.convert(utf8.encode('mock-address:$seed')).bytes,
+    ...sha256.convert(utf8.encode('mock-address-tail:$seed')).bytes,
+  ];
+  final chars = [for (final byte in bytes) alphabet[byte % 32]].join();
+  final fingerprint = [
+    for (var i = 0; i < 16; i += 4) chars.substring(i, i + 4),
+  ].join('-');
+  return (address: 'sv1${chars.substring(0, 38)}', fingerprint: fingerprint);
+}
+
+typedef _DevelopmentDelegate = ({String handle, bool retired});
+
+const List<_DevelopmentDelegate> _developmentDelegates = [
+  (handle: 'alice_votes', retired: false),
+  (handle: 'bjorn_dev', retired: false),
+  (handle: 'chidi_node', retired: false),
+  (handle: 'dana_research', retired: false),
+  (handle: 'emeka', retired: false),
+  (handle: 'freya_z', retired: false),
+  (handle: 'gustavo', retired: false),
+  (handle: 'hana_k', retired: false),
+  (handle: 'ines_p', retired: false),
+  (handle: 'jonas_vote', retired: false),
+  (handle: 'kofi_m', retired: false),
+  (handle: 'lena_old', retired: true),
+];
+
+/// Builds the test entry at [index] from [seed].
+ProxyDelegateListing _developmentEntry(int index, _DevelopmentDelegate seed) {
+  final address = mockProxyDelegateAddress(seed.handle);
+  return ProxyDelegateListing(
+    index: index,
+    address: address.address,
+    fingerprint: address.fingerprint,
+    handle: seed.handle,
+    status: seed.retired
+        ? DelegateEntryStatus.retired
+        : DelegateEntryStatus.active,
+  );
+}
+
+const _developmentProposals = [
+  VotingProposalView(
+    id: 1,
+    title: 'Raise the default fee for shielded transactions',
+    description: '',
+    options: [
+      VotingOptionView(index: 0, label: 'Yes'),
+      VotingOptionView(index: 1, label: 'No'),
+    ],
+  ),
+  VotingProposalView(
+    id: 2,
+    title: 'Fund the wallet usability grant',
+    description: '',
+    options: [
+      VotingOptionView(index: 0, label: 'Fund in full'),
+      VotingOptionView(index: 1, label: 'Fund half'),
+      VotingOptionView(index: 2, label: "Don't fund"),
+    ],
+  ),
+  VotingProposalView(
+    id: 3,
+    title: 'Adopt the new governance calendar',
+    description: '',
+    options: [
+      VotingOptionView(index: 0, label: 'Yes'),
+      VotingOptionView(index: 1, label: 'No'),
+    ],
+  ),
+];

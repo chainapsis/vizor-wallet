@@ -1599,6 +1599,12 @@ abstract class AppLocalizations {
   /// **'Scan a Zcash QR code to continue'**
   String get addressScanZcashPrompt;
 
+  /// Back-link name of the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegates'**
+  String get appBackDelegates;
+
   /// Back-link name of the donation screen.
   ///
   /// In en, this message translates to:
@@ -1634,6 +1640,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send'**
   String get appBackSend;
+
+  /// Back-link name of the split screen, where the user divides voting power between delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'Split'**
+  String get appBackSplit;
 
   /// Back-link name of a status screen (send, vote).
   ///
@@ -14131,6 +14143,630 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t update profile picture.'**
   String get profilePictureUpdateFailed;
+
+  /// Quiet button under the split screen's delegates, back to choosing delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'Add another delegate'**
+  String get proxyAddAnotherDelegateLabel;
+
+  /// Explanation at the top of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter their X handle, or paste their delegate address or a post that shows it.'**
+  String get proxyAddDialogBody;
+
+  /// Title of the dialog that adds a delegate by exact X handle, or by a pasted or scanned delegate address.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a delegate'**
+  String get proxyAddDialogTitle;
+
+  /// Quiet button under the list on the choose-delegates screen. Opens a dialog to add a delegate by exact X handle, or by a pasted or scanned delegate address.
+  ///
+  /// In en, this message translates to:
+  /// **'Add by handle or address'**
+  String get proxyAddUnlistedLabel;
+
+  /// Title on the mobile delegator screens and the split screen, where the user divides voting power between delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'Split your voting power'**
+  String get proxyAllocationTitle;
+
+  /// Message on the delegator's status, progress and error text. Preview or commit refused: a vote of this wallet in the round started.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ve already started voting in this round, so you can\'t delegate.'**
+  String get proxyAlreadyStartedVoting;
+
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ve already voted in this round, so you can\'t delegate.'**
+  String get proxyAlreadyVoted;
+
+  /// Screen reader label of a delegate's amount field on the split screen. {name} is the delegate's name or handle.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount for {name}'**
+  String proxyAmountLabel(String name);
+
+  /// Shown on the split screen when the delegates' amounts add up to more than the user's voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'The amounts can\'t add up to more than your voting power.'**
+  String get proxyAmountOver;
+
+  /// Shown on the split screen while a delegate's amount is empty or zero.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount for each delegate.'**
+  String get proxyAmountRequired;
+
+  /// Message on the vote review screen. The review of a delegation that keeps a share with no answers yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer at least one question for the ZEC you keep, or delegate all of it, before submitting.'**
+  String get proxyAnswerKeptShare;
+
+  /// Under each question that delegates answer for the user. {names} names {count} delegates, such as @alice and @bob.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{names} answers these for you} other{{names} answer these for you}}'**
+  String proxyAnswersForYou(String names, int count);
+
+  /// Title on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Before you delegate'**
+  String get proxyBeforeYouDelegateTitle;
+
+  /// Why a retired delegate can't be chosen, on the directory and the review. {name} is the delegate's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} has retired as a delegate.'**
+  String proxyBlockedRetired(String name);
+
+  /// Why a suspended delegate can't be chosen, on the directory and the review. {name} is the delegate's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is suspended, so you can\'t delegate to them.'**
+  String proxyBlockedSuspended(String name);
+
+  /// Message on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor lists no delegates yet.'**
+  String get proxyBrowseEmpty;
+
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section and the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t verify delegates right now. Try again later.'**
+  String get proxyCannotVerify;
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking your delegates on the voting chain.'**
+  String get proxyCheckingDelegates;
+
+  /// Footer of the choose-delegates screen, beside the chosen delegates' pictures: how many are chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} chosen'**
+  String proxyChosenCount(int count);
+
+  /// Footer of the choose-delegates screen once the most delegates allowed (8) are chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} chosen, the most you can'**
+  String proxyChosenFull(int count);
+
+  /// Warning on the round screen's delegation section when voting ends within a day. {timeLeft} is a duration such as 3 hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting ends in {timeLeft}. Your delegates may not have time to vote.'**
+  String proxyClosingSoon(String timeLeft);
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start the delegation. Nothing was sent. Try again.'**
+  String get proxyCommitError;
+
+  /// Label or button on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Counted'**
+  String get proxyCountedLabel;
+
+  /// Message on the round screen's delegation section and the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegated ZEC counts only if your delegate submits a complete ballot before voting ends. If they don\'t, it isn\'t counted this round.'**
+  String get proxyCountsOnlyWithBallot;
+
+  /// Line in a delegate's info bubble: the delegate's number on the voting chain.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegate #{number}'**
+  String proxyDelegateNumber(int number);
+
+  /// Line under the round screen's 'Delegate your vote' card title.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a delegate to vote on your behalf.'**
+  String get proxyDelegateVoteBody;
+
+  /// Title of the round screen's delegation card before any delegate is chosen. The whole card opens the choose-delegates screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegate your vote'**
+  String get proxyDelegateVoteTitle;
+
+  /// Title of the round screen's delegation card after a delegation of all the voting power was submitted. {total} is a ZEC amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegated all {total}'**
+  String proxyDelegatedAll(String total);
+
+  /// Label or button on the voting round list. The poll list's status for such a round.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegated'**
+  String get proxyDelegatedLabel;
+
+  /// One delegation's line in the round status. {amount} is a ZEC amount, {name} the delegate's name and {stage} a stage word such as Sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegated {amount} to {name}. {stage}.'**
+  String proxyDelegatedLine(String amount, String name, String stage);
+
+  /// Title of the round screen's delegation card after the delegation was submitted. {delegated} is a number of ZEC and {total} a ZEC amount, as in 35 of 50 ZEC.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegated {delegated} of {total}'**
+  String proxyDelegatedPart(String delegated, String total);
+
+  /// Title of the round screen's delegation card when the chosen delegates take all of the voting power, before it is submitted. {total} is a ZEC amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegating all {total}'**
+  String proxyDelegatingAll(String total);
+
+  /// Title of the round screen's delegation card once delegates are chosen but not yet submitted. {delegated} is a number of ZEC and {total} a ZEC amount, as in 35 of 50 ZEC.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegating {delegated} of {total}'**
+  String proxyDelegatingPart(String delegated, String total);
+
+  /// Title of the round screen's delegation card while the chosen delegates' shares are not set yet, and the progress step while the delegation is sent. {names} is a list of delegate names such as @alice and @bob.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegating to {names}'**
+  String proxyDelegatingTo(String names);
+
+  /// Message on the vote confirmation screen. The vote confirmation for a ballot the delegates answer entirely.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegation was sent and can\'t be changed.'**
+  String get proxyDelegationConfirmed;
+
+  /// Line under the round screen's delegation card title when the delegates take everything. {parts} lists each delegate's amount, for example 25 ZEC to @alice and 25 ZEC to @bob.
+  ///
+  /// In en, this message translates to:
+  /// **'{parts}.'**
+  String proxyDelegationSplit(String parts);
+
+  /// Line under the round screen's delegation card title when the user keeps a share. {parts} lists each delegate's amount, {kept} is the ZEC amount the user answers for.
+  ///
+  /// In en, this message translates to:
+  /// **'{parts}. You answer for the other {kept}.'**
+  String proxyDelegationSplitWithRest(String parts, String kept);
+
+  /// Message on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick up to 8 delegates.'**
+  String get proxyDirectorySubtitle;
+
+  /// Title on the choose-delegates directory screen and the mobile delegator screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose delegates'**
+  String get proxyDirectoryTitle;
+
+  /// Red text button at the bottom of the split screen. Drops the drafted delegation and returns to the round's questions; nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t delegate'**
+  String get proxyDontDelegateLabel;
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'You can delegate once per round. After you confirm, you can\'t change it.'**
+  String get proxyFinality;
+
+  /// Label in a delegate's info bubble, followed by the fingerprint of the delegate's address such as qqqs-yqcy-q5rq-wzqf.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint'**
+  String get proxyFingerprintLabel;
+
+  /// Label or button on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get proxyHandedOffLabel;
+
+  /// A delegate's line in a question's status before their ballot lands. {name} is the delegate's name.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} hasn\'t voted yet'**
+  String proxyHasNotVotedYet(String name);
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Helpers add your delegation to the count before voting ends, at random times if you delegate early, or right away in the final hours. Vote servers can see which delegate you chose, but not who you are.'**
+  String get proxyHelperTiming;
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegate votes for you on every proposal in this round. Delegate some or all of your voting power to people you trust.'**
+  String get proxyIntro;
+
+  /// Label or button on the split screen, where the user divides voting power between delegates and the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep for myself'**
+  String get proxyKeepForMyselfLabel;
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Vizor installed until your delegation shows Sent. If you reinstall or restore your wallet before then, it may not be counted, and you can vote the ZEC you kept only from this install.'**
+  String get proxyKeepInstalled;
+
+  /// Message on the delegator's status, progress and error text. Commit refused because the kept share's answers were not recorded. The submit records them first, so this only shows for a bug.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor couldn\'t save your answers for the ZEC you keep, so nothing was sent. Go back to the questions and submit again.'**
+  String get proxyKeptShareUnanswered;
+
+  /// How many delegates Vizor's list holds, beside the list label on the choose-delegates screen.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 delegate} other{{count} delegates}}'**
+  String proxyListCount(int count);
+
+  /// Small label above the list of registered delegates, on the choose-delegates screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor\'s list'**
+  String get proxyListLabel;
+
+  /// Beside the list label while a search filters Vizor's list: how many delegates match, of how many.
+  ///
+  /// In en, this message translates to:
+  /// **'{matches} of {total}'**
+  String proxyListMatches(int matches, int total);
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load delegation details. Try again.'**
+  String get proxyLoadError;
+
+  /// Message on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'No delegate is registered with that address.'**
+  String get proxyLookupNotFound;
+
+  /// Placeholder in the add-a-delegate dialog's field. sv1 is the start of a delegate address and stays as is.
+  ///
+  /// In en, this message translates to:
+  /// **'X handle, or sv1...'**
+  String get proxyManualFieldHint;
+
+  /// Label of the field in the add-a-delegate dialog. It takes an X handle or a pasted delegate address.
+  ///
+  /// In en, this message translates to:
+  /// **'Handle or delegate address'**
+  String get proxyManualFieldLabel;
+
+  /// Review check that found a different address or handle on the voting chain. {name} is the delegate's name.
+  ///
+  /// In en, this message translates to:
+  /// **'The details Vizor showed for {name} didn\'t match the voting chain, so you can\'t delegate to them.'**
+  String proxyMismatch(String name);
+
+  /// Joins delegate names into one phrase, such as @a, @b and @c. {names} is the comma-separated list before the last name.
+  ///
+  /// In en, this message translates to:
+  /// **'{names} and {last}'**
+  String proxyNamesAnd(String names, String last);
+
+  /// Round status after voting closed, for a delegate who submitted no ballot. {name} is the delegate's name, such as @alice.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} didn\'t submit a ballot before voting ended, so your delegated ZEC wasn\'t counted this round.'**
+  String proxyNoBallot(String name);
+
+  /// Label or button on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'No ballot. Not counted this round.'**
+  String get proxyNoBallotNotCountedLabel;
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose at least one delegate.'**
+  String get proxyNoDelegates;
+
+  /// Shown in place of the list when a search on the choose-delegates screen matches nobody. {query} is what the user typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No one on Vizor\'s list matches \"{query}\".'**
+  String proxyNoListMatches(String query);
+
+  /// Choose-delegates directory screen, when a handle search finds nothing. {query} is what the user typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No delegate has the handle \"{query}\". Search needs the exact handle.'**
+  String proxyNoSearchResults(String query);
+
+  /// Message on the round screen's delegation section and the vote status screen and the voting job's status message.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting ended before a helper could count this delegation. It was not counted.'**
+  String get proxyNotCounted;
+
+  /// Label or button on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Not counted'**
+  String get proxyNotCountedLabel;
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'You need at least 0.125 ZEC of voting power for each delegate.'**
+  String get proxyNotEnoughVotingPower;
+
+  /// Review check that found no registry entry for a chosen delegate. {name} is the delegate's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor couldn\'t find {name} on the voting chain.'**
+  String proxyNotOnChain(String name);
+
+  /// Message on the vote review screen.
+  ///
+  /// In en, this message translates to:
+  /// **'You delegated all of your voting power in this round, so you have nothing left to vote. Your delegates vote for it.'**
+  String get proxyNothingLeftToVote;
+
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegating is paused for this round. Delegations already made aren\'t affected, and you can still vote.'**
+  String get proxyPaused;
+
+  /// Message on the choose-delegates directory screen and the split screen, where the user divides voting power between delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'You can choose up to 8 delegates.'**
+  String get proxyPickerFull;
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Your voting power changed. Review the split and try again.'**
+  String get proxyPlanChanged;
+
+  /// Message on the vote review's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegate can\'t see who you are, and your amount isn\'t published. Results show only totals per option, never your delegate\'s total, and your ZEC follows your delegate\'s public ballot. If nobody voted directly for an option your delegate picked, results can sometimes reveal your delegate\'s total, and with it your amount if you\'re their only delegator. Results never reveal who you are.'**
+  String get proxyPrivacy;
+
+  /// Title on the vote status screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegating'**
+  String get proxyProgressTitle;
+
+  /// Message on the vote status screen. The progress screen while the chain refuses a sent batch, which the job keeps sending until voting ends. Not in the plan's copy table.
+  ///
+  /// In en, this message translates to:
+  /// **'The voting chain hasn\'t accepted this delegation yet. Vizor keeps trying until voting ends.'**
+  String get proxyRefused;
+
+  /// Message on the delegator's status, progress and error text. Preview or commit refused: a bundle's registration can't carry a proxy batch, so nothing was committed.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet\'s voting authorization can\'t carry a delegation right now. Nothing was sent.'**
+  String get proxyRegistrationUnusable;
+
+  /// Message on the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'These totals include the ZEC you delegated. The round shows how your delegates voted.'**
+  String get proxyResultsNote;
+
+  /// Title on the vote review screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Your answers'**
+  String get proxyReviewAnswersTitle;
+
+  /// Message on the delegator's status, progress and error text. Commit refused: the check right before it no longer lets every delegate through, so the review shows the new check.
+  ///
+  /// In en, this message translates to:
+  /// **'A delegate changed since you opened this review, so nothing was sent. Check your delegates and try again.'**
+  String get proxyReviewChanged;
+
+  /// Title on the vote review's delegation section. The review screen's section titles.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegates'**
+  String get proxyReviewDelegatesTitle;
+
+  /// Title on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan a delegate\'s QR code'**
+  String get proxyScanTitle;
+
+  /// Input placeholder on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by handle'**
+  String get proxySearchHint;
+
+  /// Label or button on the choose-delegates directory screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Search Vizor\'s list'**
+  String get proxySearchLabel;
+
+  /// Small button on the split screen that delegates all of the voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get proxySplitAllLabel;
+
+  /// Under the amount to delegate on the split screen when all of it is delegated.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegates answer every question.'**
+  String get proxySplitAllToDelegates;
+
+  /// Screen reader label of the split screen's slider for the amount to delegate.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount to delegate'**
+  String get proxySplitAmountLabel;
+
+  /// Label above the split screen's list of chosen delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Goes to 1 delegate} other{Split between {count} delegates}}'**
+  String proxySplitBetween(int count);
+
+  /// Small button on the split screen that delegates half of the voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'Half'**
+  String get proxySplitHalfLabel;
+
+  /// Choice on the split screen: the amount is split evenly between the delegates.
+  ///
+  /// In en, this message translates to:
+  /// **'Evenly'**
+  String get proxySplitModeEvenly;
+
+  /// After the large amount to delegate on the split screen, as in 35 of 50 ZEC. {total} is the user's voting power.
+  ///
+  /// In en, this message translates to:
+  /// **'of {total}'**
+  String proxySplitOfTotal(String total);
+
+  /// Heading on the split screen, above the amount to delegate.
+  ///
+  /// In en, this message translates to:
+  /// **'How much do you want to delegate?'**
+  String get proxySplitQuestion;
+
+  /// Under the amount to delegate on the split screen. {amount} is the ZEC the user keeps and answers for.
+  ///
+  /// In en, this message translates to:
+  /// **'You answer the questions for the other {amount}.'**
+  String proxySplitRestForYou(String amount);
+
+  /// One delegate's part of the round screen's split, for example 4 ZEC to @alice.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} to {name}'**
+  String proxySplitTo(String amount, String name);
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Included'**
+  String get proxyStageIncluded;
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitting'**
+  String get proxyStageSubmitting;
+
+  /// A whole number of hours left before voting ends, inserted into the closing-soon warning.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} hour} other{{count} hours}}'**
+  String proxyTimeLeftHours(int count);
+
+  /// A whole number of minutes left before voting ends, inserted into the closing-soon warning.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} minute} other{{count} minutes}}'**
+  String proxyTimeLeftMinutes(int count);
+
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t check when voting ends right now. Try again later.'**
+  String get proxyTimingUnavailable;
+
+  /// The round screen's timing notice in the final day: the voting-ends sentence followed by the closing-soon warning.
+  ///
+  /// In en, this message translates to:
+  /// **'{votingEnds} {closingSoon}'**
+  String proxyTimingWithClosingSoon(String votingEnds, String closingSoon);
+
+  /// Message on shared delegator widgets (delegate rows and notices) and the delegator's status, progress and error text and the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting has ended, so you can\'t delegate in this round.'**
+  String get proxyTooLate;
+
+  /// Message on the delegator's status, progress and error text.
+  ///
+  /// In en, this message translates to:
+  /// **'Delegation isn\'t available for this round.'**
+  String get proxyUnsupported;
+
+  /// Message on the delegator's status, progress and error text and the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'This ZEC was used from another device this round, so you can\'t delegate it here.'**
+  String get proxyUsedElsewhere;
+
+  /// Timing notice on the round screen's delegation section. {time} is the formatted vote end, such as 12 Dec, 14:00.
+  ///
+  /// In en, this message translates to:
+  /// **'You can delegate until voting ends {time}, just like voting.'**
+  String proxyVotingEnds(String time);
+
+  /// Label or button on the delegator's status, progress and error text. The wallet's own line in a question's status.
+  ///
+  /// In en, this message translates to:
+  /// **'You'**
+  String get proxyYouLabel;
+
+  /// Title on the round screen's delegation section.
+  ///
+  /// In en, this message translates to:
+  /// **'Your delegation'**
+  String get proxyYourDelegationTitle;
 
   /// Accessibility label of the help button that explains shielded versus transparent addresses.
   ///

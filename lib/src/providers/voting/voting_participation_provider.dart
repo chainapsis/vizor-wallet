@@ -337,15 +337,20 @@ class VotingParticipationCoordinator {
                 !identical(ref.read(votingConfigProvider).value, config)) {
               return;
             }
+            // Delegates took every bundle's weight: nothing is left to vote.
+            final nothingLeftToVote = localPlan.nothingLeftToVote;
             final actionable =
-                localPlan.blockingRecovery ||
-                (localPlan.pendingRecovery && !localPlan.completedForDisplay) ||
-                (!localPlan.needsDraftSetup &&
-                    localPlan.openProposals.isNotEmpty);
+                !nothingLeftToVote &&
+                (localPlan.blockingRecovery ||
+                    (localPlan.pendingRecovery &&
+                        !localPlan.completedForDisplay) ||
+                    (!localPlan.needsDraftSetup &&
+                        localPlan.openProposals.isNotEmpty));
             final completed =
-                localPlan.completedForDisplay &&
-                localPlan.openProposals.isEmpty &&
-                !localPlan.blockingRecovery;
+                nothingLeftToVote ||
+                (localPlan.completedForDisplay &&
+                    localPlan.openProposals.isEmpty &&
+                    !localPlan.blockingRecovery);
             if (actionable || completed) {
               await cache.recordPlan(factKey, localPlan);
               if (!current()) return;

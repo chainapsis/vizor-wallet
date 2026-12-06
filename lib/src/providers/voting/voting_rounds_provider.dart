@@ -179,6 +179,7 @@ class VotingRoundsNotifier extends AsyncNotifier<List<VotingRoundView>> {
         VotingRoundView.fromSummary(
           round,
           voted: recoveryStates[round.roundId]?.voted ?? false,
+          delegated: recoveryStates[round.roundId]?.delegated ?? false,
           inProgress: recoveryStates[round.roundId]?.inProgress ?? false,
           recoveryError: recoveryStates[round.roundId]?.recoveryError ?? false,
         ),
@@ -220,6 +221,7 @@ class VotingRoundsNotifier extends AsyncNotifier<List<VotingRoundView>> {
           ),
         );
         if (recoveryState.voted ||
+            recoveryState.delegated ||
             recoveryState.inProgress ||
             recoveryState.recoveryError) {
           states[round.roundId] = recoveryState;
@@ -268,6 +270,18 @@ class VotingRoundsNotifier extends AsyncNotifier<List<VotingRoundView>> {
           proposalIds: proposalIds,
         ),
         record: (cache, plan) => cache.recordPlan(factKey, plan),
+      );
+    }
+    // Delegates took every bundle's weight; pending DC shares are the proxy
+    // job's, not a vote to resume. Until its batch lands the round is an
+    // unfinished vote, as the round's own screen shows.
+    if (roundPlanNothingLeftToVote(roundPlan)) {
+      final landed = !roundPlan!.hasUnlandedProxyBatch;
+      return _RoundListRecoveryState(
+        voted: false,
+        delegated: landed,
+        inProgress: !landed,
+        recoveryError: false,
       );
     }
     if (hasBlockingRoundRecoveryWork(roundPlan)) {
@@ -348,9 +362,14 @@ class _RoundListRecoveryState {
     required this.voted,
     required this.inProgress,
     required this.recoveryError,
+    this.delegated = false,
   });
 
   final bool voted;
+
+  /// Delegates took every bundle's weight, so nothing is left to vote.
+  final bool delegated;
+
   final bool inProgress;
   final bool recoveryError;
 }

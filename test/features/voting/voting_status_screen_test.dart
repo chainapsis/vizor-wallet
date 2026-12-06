@@ -23,6 +23,9 @@ import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_models.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_presentation.dart';
+import 'package:zcash_wallet/src/features/voting/proxy/proxy_delegation_providers.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_proposal_detail_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
@@ -75,6 +78,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 
 import 'fake_voting_round_session.dart';
+import 'proxy/support/proxy_values.dart';
 import 'round_plan_test_utils.dart';
 import 'voting_retry_recovery_test_utils.dart';
 import '../../support/test_l10n.dart';
@@ -1093,6 +1097,48 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a ballot the delegates answered entirely is confirmed once '
+      'the delegation is handed off', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final container = _statusContainer(
+      accountOverride: _MnemonicAccountNotifier.new,
+      overrides: [
+        votingSessionProvider(_roundId).overrideWith(
+          () => _StaticVotingSessionNotifier(
+            VotingSessionState(
+              roundId: _roundId,
+              accountUuid: 'account-1',
+              phase: VotingSessionPhase.done,
+              roundPlan: apiRoundPlan(
+                roundId: _roundId,
+                pendingRecovery: false,
+                nextSteps: const [],
+                openProposals: Uint32List(0),
+                allDecided: false,
+                nothingLeftToVote: true,
+              ),
+              eligibleWeightZatoshi: BigInt.from(100),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _submissionHarness(),
+      ),
+    );
+    await _pumpUntilFound(tester, find.text('Submission confirmed!'));
+    expect(find.text(testL10n.proxyDelegationConfirmed), findsOneWidget);
+    expect(find.text('Submission not complete'), findsNothing);
   });
 
   testWidgets('submitted route waits for the designated immediate share', (
@@ -2774,6 +2820,260 @@ void main() {
     expect(find.text('Selected'), findsOneWidget);
     expect(find.text('Choose'), findsNothing);
     expect(find.text('Review answers'), findsNothing);
+  });
+
+  testWidgets('proposal detail offers no ballot once delegates took every '
+      "bundle's weight, and resumes the progress while a batch has not landed", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proposals'] = [
+        _proposalJson(1, 'First proposal', ['Yes', 'No']),
+      ];
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: true,
+        blockingRecovery: true,
+        nextSteps: const [
+          rust_wire.NextStepView(
+            kind: rust_wire.NextStepKind.advanceProxyBatch,
+            bundleIndex: 0,
+            proposalId: 0,
+            choice: 0,
+            shareIndex: 0,
+          ),
+        ],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+      );
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+    );
+    addTearDown(container.dispose);
+    container.read(votingDraftProvider(_draftKey).notifier).setChoice(1, 0);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_delegation_in_progress')),
+      findsOneWidget,
+    );
+    expect(find.text('Vote in progress'), findsOneWidget);
+    expect(find.text('Continue voting'), findsOneWidget);
+    expect(find.byType(VotingProposalCard), findsNothing);
+    expect(find.text('Review answers'), findsNothing);
+
+    // A review route reached anyway submits nothing.
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(initialLocation: votingReviewRoute(_roundId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final submit = tester.widget<AppButton>(
+      find.byKey(const ValueKey('voting_confirm_submit_button')),
+    );
+    expect(submit.onPressed, isNull);
+    expect(find.text(testL10n.proxyNothingLeftToVote), findsOneWidget);
+  });
+
+  testWidgets('proposal detail shows the round status, not Continue voting, '
+      'while share tracking hands a landed delegation off', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proposals'] = [
+        _proposalJson(1, 'First proposal', ['Yes', 'No']),
+      ];
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: true,
+        blockingRecovery: true,
+        nextSteps: const [
+          rust_wire.NextStepView(
+            kind: rust_wire.NextStepKind.submitShares,
+            bundleIndex: 0,
+            proposalId: 0,
+            choice: 0,
+            shareIndex: 3,
+            dcSlot: 0,
+          ),
+        ],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+      );
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+    );
+    addTearDown(container.dispose);
+    container.read(votingDraftProvider(_draftKey).notifier).setChoice(1, 0);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_nothing_left_to_vote')),
+      findsOneWidget,
+    );
+    expect(find.text('Continue voting'), findsNothing);
+  });
+
+  testWidgets('proposal detail shows the round status once delegates that '
+      "took every bundle's weight were handed off", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proposals'] = [
+        _proposalJson(1, 'First proposal', ['Yes', 'No']),
+      ];
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: false,
+        nextSteps: const [],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+      );
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+    );
+    addTearDown(container.dispose);
+    container.read(votingDraftProvider(_draftKey).notifier).setChoice(1, 0);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_nothing_left_to_vote')),
+      findsOneWidget,
+    );
+    expect(find.text('Continue voting'), findsNothing);
+    expect(find.text('Review answers'), findsNothing);
+    final card = tester.widget<VotingProposalCard>(
+      find.byType(VotingProposalCard),
+    );
+    expect(card.readOnly, isTrue);
+    expect(card.statusLabel, 'Skipped', reason: 'the flag is off here');
+  });
+
+  testWidgets('a fully delegated round masks voting power and the '
+      'delegation amounts in privacy mode', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final round = _roundStatusJson()
+      ..['proxy_delegation'] = {'enabled': true};
+    final http = FakeVotingHttpClient(
+      responses: _votingHttpResponses()
+        ..['/shielded-vote/v1/round/$_roundId'] = {'round': round},
+    );
+    final recoveryApi = _MutableVotingRecoveryApi()
+      ..roundPlan = apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: false,
+        nextSteps: const [],
+        openProposals: Uint32List(0),
+        allDecided: false,
+        nothingLeftToVote: true,
+        hasProxyAllocation: true,
+      );
+    final ballots = BigInt.from(100);
+    final container = _statusContainer(
+      http: http,
+      accountOverride: _MnemonicAccountNotifier.new,
+      recoveryApi: recoveryApi,
+      rust: _VotingStatusRustApi(recoveryApi),
+      overrides: [
+        privacyModeProvider.overrideWith(() => _TestPrivacyModeNotifier(true)),
+        proxyAllocationStatusProvider(_draftKey).overrideWith(
+          (_) async => proxyProgress(
+            delegations: [
+              proxyView(
+                delegateIndex: 1,
+                handle: 'alice_votes',
+                ballots: ballots,
+                stage: ProxyDelegationStage.handedOff,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('voting_nothing_left_to_vote')),
+      findsOneWidget,
+    );
+    expect(find.text('Voting power •••••• ZEC'), findsOneWidget);
+    expect(
+      find.textContaining('Delegated •••••• ZEC to @alice_votes.'),
+      findsOneWidget,
+    );
+    expect(find.text('@alice_votes · •••••• ZEC'), findsOneWidget);
+    expect(find.textContaining(formatProxyBallots(ballots)), findsNothing);
+    expect(find.textContaining('0.000001'), findsNothing);
+    _expectNoDoubledDenomination();
   });
 
   testWidgets('proposal detail shows long question descriptions in full', (
@@ -7480,6 +7780,7 @@ class _GatedShareVotingHttpClient extends FakeVotingHttpClient {
     Uri uri,
     Map<String, dynamic> body, {
     Duration? timeout,
+    int? maxBodyBytes,
   }) async {
     if (uri.path != '/shielded-vote/v1/shares') {
       return super.postJson(uri, body, timeout: timeout);
