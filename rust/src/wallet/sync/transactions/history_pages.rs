@@ -344,11 +344,8 @@ fn with_snapshot<T>(
             .collect();
         let mut peers: HashMap<(String, i64), Vec<usize>> = HashMap::new();
         for (i, base) in bases.iter().enumerate() {
-            if let Some(created) = &base.created {
-                peers
-                    .entry((created.clone(), base.expiry_key()))
-                    .or_default()
-                    .push(i);
+            if let Some(group) = base.pair_group() {
+                peers.entry(group).or_default().push(i);
             }
         }
         *snapshot = Some(Snapshot {
@@ -500,10 +497,8 @@ fn requested_rows(
                 continue;
             }
             let base = &snapshot.bases[i];
-            if let Some(created) = &base.created {
-                if let Some(peers) = snapshot.peers.get(&(created.clone(), base.expiry_key())) {
-                    selected.extend(peers);
-                }
+            if let Some(peers) = base.pair_group().and_then(|g| snapshot.peers.get(&g)) {
+                selected.extend(peers);
             }
         }
     }

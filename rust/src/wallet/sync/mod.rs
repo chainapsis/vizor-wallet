@@ -30,6 +30,8 @@ pub(crate) mod hardware_authority;
 mod migration;
 mod migration_wallet_ops;
 mod pczt;
+#[cfg(test)]
+pub(crate) use pczt::record_creation_of_fallback_round;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
 pub(crate) mod proposal_locks;
 mod send;
