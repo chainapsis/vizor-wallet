@@ -6,6 +6,7 @@
 #include "device_setting.h"
 #include "gui_framework.h"
 #include "gui_views.h"
+#include "keystore.h"
 #include "secret_cache.h"
 
 // Keep optical observations separate from interleaved C and Rust debug logs.
@@ -25,11 +26,24 @@ int ProvisionFixture(void)
         0xc7, 0xe1, 0xd5, 0xd2, 0x5c, 0x7a, 0xc4, 0xb2,
         0x52, 0xb7, 0x36, 0x22, 0xe3, 0xf6, 0x2c, 0x4e,
     };
+    // A runner that names a seed file gets a random account instead, and its BIP39
+    // seed in that file for export_account.c.
+    const char *seedFile = getenv("KEYSTONE_FIXTURE_SEED");
+    bool randomAccount = seedFile && *seedFile;
+    if (randomAccount) arc4random_buf(entropy, sizeof(entropy));
     uint8_t accounts;
     bool cleanup = false;
     if (GetExistAccountNum(&accounts) != 0 || accounts != 0) return EXIT_FAILURE;
     SecretCacheSetWalletName("QR fixture");
     if (CreateNewAccount(0, entropy, sizeof(entropy), "123456", &cleanup) != 0) return EXIT_FAILURE;
+    if (randomAccount) {
+        uint8_t seed[SEED_LEN];
+        FILE *out = fopen(seedFile, "wb");
+        bool saved = out && GetAccountSeed(0, seed, "123456") == 0 &&
+                     fwrite(seed, 1, sizeof(seed), out) == sizeof(seed);
+        memset(seed, 0, sizeof(seed));
+        if (!out || fclose(out) != 0 || !saved) return EXIT_FAILURE;
+    }
     return SaveSetupCheckpoint(SETUP_PHASE_DONE) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
@@ -41,7 +55,7 @@ static NSWindow *SimulatorWindow(void)
     return nil;
 }
 
-static bool ReviewIsReady(NSWindow *window, NSString *title)
+static bool ReviewIsReady(NSWindow *window, NSString *title, bool keys)
 {
     // Capture only this SDL window. The GUI reader independently captures the
     // primary display to find and decode the QR shown by Flutter.
@@ -66,6 +80,8 @@ static bool ReviewIsReady(NSWindow *window, NSString *title)
     // A single PCZT opens its review shell before the asynchronous parser
     // fills in the amount and fee. Keep driving LVGL through that transition.
     NSString *content = [lines componentsJoinedByString:@" "];
+    // A Bonsai key request shows what the device shares instead of an amount.
+    if (keys) return [lines containsObject:title] && [content containsString:@"Bonsai keys"];
     NSString *zecAmount = @"[0-9]+([.,][0-9]+)?\\s+ZEC";
     return [lines containsObject:title] && [content containsString:@"Amount"] &&
            [content containsString:@"Fee"] &&
@@ -141,13 +157,14 @@ void DriveScan(const char *kind)
         return;
     }
 
-    GUI_VIEW *review = strcmp(kind, "single") == 0 ? &g_transactionDetailView : &g_zcashBatchView;
+    bool keys = strcmp(kind, "keys") == 0;
+    GUI_VIEW *review = keys || strcmp(kind, "single") == 0 ? &g_transactionDetailView : &g_zcashBatchView;
     if (scanStarted && GuiCheckIfTopView(review)) {
         bool voting = strcmp(kind, "vote") == 0;
         NSString *title = @"Confirm Transaction";
         if (voting) title = secondBundle ? @"Confirm Transaction (2/2)" : @"Confirm Transaction (1/2)";
         lv_refr_now(NULL);
-        if (!ReviewIsReady(SimulatorWindow(), title)) {
+        if (!ReviewIsReady(SimulatorWindow(), title, keys)) {
             nextEvent = SDL_GetTicks64() + 200;
             return;
         }

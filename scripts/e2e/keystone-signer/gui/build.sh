@@ -5,10 +5,11 @@ set -euo pipefail
 out="${1:?supply a new simulator output directory}"
 src="${2:?supply an isolated firmware checkout}"
 rust="${3:?supply the compiled firmware Rust directory}"
+patch="${4:?supply the simulator patch for this firmware}"
 mkdir "$out"
 here="$(cd "$(dirname "$0")" && pwd)"
 git -C "$src" submodule update --init --depth 1 external/ctaes
-git -C "$src" apply "$here/simulator.patch"
+git -C "$src" apply "$patch"
 lib="$src/ui_simulator/lib/rust-builds"
 mkdir -p "$lib"
 ln -s "$rust/target/release/librust_c.a" "$lib/"
