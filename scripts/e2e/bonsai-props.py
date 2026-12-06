@@ -153,18 +153,29 @@ def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> 
 
 
 def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
-    latest: Dict[tuple, dict] = {}
+    """Returns one record per (property, profile) across runs.
+
+    A property that passed in one run and failed in another reports `flaky`, with
+    the latest failure as its evidence. Otherwise the latest non-skip record wins."""
+    runs: Dict[tuple, List[dict]] = {}
     for d in dirs:
         path = d / "results.jsonl"
         if not path.exists():
             continue
         for line in path.read_text().splitlines():
-            if not line:
-                continue
-            record = json.loads(line)
-            key = (record["property"], record["profile"])
-            if key not in latest or record["time"] >= latest[key]["time"]:
-                latest[key] = record
+            if line:
+                record = json.loads(line)
+                runs.setdefault((record["property"], record["profile"]), []).append(record)
+    latest: Dict[tuple, dict] = {}
+    for key, records in runs.items():
+        records.sort(key=lambda r: r["time"])
+        ran = [r for r in records if r["status"] != "skip"] or records
+        statuses = {r["status"] for r in ran}
+        if {"pass", "fail"} <= statuses:
+            failed = [r for r in ran if r["status"] == "fail"][-1]
+            latest[key] = {**failed, "status": "flaky", "runs": len(ran)}
+        else:
+            latest[key] = ran[-1]
     return latest
 
 
@@ -242,6 +253,7 @@ def html_report(props, profiles, latest, dirs) -> str:
     colors = {
         "pass": "#1a7f37",
         "fail": "#cf222e",
+        "flaky": "#bc4c00",
         "skip": "#9a6700",
         "not run": "#6e7781",
         "untested": "#6e7781",

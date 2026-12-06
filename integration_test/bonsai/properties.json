@@ -1112,6 +1112,28 @@
    ]
   },
   {
+   "id": "W-SEND-05",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Quantum-Safe Send keeps working when a new block arrives mid-flow: while the recipient is validated, between Review and Confirm, and while the status screen waits.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the wallet re-syncs or retries and the send completes; no 'wallet and address index are at different tips' or 'Sync Quantum-Safe funds before sending' dead end"
+   },
+   "profiles": [
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "needs a block to land at a chosen moment. The legacy scenario hit it three ways on devnet on 2026-12-06 (W-SEND-02, W-SEND-03, W-SEND-04): a send failed at signing, Review stayed disabled after recipient validation, and a mined send never showed completed."
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (require_index, require_live_index, live tip check at signing)",
+    "vizor:lib/src/features/send (recipient validation, send status screen)"
+   ]
+  },
+  {
    "id": "W-RESTORE-01",
    "layer": "wallet",
    "area": "restore",
