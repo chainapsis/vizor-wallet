@@ -228,7 +228,7 @@ scripts/e2e/bonsai-devnet-driver.py check --profile devnet
 ### Binaries
 
 `BONSAI_FUNDER` must point at Zakura's `pqnet-smoke` with `--to` support (Zakura
-`main` once the funder change lands). The `local` profile also needs `zakurad` and
+`main` from `c9ec2bbcfb` on). The `local` profile also needs `zakurad` and
 `ztreamerd`:
 
 ```bash
