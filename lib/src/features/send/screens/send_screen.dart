@@ -746,10 +746,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final sync = ref.read(syncProvider).value;
     if (!ref.read(bonsaiRegtestConfiguredProvider) ||
         account == null ||
-        account.isHardware ||
+        account.isLedger ||
         sync?.accountUuid != widget.activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {
       return null;
+    }
+    // Keystone signs Quantum-Safe and legacy coins only. Ironwood routes stay
+    // software-only, so it has no funding choice.
+    if (account.isKeystone) {
+      return _addressType == 'quantum_safe' ? 'quantum_safe' : null;
     }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
@@ -1668,7 +1673,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                           : 0)
                                 : _singleLineFieldOverlayReserve,
                           ),
-                          if (_fundingPool != null)
+                          if (_fundingPool != null &&
+                              widget.activeHardwareSignerKind == null)
                             QuantumSafeFundingControl(
                               value: _fundingPool!,
                               includesLegacy: true,

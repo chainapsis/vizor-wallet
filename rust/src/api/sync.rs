@@ -4319,6 +4319,118 @@ pub fn estimate_swap_funding_fee(
     })
 }
 
+/// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
+/// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
+pub fn bonsai_keystone_key_request(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        if network != WalletNetwork::Regtest {
+            return Err("Quantum-Safe payments require Regtest".into());
+        }
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+            rt.block_on(wallet_sync::bonsai::keystone::key_request(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+            ))
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (lightwalletd_url, account_uuid);
+            Err("This build does not include Quantum-Safe Regtest".into())
+        }
+    })
+}
+
+/// Stores the receiver keys from the Keystone's reply to [`bonsai_keystone_key_request`].
+pub fn bonsai_keystone_provision(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    reply: Vec<u8>,
+) -> Result<(), String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        if network != WalletNetwork::Regtest {
+            return Err("Quantum-Safe payments require Regtest".into());
+        }
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            wallet_sync::bonsai::keystone::provision(&db_path, &account_uuid, &reply)
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (account_uuid, reply);
+            Err("This build does not include Quantum-Safe Regtest".into())
+        }
+    })
+}
+
+/// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
+/// when the proposal is an ordinary one.
+pub fn bonsai_keystone_sign_request(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
+/// [`bonsai_keystone_sign_request`].
+pub fn bonsai_keystone_finish(
+    db_path: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    signed_pczt: Vec<u8>,
+) -> Result<ExecuteProposalResult, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            let r = rt.block_on(wallet_sync::bonsai::keystone::finish(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+                signed_pczt,
+            ))?;
+            Ok(ExecuteProposalResult {
+                txids: r.txids,
+                status: r.status,
+                broadcasted_count: r.broadcasted_count,
+                total_count: r.total_count,
+                message: r.message,
+                notices: api_broadcast_notices(r.notices),
+                broadcast_failure_kind: r.broadcast_failure_kind,
+            })
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (db_path, lightwalletd_url, proposal_id, send_flow_id, signed_pczt);
+            Err("This build does not include Quantum-Safe Regtest".into())
+        }
+    })
+}
+
 /// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
 /// Seed material is optional and zeroized on every path.
 pub fn refresh_bonsai_account(

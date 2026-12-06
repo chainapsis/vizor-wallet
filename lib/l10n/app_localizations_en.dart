@@ -2634,6 +2634,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'It helps us import your wallet faster.';
 
   @override
+  String get keystoneBonsaiKeysBody =>
+      'Scan this QR with your Keystone. Then scan the keys it shows.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone\'s keys couldn\'t be saved. Scan the QR again.';
+
+  @override
+  String get keystoneBonsaiKeysScan => 'Scan keys';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Share Quantum-Safe keys';
+
+  @override
   String get keystoneCameraDeniedTitle => 'You\'ve denied the Camera access';
 
   @override

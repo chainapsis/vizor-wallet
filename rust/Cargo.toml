@@ -46,6 +46,7 @@ bip0039 = { version = "0.12", default-features = false, features = ["rand"] }
 # Serialization
 nonempty = "0.11"
 minicbor = "0.19"
+postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 prost = "0.14"
 incrementalmerkletree = "0.8"
 shardtree = { version = "0.7.2", package = "zcashlabs-shardtree" }
@@ -312,7 +313,7 @@ opt-level = 3
 opt-level = 3
 
 [features]
-bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "zcash_voting/bonsai-regtest"]
+bonsai-regtest = ["dep:zakura-pq-keys", "dep:postcard", "pczt/v3", "zcash_voting/bonsai-regtest"]
 
 [patch.crates-io]
 zakura-address = { git = "https://github.com/zakura-core/common.git", rev = "7e8cd8abe6f29a340f36248d90f32fb1bde6b047" }

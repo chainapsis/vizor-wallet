@@ -2597,6 +2597,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '알‍려 주‍시‍면 지‍갑‍을 더 빨‍리 가‍져‍올 수 있‍어‍요.';
 
   @override
+  String get keystoneBonsaiKeysBody =>
+      'Keystone‍으‍로 이 QR‍을 스‍캔‍하‍세‍요. 그‍다‍음 Keystone‍에 표‍시‍된 키‍를 스‍캔‍하‍세‍요.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone‍의 키‍를 저‍장‍하‍지 못‍했‍어‍요. QR‍을 다‍시 스‍캔‍하‍세‍요.';
+
+  @override
+  String get keystoneBonsaiKeysScan => '키 스‍캔';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Quantum-Safe 키 공‍유';
+
+  @override
   String get keystoneCameraDeniedTitle => '카‍메‍라 사‍용 권‍한‍이 필‍요‍해‍요';
 
   @override

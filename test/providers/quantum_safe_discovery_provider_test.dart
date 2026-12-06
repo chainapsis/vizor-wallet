@@ -162,14 +162,32 @@ void main() {
     lifecycle.resume();
   });
 
-  test('hardware account is refused before network discovery', () async {
-    (c.read(accountProvider.notifier) as _Accounts).hardware();
+  test('Ledger account is refused before network discovery', () async {
+    (c.read(accountProvider.notifier) as _Accounts).hardware(
+      HardwareSignerKind.ledger,
+    );
     await expectLater(
       c.read(quantumSafeDiscoveryProvider).refresh('a'),
       throwsStateError,
     );
     expect(api.calls, 0);
   });
+
+  test(
+    'Keystone discovery that needs keys asks the device, not a seed',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.gate = Completer<bool>()..complete(false);
+      await expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsA(isA<KeystoneBonsaiKeysNeeded>()),
+      );
+      expect(api.calls, 1);
+      expect(api.secretCalls, 0);
+    },
+  );
 }
 
 class _Accounts extends AccountNotifier {
@@ -183,10 +201,16 @@ class _Accounts extends AccountNotifier {
   );
   void activate(String id) =>
       state = AsyncData(state.requireValue.copyWith(activeAccountUuid: id));
-  void hardware() => state = const AsyncData(
+  void hardware(HardwareSignerKind kind) => state = AsyncData(
     AccountState(
       accounts: [
-        AccountInfo(uuid: 'a', name: 'Hardware', order: 0, isHardware: true),
+        AccountInfo(
+          uuid: 'a',
+          name: 'Hardware',
+          order: 0,
+          isHardware: true,
+          hardwareSignerKind: kind,
+        ),
       ],
       activeAccountUuid: 'a',
     ),
