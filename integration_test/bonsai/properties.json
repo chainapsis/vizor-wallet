@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Error texts are what a Zakura node's sendrawtransaction returns.",
+ "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns.",
  "properties": [
   {
    "id": "C-SIG-01",
@@ -1263,6 +1263,142 @@
    },
    "sources": [
     "vizor:lib/src/features/activity/activity_row_mapper.dart"
+   ]
+  },
+  {
+   "id": "H-LEG-01",
+   "layer": "hardware",
+   "area": "legacy",
+   "statement": "The device signs a legacy transparent payment before NU8 activates.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "signed"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "legacy-pre-nu8"
+   },
+   "sources": [
+    "ledger: scripts/e2e/ledger-speculos-docker.sh signing-smoke",
+    "keystone: rust/apps/zcash legacy samples (check, parse, sign)"
+   ]
+  },
+  {
+   "id": "H-LEG-02",
+   "layer": "hardware",
+   "area": "legacy",
+   "statement": "The device signs a legacy transparent payment (v5 or v6) once NU8 is active, under consensus branch id 0x42e13092.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "signed"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "legacy-nu8"
+   },
+   "sources": [
+    "common:crates/zcash_protocol/src/consensus.rs (NU8_BRANCH_ID)",
+    "ledger: app-zcash src/parser/pczt/common.rs (BranchId::try_from)",
+    "keystone: rust/apps/zcash/src/pczt/mod.rs (pczt_is_unsupported_by_transparent_only)"
+   ]
+  },
+  {
+   "id": "H-KEY-01",
+   "layer": "hardware",
+   "area": "keys",
+   "statement": "The device derives the same Bonsai public keys and Quantum-Safe receivers as the software wallet from the same seed (Bonsai 0.2.0, derivation v1).",
+   "expect": {
+    "outcome": "behaves",
+    "text": "matches the software recovery vectors"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "bonsai-recovery-vectors"
+   },
+   "sources": [
+    "wallet-libraries:librustzcash/zcash_client_backend/src/pq_transparent/bonsai_recovery_vectors.txt"
+   ]
+  },
+  {
+   "id": "H-PQ-01",
+   "layer": "hardware",
+   "area": "send",
+   "statement": "The device signs a Quantum-Safe input of a v7 payment on an NU8 chain, and the node mines the payment.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "mined"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "bonsai-sign-mined"
+   },
+   "sources": [
+    "wallet-libraries:librustzcash/zcash_client_sqlite/src/wallet/pq_transparent/regtest.rs (PQ_TRANSPARENT_REGTEST_KEYSTONE_TEST_SIGNER)"
+   ]
+  },
+  {
+   "id": "H-PQ-02",
+   "layer": "hardware",
+   "area": "review",
+   "statement": "Before approval the device shows each recipient, amount and the fee, hides only change to its own key, and refuses change that claims a key it doesn't own.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "falsely labeled change refused"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "bonsai-review"
+   },
+   "sources": [
+    "keystone: bonsai-regtest-signer/tests/approval.rs"
+   ]
+  },
+  {
+   "id": "H-E2E-01",
+   "layer": "hardware",
+   "area": "send",
+   "statement": "Vizor receives to and pays from a hardware account's Quantum-Safe funds, with the device signing over its normal transport (APDU or animated QR).",
+   "expect": {
+    "outcome": "behaves",
+    "text": "accepted"
+   },
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
+   ],
+   "test": {
+    "kind": "device",
+    "check": "vizor-hardware-bonsai"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (account)",
+    "W-HW-01"
    ]
   }
  ]
