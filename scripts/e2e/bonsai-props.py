@@ -15,8 +15,14 @@ one layer:
 
 `run` writes OUT_DIR/results.jsonl (one record per property), OUT_DIR/chain.log, a
 log directory per wallet scenario, and OUT_DIR/report.md. `report` merges several
-runs, for example one per profile, into one table that lists every property,
-including the ones no run tested.
+runs, for example one per profile, into one wallet table per network, with a column
+per signer (Software, Keystone old and new, Ledger old and new), and one chain table
+with a column per network. Every property is listed, including the ones no run tested.
+
+Device runs write the same records with `signer` (ledger or keystone), `profile` set to
+the firmware label, `network` (local when absent), an optional `firmware` description,
+an optional `role` (old, new or fork), and `expected: fail` when that firmware is known not to
+support the property yet.
 """
 import argparse
 import html
@@ -161,11 +167,32 @@ def run_wallet(
 # --- report -----------------------------------------------------------------------
 
 
-def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
-    """Returns one record per (property, profile) across runs.
+NETWORKS = ("local", "devnet", "testnet")
+DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
+# A device record's `role`, in column order, and the label each column shows.
+ROLES = {"release": "latest release", "nu8": "NU8"}
 
-    A property that passed in one run and failed in another reports `flaky`, with
-    the latest failure as its evidence. Otherwise the latest non-skip record wins."""
+
+def signer_of(record: dict) -> str:
+    return record.get("signer", "software")
+
+
+def record_key(record: dict) -> tuple:
+    """(property, signer, firmware, network). Software records name the network as their
+    profile and have no firmware. Device records name the firmware as their profile and the
+    network separately, local when absent."""
+    signer = signer_of(record)
+    if signer == "software":
+        return (record["property"], signer, "", record["profile"])
+    return (record["property"], signer, record["profile"], record.get("network", "local"))
+
+
+def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
+    """Returns one record per `record_key` across runs.
+
+    A property that passed in one run and failed in another reports `flaky`, with the
+    latest failure as its evidence. Otherwise the latest non-skip record wins. Each kept record
+    carries `first_time`, when its key first ran, so later reruns don't reorder firmwares."""
     runs: Dict[tuple, List[dict]] = {}
     for d in dirs:
         path = d / "results.jsonl"
@@ -174,7 +201,7 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
         for line in path.read_text().splitlines():
             if line:
                 record = json.loads(line)
-                runs.setdefault((record["property"], record["profile"]), []).append(record)
+                runs.setdefault(record_key(record), []).append(record)
     latest: Dict[tuple, dict] = {}
     for key, records in runs.items():
         records.sort(key=lambda r: r["time"])
@@ -185,6 +212,7 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
             latest[key] = {**failed, "status": "flaky", "runs": len(ran)}
         else:
             latest[key] = ran[-1]
+        latest[key]["first_time"] = records[0]["time"]
     return latest
 
 
@@ -208,132 +236,297 @@ def evidence_text(record: dict) -> str:
     return "; ".join(parts)
 
 
-def cell_status(prop: dict, profile: str, latest: Dict[tuple, dict]) -> str:
-    record = latest.get((prop["id"], profile))
+class Column:
+    """One signer column of a wallet table: the software signer, or one device firmware."""
+
+    def __init__(self, signer: str, firmware: str = "", role: str = "", note: str = ""):
+        self.signer, self.firmware, self.role, self.note = signer, firmware, role, note
+
+    @property
+    def title(self) -> str:
+        if self.signer == "software":
+            return "Software"
+        return f"{DEVICES[self.signer]} {ROLES.get(self.role, self.firmware)}"
+
+    @property
+    def subtitle(self) -> str:
+        """The firmware version under the role label."""
+        return "" if self.signer == "software" else self.firmware
+
+
+def wallet_columns(latest: Dict[tuple, dict]) -> List[Column]:
+    """Software, then each device's latest release and NU8 build.
+
+    A record's `role` is a `ROLES` key. Without one, a device's first firmware run is its release
+    and its second is NU8."""
+    columns = [Column("software")]
+    for signer in DEVICES:
+        seen: Dict[str, dict] = {}
+        for (_, s, firmware, _), record in sorted(latest.items(), key=lambda kv: kv[1]["first_time"]):
+            if s == signer:
+                seen.setdefault(firmware, record)
+        firmwares = list(seen)
+        roles = {f: seen[f].get("role", "") for f in firmwares}
+        if len(firmwares) == 2 and not any(roles.values()):
+            roles = dict(zip(firmwares, ROLES))
+        order = {role: i for i, role in enumerate(ROLES)}
+        firmwares.sort(key=lambda f: order.get(roles[f], len(ROLES)))
+        columns += [Column(signer, f, roles[f], seen[f].get("firmware", "")) for f in firmwares]
+    return columns
+
+
+def runs_signer(prop: dict, signer: str) -> bool:
+    """Base properties run on every signer; device-only ones name their devices."""
+    return "signers" not in prop or signer in prop["signers"]
+
+
+def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, dict]) -> str:
+    if not runs_signer(prop, column.signer):
+        return "n/a"
+    record = latest.get((prop["id"], column.signer, column.firmware, network))
     if record:
+        if record["status"] == "fail" and record.get("expected") == "fail":
+            return "expected fail"
         return record["status"]
-    if profile not in prop["profiles"]:
+    if "signers" not in prop and network not in prop["profiles"]:
         return "n/a"
     if prop["test"]["kind"] == "none":
         return "untested"
     return "not run"
 
 
-def summarize(props, profiles, latest) -> Dict[str, Dict[str, int]]:
-    summary: Dict[str, Dict[str, int]] = {}
-    for profile in profiles:
-        counts: Dict[str, int] = {}
-        for prop in props:
-            s = cell_status(prop, profile, latest)
-            counts[s] = counts.get(s, 0) + 1
-        summary[profile] = counts
-    return summary
+def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
+    record = latest.get((prop["id"], "software", "", network))
+    if record:
+        return record["status"]
+    if network not in prop["profiles"]:
+        return "n/a"
+    return "untested" if prop["test"]["kind"] == "none" else "not run"
 
 
-def markdown_report(props, profiles, latest, dirs) -> str:
+def report_networks(props: List[dict], latest: Dict[tuple, dict]) -> List[str]:
+    """Every network the catalog lists or a run used, in `NETWORKS` order."""
+    listed = {n for p in props for n in p["profiles"]} | {key[3] for key in latest}
+    return [n for n in NETWORKS if n in listed]
+
+
+def wallet_groups(props: List[dict]) -> List[tuple]:
+    """The base set every signer runs, then the checks only devices run."""
+    base = [p for p in props if p["layer"] == "wallet"]
+    device = [p for p in props if p["layer"] == "hardware"]
+    return [("Every signer", base), ("Device only", device)]
+
+
+def count(statuses: List[str]) -> str:
+    counts: Dict[str, int] = {}
+    for s in statuses:
+        counts[s] = counts.get(s, 0) + 1
+    return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+
+
+def markdown_report(props, latest, dirs) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
-    lines.append("")
-    for profile, counts in summarize(props, profiles, latest).items():
-        lines.append(f"- **{profile}**: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())))
-    lines.append("")
-    head = "| ID | Layer | Property | Expected | " + " | ".join(profiles) + " |"
-    lines += [head, "|" + " --- |" * (4 + len(profiles))]
-    for prop in props:
-        cells = [cell_status(prop, p, latest) for p in profiles]
-        lines.append(
-            f"| {prop['id']} | {prop['layer']} | {prop['statement']} | {expected_text(prop)} | "
-            + " | ".join(cells)
-            + " |"
-        )
-    lines += ["", "## Evidence", ""]
-    for prop in props:
-        for profile in profiles:
-            record = latest.get((prop["id"], profile))
+    columns = wallet_columns(latest)
+    chain = [p for p in props if p["layer"] == "chain"]
+    evidence = []
+    for network in report_networks(props, latest):
+        lines += ["", f"## Chain rules on {network}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        for prop in chain:
+            lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
+            record = latest.get((prop["id"], "software", "", network))
             if record:
-                lines.append(
-                    f"- **{prop['id']}** on {profile}: {record['status']}. {evidence_text(record)}"
-                    + (f" (log `{record['log']}`)" if record.get("log") else "")
-                )
+                evidence.append(f"- **{prop['id']}** on {network}: {record['status']}. " + evidence_text(record)
+                                + (f" (log `{record['log']}`)" if record.get("log") else ""))
+        lines += ["", f"## Wallet on {network}", ""]
+        for column in columns:
+            label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
+            rows = [wallet_status(p, column, network, latest) for _, group in wallet_groups(props) for p in group]
+            lines.append(f"- **{label}**: {count(rows)}")
+        lines += ["", "| ID | Property | Expected | " + " | ".join(c.title for c in columns) + " |"]
+        lines.append("|" + " --- |" * (3 + len(columns)))
+        for title, group in wallet_groups(props):
+            lines.append(f"| **{title}** |" + " |" * (2 + len(columns)))
+            for prop in group:
+                cells = [wallet_status(prop, c, network, latest) for c in columns]
+                lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | " + " | ".join(cells) + " |")
+                for c in columns:
+                    record = latest.get((prop["id"], c.signer, c.firmware, network))
+                    if record:
+                        evidence.append(f"- **{prop['id']}**, {c.title} on {network}: {wallet_status(prop, c, network, latest)}. "
+                                        + evidence_text(record) + (f" (log `{record['log']}`)" if record.get("log") else ""))
+    lines += ["", "## Evidence", ""] + evidence
     return "\n".join(lines) + "\n"
 
 
-def html_report(props, profiles, latest, dirs) -> str:
-    colors = {
-        "pass": "#1a7f37",
-        "fail": "#cf222e",
-        "flaky": "#bc4c00",
-        "skip": "#9a6700",
-        "not run": "#6e7781",
-        "untested": "#6e7781",
-        "n/a": "#afb8c1",
-    }
-    summary = summarize(props, profiles, latest)
+COLORS = {
+    "pass": "#1a7f37",
+    "fail": "#cf222e",
+    "expected fail": "#8250df",
+    "flaky": "#bc4c00",
+    "skip": "#9a6700",
+    "not run": "#6e7781",
+    "untested": "#6e7781",
+    "n/a": "#afb8c1",
+}
+
+
+def pill(status: str) -> str:
+    return f'<span class="s" style="--c:{COLORS.get(status, "#6e7781")}">{status}</span>'
+
+
+def html_cell(status: str, record: Optional[dict]) -> str:
+    detail = html.escape(evidence_text(record)) if record else ""
+    log = html.escape(record.get("log") or "") if record else ""
+    body = (f'<div class="ev">{detail}</div>' if detail else "") + (f'<div class="log">{log}</div>' if log else "")
+    return f"<td>{pill(status)}" + (f"<details><summary>evidence</summary>{body}</details>" if body else "") + "</td>"
+
+
+def html_prop(prop: dict) -> str:
+    how = prop["test"].get("check") or prop["test"].get("scenario") or prop["test"].get("reason", "")
+    return (
+        f"<td class=id>{prop['id']}</td>"
+        f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
+        f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
+        f"<td>{html.escape(expected_text(prop))}</td>"
+    )
+
+
+def html_wallet(props, network, columns, latest) -> str:
+    heads = "".join(
+        f"<th title=\"{html.escape(c.note)}\">{html.escape(c.title)}"
+        + (f"<div class=note>{html.escape(c.subtitle)}</div>" if c.subtitle else "") + "</th>"
+        for c in columns
+    )
     rows = []
-    for prop in props:
-        cells = []
-        for profile in profiles:
-            status = cell_status(prop, profile, latest)
-            record = latest.get((prop["id"], profile))
-            detail = html.escape(evidence_text(record)) if record else ""
-            log = html.escape(record.get("log") or "") if record else ""
-            cells.append(
-                f'<td><span class="s" style="--c:{colors.get(status, "#6e7781")}">{status}</span>'
-                + (f'<div class="ev">{detail}</div>' if detail else "")
-                + (f'<div class="log">{log}</div>' if log else "")
-                + "</td>"
+    for title, group in wallet_groups(props):
+        rows.append(f"<tr class=group><td colspan={3 + len(columns)}>{html.escape(title)}</td></tr>")
+        for prop in group:
+            cells = "".join(
+                html_cell(wallet_status(prop, c, network, latest), latest.get((prop["id"], c.signer, c.firmware, network)))
+                for c in columns
             )
-        how = prop["test"].get("check") or prop["test"].get("scenario") or prop["test"].get("reason", "")
-        rows.append(
-            f"<tr><td class=id>{prop['id']}</td><td>{prop['layer']}</td>"
-            f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
-            f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
-            f"<td>{html.escape(expected_text(prop))}</td>{''.join(cells)}</tr>"
-        )
+            rows.append(f"<tr>{html_prop(prop)}{cells}</tr>")
+    return (
+        f"<h2>Wallet</h2><div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th>{heads}</tr>"
+        f"{''.join(rows)}</table></div>"
+    )
+
+
+def tally(props, column, network, latest) -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    for _, group in wallet_groups(props):
+        for prop in group:
+            s = wallet_status(prop, column, network, latest)
+            counts[s] = counts.get(s, 0) + 1
+    return counts
+
+
+def html_cards(props, network, columns, latest) -> str:
+    """One network's summary cards: its chain rules, then each wallet column."""
     cards = "".join(
-        f"<div class=card><h3>{p}</h3>"
-        + "".join(
-            f'<div><span class="s" style="--c:{colors.get(k, "#6e7781")}">{k}</span> {v}</div>'
-            for k, v in sorted(c.items())
-        )
+        f"<div class=card><h3>{html.escape(c.title)}</h3>"
+        + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(tally(props, c, network, latest).items()))
         + "</div>"
-        for p, c in summary.items()
+        for c in columns
     )
+    return f"<div class=cards>{chain_card(props, network, latest)}{cards}</div>"
+
+
+def chain_card(props, network, latest) -> str:
+    """The summary card counting one network's chain rule statuses."""
+    counts: Dict[str, int] = {}
+    for p in props:
+        if p["layer"] == "chain":
+            status = chain_status(p, network, latest)
+            counts[status] = counts.get(status, 0) + 1
+    return ("<div class=card><h3>Chain rules</h3>"
+            + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
+
+
+def html_chain(props, network, latest) -> str:
+    """One network's chain rules, with a single status column."""
+    rows = "".join(
+        f"<tr>{html_prop(p)}{html_cell(chain_status(p, network, latest), latest.get((p['id'], 'software', '', network)))}</tr>"
+        for p in props
+        if p["layer"] == "chain"
+    )
+    return (
+        "<h2>Chain rules</h2><p>Consensus and mempool rules, checked against the node. No signer is involved.</p>"
+        f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th><th>Status</th></tr>{rows}</table></div>"
+    )
+
+
+def html_tabs(props, networks, columns, latest) -> str:
+    """CSS-only tabs: radio inputs, then the label bar, then one panel per network."""
+    inputs = "".join(
+        f'<input type=radio name=net id="t-{n}" aria-controls="p-{n}"{" checked" if i == 0 else ""}>'
+        for i, n in enumerate(networks)
+    )
+    labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
+    panels = "".join(
+        f'<section class=panel id="p-{n}">{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
+        for n in networks
+    )
+    return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
+
+
+def tab_css(networks) -> str:
+    """Shows the checked tab's panel and marks its label, one rule set per network."""
+    return "".join(
+        f"#t-{n}:checked~#p-{n}{{display:block}}"
+        f"#t-{n}:checked~.bar label[for=t-{n}]{{border-color:var(--rule);border-bottom-color:var(--bg);font-weight:600;opacity:1}}"
+        f"#t-{n}:focus-visible~.bar label[for=t-{n}]{{outline:2px solid #0969da;outline-offset:-2px}}"
+        for n in networks
+    )
+
+
+def html_report(props, latest, dirs) -> str:
+    columns = wallet_columns(latest)
+    networks = report_networks(props, latest)
+    headline = []
+    for n in networks:
+        for c in columns:
+            t = tally(props, c, n, latest)
+            if t.get("pass") or t.get("fail") or t.get("expected fail"):
+                expected = f", {t['expected fail']} expected fail" if t.get("expected fail") else ""
+                headline.append(f"{c.title} on {n}: {t.get('pass', 0)} pass, {t.get('fail', 0)} fail{expected}")
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
-    headline = "; ".join(
-        f"{p}: {c.get('pass', 0)} pass, {c.get('fail', 0)} fail" for p, c in summary.items()
-    )
     return f"""<title>Bonsai property report</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-:root{{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#1f2328,#e6edf3);--rule:light-dark(#d0d7de,#30363d)}}
+:root{{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#1f2328,#e6edf3);--rule:light-dark(#d0d7de,#30363d);--band:light-dark(#f6f8fa,#161b22)}}
 :root[data-theme=light]{{color-scheme:light}} :root[data-theme=dark]{{color-scheme:dark}}
 *{{box-sizing:border-box;min-width:0}}
 body{{background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:24px max(5vw,16px)}}
-h1{{font-size:32px;line-height:1.1;margin:0 0 8px}}
+h1{{font-size:32px;line-height:1.1;margin:0 0 8px}} h2{{font-size:22px;margin:32px 0 4px}}
 .scroll{{overflow-x:auto}}
-table{{border-collapse:collapse;width:100%;min-width:760px}} td,th{{border-bottom:1px solid var(--rule);padding:6px 8px;vertical-align:top;text-align:left}}
+table{{border-collapse:collapse;width:100%;min-width:900px}} td,th{{border-bottom:1px solid var(--rule);padding:6px 8px;vertical-align:top;text-align:left}}
+tr.group td{{background:var(--band);font-weight:600}}
 .s{{display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:var(--c);font-size:12px;white-space:nowrap}}
-.ev,.log,.how,.src{{font-size:13px;opacity:.75;overflow-wrap:anywhere}} .log{{font-family:ui-monospace,monospace}}
-.id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:16px 0}}
-.card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px}} .card h3{{margin:4px 0}}
+.ev,.log,.how,.src,.note{{font-size:13px;opacity:.75;overflow-wrap:anywhere}} .log{{font-family:ui-monospace,monospace}} th .note{{font-weight:normal}}
+.tabs>input{{position:absolute;opacity:0;pointer-events:none}}
+.bar{{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-top:24px}}
+.bar label{{padding:8px 16px;border:1px solid transparent;border-radius:8px 8px 0 0;margin-bottom:-1px;cursor:pointer;opacity:.7;background:var(--bg)}}
+.bar label:hover{{opacity:1}}
+.panel{{display:none}} {tab_css(networks)}
+details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
+.id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 16px}}
+.card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape(headline)}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. Generated {now()}.</p>
-<div class=cards>{cards}</div>
-<div class=scroll><table><tr><th>ID</th><th>Layer</th><th>Property</th><th>Expected</th>{''.join(f'<th>{p}</th>' for p in profiles)}</tr>
-{''.join(rows)}</table></div>
+<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+{html_tabs(props, networks, columns, latest)}
 """
 
 
 def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> None:
     props = load_catalog()
     latest = latest_records(dirs)
-    profiles = sorted({profile for _, profile in latest}) or ["local", "devnet"]
-    md_path.write_text(markdown_report(props, profiles, latest, dirs))
+    md_path.write_text(markdown_report(props, latest, dirs))
     print(f"wrote {md_path}")
     if html_path:
-        html_path.write_text(html_report(props, profiles, latest, dirs))
+        html_path.write_text(html_report(props, latest, dirs))
         print(f"wrote {html_path}")
 
 
