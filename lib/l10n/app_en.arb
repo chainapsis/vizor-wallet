@@ -16618,6 +16618,14 @@
   "@votingTokenHolderTitle": {
     "description": "Fallback name of a voting round shown when the round has no title."
   },
+  "votingUpdateRequiredBody": "This voting round needs a newer version of Vizor. Update the app to see and vote in current rounds.",
+  "@votingUpdateRequiredBody": {
+    "description": "Shown when the voting config needs a newer app version: under votingUpdateRequiredTitle on the voting list and voting round page, or as {error} in votingReviewLoadFailed, votingResultsLoadFailed, votingResultsRoundLoadFailed and votingConfirmationLoadFailed."
+  },
+  "votingUpdateRequiredTitle": "Update Vizor to vote",
+  "@votingUpdateRequiredTitle": {
+    "description": "Title on the voting list and voting round page when the voting config needs a newer app version. No retry button is shown with it."
+  },
   "votingUseSignedBundles": "Skip and use signed bundles only",
   "@votingUseSignedBundles": {
     "description": "[security] Secondary desktop voting action that confirms dropping unsigned bundles and reduces voting power."
