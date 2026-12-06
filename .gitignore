@@ -57,6 +57,8 @@ rust/build/
 /migration_sim_test/artifacts/
 .ironwood-regtest-snapshots/
 .nu7-regtest/
+.bonsai-regtest/
+.bonsai-e2e-logs/
 
 # Symbolication related
 app.*.symbols
