@@ -1,0 +1,738 @@
+//! Stateless send-time resolution of allowlisted unscheduled network upgrades.
+//!
+//! ## Trust model and scope boundaries
+//!
+//! - **Stateless & stack-scoped:** Global [`WalletNetwork`] is never mutated and
+//!   no runtime upgrade heights are persisted. Each send, shielding, or PCZT
+//!   creation/broadcast resolves a stack-scoped [`RuntimeNetwork`] from fresh
+//!   `GetLightdInfo` metadata.
+//! - **Dormant when empty:** When [`RPC_UPGRADE_ALLOWLIST`] has no unscheduled
+//!   upgrades for the network, callers delegate straight to the existing tip
+//!   helpers with zero extra RPCs.
+//! - **Public 2-of-3 quorum on advertised upgrades:** Built-in mainnet catalog
+//!   URLs (`https` + exact catalog host/port for `Stardust`, `Zec Rocks`,
+//!   `Zcash Labs`, and built-in community presets) require agreement from at
+//!   least two distinct reviewed operators (with tips within
+//!   [`MAX_QUORUM_TIP_DRIFT_BLOCKS`]) before accepting an advertised active or
+//!   pending upgrade. When the selected server advertises no allowlisted
+//!   upgrade, no peer probes are issued (a lagging server is handled by normal
+//!   endpoint failover / manual switching).
+//! - **Custom / Testnet / Regtest:** Non-catalog URLs (including alternate
+//!   ports), testnet, and regtest trust the pinned server directly with zero
+//!   third-party probes.
+//! - **Cold boot after activation:** An active allowlisted `consensusBranchId`
+//!   works without any prior pending announcement by activating the upgrade on
+//!   the stack-scoped [`RuntimeNetwork`] right after the highest preceding known
+//!   upgrade.
+//! - **Scope:** Covers ordinary sends, swaps, gift cards, shielding, and
+//!   hardware PCZT creation/broadcast/storage. Ironwood migrations and the iOS
+//!   background outbox stay on compiled-in activation heights.
+
+use std::fmt;
+use std::time::Duration;
+
+use futures::stream::{FuturesUnordered, StreamExt};
+use http::Uri;
+use tonic::transport::Channel;
+use zcash_client_backend::proto::service::{
+    compact_tx_streamer_client::CompactTxStreamerClient, LightdInfo,
+};
+use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+
+use crate::wallet::network::{
+    highest_known_activation_before, RuntimeNetwork, WalletNetwork, RPC_UPGRADE_ALLOWLIST,
+};
+
+use super::{
+    get_latest_block_recorded, get_lightd_info, get_lightd_info_with_timeout,
+    latest_block_for_transaction, latest_block_for_transaction_with_client, open_lwd_channel,
+    SyncError, TipRequestScope,
+};
+
+const MIN_PUBLIC_OPERATOR_AGREEMENT: usize = 2;
+const MAX_QUORUM_TIP_DRIFT_BLOCKS: u32 = 5;
+const QUORUM_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+const STARDUST_PROBE_URLS: &[&str] = &[
+    "https://us.zec.stardust.rest:443",
+    "https://eu.zec.stardust.rest:443",
+];
+const ZEC_ROCKS_PROBE_URLS: &[&str] = &["https://zec.rocks:443", "https://eu.zec.rocks:443"];
+const ZCASH_LABS_PROBE_URLS: &[&str] = &[
+    "https://rpc.fastz.cash:443",
+    "https://eu.fastz.cash:443",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedSendNetwork {
+    pub network: RuntimeNetwork,
+    pub tip_height: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PublicOperator {
+    Stardust,
+    ZecRocks,
+    ZcashLabs,
+}
+
+impl PublicOperator {
+    const ALL: [Self; 3] = [Self::Stardust, Self::ZecRocks, Self::ZcashLabs];
+
+    fn probe_urls(self) -> &'static [&'static str] {
+        match self {
+            Self::Stardust => STARDUST_PROBE_URLS,
+            Self::ZecRocks => ZEC_ROCKS_PROBE_URLS,
+            Self::ZcashLabs => ZCASH_LABS_PROBE_URLS,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EndpointTrust {
+    ReviewedPublic(PublicOperator),
+    CommunityPublic,
+    PinnedSingleServer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UpgradeClaim {
+    None,
+    Active(NetworkUpgrade),
+    Pending {
+        upgrade: NetworkUpgrade,
+        activation_height: u32,
+    },
+}
+
+impl fmt::Display for UpgradeClaim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => write!(f, "none"),
+            Self::Active(nu) => write!(f, "active {nu}"),
+            Self::Pending {
+                upgrade,
+                activation_height,
+            } => write!(f, "pending {upgrade} at height {activation_height}"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ParsedObservation {
+    tip_height: u32,
+    claim: UpgradeClaim,
+}
+
+fn base_resolved(network: WalletNetwork, height: u64) -> Result<ResolvedSendNetwork, SyncError> {
+    let tip_height = u32::try_from(height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
+    Ok(ResolvedSendNetwork {
+        network: RuntimeNetwork::from_base(network),
+        tip_height,
+    })
+}
+
+pub(crate) async fn resolve_send_network(
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+) -> Result<ResolvedSendNetwork, SyncError> {
+    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+    if eligible.is_empty() {
+        let tip = latest_block_for_transaction(lightwalletd_url, network).await?;
+        return base_resolved(network, tip.height);
+    }
+    let scope = TipRequestScope::capture();
+    scope.ensure_current(|| false)?;
+    let mut client = open_lwd_channel(lightwalletd_url).await?;
+    resolve_with_policy(&mut client, lightwalletd_url, network, scope, &eligible, None).await
+}
+
+pub(crate) async fn resolve_send_network_with_client(
+    client: &mut CompactTxStreamerClient<Channel>,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    scope: TipRequestScope,
+) -> Result<ResolvedSendNetwork, SyncError> {
+    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+    if eligible.is_empty() {
+        let tip =
+            latest_block_for_transaction_with_client(client, lightwalletd_url, network, scope)
+                .await?;
+        return base_resolved(network, tip.height);
+    }
+    resolve_with_policy(client, lightwalletd_url, network, scope, &eligible, None).await
+}
+
+pub(crate) async fn resolve_fresh_send_network_with_client(
+    client: &mut CompactTxStreamerClient<Channel>,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    scope: TipRequestScope,
+) -> Result<ResolvedSendNetwork, SyncError> {
+    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+    if eligible.is_empty() {
+        let tip =
+            get_latest_block_recorded(client, lightwalletd_url, network, scope, || false).await?;
+        return base_resolved(network, tip.height);
+    }
+    resolve_with_policy(client, lightwalletd_url, network, scope, &eligible, None).await
+}
+
+async fn resolve_with_policy(
+    client: &mut CompactTxStreamerClient<Channel>,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    scope: TipRequestScope,
+    eligible: &[NetworkUpgrade],
+    peer_override: Option<(EndpointTrust, Vec<Vec<String>>)>,
+) -> Result<ResolvedSendNetwork, SyncError> {
+    scope.ensure_current(|| false)?;
+    let info = get_lightd_info(client).await?;
+    scope.ensure_current(|| false)?;
+
+    let selected = parse_observation(network, eligible, &info)?;
+    if matches!(selected.claim, UpgradeClaim::None) {
+        return Ok(ResolvedSendNetwork {
+            network: RuntimeNetwork::from_base(network),
+            tip_height: selected.tip_height,
+        });
+    }
+
+    let (trust, peer_groups) = peer_override.unwrap_or_else(|| {
+        let trust = classify_endpoint(network, lightwalletd_url);
+        (trust, default_peer_groups(trust))
+    });
+
+    if !matches!(trust, EndpointTrust::PinnedSingleServer) {
+        let initial_votes = usize::from(matches!(trust, EndpointTrust::ReviewedPublic(_)));
+        verify_public_quorum(network, eligible, selected, initial_votes, &peer_groups, scope)
+            .await?;
+    }
+
+    Ok(ResolvedSendNetwork {
+        network: apply_claim(network, selected.claim)?,
+        tip_height: selected.tip_height,
+    })
+}
+
+async fn verify_public_quorum(
+    network: WalletNetwork,
+    eligible: &[NetworkUpgrade],
+    selected: ParsedObservation,
+    initial_votes: usize,
+    peer_groups: &[Vec<String>],
+    scope: TipRequestScope,
+) -> Result<(), SyncError> {
+    let mut pending: FuturesUnordered<_> = peer_groups
+        .iter()
+        .map(|urls| probe_operator_group(network, eligible, selected, urls, scope))
+        .collect();
+
+    let mut votes = initial_votes;
+    let mut remaining = pending.len();
+    while let Some(outcome) = pending.next().await {
+        remaining -= 1;
+        if outcome? {
+            votes += 1;
+            if votes >= MIN_PUBLIC_OPERATOR_AGREEMENT {
+                return Ok(());
+            }
+        }
+        if votes + remaining < MIN_PUBLIC_OPERATOR_AGREEMENT {
+            break;
+        }
+    }
+
+    Err(SyncError::net(format!(
+        "Could not confirm advertised network upgrade ({}) across independent public servers; try again or switch server",
+        selected.claim
+    )))
+}
+
+async fn probe_operator_group(
+    network: WalletNetwork,
+    eligible: &[NetworkUpgrade],
+    selected: ParsedObservation,
+    urls: &[String],
+    scope: TipRequestScope,
+) -> Result<bool, SyncError> {
+    for url in urls {
+        scope.ensure_current(|| false)?;
+        let fetched = tokio::time::timeout(QUORUM_PROBE_TIMEOUT, async {
+            let mut client = open_lwd_channel(url).await?;
+            get_lightd_info_with_timeout(&mut client, QUORUM_PROBE_TIMEOUT).await
+        })
+        .await;
+        scope.ensure_current(|| false)?;
+
+        let Ok(Ok(info)) = fetched else {
+            continue;
+        };
+        let Ok(peer) = parse_observation(network, eligible, &info) else {
+            continue;
+        };
+        let tips_close =
+            peer.tip_height.abs_diff(selected.tip_height) <= MAX_QUORUM_TIP_DRIFT_BLOCKS;
+        return Ok(tips_close && peer.claim == selected.claim);
+    }
+    Ok(false)
+}
+
+fn unscheduled_allowlist(
+    network: WalletNetwork,
+    allowlist: &[NetworkUpgrade],
+) -> Vec<NetworkUpgrade> {
+    allowlist
+        .iter()
+        .copied()
+        .filter(|&nu| network.activation_height(nu).is_none())
+        .collect()
+}
+
+fn classify_endpoint(network: WalletNetwork, lightwalletd_url: &str) -> EndpointTrust {
+    if network != WalletNetwork::Main {
+        return EndpointTrust::PinnedSingleServer;
+    }
+    let Some((scheme, host, port)) = normalized_endpoint(lightwalletd_url) else {
+        return EndpointTrust::PinnedSingleServer;
+    };
+    if scheme != "https" {
+        return EndpointTrust::PinnedSingleServer;
+    }
+    match (host.as_str(), port) {
+        ("us.zec.stardust.rest" | "eu.zec.stardust.rest" | "kr.zec.stardust.rest", 443) => {
+            EndpointTrust::ReviewedPublic(PublicOperator::Stardust)
+        }
+        ("zec.rocks" | "eu.zec.rocks" | "na.zec.rocks" | "sa.zec.rocks" | "ap.zec.rocks", 443) => {
+            EndpointTrust::ReviewedPublic(PublicOperator::ZecRocks)
+        }
+        (
+            "rpc.fastz.cash" | "eu.fastz.cash" | "na.fastz.cash" | "sa.fastz.cash"
+            | "ap.fastz.cash",
+            443,
+        ) => EndpointTrust::ReviewedPublic(PublicOperator::ZcashLabs),
+        ("z3.deepikaw.xyz" | "zprivacy.online", 443) | ("lwd.zcashexplorer.app", 9067) => {
+            EndpointTrust::CommunityPublic
+        }
+        _ => EndpointTrust::PinnedSingleServer,
+    }
+}
+
+fn default_peer_groups(trust: EndpointTrust) -> Vec<Vec<String>> {
+    match trust {
+        EndpointTrust::PinnedSingleServer => Vec::new(),
+        EndpointTrust::ReviewedPublic(selected_op) => PublicOperator::ALL
+            .into_iter()
+            .filter(|&op| op != selected_op)
+            .map(|op| op.probe_urls().iter().map(|s| (*s).to_string()).collect())
+            .collect(),
+        EndpointTrust::CommunityPublic => PublicOperator::ALL
+            .into_iter()
+            .map(|op| op.probe_urls().iter().map(|s| (*s).to_string()).collect())
+            .collect(),
+    }
+}
+
+fn normalized_endpoint(url: &str) -> Option<(String, String, u16)> {
+    let uri = url.trim().parse::<Uri>().ok()?;
+    let scheme = uri.scheme_str()?.to_ascii_lowercase();
+    let host = uri.host()?.trim_end_matches('.').to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    Some((scheme, host, uri.port_u16().unwrap_or(default_port)))
+}
+
+fn chain_name_matches(network: WalletNetwork, chain_name: &str) -> bool {
+    let name = chain_name.trim().to_ascii_lowercase();
+    match network {
+        WalletNetwork::Main => matches!(name.as_str(), "main" | "mainnet"),
+        WalletNetwork::Test => matches!(name.as_str(), "test" | "testnet"),
+        WalletNetwork::Regtest => name == "regtest",
+    }
+}
+
+fn parse_observation(
+    network: WalletNetwork,
+    eligible: &[NetworkUpgrade],
+    info: &LightdInfo,
+) -> Result<ParsedObservation, SyncError> {
+    if !chain_name_matches(network, &info.chain_name) {
+        return Err(SyncError::parse(format!(
+            "GetLightdInfo chainName {:?} does not match {:?}",
+            info.chain_name, network
+        )));
+    }
+    let tip_height = u32::try_from(info.block_height)
+        .map_err(|_| SyncError::parse("GetLightdInfo blockHeight exceeds u32"))?;
+    if tip_height == 0 {
+        return Err(SyncError::parse("GetLightdInfo returned blockHeight 0"));
+    }
+
+    if let Some(upgrade) = parse_branch_id_upgrade(&info.consensus_branch_id)? {
+        if eligible.contains(&upgrade) {
+            let floor = require_floor(network, upgrade)?;
+            if tip_height <= floor {
+                return Err(SyncError::parse(format!(
+                    "GetLightdInfo claimed {upgrade} active at tip {tip_height} <= prior upgrade {floor}"
+                )));
+            }
+            return Ok(ParsedObservation {
+                tip_height,
+                claim: UpgradeClaim::Active(upgrade),
+            });
+        }
+    }
+
+    if let Some(upgrade) = match_allowlisted_upgrade_name(&info.upgrade_name, eligible) {
+        if info.upgrade_height > u64::from(tip_height) {
+            if let Ok(activation_height) = u32::try_from(info.upgrade_height) {
+                let floor = require_floor(network, upgrade)?;
+                if activation_height <= floor {
+                    return Err(SyncError::parse(format!(
+                        "GetLightdInfo claimed {upgrade} pending at {activation_height} <= prior upgrade {floor}"
+                    )));
+                }
+                return Ok(ParsedObservation {
+                    tip_height,
+                    claim: UpgradeClaim::Pending {
+                        upgrade,
+                        activation_height,
+                    },
+                });
+            }
+        }
+    }
+
+    Ok(ParsedObservation {
+        tip_height,
+        claim: UpgradeClaim::None,
+    })
+}
+
+fn require_floor(network: WalletNetwork, upgrade: NetworkUpgrade) -> Result<u32, SyncError> {
+    highest_known_activation_before(network, upgrade)
+        .ok_or_else(|| SyncError::parse(format!("no preceding upgrade height for {upgrade}")))
+}
+
+fn parse_branch_id_upgrade(raw: &str) -> Result<Option<NetworkUpgrade>, SyncError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    let branch_u32 = u32::from_str_radix(hex, 16)
+        .map_err(|_| SyncError::parse(format!("invalid consensusBranchId {raw:?}")))?;
+    Ok(BranchId::try_from(branch_u32)
+        .ok()
+        .and_then(|branch| branch.network_upgrade()))
+}
+
+fn normalize_upgrade_name(name: &str) -> String {
+    name.chars()
+        .filter_map(|c| match c {
+            '_' => Some('.'),
+            c if c.is_ascii_alphanumeric() || c == '.' => Some(c.to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn match_allowlisted_upgrade_name(
+    raw_name: &str,
+    eligible: &[NetworkUpgrade],
+) -> Option<NetworkUpgrade> {
+    let normalized = normalize_upgrade_name(raw_name);
+    (!normalized.is_empty()).then(|| {
+        eligible
+            .iter()
+            .copied()
+            .find(|nu| normalize_upgrade_name(&nu.to_string()) == normalized)
+    })?
+}
+
+fn apply_claim(network: WalletNetwork, claim: UpgradeClaim) -> Result<RuntimeNetwork, SyncError> {
+    match claim {
+        UpgradeClaim::None => Ok(RuntimeNetwork::from_base(network)),
+        UpgradeClaim::Active(upgrade) => {
+            let synthetic_height = require_floor(network, upgrade)?
+                .checked_add(1)
+                .ok_or_else(|| SyncError::parse("activation height overflow"))?;
+            Ok(RuntimeNetwork::with_upgrade_activation(
+                network,
+                upgrade,
+                BlockHeight::from_u32(synthetic_height),
+            ))
+        }
+        UpgradeClaim::Pending {
+            upgrade,
+            activation_height,
+        } => Ok(RuntimeNetwork::with_upgrade_activation(
+            network,
+            upgrade,
+            BlockHeight::from_u32(activation_height),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    use bytes::Bytes;
+    use http_body_util::Full;
+    use hyper::service::service_fn;
+    use prost::Message;
+
+    use super::*;
+    use crate::network_privacy;
+    use crate::wallet::network_upgrade;
+
+    struct MockInfoServer {
+        url: String,
+        client: CompactTxStreamerClient<Channel>,
+        calls: Arc<AtomicUsize>,
+        server: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for MockInfoServer {
+        fn drop(&mut self) {
+            self.server.abort();
+        }
+    }
+
+    impl MockInfoServer {
+        async fn start(info: LightdInfo) -> Self {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_srv = calls.clone();
+            let server = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let (info, calls) = (info.clone(), calls_srv.clone());
+                    tokio::spawn(async move {
+                        let svc = service_fn(move |_| {
+                            let (info, calls) = (info.clone(), calls.clone());
+                            async move {
+                                calls.fetch_add(1, Ordering::SeqCst);
+                                let mut payload = Vec::new();
+                                info.encode(&mut payload).unwrap();
+                                let mut framed = Vec::with_capacity(5 + payload.len());
+                                framed.push(0);
+                                framed.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+                                framed.extend_from_slice(&payload);
+                                Ok::<_, std::convert::Infallible>(
+                                    hyper::Response::builder()
+                                        .header("content-type", "application/grpc")
+                                        .header("grpc-status", "0")
+                                        .body(Full::new(Bytes::from(framed)))
+                                        .unwrap(),
+                                )
+                            }
+                        });
+                        let _ = hyper::server::conn::http2::Builder::new(
+                            hyper_util::rt::TokioExecutor::new(),
+                        )
+                        .serve_connection(hyper_util::rt::TokioIo::new(stream), svc)
+                        .await;
+                    });
+                }
+            });
+            let url = format!("http://{addr}");
+            let channel = tonic::transport::Endpoint::from_shared(url.clone())
+                .unwrap()
+                .connect()
+                .await
+                .unwrap();
+            Self {
+                url,
+                client: CompactTxStreamerClient::new(channel),
+                calls,
+                server,
+            }
+        }
+    }
+
+    fn info(tip: u64, branch: BranchId, upgrade_name: &str, upgrade_height: u64) -> LightdInfo {
+        LightdInfo {
+            chain_name: "main".to_string(),
+            block_height: tip,
+            consensus_branch_id: format!("{:08x}", u32::from(branch)),
+            upgrade_name: upgrade_name.to_string(),
+            upgrade_height,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn allowlist_and_endpoint_trust_rules() {
+        assert!(unscheduled_allowlist(WalletNetwork::Main, &[NetworkUpgrade::Nu7]).is_empty());
+        assert!(unscheduled_allowlist(WalletNetwork::Test, &[NetworkUpgrade::Nu7]).is_empty());
+        assert_eq!(
+            unscheduled_allowlist(WalletNetwork::Regtest, &[NetworkUpgrade::Nu7]),
+            vec![NetworkUpgrade::Nu7]
+        );
+        assert_eq!(
+            classify_endpoint(WalletNetwork::Main, "https://EU.ZEC.STARDUST.REST.:443"),
+            EndpointTrust::ReviewedPublic(PublicOperator::Stardust)
+        );
+        assert_eq!(
+            classify_endpoint(WalletNetwork::Main, "https://lwd.zcashexplorer.app:9067"),
+            EndpointTrust::CommunityPublic
+        );
+        for custom in [
+            "https://nu8.fastz.cash:443",
+            "https://rpc.fastz.cash:9067",
+            "http://rpc.fastz.cash:443",
+        ] {
+            assert_eq!(
+                classify_endpoint(WalletNetwork::Main, custom),
+                EndpointTrust::PinnedSingleServer
+            );
+        }
+        assert_eq!(
+            classify_endpoint(WalletNetwork::Regtest, "http://127.0.0.1:9067"),
+            EndpointTrust::PinnedSingleServer
+        );
+    }
+
+    #[test]
+    fn observation_parsing_and_expiry_cap() {
+        let eligible = [NetworkUpgrade::Nu7];
+        let floor = highest_known_activation_before(WalletNetwork::Main, NetworkUpgrade::Nu7)
+            .unwrap();
+
+        // Cold-boot active upgrade (no upgradeName/upgradeHeight) resolves active branch.
+        let active = parse_observation(
+            WalletNetwork::Main,
+            &eligible,
+            &info(u64::from(floor + 100), BranchId::Nu7, "", 0),
+        )
+        .unwrap();
+        let active_net = apply_claim(WalletNetwork::Main, active.claim).unwrap();
+        assert_eq!(
+            BranchId::for_height(&active_net, BlockHeight::from_u32(floor + 101)),
+            BranchId::Nu7
+        );
+
+        // Pending upgrade normalizes separators and caps expiry at activation - 1.
+        let pending = parse_observation(
+            WalletNetwork::Main,
+            &eligible,
+            &info(
+                u64::from(floor + 100),
+                BranchId::Nu6_3,
+                "nu-7",
+                u64::from(floor + 110),
+            ),
+        )
+        .unwrap();
+        let pending_net = apply_claim(WalletNetwork::Main, pending.claim).unwrap();
+        assert_eq!(
+            network_upgrade::cap_expiry_at_branch_end(
+                &pending_net,
+                BlockHeight::from_u32(floor + 101),
+                BlockHeight::from_u32(floor + 141),
+            ),
+            BlockHeight::from_u32(floor + 109)
+        );
+
+        // Stale pending ignored; invalid chain/height/hex rejected.
+        assert_eq!(
+            parse_observation(
+                WalletNetwork::Main,
+                &eligible,
+                &info(u64::from(floor + 110), BranchId::Nu6_3, "NU7", u64::from(floor + 110)),
+            )
+            .unwrap()
+            .claim,
+            UpgradeClaim::None
+        );
+        assert!(parse_observation(
+            WalletNetwork::Main,
+            &eligible,
+            &info(u64::from(floor), BranchId::Nu7, "", 0),
+        )
+        .is_err());
+        assert!(parse_observation(
+            WalletNetwork::Main,
+            &eligible,
+            &LightdInfo {
+                chain_name: "test".to_string(),
+                block_height: u64::from(floor + 10),
+                ..Default::default()
+            },
+        )
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn quorum_enforces_two_operators_and_pinned_custom_skips_peers() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_500_000u32;
+        let mut selected = MockInfoServer::start(info(u64::from(tip), BranchId::Nu7, "", 0)).await;
+        let agreeing = MockInfoServer::start(info(u64::from(tip + 2), BranchId::Nu7, "", 0)).await;
+        let disagreeing = MockInfoServer::start(info(u64::from(tip), BranchId::Nu6_3, "", 0)).await;
+
+        // Custom pinned server activates on cold boot with zero peer calls.
+        let resolved = resolve_with_policy(
+            &mut selected.client,
+            &selected.url,
+            WalletNetwork::Main,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu7],
+            Some((
+                EndpointTrust::PinnedSingleServer,
+                vec![vec![disagreeing.url.clone()]],
+            )),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            BranchId::for_height(&resolved.network, BlockHeight::from_u32(tip + 1)),
+            BranchId::Nu7
+        );
+        assert_eq!(disagreeing.calls.load(Ordering::SeqCst), 0);
+
+        // Public 2-of-3 quorum succeeds when 1 other reviewed operator agrees.
+        assert!(resolve_with_policy(
+            &mut selected.client,
+            "https://us.zec.stardust.rest:443",
+            WalletNetwork::Main,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu7],
+            Some((
+                EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                vec![vec![agreeing.url.clone()], vec![disagreeing.url.clone()]],
+            )),
+        )
+        .await
+        .is_ok());
+
+        // Single compromised public server without peer agreement is refused.
+        assert!(resolve_with_policy(
+            &mut selected.client,
+            "https://us.zec.stardust.rest:443",
+            WalletNetwork::Main,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu7],
+            Some((
+                EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                vec![
+                    vec![disagreeing.url.clone()],
+                    vec![disagreeing.url.clone()],
+                ],
+            )),
+        )
+        .await
+        .is_err());
+    }
+}
