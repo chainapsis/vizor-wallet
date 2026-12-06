@@ -735,4 +735,52 @@ mod tests {
         .await
         .is_err());
     }
+
+    #[test]
+    fn mainnet_statelessly_activates_allowlisted_nu8() {
+        let network = WalletNetwork::Main;
+        let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+        assert_eq!(eligible, vec![NetworkUpgrade::Nu8]);
+        assert_eq!(u32::from(BranchId::Nu8), 0x42e1_3092);
+
+        let nu7 = u32::from(network.activation_height(NetworkUpgrade::Nu7).unwrap());
+        let nu8 = nu7 + 50_000;
+
+        // Pre-activation announcement via upgradeName + upgradeHeight.
+        let pending = parse_observation(
+            network,
+            &eligible,
+            &info(u64::from(nu8 - 100), BranchId::Nu7, "NU8", u64::from(nu8)),
+        )
+        .unwrap();
+        let pending_net = apply_claim(network, pending.claim).unwrap();
+        assert_eq!(
+            pending_net.activation_height(NetworkUpgrade::Nu8),
+            Some(BlockHeight::from_u32(nu8))
+        );
+        assert_eq!(
+            BranchId::for_height(&pending_net, BlockHeight::from_u32(nu8 - 1)),
+            BranchId::Nu7
+        );
+        assert_eq!(
+            BranchId::for_height(&pending_net, BlockHeight::from_u32(nu8)),
+            BranchId::Nu8
+        );
+
+        // Cold-boot after activation via consensusBranchId 42e13092 with empty upgradeName.
+        let active = parse_observation(
+            network,
+            &eligible,
+            &info(u64::from(nu8 + 5), BranchId::Nu8, "", 0),
+        )
+        .unwrap();
+        let active_net = apply_claim(network, active.claim).unwrap();
+        assert_eq!(
+            BranchId::for_height(&active_net, BlockHeight::from_u32(nu8 + 5)),
+            BranchId::Nu8
+        );
+
+        // Global WalletNetwork remains unmutated.
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), None);
+    }
 }

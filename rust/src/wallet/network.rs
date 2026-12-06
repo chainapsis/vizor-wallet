@@ -7,9 +7,8 @@ use zcash_protocol::consensus::{
 };
 
 /// Compiled-in unscheduled network upgrades eligible for stateless send-time
-/// activation from `GetLightdInfo`. Kept empty until a specific emergency
-/// upgrade is explicitly enabled.
-pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[];
+/// activation from `GetLightdInfo`.
+pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[NetworkUpgrade::Nu8];
 
 // Keep ordinary regtest builds Orchard-only unless an Ironwood E2E explicitly
 // configures a controlled activation height.
@@ -114,6 +113,7 @@ impl Parameters for WalletNetwork {
                 | NetworkUpgrade::Nu6_2 => Some(BlockHeight::from_u32(1)),
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
+                NetworkUpgrade::Nu8 => None,
             },
         }
     }
@@ -177,6 +177,7 @@ fn preceding_upgrade(nu: NetworkUpgrade) -> Option<NetworkUpgrade> {
         NetworkUpgrade::Nu6_2 => Some(NetworkUpgrade::Nu6_1),
         NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
         NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
+        NetworkUpgrade::Nu8 => Some(NetworkUpgrade::Nu7),
     }
 }
 
@@ -235,6 +236,20 @@ mod regtest_tests {
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu7),
             Some(BlockHeight::from_u32(1200))
+        );
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), None);
+    }
+
+    #[test]
+    fn nu8_follows_nu7_and_is_allowlisted() {
+        assert_eq!(RPC_UPGRADE_ALLOWLIST, &[NetworkUpgrade::Nu8]);
+        assert!(branch_precedes(BranchId::Nu7, BranchId::Nu8));
+        assert!(!branch_precedes(BranchId::Nu8, BranchId::Nu7));
+        assert_eq!(
+            highest_known_activation_before(WalletNetwork::Main, NetworkUpgrade::Nu8),
+            WalletNetwork::Main
+                .activation_height(NetworkUpgrade::Nu7)
+                .map(u32::from)
         );
     }
 }
