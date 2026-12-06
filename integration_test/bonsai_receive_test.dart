@@ -1,7 +1,7 @@
 // Bonsai scenario: a fresh wallet receives Quantum-Safe funds from outside and
 // discovery shows them as available once they confirm. Run with
 // scripts/e2e/flutter-macos-bonsai-receive.sh. Checks catalog properties
-// W-RECV-01 and W-RECV-02 (integration_test/bonsai/properties.json).
+// W-RECV-01, W-PENDING-01 and W-RECV-02 (integration_test/bonsai/properties.json).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -38,9 +38,28 @@ void main() {
       return address;
     });
 
-    await checkProperty(driver, 'W-RECV-02', (evidence) async {
+    final txid = await checkProperty(driver, 'W-PENDING-01', (evidence) async {
       final funding = await driver.fund(address, _amount);
       final txid = funding['txid']! as String;
+      // On local the driver mines exactly this deep, one block short of
+      // spendable. Elsewhere blocks keep coming, so check at one confirmation.
+      final local = (await driver.profile())['name'] == 'local';
+      final depth = local ? bonsaiSpendableConfirmations - 1 : 1;
+      final confirmed = await driver.confirm(txid, depth);
+      evidence.addAll({
+        'txid': txid,
+        'height': confirmed['height'],
+        'confirmations': depth,
+      });
+      await waitForQuantumSafeBalance(
+        tester,
+        total: _amount,
+        available: BigInt.zero,
+      );
+      return txid;
+    });
+
+    await checkProperty(driver, 'W-RECV-02', (evidence) async {
       evidence['txid'] = txid;
       final confirmed = await driver.confirm(
         txid,

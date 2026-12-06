@@ -587,3 +587,42 @@ Future<void> openBonsaiHome(WidgetTester tester) async {
   }
   await waitForBonsaiHome(tester);
 }
+
+/// Opens Activity and waits for the active account's row for [txid] (as the
+/// node reports it) in [role] (`received` or `sent`) to show every text in [shows]. Returns the row's text.
+Future<String> waitForActivityRow(
+  WidgetTester tester, {
+  required String txid,
+  required String role,
+  required List<String> shows,
+  Duration timeout = const Duration(minutes: 2),
+}) async {
+  await tapAppWidget(tester, const ValueKey('sidebar_activity_button'));
+  // Rows are keyed by `txidHex`, the txid bytes in internal order. The node
+  // reports txids in display order, which reverses the bytes.
+  final internal = [
+    for (var i = txid.length - 2; i >= 0; i -= 2) txid.substring(i, i + 2),
+  ].join();
+  final row = find.byKey(ValueKey('tx:$internal:$role'));
+  String rowText() => tester
+      .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+      .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
+      .where((text) => text.isNotEmpty)
+      .join(' | ');
+  try {
+    await pumpUntil(
+      tester,
+      () => tester.any(row) && shows.every(rowText().contains),
+      description: 'Activity row $role $txid showing ${shows.join(', ')}',
+      timeout: timeout,
+    );
+  } on TestFailure catch (e) {
+    fail(
+      '${e.message} Row: ${tester.any(row) ? rowText() : 'absent'}. '
+      'Screen: ${_visibleText(tester)}',
+    );
+  }
+  final text = rowText();
+  e2eLog('Activity row $role $txid: $text');
+  return text;
+}
