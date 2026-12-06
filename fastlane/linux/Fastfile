@@ -14,6 +14,11 @@ LINUX_RELEASE_FLAVOR_CONFIGS = {
     binary_name: "vizor",
     zcash_default_network: "main"
   },
+  "bonsai" => {
+    app_name: "Vizor Bonsai", artifact_name: "Vizor-Bonsai-linux",
+    app_id: "app.keplr.vizor.bonsai", binary_name: "vizor-bonsai",
+    zcash_default_network: "regtest"
+  },
   "testnet" => {
     app_name: "Vizor Testnet",
     artifact_name: "Vizor-Testnet-linux",
@@ -39,14 +44,14 @@ def linux_release_flavors
   raw = ENV["VIZOR_LINUX_FLAVORS"].to_s.strip
   if raw.empty?
     single_flavor = ENV["VIZOR_LINUX_FLAVOR"].to_s.strip
-    return [normalize_linux_release_flavor(single_flavor)] unless single_flavor.empty?
+    return VizorRelease.desktop_flavors([normalize_linux_release_flavor(single_flavor)]) unless single_flavor.empty?
 
-    return DEFAULT_LINUX_RELEASE_FLAVORS
+    return VizorRelease.desktop_flavors(DEFAULT_LINUX_RELEASE_FLAVORS)
   end
 
   flavors = raw.split(",").map(&:strip).reject(&:empty?)
   UI.user_error!("VIZOR_LINUX_FLAVORS must include at least one flavor") if flavors.empty?
-  flavors.map { |flavor| normalize_linux_release_flavor(flavor) }.uniq
+  VizorRelease.desktop_flavors(flavors.map { |flavor| normalize_linux_release_flavor(flavor) }.uniq)
 end
 
 def single_linux_release_flavor(options = {})
@@ -65,6 +70,7 @@ def linux_release_metadata(flavor: "mainnet")
   flavor_config = LINUX_RELEASE_FLAVOR_CONFIGS.fetch(flavor)
   tag = VizorRelease.release_tag
   tag_info = VizorRelease.release_tag_info(tag)
+  UI.user_error!("Release tag and Bonsai flavor do not match") unless tag_info.fetch(:is_bonsai) == (flavor == "bonsai")
   VizorRelease.assert_prerelease_env_matches!(tag_info, tag)
 
   version = tag_info.fetch(:base_version)
