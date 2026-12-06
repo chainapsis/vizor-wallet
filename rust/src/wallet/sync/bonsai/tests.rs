@@ -629,6 +629,39 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     assert_eq!(before, after);
 }
 
+/// A sync that moves the wallet's tip while discovery reads history fails
+/// discovery with the text Dart's `isQuantumSafeTipRace` retries on.
+#[tokio::test(flavor = "multi_thread")]
+async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_start=NULL,scanned_height=NULL,scanned_hash=NULL",
+        [],
+    )
+    .unwrap();
+    let path = f.path().to_owned();
+    let moved = AtomicBool::new(false);
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_with(20, move |rpc| {
+            if rpc.ends_with("/GetTaddressTransactions") && !moved.swap(true, Ordering::SeqCst) {
+                open_wallet_db_for_read(&path, WalletNetwork::Regtest)
+                    .unwrap()
+                    .update_chain_tip(21.into())
+                    .unwrap();
+            }
+        })
+        .await;
+    let error = refresh(f.path(), &server.url, &f.uuid, None)
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("wallet scan changed during discovery"),
+        "{error}"
+    );
+}
+
 #[path = "cross_pool_tests.rs"]
 mod cross_pool_tests;
 

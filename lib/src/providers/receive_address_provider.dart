@@ -1,4 +1,6 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
+import '../features/send/services/send_flow.dart'
+    show retryAfterQuantumSafeTipRace;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,7 @@ import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
+import 'sync_provider.dart';
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -93,9 +96,16 @@ class ReceiveAddressService {
     return transparentAddress;
   }
 
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) => _ref
-      .read(quantumSafeOperationLifecycleProvider)
-      .run(() => _loadBonsaiReceiveAddress(accountUuid));
+  /// Loads the account's Quantum-Safe receive address after discovery. A block
+  /// that lands mid-discovery syncs the wallet and tries again, outside the
+  /// operation lifecycle so a wallet change need not wait for the sync.
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
+      retryAfterQuantumSafeTipRace(
+        () => _ref
+            .read(quantumSafeOperationLifecycleProvider)
+            .run(() => _loadBonsaiReceiveAddress(accountUuid)),
+        catchUp: () => _ref.read(syncProvider.notifier).catchUpToTip(),
+      );
 
   Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
     await _ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);

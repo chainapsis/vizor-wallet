@@ -194,6 +194,25 @@ impl CapturingLwd {
         .await
     }
 
+    /// Like [`Self::start_for_bonsai`], but runs `on_request` with each request
+    /// path before answering, as [`Self::start_with`] does.
+    pub(crate) async fn start_for_bonsai_with(
+        tip_height: u64,
+        on_request: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_inner_config(
+            Vec::new(),
+            tip_height,
+            on_request,
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
     pub(crate) async fn start_for_bonsai_rejecting_at_tip(
         tip_height: u64,
         tip_hash: [u8; 32],

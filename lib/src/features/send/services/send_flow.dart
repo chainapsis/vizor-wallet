@@ -1314,12 +1314,17 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
 
 /// Whether [error] says a block landed between the wallet's last sync and a
 /// Quantum-Safe step, so the step can succeed once sync reaches the new tip.
+/// The discovery messages come from wallet-libraries; the Rust test
+/// `discovery_reports_a_wallet_tip_that_moves_mid_scan` pins the one a sync
+/// raises when it moves the wallet's tip during discovery.
 bool isQuantumSafeTipRace(Object error) {
   final text = error.toString();
   return text.contains('wallet and address index are at different tips') ||
       text.contains('Sync Quantum-Safe funds before sending') ||
       text.contains('Quantum-Safe node and indexed wallet tips differ') ||
-      text.contains('chain changed during discovery');
+      text.contains('wallet scan changed during discovery') ||
+      text.contains('wallet and index disagree on the current block') ||
+      text.contains('chain changed during receiver history read');
 }
 
 /// Runs [step]. When it fails with a Quantum-Safe tip race, awaits [catchUp]

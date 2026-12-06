@@ -4181,8 +4181,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
               network: network,
               accountUuid: accountUuid,
             );
-          } catch (_) {
-            log('SyncNotifier: Quantum-Safe discovery pending');
+          } catch (e) {
+            log('SyncNotifier: Quantum-Safe discovery pending: $e');
           }
         }
         if (balance.availability ==
