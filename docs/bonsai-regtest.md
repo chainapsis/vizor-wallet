@@ -28,11 +28,16 @@ GitHub variable or secret is required. Ordinary stable, RC and internal releases
 retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
-`scripts/release-config/bonsai.json`: Regtest, the shared plaintext endpoint
-`http://68.183.126.12:9067`, and activation heights of 2. This is a release-capable
+`scripts/release-config/bonsai.json`: Regtest, the shared HTTPS endpoint
+`https://bonsai-regtest.vizor.cash:443`, and activation heights of 2. This is a release-capable
 configuration; the debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override is not used.
-Only this compiled endpoint is exempt from the remote HTTPS requirement in a
-Bonsai build. Normal builds keep the existing endpoint validation.
+All builds keep the existing remote HTTPS requirement. The earlier plaintext
+preview URL migrates to the HTTPS endpoint without replacing other custom
+selections. TLS terminates on our isolated Lightsail Caddy gateway; the accepted
+gateway-to-origin hop remains plaintext HTTP/2 to `68.183.126.12:9067`.
+The public preview excludes the slow/unavailable localhost E2E presets, so its
+release startup never constructs plaintext fixture fallbacks. Ordinary local
+Regtest builds keep those presets.
 
 Vizor Bonsai has a green-background desktop icon and separate package, data,
 keychain and process identities. macOS uses `com.keplr.vizor.bonsai`; Windows
