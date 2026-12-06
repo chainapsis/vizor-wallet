@@ -21,8 +21,9 @@ with a column per network. Every property is listed, including the ones no run t
 
 Device runs write the same records with `signer` (ledger or keystone), `profile` set to
 the firmware label, `network` (local when absent), an optional `firmware` description,
-an optional `role` (old, new or fork), and `expected: fail` when that firmware is known not to
-support the property yet.
+an optional `role` (release or nu8), and `expected: fail` when a release is known not to
+support the property. An NU8 build is ours to finish, so its gaps report as fails even when
+its record says `expected: fail`.
 """
 import argparse
 import html
@@ -285,7 +286,7 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
         return "n/a"
     record = latest.get((prop["id"], column.signer, column.firmware, network))
     if record:
-        if record["status"] == "fail" and record.get("expected") == "fail":
+        if record["status"] == "fail" and record.get("expected") == "fail" and column.role != "nu8":
             return "expected fail"
         return record["status"]
     if "signers" not in prop and network not in prop["profiles"]:
@@ -515,7 +516,7 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. Generated {now()}.</p>
 {html_tabs(props, networks, columns, latest)}
 """
 
