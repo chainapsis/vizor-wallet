@@ -26,18 +26,25 @@ struct ChangeKey {
 #[derive(Serialize)]
 struct SignRequest {
     envelope: Vec<u8>,
-    funding_transactions: Vec<Vec<u8>>,
     seed_fingerprint: [u8; 32],
     account: u32,
-    target_height: u32,
     legacy_keys: Vec<LegacyKey>,
     pq_keys: Vec<u32>,
     change: Option<ChangeKey>,
 }
 
+/// The network a key request derives receivers for.
+#[derive(Serialize, Deserialize, PartialEq)]
+enum Network {
+    Main,
+    Test,
+    Regtest,
+}
+
 #[derive(Serialize)]
 struct KeyRequest {
     seed_fingerprint: [u8; 32],
+    network: Network,
     account: u32,
     start: u32,
     count: u32,
@@ -46,6 +53,7 @@ struct KeyRequest {
 #[derive(Deserialize)]
 struct KeyReply {
     seed_fingerprint: [u8; 32],
+    network: Network,
     account: u32,
     start: u32,
     public_keys: Vec<Vec<u8>>,
@@ -86,7 +94,11 @@ fn keystone(
 
 /// Runs discovery and returns the request for the receiver keys it or the next receive
 /// address needs, or `None` when the account has every key it needs.
-pub(crate) async fn key_request(path: &str, url: &str, uuid: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) async fn key_request(
+    path: &str,
+    url: &str,
+    uuid: &str,
+) -> Result<Option<Vec<u8>>, String> {
     schema(path)?;
     let id = keys::parse_account_uuid(uuid)?;
     let (seed, account) = keystone(&open_wallet_db_for_read(path, WalletNetwork::Regtest)?, id)?;
@@ -104,6 +116,7 @@ pub(crate) async fn key_request(path: &str, url: &str, uuid: &str) -> Result<Opt
         KEY_REQUEST,
         &KeyRequest {
             seed_fingerprint: seed.to_bytes(),
+            network: Network::Regtest,
             account: account.into(),
             start: range.start.index(),
             count: range.end.index() - range.start.index(),
@@ -142,9 +155,9 @@ impl PqSigner for DeviceKeys {
     ) -> Result<Vec<PqPublicKeyRecord>, String> {
         let first = self.keys.first().map(|k| k.origin);
         let last = self.keys.last().map(|k| k.origin.index.index() + 1);
-        if first.is_none_or(|o| {
-            o.account != account || o.policy != policy || o.index != indices.start
-        }) || last != Some(indices.end.index())
+        if first
+            .is_none_or(|o| o.account != account || o.policy != policy || o.index != indices.start)
+            || last != Some(indices.end.index())
         {
             return Err("The Keystone reply covers other receiver keys".into());
         }
@@ -177,7 +190,11 @@ pub(crate) fn provision(path: &str, uuid: &str, reply: &[u8]) -> Result<(), Stri
         .strip_prefix(KEY_REPLY)
         .and_then(|body| postcard::take_from_bytes::<KeyReply>(body).ok())
         .ok_or("Scan the Keystone's Bonsai keys QR")?;
-    if !rest.is_empty() || reply.account != u32::from(account) || reply.public_keys.is_empty() {
+    if !rest.is_empty()
+        || reply.network != Network::Regtest
+        || reply.account != u32::from(account)
+        || reply.public_keys.is_empty()
+    {
         return Err("The Keystone reply is for another account".into());
     }
     let keys = (reply.start..)
@@ -266,22 +283,12 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
             })
         })
         .transpose()?;
-    let funding_transactions = r
-        .funding
-        .iter()
-        .map(|tx| {
-            let mut raw = vec![];
-            tx.write(&mut raw).map(|()| raw).map_err(error)
-        })
-        .collect::<Result<_, _>>()?;
     encode(
         SIGN_REQUEST,
         &SignRequest {
             envelope: r.envelope,
-            funding_transactions,
             seed_fingerprint: seed.to_bytes(),
             account: account.into(),
-            target_height: height.into(),
             legacy_keys,
             pq_keys,
             change,
@@ -320,6 +327,7 @@ mod tests {
             KEY_REQUEST,
             &KeyRequest {
                 seed_fingerprint: [7; 32],
+                network: Network::Regtest,
                 account: 0,
                 start: 3,
                 count: 10,
@@ -328,16 +336,14 @@ mod tests {
         .unwrap();
         assert_eq!(
             hex::encode(key),
-            format!("5a424b5101{}00030a", "07".repeat(32))
+            format!("5a424b5101{}0200030a", "07".repeat(32))
         );
         let sign = encode(
             SIGN_REQUEST,
             &SignRequest {
                 envelope: vec![1, 2],
-                funding_transactions: vec![vec![3]],
                 seed_fingerprint: [7; 32],
                 account: 0,
-                target_height: 300,
                 legacy_keys: vec![LegacyKey {
                     internal: true,
                     index: 5,
@@ -352,16 +358,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             hex::encode(sign),
-            format!(
-                "5a42525101020102010103{}00ac0201010501c801010104",
-                "07".repeat(32)
-            )
+            format!("5a42525101020102{}0001010501c801010104", "07".repeat(32))
         );
         let mut reply = KEY_REPLY.to_vec();
         reply.extend([7; 32]);
-        reply.extend([0, 3, 1, 2, 9, 9]);
+        reply.extend([2, 0, 3, 1, 2, 9, 9]);
         let (decoded, rest) = postcard::take_from_bytes::<KeyReply>(&reply[5..]).unwrap();
-        assert!(rest.is_empty());
+        assert!(rest.is_empty() && decoded.network == Network::Regtest);
         assert_eq!(
             (decoded.account, decoded.start, decoded.public_keys),
             (0, 3, vec![vec![9, 9]])
