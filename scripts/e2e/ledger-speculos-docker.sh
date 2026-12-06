@@ -56,8 +56,8 @@ if [[ "$LANE" == mobile ]]; then
 fi
 docker info >/dev/null
 
-APP_COMMIT=2db9d5a900f27074ba19b90a7217dcc4318a5f24
-APP_VERSION=3.10.0
+APP_COMMIT="${VIZOR_LEDGER_APP_COMMIT:-2db9d5a900f27074ba19b90a7217dcc4318a5f24}"
+APP_VERSION="${VIZOR_LEDGER_APP_VERSION:-3.10.0}"
 if [[ "$LANE" == voting-tally ]]; then
   # 3.10.0's testnet variant is named "Zcash Test", which Vizor does not open,
   # and its mainnet build accepts coin type 133' only. Voting needs only NU6.3.
