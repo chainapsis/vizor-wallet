@@ -211,7 +211,9 @@ List<({Color? fill, Color? label})> _sidebarPaints(WidgetTester tester) => [
     ),
 ];
 
-void main() {
+void runQuantumVaultNavigationTests({
+  Future<void> Function(WidgetTester tester, String name)? capture,
+}) {
   for (final origin in ['/home', '/settings']) {
     testWidgets(
       'Vault keeps $origin under completed and cancelled back swipes',
@@ -259,6 +261,7 @@ void main() {
         await advance();
         unawaited(router.push<void>(kQuantumSafeStorageRoute));
         await advance();
+        await capture?.call(tester, 'vault-${origin.substring(1)}');
         final vaultState = tester.element(
           find.byType(QuantumSafeStorageScreen),
         );
@@ -309,7 +312,10 @@ void main() {
       },
     );
   }
+}
 
+void main() {
+  runQuantumVaultNavigationTests();
   testWidgets('native Duo side selection and branch state survive a return to '
       'bottom placement', (tester) async {
     final native = NativeTabBarFixture();

@@ -368,6 +368,7 @@ class _QuantumSafeBeforeMoveScreenState
   String? _error;
 
   Future<void> _continue() async {
+    if (_opening || !_understood) return;
     unawaited(AppHaptics.action());
     setState(() {
       _opening = true;

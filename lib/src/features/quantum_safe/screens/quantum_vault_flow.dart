@@ -40,6 +40,23 @@ const kQuantumVaultAddressRoute = '$kQuantumSafeStorageRoute/address';
 const kQuantumVaultMoveOutRoute = '$kQuantumSafeStorageRoute/move-out';
 const kQuantumVaultReviewRoute = '$kQuantumSafeMoveInRoute/review';
 
+typedef QuantumVaultReceiverLoader =
+    Future<String> Function(
+      WidgetRef ref,
+      String account, {
+      bool prepareForSend,
+    });
+
+/// Test/capture seam for the existing discovery and Receive services.
+final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
+  (_) => (ref, account, {prepareForSend = false}) async {
+    if (prepareForSend) await prepareQuantumSafeSend(ref, account);
+    return ref
+        .read(receiveAddressServiceProvider)
+        .loadBonsaiReceiveAddress(account);
+  },
+);
+
 /// What Move in sends, carried from the amount page to "Before you move".
 class QuantumVaultMoveDraft {
   const QuantumVaultMoveDraft({
@@ -57,6 +74,21 @@ class QuantumVaultMoveDraft {
   String? get fundingPool =>
       source == QuantumVaultSource.shielded ? 'ironwood' : 'transparent';
 }
+
+final quantumVaultProposeMoveProvider =
+    Provider<Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)>(
+      (_) =>
+          (ref, draft) => proposeSendTransfer(
+            ref: ref,
+            accountUuid: draft.accountUuid,
+            sendFlowId: newSendFlowId(),
+            address: draft.address,
+            addressType: 'quantum_safe',
+            amountZatoshi: draft.amountZatoshi,
+            fundingPool: draft.fundingPool,
+            flowKind: SendFlowKind.quantumSafeMoveIn,
+          ),
+    );
 
 String _amount(BigInt? value, bool hidden) => value == null
     ? '—'
@@ -150,19 +182,27 @@ class QuantumVaultAddressRoute extends ConsumerStatefulWidget {
 class _QuantumVaultAddressRouteState
     extends ConsumerState<QuantumVaultAddressRoute> {
   String? _address;
+  String? _account;
 
   @override
   void initState() {
     super.initState();
-    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    _load(ref.read(accountProvider).value?.activeAccountUuid);
+    ref.listenManual(
+      accountProvider.select((value) => value.value?.activeAccountUuid),
+      (_, account) => setState(() => _load(account)),
+    );
+  }
+
+  void _load(String? account) {
+    _account = account;
+    _address = null;
     if (account == null) return;
+    final loader = ref.read(quantumVaultReceiverLoaderProvider);
     unawaited(
-      ref
-          .read(receiveAddressServiceProvider)
-          .loadBonsaiReceiveAddress(account)
-          .then((address) {
-            if (mounted) setState(() => _address = address);
-          }, onError: (_) {}),
+      loader(ref, account, prepareForSend: false).then((address) {
+        if (mounted && _account == account) setState(() => _address = address);
+      }, onError: (_) {}),
     );
   }
 
@@ -196,24 +236,40 @@ class _QuantumVaultMoveInRouteState
   Future<String>? _address;
   Object? _error;
   bool _busy = false;
+  String? _account;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(() => setState(() {}));
-    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    _load(ref.read(accountProvider).value?.activeAccountUuid);
+    ref.listenManual(
+      accountProvider.select((value) => value.value?.activeAccountUuid),
+      (_, account) => setState(() => _load(account)),
+    );
+  }
+
+  void _load(String? account) {
+    _account = account;
+    _source = null;
+    _busy = false;
+    _error = null;
+    _controller.clear();
+    _address = null;
     if (account == null) return;
-    _address = () async {
-      await prepareQuantumSafeSend(ref, account);
-      return ref
-          .read(receiveAddressServiceProvider)
-          .loadBonsaiReceiveAddress(account);
-    }();
+    final request = ref.read(quantumVaultReceiverLoaderProvider)(
+      ref,
+      account,
+      prepareForSend: true,
+    );
+    _address = request;
     // Surface a failure even if neither Max nor Continue is pressed.
-    _address!.then<void>(
+    request.then<void>(
       (_) {},
       onError: (Object error) {
-        if (mounted) setState(() => _error = error);
+        if (mounted && identical(_address, request)) {
+          setState(() => _error = error);
+        }
       },
     );
   }
@@ -227,17 +283,24 @@ class _QuantumVaultMoveInRouteState
 
   Future<void> _run(Future<void> Function(String address) action) async {
     final address = _address;
+    final account = _account;
     if (address == null || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await action(await address);
+      final receiver = await address;
+      if (!mounted ||
+          _account != account ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      await action(receiver);
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && _account == account) setState(() => _error = error);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && _account == account) setState(() => _busy = false);
     }
   }
 
@@ -257,7 +320,7 @@ class _QuantumVaultMoveInRouteState
                     : 'transparent',
               ),
             );
-        if (mounted && (_source ?? source) == source) {
+        if (mounted && _account == account && (_source ?? source) == source) {
           _controller.text = ZecAmount.fromZatoshi(
             estimate.amountZatoshi,
           ).activityDetail.amountText;
@@ -363,25 +426,27 @@ class _QuantumVaultBeforeMoveRouteState
   String? _error;
 
   Future<void> _continue() async {
+    if (_proposing ||
+        !_understood ||
+        ref.read(accountProvider).value?.activeAccountUuid !=
+            widget.draft.accountUuid) {
+      return;
+    }
     unawaited(AppHaptics.action());
     final draft = widget.draft;
+    final syncNotifier = ref.read(syncProvider.notifier);
+    final route = ModalRoute.of(context);
     setState(() {
       _proposing = true;
       _error = null;
     });
     try {
-      final args = await proposeSendTransfer(
-        ref: ref,
-        accountUuid: draft.accountUuid,
-        sendFlowId: newSendFlowId(),
-        address: draft.address,
-        addressType: 'quantum_safe',
-        amountZatoshi: draft.amountZatoshi,
-        fundingPool: draft.fundingPool,
-        flowKind: SendFlowKind.quantumSafeMoveIn,
-      );
-      if (!mounted) {
-        await _release(ref, args);
+      final args = await ref.read(quantumVaultProposeMoveProvider)(ref, draft);
+      if (!mounted ||
+          route?.isCurrent == false ||
+          ref.read(accountProvider).value?.activeAccountUuid !=
+              draft.accountUuid) {
+        await _release(syncNotifier, args);
         return;
       }
       await context.push(kQuantumVaultReviewRoute, extra: args);
@@ -416,12 +481,12 @@ class _QuantumVaultBeforeMoveRouteState
   );
 }
 
-Future<void> _release(WidgetRef ref, SendReviewArgs args) async {
+Future<void> _release(SyncNotifier syncNotifier, SendReviewArgs args) async {
   await discardSendProposal(
     proposalId: args.proposalId,
     sendFlowId: args.sendFlowId,
     logContext: 'QuantumVault(review left)',
-    syncNotifier: ref.read(syncProvider.notifier),
+    syncNotifier: syncNotifier,
     accountUuid: args.proposalAccountUuid,
   );
 }
@@ -436,7 +501,13 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   void confirm() {
     final args = proposal;
-    if (args == null || _handedOff) return;
+    if (args == null ||
+        _handedOff ||
+        _released ||
+        ref.read(accountProvider).value?.activeAccountUuid !=
+            args.proposalAccountUuid) {
+      return;
+    }
     _handedOff = true;
     unawaited(AppHaptics.action());
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
@@ -547,10 +618,11 @@ class _QuantumVaultMoveOutRouteState
           'quantum_safe',
           newSendFlowId(),
         );
-        if (mounted) {
+        if (mounted &&
+            ref.read(accountProvider).value?.activeAccountUuid == account) {
           setState(() => _args = args);
         } else {
-          await _release(ref, args);
+          await _release(_syncNotifier, args);
         }
       } catch (error) {
         if (mounted) setState(() => _error = error);
