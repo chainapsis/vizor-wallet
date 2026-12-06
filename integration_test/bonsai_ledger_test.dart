@@ -152,7 +152,7 @@ void main() {
 
 /// Pairs the Speculos Ledger's first account through its UFVK, approving the
 /// export on the device, imports it with its birthday at the indexer's tip,
-/// and makes it active.
+/// which makes it active.
 Future<void> _importLedger(WidgetTester tester, BonsaiDriver driver) async {
   final app = await rust_ledger.ledgerDeviceApp();
   expect(app.appName, 'Zcash Test', reason: 'the Regtest build of the app');
@@ -166,7 +166,8 @@ Future<void> _importLedger(WidgetTester tester, BonsaiDriver driver) async {
   final before = {for (final a in await bonsaiAccounts()) a.uuid};
   final birthday = (await driver.status())['lightwalletdHeight']! as int;
   final card = find.byKey(const ValueKey('home_quantum_safe_card'));
-  await ProviderScope.containerOf(tester.element(card))
+  final container = ProviderScope.containerOf(tester.element(card));
+  await container
       .read(accountProvider.notifier)
       .importLedgerAccount(
         name: 'Ledger',
@@ -178,7 +179,14 @@ Future<void> _importLedger(WidgetTester tester, BonsaiDriver driver) async {
   final uuid = (await bonsaiAccounts())
       .map((a) => a.uuid)
       .singleWhere((uuid) => !before.contains(uuid));
-  await switchBonsaiAccount(tester, uuid);
+  // A Ledger import makes the new account active.
+  await pumpUntil(
+    tester,
+    () =>
+        container.read(accountProvider).value?.activeAccountUuid == uuid &&
+        tester.any(card),
+    description: 'the Ledger account to be active',
+  );
   e2eLog('imported Ledger ${app.appVersion} account $uuid at $birthday');
 }
 
