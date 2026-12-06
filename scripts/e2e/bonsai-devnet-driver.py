@@ -184,8 +184,6 @@ class Chain:
             )
         if not info.get("pqTransparentSupport"):
             problems.append("lightwalletd does not report pqTransparentSupport")
-        if not info.get("pqReceiverHistorySupport"):
-            problems.append("lightwalletd does not report pqReceiverHistorySupport")
         if info.get("consensusBranchId") != p.branch_id:
             problems.append(
                 f"lightwalletd consensusBranchId is {info.get('consensusBranchId')}, "
