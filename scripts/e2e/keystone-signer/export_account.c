@@ -48,13 +48,24 @@ static void print_frames(UREncodeResult *ur) {
     }
 }
 
-int main(void) {
-    uint8_t seed[sizeof fixture_seed];
+int main(int argc, char **argv) {
+    uint8_t account_seed[sizeof fixture_seed];
+    memcpy(account_seed, fixture_seed, sizeof account_seed);
+    // A simulator provisioned with a random account passes its seed file.
+    if (argc == 2) {
+        FILE *in = fopen(argv[1], "rb");
+        if (!in || fread(account_seed, 1, sizeof account_seed, in) != sizeof account_seed ||
+            fclose(in) != 0) {
+            fprintf(stderr, "Cannot read the seed file %s\n", argv[1]);
+            return 1;
+        }
+    }
+    uint8_t seed[sizeof account_seed];
     // Firmware consumes and clears its seed argument on each call.
-    memcpy(seed, fixture_seed, sizeof seed);
+    memcpy(seed, account_seed, sizeof seed);
     SimpleResponse_u8 *fp = calculate_zcash_seed_fingerprint(seed, sizeof seed);
     check_result(fp->error_code, fp->error_message);
-    memcpy(seed, fixture_seed, sizeof seed);
+    memcpy(seed, account_seed, sizeof seed);
 #ifdef KEYSTONE_ZEBRA_REGTEST
     char account_path[] = "M/32'/1'/0'";
 #else

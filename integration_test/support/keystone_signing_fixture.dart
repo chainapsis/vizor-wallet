@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:zxing2/qrcode.dart' as zxing;
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
@@ -298,17 +301,50 @@ class KeystoneVoteFixture {
   }
 }
 
+/// Moves the app beside the Keystone simulator, which occupies the left 480
+/// logical pixels of the primary display and reads Vizor's QR from the screen,
+/// and keeps frames drawing so animated QRs advance.
+Future<void> placeBesideKeystone(WidgetTester tester) async {
+  final binding = IntegrationTestWidgetsFlutterBinding.instance;
+  final previous = binding.framePolicy;
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  addTearDown(() => binding.framePolicy = previous);
+  final display = tester.view.display;
+  final size = display.size / display.devicePixelRatio;
+  await windowManager.setBounds(
+    Rect.fromLTWH(
+      496,
+      40,
+      math.min(1080, size.width - 512),
+      math.min(940, size.height - 90),
+    ),
+  );
+  await windowManager.show();
+  await windowManager.setAlwaysOnTop(true);
+  addTearDown(() => windowManager.setAlwaysOnTop(false));
+}
+
+/// Has the Keystone simulator approve [parts] and feeds its answer to the
+/// scanner [openScanner] opens. [keys] marks a Bonsai key request.
 Future<void> exchangeKeystoneSignature(
   WidgetTester tester,
   List<String> parts, {
   required bool batch,
+  bool keys = false,
   bool voting = false,
   required Future<void> Function() openScanner,
   bool Function()? scanComplete,
 }) async {
   await _request(
     voting ? '/approve-votes' : '/approve-payment',
-    body: {'mode': batch ? 'batch' : 'single', 'parts': parts},
+    body: {
+      'mode': keys
+          ? 'keys'
+          : batch
+          ? 'batch'
+          : 'single',
+      'parts': parts,
+    },
   );
   try {
     await openScanner();

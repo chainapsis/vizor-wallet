@@ -11,8 +11,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--fixture-dir', required=True, type=Path)
-parser.add_argument('--fixture-tool', required=True)
+# The voting fixture; a runner that signs only payments leaves these out.
+parser.add_argument('--fixture-dir', type=Path)
+parser.add_argument('--fixture-tool')
 parser.add_argument('--gui-dir', required=True, type=Path, help='Isolated Keystone SDL simulator and fixture wallet')
 parser.add_argument('--port-file', required=True, type=Path)
 args = parser.parse_args()
@@ -73,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, json.dumps({'png': base64.b64encode(image).decode()}).encode())
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 return self.send_error(422, str(error))
-        if self.path == '/voting-fixture':
+        if self.path == '/voting-fixture' and args.fixture_dir:
             fixture = json.loads((args.fixture_dir / 'voting.json').read_bytes())
             sidecar = (args.fixture_dir / 'wallet.db.voting').read_bytes()
             fixture['db'] = base64.b64encode(gzip.compress(sidecar)).decode()
@@ -96,9 +97,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.signing_window = None
                 return self.respond(200, b'{}')
             if self.path == '/verify-votes':
+                if not args.fixture_tool:
+                    return self.send_error(404)
                 return self.verify_votes(request)
             mode = request['mode']
-            prefix = {'single': 'ur:zcash-pczt/', 'batch': 'ur:zcash-sign-batch/'}[mode]
+            # `keys` is a Bonsai key request, which travels in a zcash-pczt UR.
+            prefix = {'single': 'ur:zcash-pczt/', 'keys': 'ur:zcash-pczt/',
+                      'batch': 'ur:zcash-sign-batch/'}[mode]
             parts = request['parts']
             if not isinstance(parts, list) or not parts:
                 raise ValueError('Expected request frames')

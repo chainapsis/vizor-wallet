@@ -1225,19 +1225,18 @@
    "id": "W-HW-01",
    "layer": "hardware",
    "area": "errors",
-   "statement": "Hardware accounts refuse Quantum-Safe payments.",
+   "statement": "Ledger accounts refuse Quantum-Safe payments.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "Quantum-Safe payments are not supported for hardware accounts"
    },
    "profiles": [],
    "signers": [
-    "ledger",
-    "keystone"
+    "ledger"
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a hardware signer in the e2e (Keystone or Ledger simulator)."
+    "reason": "Needs the Ledger simulator in the Bonsai e2e."
    },
    "sources": [
     "vizor:rust/src/wallet/sync/bonsai.rs (account)"

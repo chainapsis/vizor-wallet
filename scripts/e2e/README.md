@@ -202,7 +202,15 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
 
 # A fresh install restores a seed and rediscovers its Quantum-Safe funds.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
+
+# A Keystone account shares Bonsai keys, receives, and signs a Quantum-Safe payment.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-keystone.sh
 ```
+
+The Keystone lane builds the Keystone simulator from the Bonsai firmware fork
+(`KEYSTONE_BONSAI_FIRMWARE_DIR`, cloned if missing) with a fresh random account,
+then shows the app window next to it so the simulator can read its QR codes. It
+needs Screen Recording permission, like the other Keystone signer lanes.
 
 Each run saves `driver.log` and `flutter.log` under
 `.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
