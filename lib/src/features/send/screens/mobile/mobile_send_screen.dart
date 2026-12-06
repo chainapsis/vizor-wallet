@@ -316,7 +316,10 @@ class MobileSendReviewDraftArgs {
     this.requestedBy,
     this.requestedAmountZatoshi,
     this.onMemoEdited,
+    this.flowKind = SendFlowKind.send,
   });
+
+  final SendFlowKind flowKind;
 
   /// Set by the amount step that pushes the review as a page: the memo it
   /// hands over is a copy, and Back pops through the framework without a
@@ -411,6 +414,7 @@ class MobileSendReviewScreen extends StatelessWidget {
       paymentRequestLabel: args.requestedBy,
       requestedAmountZatoshi: args.requestedAmountZatoshi,
       onMemoEdited: args.onMemoEdited,
+      flowKind: args.flowKind,
     );
   }
 }
@@ -1239,6 +1243,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   // explicit Ironwood route is only for a Quantum-Safe recipient.
   String? get _nativeFundingPool =>
       _fundingPool == 'quantum_safe' ||
+          (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
           (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
       ? _fundingPool
       : null;
@@ -2079,7 +2084,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   void _openStatusRoute(Object extra) {
     if (widget.useRouteSteps) {
       final router = GoRouter.of(context);
-      router.go(_isDonation ? '/settings' : '/home');
+      exitSendFlow(context, widget.flowKind);
       unawaited(router.push<void>('/send/status', extra: extra));
       return;
     }
@@ -2335,7 +2340,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       return;
     }
     if (widget.useRouteSteps) {
-      context.go('/home');
+      exitSendFlow(context, widget.flowKind);
       return;
     }
     context.pop();
@@ -4078,7 +4083,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             button: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => context.go(_isDonation ? '/settings' : '/home'),
+              onTap: () => exitSendFlow(context, widget.flowKind),
               child: SizedBox(
                 height: 44,
                 child: Center(

@@ -41,13 +41,42 @@ support software-account v7 payments. A selected Bonsai receiver is labeled `Qua
 This means post-quantum signature protection; addresses and amounts remain public. Memos
 are not supported. Ledger and Keystone remain blocked.
 
-Home shows Quantum-Safe holdings in a separate companion card below the existing
-Shielded card on desktop and mobile. Quantum-Safe funds are excluded from the
-ordinary balance total and its persisted cache. The card waits for an account-scoped
-Quantum-Safe read instead of treating an unknown balance as zero, and shows available
-funds only after sync establishes the current tip. Its Receive action reuses the
-Bonsai address flow; Details shows funds that are not currently spendable, including
-confirmation waits and reservations. Hide balance masks all of these amounts.
+Home's dark card shows the total balance on desktop and mobile: Shielded plus
+Transparent plus Quantum-Safe for the active account, with the fiat line on the same
+total. A collapsed Breakdown toggle under it reveals one row per pool inside the card:
+Shielded (private), Quantum-Safe (public) and Transparent (public, with its Shield
+action). Quantum-Safe funds stay excluded from the ordinary `WalletBalance.total` and
+its persisted cache; Home adds them only to the displayed total, and only once an
+account-scoped Quantum-Safe read exists. Until then the row shows `—` and the total
+leaves them out, rather than treating an unknown balance as zero. The row shows
+available funds only after sync establishes the current tip, plus funds that are not
+currently spendable (confirmation waits and reservations), and its "Open vault"
+action opens the Quantum vault. Hide balance masks the total, the fiat line and
+every row.
+
+## Quantum vault
+
+Quantum vault is available only to software accounts in activated Bonsai
+Regtest. Desktop uses the v2 Vault pages from the sidebar, Home notice or
+Breakdown; mobile uses the storage pages from Settings or Home Breakdown.
+The initial public-funds notice does not require moving funds back to Shielded
+before spending: ordinary Send can still use Quantum-Safe funds.
+
+Desktop Move in selects Shielded (Ironwood) or Transparent and an amount or Max,
+then shows Before you move and a review. Move out uses the existing exclusive
+Quantum-Safe-to-Shielded conversion. Mobile retains the source branch's
+Transparent Max overview and separate Shielded conversion review. The named
+Transparent source is explicit for quotes and proposals, so existing
+Quantum-Safe coins cannot be re-spent into the same Vault by a move-in.
+
+Authentication, signing and broadcast reuse Send. Mobile pushes use the existing
+MobilePage and preserve the originating Home/Settings tab below the Vault.
+Back returns one page at a time; completing a move removes only the flow above
+the mounted Vault. A cancelled swipe keeps the current page and draft.
+
+The Vault Activity view currently receives no transaction rows. Move all and
+Vault-specific progress/done views remain capture fixtures, rather than new
+live flows. The existing general Activity and Send status remain in use.
 
 The adapter supports legacy transparent funds, Quantum-Safe funds, and their combination
 paying a Quantum-Safe receiver. A wallet with Quantum-Safe funds and no spendable shielded

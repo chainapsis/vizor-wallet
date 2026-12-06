@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
@@ -38,6 +39,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 import 'recent_send_recipients.dart';
 import 'sapling_params.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
@@ -77,7 +79,29 @@ String? sanitisePaymentRequestLabel(String? raw) {
 }
 
 /// Route-extra payload for the review/status legs of the send flow.
-enum SendFlowKind { send, donation }
+enum SendFlowKind {
+  send,
+  donation,
+
+  /// Moving transparent funds into Quantum-Safe storage: a Send to the own
+  /// Quantum-Safe address that starts and ends on the storage page.
+  quantumSafeMoveIn,
+}
+
+/// Where a send flow returns when it ends; ordinary sends go Home.
+String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
+  SendFlowKind.send => '/home',
+  SendFlowKind.donation => '/settings',
+  SendFlowKind.quantumSafeMoveIn => '/settings/quantum-safe-storage',
+};
+
+void exitSendFlow(BuildContext context, SendFlowKind kind) {
+  if (kind == SendFlowKind.quantumSafeMoveIn) {
+    returnToQuantumSafeStorage(context);
+  } else {
+    context.go(sendFlowExitLocation(kind));
+  }
+}
 
 class SendReviewArgs {
   const SendReviewArgs({

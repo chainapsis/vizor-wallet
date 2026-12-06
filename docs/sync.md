@@ -182,9 +182,9 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   does not recursively refresh sync; its caller re-reads balances afterward.
 - Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
   `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
-  from an unknown zero; cached ordinary balances never set it. Home's companion
-  card uses this flag and the active account, masks holdings through privacy mode,
-  and shows spendability only at the synced tip. Cache decoding rebuilds the
+  from an unknown zero; cached ordinary balances never set it. Home's total and its
+  Quantum-Safe breakdown row use this flag and the active account, mask holdings
+  through privacy mode, and show spendability only at the synced tip. Cache decoding rebuilds the
   ordinary total from its pools so older preview caches cannot restore a combined
   Bonsai total.
 - Only completed-sync or explicit-release balance reads enqueue display-only

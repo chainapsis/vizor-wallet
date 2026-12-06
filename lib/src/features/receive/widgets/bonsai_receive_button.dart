@@ -27,85 +27,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
     final account = wallet?.activeAccountUuid;
     final VoidCallback? onPressed = account == null
         ? null
-        : () {
-            final address = ref
-                .read(receiveAddressServiceProvider)
-                .loadBonsaiReceiveAddress(account);
-            showDialog<void>(
-              context: context,
-              builder: (context) => Consumer(
-                builder: (context, ref, _) {
-                  final active =
-                      ref.watch(accountProvider).value?.activeAccountUuid ==
-                      account;
-                  return AlertDialog(
-                    title: Text(context.l10n.receiveBonsaiTransparent),
-                    content: FutureBuilder<String>(
-                      future: address,
-                      builder: (context, snapshot) {
-                        if (!active) {
-                          return Text(context.l10n.receiveAddressLoadFailed);
-                        }
-                        if (snapshot.hasError) {
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(context.l10n.receiveAddressLoadFailed),
-                              UntranslatedDetailsButton(
-                                details: snapshot.error.toString(),
-                              ),
-                            ],
-                          );
-                        }
-                        final receiver = snapshot.data;
-                        if (receiver == null) {
-                          return const Center(
-                            widthFactor: 1,
-                            heightFactor: 1,
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        return SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ReceiveQrSurface(
-                                address: receiver,
-                                size: 200,
-                                paddingX: 12,
-                                paddingY: 12,
-                                type: ReceiveAddressType.transparent,
-                                scanOptimized: true,
-                              ),
-                              SelectableText(
-                                receiver,
-                                key: const ValueKey(
-                                  'bonsai_receive_address_text',
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () => Clipboard.setData(
-                                  ClipboardData(text: receiver),
-                                ),
-                                child: Text(context.l10n.commonCopyAddress),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    actions: [
-                      TextButton(
-                        key: const ValueKey('bonsai_receive_close_button'),
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(context.l10n.commonClose),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            );
-          };
+        : () => showBonsaiReceiveDialog(context, ref, account);
     return compact
         ? AppButton(
             key: const ValueKey('home_quantum_safe_receive_button'),
@@ -121,4 +43,82 @@ class BonsaiReceiveButton extends ConsumerWidget {
             child: Text(context.l10n.receiveBonsaiTransparent),
           );
   }
+}
+
+/// The account's Quantum-Safe receive address with its QR and copy action.
+void showBonsaiReceiveDialog(
+  BuildContext context,
+  WidgetRef ref,
+  String account,
+) {
+  final address = ref
+      .read(receiveAddressServiceProvider)
+      .loadBonsaiReceiveAddress(account);
+  showDialog<void>(
+    context: context,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final active =
+            ref.watch(accountProvider).value?.activeAccountUuid == account;
+        return AlertDialog(
+          title: Text(context.l10n.receiveBonsaiTransparent),
+          content: FutureBuilder<String>(
+            future: address,
+            builder: (context, snapshot) {
+              if (!active) {
+                return Text(context.l10n.receiveAddressLoadFailed);
+              }
+              if (snapshot.hasError) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(context.l10n.receiveAddressLoadFailed),
+                    UntranslatedDetailsButton(
+                      details: snapshot.error.toString(),
+                    ),
+                  ],
+                );
+              }
+              final receiver = snapshot.data;
+              if (receiver == null) {
+                return const Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: CircularProgressIndicator(),
+                );
+              }
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ReceiveQrSurface(
+                      address: receiver,
+                      size: 200,
+                      paddingX: 12,
+                      paddingY: 12,
+                      type: ReceiveAddressType.transparent,
+                      scanOptimized: true,
+                    ),
+                    SelectableText(receiver, key: const ValueKey('bonsai_receive_address_text')),
+                    TextButton(
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: receiver)),
+                      child: Text(context.l10n.commonCopyAddress),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('bonsai_receive_close_button'),
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.l10n.commonClose),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

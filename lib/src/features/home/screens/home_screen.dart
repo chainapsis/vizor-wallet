@@ -4,7 +4,7 @@ import '../../../core/l10n/l10n.dart';
 import '../providers/home_activity_state.dart';
 import '../providers/home_initialization_provider.dart';
 import '../widgets/home_activity_skeleton.dart';
-import '../widgets/quantum_safe_home_balance_card.dart';
+import '../widgets/home_balance_breakdown.dart';
 import '../../activity/widgets/deferred_gift_card_recovery.dart';
 import '../../activity/widgets/private_check_notice.dart';
 import '../../activity/transaction_completeness.dart';
@@ -320,7 +320,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
     final showsIronwoodOnlyBalance =
         balancePresentation == IronwoodHomeBalancePresentationMode.ironwoodOnly;
-    // Shared with the sidebar, which shows this same number.
     final displayedShieldedBalance = homeDisplayedBalance(
       sync,
       ironwoodOnly: showsIronwoodOnlyBalance,
@@ -331,14 +330,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         isIronwoodMigrationWaitingForConfirmation(
           ironwoodHomeMigrationCta.status,
         );
+    final transparentBalance = TransparentBalanceDisplay.of(sync);
+    // The card's total adds every pool Home can name an amount for; an
+    // unknown Quantum-Safe or transparent amount adds nothing.
+    final displayedTotalBalance = homeDisplayedTotalBalance(
+      sync,
+      ironwoodOnly: showsIronwoodOnlyBalance,
+      quantumSafeTotal: homeQuantumSafeTotal(ref),
+    );
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
-    final shieldedFiatBalanceText = _formatFiatBalance(
-      displayedShieldedBalance,
+    final totalFiatBalanceText = _formatFiatBalance(
+      displayedTotalBalance,
       zecUsdUnitPrice: zecUsdUnitPrice,
       privacyModeEnabled: privacyModeEnabled,
     );
     final priceChange24hPct = ref.watch(zecPriceChange24hPctProvider);
-    final transparentBalance = TransparentBalanceDisplay.of(sync);
     final canShieldTransparentBalance =
         sync.canShieldTransparentBalance && !isMigrationRequired;
     final isImportingForBackground = ref
@@ -416,7 +422,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 privacyModeEnabled: privacyModeEnabled,
                 showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
                 shieldedBalanceText: _formatZec(displayedShieldedBalance),
-                shieldedFiatBalanceText: shieldedFiatBalanceText,
+                totalBalanceText: _formatZec(displayedTotalBalance),
+                totalFiatBalanceText: totalFiatBalanceText,
                 priceChange24hPct: priceChange24hPct,
                 migratingBalanceText: formatZecAmount(migratingBalance),
                 waitingForMigrationConfirmation:
@@ -497,7 +504,8 @@ class _HomePane extends ConsumerStatefulWidget {
     required this.privacyModeEnabled,
     required this.showsIronwoodOnlyBalance,
     required this.shieldedBalanceText,
-    required this.shieldedFiatBalanceText,
+    required this.totalBalanceText,
+    required this.totalFiatBalanceText,
     required this.priceChange24hPct,
     required this.migratingBalanceText,
     required this.waitingForMigrationConfirmation,
@@ -522,7 +530,8 @@ class _HomePane extends ConsumerStatefulWidget {
   final bool privacyModeEnabled;
   final bool showsIronwoodOnlyBalance;
   final String shieldedBalanceText;
-  final String? shieldedFiatBalanceText;
+  final String totalBalanceText;
+  final String? totalFiatBalanceText;
   final double? priceChange24hPct;
   final String migratingBalanceText;
   final bool waitingForMigrationConfirmation;
@@ -707,7 +716,8 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       balanceIsAvailable: widget.sync.hasDisplayBalance,
       showsIronwoodOnlyBalance: widget.showsIronwoodOnlyBalance,
       shieldedBalanceText: widget.shieldedBalanceText,
-      shieldedFiatBalanceText: widget.shieldedFiatBalanceText,
+      totalBalanceText: widget.totalBalanceText,
+      totalFiatBalanceText: widget.totalFiatBalanceText,
       priceChange24hPct: widget.priceChange24hPct,
       migratingBalanceText: widget.migratingBalanceText,
       waitingForMigrationConfirmation: widget.waitingForMigrationConfirmation,
@@ -961,110 +971,6 @@ Widget _withHint(String? hint, Widget child) => hint == null
         child: child,
       );
 
-class _HomeTransparentBalanceStrip extends StatelessWidget {
-  const _HomeTransparentBalanceStrip({
-    required this.balanceText,
-    this.balanceHint,
-    required this.canShieldBalance,
-    required this.showShieldBalanceAction,
-    required this.isShieldingBalance,
-    required this.privacyModeEnabled,
-    required this.shieldBalanceContentColor,
-    required this.shieldBalanceHovered,
-    required this.onShieldBalancePressed,
-    required this.onShieldBalanceHoverChanged,
-    super.key,
-  });
-
-  final String balanceText;
-
-  /// Why private recovery stopped, offered as the balance text's tooltip.
-  final String? balanceHint;
-  final bool canShieldBalance;
-  final bool showShieldBalanceAction;
-  final bool isShieldingBalance;
-  final bool privacyModeEnabled;
-  final Color shieldBalanceContentColor;
-  final bool shieldBalanceHovered;
-  final VoidCallback onShieldBalancePressed;
-  final ValueChanged<bool> onShieldBalanceHoverChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
-      privacyModeEnabled: privacyModeEnabled,
-    );
-    final canHoverShieldBalance = canShieldBalance && !isShieldingBalance;
-
-    // Figma "Home Shield Balance" (4731:64262/64704): a 46px tray exposed on
-    // the card's ground shelf — 16/8 padding, muted primary text on the left,
-    // space-between to the shield action.
-    return SizedBox(
-      height: 46,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppIcon(
-                    AppIcons.transparentBalance,
-                    size: 20,
-                    color: colors.text.primary,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Flexible(
-                    child: _withHint(
-                      balanceHint,
-                      Text(
-                        context.l10n.homeTransparentBalance(displayedBalance),
-                        key: const ValueKey('home_transparent_balance_text'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: colors.text.primary,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (showShieldBalanceAction) ...[
-              MouseRegion(
-                cursor: canHoverShieldBalance
-                    ? SystemMouseCursors.click
-                    : SystemMouseCursors.basic,
-                onEnter: canHoverShieldBalance
-                    ? (_) => onShieldBalanceHoverChanged(true)
-                    : null,
-                onExit: canHoverShieldBalance
-                    ? (_) => onShieldBalanceHoverChanged(false)
-                    : null,
-                child: _HomeShieldBalanceButton(
-                  enabled: canShieldBalance,
-                  isLoading: isShieldingBalance,
-                  contentColor: shieldBalanceContentColor,
-                  hovered: shieldBalanceHovered,
-                  onPressed: onShieldBalancePressed,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _HomeShieldBalanceButton extends StatelessWidget {
   const _HomeShieldBalanceButton({
     required this.enabled,
@@ -1269,7 +1175,8 @@ class _HomeDesktopPane extends StatelessWidget {
     this.balanceIsAvailable = true,
     required this.showsIronwoodOnlyBalance,
     required this.shieldedBalanceText,
-    required this.shieldedFiatBalanceText,
+    required this.totalBalanceText,
+    required this.totalFiatBalanceText,
     required this.priceChange24hPct,
     required this.migratingBalanceText,
     required this.waitingForMigrationConfirmation,
@@ -1302,7 +1209,8 @@ class _HomeDesktopPane extends StatelessWidget {
   final bool balanceIsAvailable;
   final bool showsIronwoodOnlyBalance;
   final String shieldedBalanceText;
-  final String? shieldedFiatBalanceText;
+  final String totalBalanceText;
+  final String? totalFiatBalanceText;
   final double? priceChange24hPct;
   final String migratingBalanceText;
   final bool waitingForMigrationConfirmation;
@@ -1367,7 +1275,8 @@ class _HomeDesktopPane extends StatelessWidget {
                       balanceIsAvailable: balanceIsAvailable,
                       showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
                       shieldedBalanceText: shieldedBalanceText,
-                      shieldedFiatBalanceText: shieldedFiatBalanceText,
+                      totalBalanceText: totalBalanceText,
+                      totalFiatBalanceText: totalFiatBalanceText,
                       priceChange24hPct: priceChange24hPct,
                       migratingBalanceText: migratingBalanceText,
                       waitingForMigrationConfirmation:
@@ -1406,11 +1315,7 @@ class _HomeDesktopPane extends StatelessWidget {
                   ),
                 SliverPadding(
                   padding: EdgeInsets.only(
-                    top: hasMigrationHomeState
-                        ? AppSpacing.sm
-                        : hasTransparentBalance
-                        ? AppSpacing.s
-                        : AppSpacing.md,
+                    top: hasMigrationHomeState ? AppSpacing.sm : AppSpacing.md,
                   ),
                   sliver: activityRows.isEmpty && !isActivityLoading
                       ? _HomeDesktopEmptyActivitySliver(
@@ -1604,7 +1509,8 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
     this.balanceIsAvailable = true,
     required this.showsIronwoodOnlyBalance,
     required this.shieldedBalanceText,
-    required this.shieldedFiatBalanceText,
+    required this.totalBalanceText,
+    required this.totalFiatBalanceText,
     required this.priceChange24hPct,
     required this.migratingBalanceText,
     required this.waitingForMigrationConfirmation,
@@ -1628,7 +1534,8 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   final bool balanceIsAvailable;
   final bool showsIronwoodOnlyBalance;
   final String shieldedBalanceText;
-  final String? shieldedFiatBalanceText;
+  final String totalBalanceText;
+  final String? totalFiatBalanceText;
   final double? priceChange24hPct;
   final String migratingBalanceText;
   final bool waitingForMigrationConfirmation;
@@ -1668,7 +1575,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final visibleBalance = hideIfPrivacyMode(
-      widget.shieldedBalanceText,
+      widget.totalBalanceText,
       privacyModeEnabled: widget.privacyModeEnabled,
     );
     final isShieldBalanceHoverActive =
@@ -1711,197 +1618,233 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
         : colors.text.homeCard;
     final balanceTitle = migrationRequired
         ? context.l10n.homeMigrationRequiredTitle
-        : context.l10n.commonShieldedBalance;
+        : context.l10n.homeTotalBalance;
 
     return SizedBox(
       width: 396,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ClipRRect(
-            borderRadius: cardRadius,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                // Figma: the outer card is a ground shelf; only the balance
-                // block itself carries the dark homeCard fill, leaving the
-                // shield tray exposed on the bright surface.
-                color: colors.background.ground,
-                borderRadius: cardRadius,
+          Container(
+            width: 396,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.xxs,
+            ),
+            decoration: BoxDecoration(
+              color: colors.background.homeCard,
+              borderRadius: cardRadius,
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: cardRadius,
+              border: Border.all(
+                color: const Color(0xFFFFFFFF).withValues(alpha: 0.07),
+                width: 1.5,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 396,
-                    height: 200,
-                    decoration: BoxDecoration(
-                      color: colors.background.homeCard,
-                      borderRadius: cardRadius,
-                    ),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius: cardRadius,
-                      border: Border.all(
-                        color: const Color(0xFFFFFFFF).withValues(alpha: 0.07),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 168,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        key: migrationRequired
+                            ? const ValueKey(
+                                'home_desktop_ironwood_migration_required_pill',
+                              )
+                            : null,
                         children: [
-                          Row(
-                            key: migrationRequired
-                                ? const ValueKey(
-                                    'home_desktop_ironwood_migration_required_pill',
-                                  )
-                                : null,
-                            children: [
-                              AppIcon(
-                                migrationRequired
-                                    ? AppIcons.lock
-                                    : AppIcons.shieldKeyhole,
+                          AppIcon(
+                            migrationRequired
+                                ? AppIcons.lock
+                                : AppIcons.shieldKeyhole,
+                            key: const ValueKey(
+                              'home_desktop_shielded_balance_icon',
+                            ),
+                            size: 20,
+                            color: colors.text.homeCard,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            balanceTitle,
+                            style: AppTypography.labelLarge.copyWith(
+                              color: colors.text.homeCard,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                          const Spacer(),
+                          _HomeDesktopPrivacyButton(
+                            privacyModeEnabled: widget.privacyModeEnabled,
+                            onTap: widget.onTogglePrivacyMode,
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      if (widget.hasBalance &&
+                          widget.totalFiatBalanceText != null) ...[
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.totalFiatBalanceText!,
                                 key: const ValueKey(
-                                  'home_desktop_shielded_balance_icon',
+                                  'home_desktop_balance_fiat_text',
                                 ),
-                                size: 20,
-                                color: colors.text.homeCard,
-                              ),
-                              const SizedBox(width: AppSpacing.xs),
-                              Text(
-                                balanceTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                // Label M per Figma (Home Card / Balance
+                                // Performance): Geist Regular 14/16.
                                 style: AppTypography.labelLarge.copyWith(
                                   color: colors.text.homeCard,
                                   fontWeight: FontWeight.w400,
                                 ),
                               ),
-                              const Spacer(),
-                              _HomeDesktopPrivacyButton(
-                                privacyModeEnabled: widget.privacyModeEnabled,
-                                onTap: widget.onTogglePrivacyMode,
+                            ),
+                            // Figma separates the change run with a 4px
+                            // gap plus a leading space character (~8px
+                            // effective at 14px Geist).
+                            if (priceChangeColor != null) ...[
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                formatZecPriceChange24hPct(
+                                  widget.priceChange24hPct!,
+                                ),
+                                key: const ValueKey(
+                                  'home_desktop_balance_price_change_text',
+                                ),
+                                style: AppTypography.labelLarge.copyWith(
+                                  color: priceChangeColor,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                      ],
+                      SizedBox(
+                        width: double.infinity,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            // The Figma balance is one text run (amount
+                            // 45px, ticker 32px) sharing a baseline. The
+                            // Regular cut stands in for the spec'd Medium:
+                            // white-on-dark rasterization runs ~8% heavier
+                            // than Figma's renderer, so Medium reads bolder
+                            // here than the design intends.
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                !widget.balanceIsAvailable
+                                    ? '—'
+                                    : widget.hasBalance
+                                    ? visibleBalance
+                                    : hideIfPrivacyMode(
+                                        '0',
+                                        privacyModeEnabled:
+                                            widget.privacyModeEnabled,
+                                      ),
+                                key: const ValueKey(
+                                  'home_desktop_balance_amount_text',
+                                ),
+                                style: AppTypography.displayMedium.copyWith(
+                                  color: balanceContentColor,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                kZcashDefaultCurrencyTicker,
+                                key: const ValueKey(
+                                  'home_desktop_balance_currency_text',
+                                ),
+                                style: AppTypography.headlineLarge.copyWith(
+                                  color: balanceContentColor,
+                                  fontWeight: FontWeight.w400,
+                                ),
                               ),
                             ],
                           ),
-                          const Spacer(),
-                          if (widget.hasBalance &&
-                              widget.shieldedFiatBalanceText != null) ...[
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    widget.shieldedFiatBalanceText!,
-                                    key: const ValueKey(
-                                      'home_desktop_balance_fiat_text',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    // Label M per Figma (Home Card / Balance
-                                    // Performance): Geist Regular 14/16.
-                                    style: AppTypography.labelLarge.copyWith(
-                                      color: colors.text.homeCard,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ),
-                                // Figma separates the change run with a 4px
-                                // gap plus a leading space character (~8px
-                                // effective at 14px Geist).
-                                if (priceChangeColor != null) ...[
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Text(
-                                    formatZecPriceChange24hPct(
-                                      widget.priceChange24hPct!,
-                                    ),
-                                    key: const ValueKey(
-                                      'home_desktop_balance_price_change_text',
-                                    ),
-                                    style: AppTypography.labelLarge.copyWith(
-                                      color: priceChangeColor,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                HomeBalanceBreakdown(
+                  rows: [
+                    HomeBalanceBreakdownRow(
+                      key: const ValueKey(
+                        'home_desktop_shielded_breakdown_row',
+                      ),
+                      icon: AppIcons.shieldKeyhole,
+                      label: context.l10n.poolShielded,
+                      qualifier: context.l10n.homeBalancePrivate,
+                      value: Text(
+                        widget.balanceIsAvailable
+                            ? hideAmountIfPrivacyMode(
+                                '${widget.shieldedBalanceText} $kZcashDefaultCurrencyTicker', // l10n-ignore: amount format
+                                privacyModeEnabled: widget.privacyModeEnabled,
+                              )
+                            : '—',
+                        key: const ValueKey(
+                          'home_desktop_shielded_breakdown_amount',
+                        ),
+                      ),
+                    ),
+                    const HomeQuantumSafeBreakdownRow(),
+                    if (widget.hasTransparentBalance)
+                      HomeBalanceBreakdownRow(
+                        key: const ValueKey(
+                          'home_desktop_transparent_balance_strip',
+                        ),
+                        icon: AppIcons.transparentBalance,
+                        label: context.l10n.poolTransparent,
+                        qualifier: context.l10n.homeBalancePublic,
+                        value: _withHint(
+                          widget.transparentBalanceHint,
+                          Text(
+                            hideAmountIfPrivacyMode(
+                              '${widget.transparentBalanceText} $kZcashDefaultCurrencyTicker', // l10n-ignore: amount format
+                              privacyModeEnabled: widget.privacyModeEnabled,
                             ),
-                            const SizedBox(height: AppSpacing.xs),
-                          ],
-                          SizedBox(
-                            width: double.infinity,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Row(
-                                // The Figma balance is one text run (amount
-                                // 45px, ticker 32px) sharing a baseline. The
-                                // Regular cut stands in for the spec'd Medium:
-                                // white-on-dark rasterization runs ~8% heavier
-                                // than Figma's renderer, so Medium reads bolder
-                                // here than the design intends.
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  Text(
-                                    !widget.balanceIsAvailable
-                                        ? '—'
-                                        : widget.hasBalance
-                                        ? visibleBalance
-                                        : hideIfPrivacyMode(
-                                            '0',
-                                            privacyModeEnabled:
-                                                widget.privacyModeEnabled,
-                                          ),
-                                    key: const ValueKey(
-                                      'home_desktop_balance_amount_text',
-                                    ),
-                                    style: AppTypography.displayMedium.copyWith(
-                                      color: balanceContentColor,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  Text(
-                                    kZcashDefaultCurrencyTicker,
-                                    key: const ValueKey(
-                                      'home_desktop_balance_currency_text',
-                                    ),
-                                    style: AppTypography.headlineLarge.copyWith(
-                                      color: balanceContentColor,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            key: const ValueKey(
+                              'home_transparent_balance_text',
                             ),
                           ),
-                        ],
+                        ),
+                        action:
+                            migrationRequired ||
+                                widget.canShieldBalance ||
+                                widget.isShieldingBalance
+                            ? MouseRegion(
+                                onEnter: (_) =>
+                                    _handleShieldBalanceHoverChanged(true),
+                                onExit: (_) =>
+                                    _handleShieldBalanceHoverChanged(false),
+                                child: _HomeShieldBalanceButton(
+                                  enabled: widget.canShieldBalance,
+                                  isLoading: widget.isShieldingBalance,
+                                  contentColor: shieldBalanceContentColor,
+                                  hovered: isShieldBalanceHoverActive,
+                                  onPressed: widget.onShieldBalancePressed,
+                                ),
+                              )
+                            : null,
                       ),
-                    ),
-                  ),
-                  if (widget.hasTransparentBalance)
-                    _HomeTransparentBalanceStrip(
-                      key: const ValueKey(
-                        'home_desktop_transparent_balance_strip',
-                      ),
-                      balanceText: widget.transparentBalanceText,
-                      balanceHint: widget.transparentBalanceHint,
-                      canShieldBalance: widget.canShieldBalance,
-                      showShieldBalanceAction:
-                          migrationRequired ||
-                          widget.canShieldBalance ||
-                          widget.isShieldingBalance,
-                      isShieldingBalance: widget.isShieldingBalance,
-                      privacyModeEnabled: widget.privacyModeEnabled,
-                      shieldBalanceContentColor: shieldBalanceContentColor,
-                      shieldBalanceHovered: isShieldBalanceHoverActive,
-                      onShieldBalancePressed: widget.onShieldBalancePressed,
-                      onShieldBalanceHoverChanged:
-                          _handleShieldBalanceHoverChanged,
-                    ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const QuantumSafeHomeBalanceCard(),
           const SizedBox(height: AppSpacing.s),
           if (showIronwoodMigrationState) ...[
             Row(
