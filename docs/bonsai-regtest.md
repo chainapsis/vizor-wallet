@@ -59,13 +59,16 @@ every row.
 Settings › Quantum vault (the code calls it Quantum-Safe storage; desktop and mobile, software accounts only, hidden
 without Bonsai Regtest) is the wireframe spec's Option A vault. The page shows the
 Quantum-Safe total, available and not-yet-spendable funds (`—` while unknown, masked
-by Hide balance) and the rows Move funds in, Move funds out (disabled, "Not supported
-yet"), Show vault address (Advanced; the existing Bonsai address dialog) and How it
+by Hide balance) and the rows Move funds in, Move funds out (enabled while funds are
+available), Show vault address (Advanced; the existing Bonsai address dialog) and How it
 works. Its copy states that the funds are public, that Send can still spend them, and
-that moving back to shielded is not supported in this build.
+that they can move back to shielded. Move funds out opens the same-account
+Quantum-Safe->Shielded conversion review that Home uses
+(`reviewQuantumSafeConversion`).
 
-Move funds in opens an Overview (confirmed transparent funds move, shielded funds are
-listed as unable to move, the destination is the account's own Quantum-Safe address,
+Move funds in opens an Overview (confirmed transparent funds move; the Shielded row
+opens Home's Shielded->Quantum-Safe conversion review for Ironwood notes, while
+older notes migrate to Ironwood first; the destination is the account's own Quantum-Safe address,
 and the Max fee quote) and then "Before you move", whose Continue waits for "I
 understand my funds will be public". Continuing opens the ordinary Send review for a
 Max payment to the own address with `SendFlowKind.quantumSafeMoveIn`; authentication,

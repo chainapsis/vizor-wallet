@@ -11117,11 +11117,11 @@
   "@quantumSafeBeforeFeeTitle": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off."
   },
-  "quantumSafeBeforeNoReturnBody": "In this build you can send from Quantum-Safe funds, but you can't move them back to shielded.",
+  "quantumSafeBeforeNoReturnBody": "You can move Quantum-Safe funds back to shielded later. Each move is its own transaction with its own fee.",
   "@quantumSafeBeforeNoReturnBody": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the fourth trade-off: this test build has no way back to the shielded pool."
   },
-  "quantumSafeBeforeNoReturnTitle": "No moving back to shielded yet",
+  "quantumSafeBeforeNoReturnTitle": "Moving back costs a fee",
   "@quantumSafeBeforeNoReturnTitle": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the fourth trade-off."
   },
@@ -11145,7 +11145,7 @@
   "@quantumSafeHowItWorksKeys": {
     "description": "How it works page of Quantum-Safe storage: what the keys are. Keep the audit caveat."
   },
-  "quantumSafeHowItWorksLimits": "In this build, only transparent funds can move in. Shielded funds can't move yet, and moving funds back to shielded isn't supported. You can still send from Quantum-Safe funds.",
+  "quantumSafeHowItWorksLimits": "Transparent funds and Ironwood shielded funds can move in. Older shielded funds finish the Ironwood upgrade first. You can send from Quantum-Safe funds or move them back to shielded.",
   "@quantumSafeHowItWorksLimits": {
     "description": "How it works page of Quantum-Safe storage: limits of this test build."
   },
@@ -11189,17 +11189,7 @@
   "@quantumSafeMoveInNothing": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when there is nothing to move; Continue is disabled."
   },
-  "quantumSafeMoveInShieldedCantMove": "{amount} · can't move yet",
-  "@quantumSafeMoveInShieldedCantMove": {
-    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Value of the Shielded row: the shielded balance, which this build cannot move. Privacy-masked.",
-    "placeholders": {
-      "amount": {
-        "type": "String",
-        "example": "0.18 ZEC"
-      }
-    }
-  },
-  "quantumSafeMoveInShieldedNote": "Shielded funds can't move to the quantum vault in this build. They stay private where they are.",
+  "quantumSafeMoveInShieldedNote": "Shielded funds move separately: select Shielded to review moving them. Once moved, they are public.",
   "@quantumSafeMoveInShieldedNote": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note under the breakdown explaining the disabled Shielded row."
   },
@@ -11235,15 +11225,11 @@
   "@quantumSafeStorageMoveOut": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Disabled row: moving storage funds back to shielded (the intro paragraph names shielded). Keep short; it shares the row with the not-supported label."
   },
-  "quantumSafeStorageNotSupported": "Not supported yet",
-  "@quantumSafeStorageNotSupported": {
-    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the disabled Move funds out row."
-  },
   "quantumSafeStorageShowAddress": "Show vault address",
   "@quantumSafeStorageShowAddress": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row that shows the account's Quantum-Safe address and QR."
   },
-  "quantumSafeStorageSpendNote": "You can send from these funds. Moving them back to shielded isn't supported yet.",
+  "quantumSafeStorageSpendNote": "You can send from these funds or move them back to shielded.",
   "@quantumSafeStorageSpendNote": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Second paragraph, honest about this build's limits."
   },
@@ -11357,6 +11343,10 @@
   "quantumVaultMoveInShort": "Move in",
   "@quantumVaultMoveInShort": {
     "description": "Quantum vault page (Bonsai Regtest). Primary button under the balance card that starts moving funds in. Keep short."
+  },
+  "quantumVaultMoveOutPreparing": "Preparing the move…",
+  "@quantumVaultMoveOutPreparing": {
+    "description": "Status line under the Quantum vault Move out title while its proposal loads."
   },
   "quantumVaultMoveOutShort": "Move out",
   "@quantumVaultMoveOutShort": {

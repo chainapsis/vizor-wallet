@@ -30,6 +30,7 @@ import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/app_loading_icon.dart';
 import '../../../core/widgets/mobile/mobile_list_row.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../core/widgets/mobile/mobile_section.dart';
@@ -40,6 +41,8 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../home/widgets/home_balance_breakdown.dart';
+import '../../home/widgets/quantum_safe_conversion_actions.dart';
+import '../../send/services/send_flow.dart' show SendReviewArgs;
 import '../../receive/widgets/bonsai_receive_button.dart';
 import '../quantum_safe_move_in.dart';
 
@@ -119,20 +122,12 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
                   showChevron: true,
                   onTap: moveIn,
                 ),
-              MobileListRow(
+              _ConversionRow(
                 key: const ValueKey('quantum_safe_storage_move_out_row'),
-                leading: const _RowIcon(AppIcons.arrowUpward, enabled: false),
+                source: 'quantum_safe',
+                icon: AppIcons.arrowUpward,
                 label: l10n.quantumSafeStorageMoveOut,
-                // A trailing label rather than a value: the row label wraps
-                // instead of truncating "Not supported yet" on phones.
-                trailing: Text(
-                  l10n.quantumSafeStorageNotSupported,
-                  style: AppTypography.labelLarge.copyWith(
-                    color: context.colors.text.disabled,
-                  ),
-                ),
-                textStyle: AppTypography.labelLarge,
-                enabled: false,
+                enabled: available != null && available > BigInt.zero,
               ),
               MobileListRow(
                 key: const ValueKey('quantum_safe_storage_address_row'),
@@ -227,7 +222,8 @@ class _QuantumSafeMoveInScreenState
         sync.isSyncedToTip;
     final transparent = ready ? sync.transparentBalance : null;
     final confirming = ready ? sync.transparentPendingBalance : BigInt.zero;
-    final shielded = ready ? sync.displayShieldedBalance : null;
+    // Only Ironwood notes convert; older notes migrate to Ironwood first.
+    final ironwood = ready ? sync.ironwoodBalance : null;
     final hidden = ref.watch(privacyModeProvider);
     String amount(BigInt? value) =>
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
@@ -269,6 +265,23 @@ class _QuantumSafeMoveInScreenState
         child: Text(l10n.commonContinue),
       ),
       children: [
+        if (status != null) ...[
+          Semantics(
+            key: const ValueKey('quantum_safe_move_in_status'),
+            liveRegion: true,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (!ready) ...[
+                  AppLoadingIcon(size: 16, color: context.colors.icon.muted),
+                  const SizedBox(width: AppSpacing.xs),
+                ],
+                Flexible(child: _Note(status, center: true)),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         _Hero(
           key: const ValueKey('quantum_safe_move_in_amount'),
           amount: transparent,
@@ -295,15 +308,17 @@ class _QuantumSafeMoveInScreenState
                 textStyle: AppTypography.labelLarge,
                 valueTextStyle: withTabularFigures(AppTypography.labelLarge),
               ),
-              MobileListRow(
+              _ConversionRow(
                 key: const ValueKey('quantum_safe_move_in_shielded'),
-                leading: const _RowIcon(AppIcons.shieldKeyhole, enabled: false),
+                source: 'ironwood',
+                icon: AppIcons.shieldKeyhole,
                 label: l10n.poolShielded,
-                value: shielded == null || shielded == BigInt.zero
-                    ? amount(shielded)
-                    : l10n.quantumSafeMoveInShieldedCantMove(amount(shielded)),
-                textStyle: AppTypography.labelLarge,
-                enabled: false,
+                value: amount(ironwood),
+                enabled:
+                    ironwood != null &&
+                    ironwood > BigInt.zero &&
+                    !sync!.isSyncing &&
+                    sync.failure == null,
               ),
               MobileListRow(
                 key: const ValueKey('quantum_safe_move_in_to'),
@@ -328,14 +343,6 @@ class _QuantumSafeMoveInScreenState
         if (confirming > BigInt.zero) ...[
           const SizedBox(height: AppSpacing.xs),
           _Note(l10n.quantumSafeMoveInConfirming(amount(confirming))),
-        ],
-        if (status != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          Semantics(
-            key: const ValueKey('quantum_safe_move_in_status'),
-            liveRegion: true,
-            child: _Note(status, center: true, accent: true),
-          ),
         ],
       ],
     );
@@ -478,6 +485,66 @@ class _QuantumSafeBeforeMoveScreenState
           ),
         ],
       ],
+    );
+  }
+}
+
+/// A settings row that reviews moving everything in [source] between this
+/// account's pools (Tony's conversion flow, shared with Home).
+class _ConversionRow extends ConsumerStatefulWidget {
+  const _ConversionRow({
+    required this.source,
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    this.value,
+    super.key,
+  });
+
+  final String source;
+  final String icon;
+  final String label;
+  final String? value;
+  final bool enabled;
+
+  @override
+  ConsumerState<_ConversionRow> createState() => _ConversionRowState();
+}
+
+class _ConversionRowState extends ConsumerState<_ConversionRow> {
+  bool _busy = false;
+  SendReviewArgs? _pendingRelease;
+
+  Future<void> _review() async {
+    unawaited(AppHaptics.action());
+    setState(() => _busy = true);
+    final pending = _pendingRelease;
+    if (pending != null) {
+      if (await retryQuantumSafeConversionRelease(ref, pending)) {
+        _pendingRelease = null;
+      }
+    } else {
+      _pendingRelease = await reviewQuantumSafeConversion(
+        context,
+        ref,
+        widget.source,
+      );
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !_busy && (_pendingRelease != null || widget.enabled);
+    return MobileListRow(
+      leading: _RowIcon(widget.icon, enabled: enabled),
+      label: widget.label,
+      value: widget.value,
+      textStyle: AppTypography.labelLarge,
+      valueTextStyle: withTabularFigures(AppTypography.labelLarge),
+      showChevron: enabled,
+      enabled: enabled,
+      onTap: enabled ? _review : null,
     );
   }
 }
@@ -639,20 +706,17 @@ class _Hero extends ConsumerWidget {
 }
 
 class _Note extends StatelessWidget {
-  const _Note(this.text, {this.center = false, this.accent = false});
+  const _Note(this.text, {this.center = false});
 
   final String text;
   final bool center;
-  final bool accent;
 
   @override
   Widget build(BuildContext context) => Text(
     text,
     textAlign: center ? TextAlign.center : TextAlign.start,
     style: AppTypography.bodyMedium.copyWith(
-      color: accent
-          ? context.colors.text.accent
-          : context.colors.text.secondary,
+      color: context.colors.text.secondary,
     ),
   );
 }

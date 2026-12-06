@@ -2,17 +2,36 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_carousel.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/sync_provider.dart';
 import '../../quantum_safe/quantum_safe_move_in.dart';
 import '../providers/backup_reminder_provider.dart';
+import '../providers/home_initialization_provider.dart';
 
-/// Bonsai Regtest: adds the Quantum vault notice to the setup carousel.
-/// Off until the vault ships; capture scenarios turn it on.
-final quantumVaultNoticeProvider = Provider<bool>((ref) => false);
+/// Bonsai Regtest: outside the importing page, Home's setup carousel announces the Quantum
+/// vault to software accounts until this account holds Quantum-Safe funds.
+final quantumVaultNoticeProvider = Provider<bool>((ref) {
+  final account = ref.watch(accountProvider).value?.activeAccount;
+  if (account == null ||
+      account.isHardware ||
+      !ref.watch(bonsaiRegtestConfiguredProvider)) {
+    return false;
+  }
+  // Home only: the importing page shares this carousel.
+  if (ref.watch(homeInitializationPresentationProvider).showImporting) {
+    return false;
+  }
+  final sync = ref.watch(syncProvider).value;
+  return !(sync != null &&
+      sync.accountUuid == account.uuid &&
+      sync.hasQuantumSafeBalanceData &&
+      sync.quantumSafeTotalBalance > BigInt.zero);
+});
 
 final showDesktopHomeSetupCarouselProvider = Provider.autoDispose<bool>(
   (ref) {

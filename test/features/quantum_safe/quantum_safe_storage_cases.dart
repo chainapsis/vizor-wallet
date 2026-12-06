@@ -150,7 +150,7 @@ void defineQuantumSafeStorageTests() {
     });
   }
 
-  testWidgets('empty storage offers Move funds in; move out stays disabled', (
+  testWidgets('empty storage offers Move funds in; move out is disabled', (
     tester,
   ) async {
     await _pump(
@@ -168,12 +168,9 @@ void defineQuantumSafeStorageTests() {
       find.byKey(const ValueKey('quantum_safe_storage_move_in_button')),
       findsOneWidget,
     );
-    final moveOut = tester.widget<MobileListRow>(
-      find.byKey(const ValueKey('quantum_safe_storage_move_out_row')),
-    );
+    final moveOut = _moveOutRow(tester);
     expect(moveOut.enabled, isFalse);
     expect(moveOut.onTap, isNull);
-    expect(find.text('Not supported yet'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('quantum_safe_storage_move_in_button')),
     );
@@ -197,6 +194,8 @@ void defineQuantumSafeStorageTests() {
       findsOneWidget,
     );
     expect(find.text('Available: 1.20 ZEC'), findsOneWidget);
+    // Available funds can move back to shielded.
+    expect(_moveOutRow(tester).onTap, isNotNull);
 
     await _pump(
       tester,
@@ -292,3 +291,10 @@ void defineQuantumSafeStorageTests() {
     expect(_enabled(tester, 'quantum_safe_before_continue'), isFalse);
   });
 }
+
+MobileListRow _moveOutRow(WidgetTester tester) => tester.widget<MobileListRow>(
+  find.descendant(
+    of: find.byKey(const ValueKey('quantum_safe_storage_move_out_row')),
+    matching: find.byType(MobileListRow),
+  ),
+);

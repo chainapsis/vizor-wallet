@@ -8067,10 +8067,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get quantumSafeBeforeNoReturnBody =>
-      '在此版本中，你可以从 Quantum-Safe 资金发送，但无法将其移回隐私余额。';
+      '你之后可以将 Quantum-Safe 资金移回隐私余额。每次移动都是单独的交易，需支付手续费。';
 
   @override
-  String get quantumSafeBeforeNoReturnTitle => '暂不支持移回隐私余额';
+  String get quantumSafeBeforeNoReturnTitle => '移回也需支付手续费';
 
   @override
   String get quantumSafeBeforePublicBody => 'Quantum-Safe 地址上的金额和付款对任何人永久可见。';
@@ -8090,7 +8090,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get quantumSafeHowItWorksLimits =>
-      '在此版本中，只有公开资金可以移入。隐私余额暂时无法移动，也不支持移回隐私余额。你仍可从 Quantum-Safe 资金发送。';
+      '公开资金和 Ironwood 隐私资金可以移入。较早的隐私资金需先完成 Ironwood 升级。你可以从 Quantum-Safe 资金发送，或将其移回隐私余额。';
 
   @override
   String get quantumSafeHowItWorksPublic =>
@@ -8119,12 +8119,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeMoveInNothing => '没有可移动的已确认公开资金。';
 
   @override
-  String quantumSafeMoveInShieldedCantMove(String amount) {
-    return '$amount · 暂无法移动';
-  }
-
-  @override
-  String get quantumSafeMoveInShieldedNote => '在此版本中，隐私余额无法移入量子金库，它们会保持私密。';
+  String get quantumSafeMoveInShieldedNote =>
+      '隐私余额需单独移动：选择“隐私”以查看移动详情。移动后将变为公开。';
 
   @override
   String get quantumSafeMoveInSyncing => '正在完成同步… 完成后即可移动资金。';
@@ -8152,13 +8148,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeStorageMoveOut => '移出资金';
 
   @override
-  String get quantumSafeStorageNotSupported => '暂不支持';
-
-  @override
   String get quantumSafeStorageShowAddress => '显示金库地址';
 
   @override
-  String get quantumSafeStorageSpendNote => '你可以从这些资金发送。暂不支持将其移回隐私余额。';
+  String get quantumSafeStorageSpendNote => '你可以从这些资金发送，或将其移回隐私余额。';
 
   @override
   String get quantumSafeStorageTitle => '量子金库';
@@ -8239,6 +8232,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get quantumVaultMoveInShort => '移入';
+
+  @override
+  String get quantumVaultMoveOutPreparing => '正在准备移动…';
 
   @override
   String get quantumVaultMoveOutShort => '移出';

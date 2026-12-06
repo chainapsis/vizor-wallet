@@ -14273,13 +14273,13 @@ abstract class AppLocalizations {
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the fourth trade-off: this test build has no way back to the shielded pool.
   ///
   /// In en, this message translates to:
-  /// **'In this build you can send from Quantum-Safe funds, but you can\'t move them back to shielded.'**
+  /// **'You can move Quantum-Safe funds back to shielded later. Each move is its own transaction with its own fee.'**
   String get quantumSafeBeforeNoReturnBody;
 
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the fourth trade-off.
   ///
   /// In en, this message translates to:
-  /// **'No moving back to shielded yet'**
+  /// **'Moving back costs a fee'**
   String get quantumSafeBeforeNoReturnTitle;
 
   /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off.
@@ -14315,7 +14315,7 @@ abstract class AppLocalizations {
   /// How it works page of Quantum-Safe storage: limits of this test build.
   ///
   /// In en, this message translates to:
-  /// **'In this build, only transparent funds can move in. Shielded funds can\'t move yet, and moving funds back to shielded isn\'t supported. You can still send from Quantum-Safe funds.'**
+  /// **'Transparent funds and Ironwood shielded funds can move in. Older shielded funds finish the Ironwood upgrade first. You can send from Quantum-Safe funds or move them back to shielded.'**
   String get quantumSafeHowItWorksLimits;
 
   /// [security] How it works page of Quantum-Safe storage: what it does not do.
@@ -14360,16 +14360,10 @@ abstract class AppLocalizations {
   /// **'There are no confirmed transparent funds to move.'**
   String get quantumSafeMoveInNothing;
 
-  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Value of the Shielded row: the shielded balance, which this build cannot move. Privacy-masked.
-  ///
-  /// In en, this message translates to:
-  /// **'{amount} · can\'t move yet'**
-  String quantumSafeMoveInShieldedCantMove(String amount);
-
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note under the breakdown explaining the disabled Shielded row.
   ///
   /// In en, this message translates to:
-  /// **'Shielded funds can\'t move to the quantum vault in this build. They stay private where they are.'**
+  /// **'Shielded funds move separately: select Shielded to review moving them. Once moved, they are public.'**
   String get quantumSafeMoveInShieldedNote;
 
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled.
@@ -14420,12 +14414,6 @@ abstract class AppLocalizations {
   /// **'Move funds out'**
   String get quantumSafeStorageMoveOut;
 
-  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the disabled Move funds out row.
-  ///
-  /// In en, this message translates to:
-  /// **'Not supported yet'**
-  String get quantumSafeStorageNotSupported;
-
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row that shows the account's Quantum-Safe address and QR.
   ///
   /// In en, this message translates to:
@@ -14435,7 +14423,7 @@ abstract class AppLocalizations {
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Second paragraph, honest about this build's limits.
   ///
   /// In en, this message translates to:
-  /// **'You can send from these funds. Moving them back to shielded isn\'t supported yet.'**
+  /// **'You can send from these funds or move them back to shielded.'**
   String get quantumSafeStorageSpendNote;
 
   /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
@@ -14581,6 +14569,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Move in'**
   String get quantumVaultMoveInShort;
+
+  /// Status line under the Quantum vault Move out title while its proposal loads.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the move…'**
+  String get quantumVaultMoveOutPreparing;
 
   /// Quantum vault page (Bonsai Regtest). Secondary button beside Move in that starts moving funds back to the shielded balance. Keep short.
   ///

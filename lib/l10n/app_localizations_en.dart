@@ -8719,10 +8719,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quantumSafeBeforeNoReturnBody =>
-      'In this build you can send from Quantum-Safe funds, but you can\'t move them back to shielded.';
+      'You can move Quantum-Safe funds back to shielded later. Each move is its own transaction with its own fee.';
 
   @override
-  String get quantumSafeBeforeNoReturnTitle => 'No moving back to shielded yet';
+  String get quantumSafeBeforeNoReturnTitle => 'Moving back costs a fee';
 
   @override
   String get quantumSafeBeforePublicBody =>
@@ -8744,7 +8744,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quantumSafeHowItWorksLimits =>
-      'In this build, only transparent funds can move in. Shielded funds can\'t move yet, and moving funds back to shielded isn\'t supported. You can still send from Quantum-Safe funds.';
+      'Transparent funds and Ironwood shielded funds can move in. Older shielded funds finish the Ironwood upgrade first. You can send from Quantum-Safe funds or move them back to shielded.';
 
   @override
   String get quantumSafeHowItWorksPublic =>
@@ -8777,13 +8777,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'There are no confirmed transparent funds to move.';
 
   @override
-  String quantumSafeMoveInShieldedCantMove(String amount) {
-    return '$amount · can\'t move yet';
-  }
-
-  @override
   String get quantumSafeMoveInShieldedNote =>
-      'Shielded funds can\'t move to the quantum vault in this build. They stay private where they are.';
+      'Shielded funds move separately: select Shielded to review moving them. Once moved, they are public.';
 
   @override
   String get quantumSafeMoveInSyncing =>
@@ -8812,14 +8807,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quantumSafeStorageMoveOut => 'Move funds out';
 
   @override
-  String get quantumSafeStorageNotSupported => 'Not supported yet';
-
-  @override
   String get quantumSafeStorageShowAddress => 'Show vault address';
 
   @override
   String get quantumSafeStorageSpendNote =>
-      'You can send from these funds. Moving them back to shielded isn\'t supported yet.';
+      'You can send from these funds or move them back to shielded.';
 
   @override
   String get quantumSafeStorageTitle => 'Quantum vault';
@@ -8905,6 +8897,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quantumVaultMoveInShort => 'Move in';
+
+  @override
+  String get quantumVaultMoveOutPreparing => 'Preparing the move…';
 
   @override
   String get quantumVaultMoveOutShort => 'Move out';

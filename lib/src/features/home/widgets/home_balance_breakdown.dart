@@ -16,8 +16,6 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
-import '../../../rust/api/sync.dart' show TransparentBalanceAuthority;
-import 'quantum_safe_conversion_actions.dart';
 import '../../quantum_safe/quantum_safe_move_in.dart'
     show kQuantumSafeStorageRoute;
 
@@ -267,48 +265,29 @@ class HomeQuantumSafeBreakdownRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!homeShowsQuantumSafe(ref)) return const SizedBox.shrink();
     final total = homeQuantumSafeTotal(ref);
-    final available = homeQuantumSafeAvailable(ref, total);
     final hidden = ref.watch(privacyModeProvider);
-    String amount(BigInt? value) =>
-        homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final l10n = context.l10n;
-    final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    final sync = ref.watch(syncProvider).value;
-    final ready =
-        sync != null &&
-        sync.accountUuid == account &&
-        sync.isSyncedToTip &&
-        !sync.isSyncing &&
-        sync.failure == null;
     return HomeBalanceBreakdownRow(
       key: const ValueKey('home_quantum_safe_row'),
       icon: AppIcons.transparentBalance,
       label: l10n.poolQuantumSafe,
       qualifier: l10n.homeBalancePublic,
-      value: Text(
-        amount(total),
-        key: const ValueKey('home_quantum_safe_total'),
-      ),
-      details: [
-        available != null
-            ? l10n.homeQuantumSafeAvailable(amount(available))
-            : l10n.homeQuantumSafeChecking,
-        l10n.homeQuantumSafeUnspendable(
-          amount(homeQuantumSafeUnspendable(total, available)),
-        ),
-      ],
-      // The card is dark in both themes; the dark palette keeps the ghost
-      // button's label readable on it.
-      action: AppTheme(
-        data: AppThemeData.dark,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppButton(
+      value: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            homeBreakdownAmount(total, privacyModeEnabled: hidden),
+            key: const ValueKey('home_quantum_safe_total'),
+          ),
+          // The card is dark in both themes; the dark palette keeps the ghost
+          // button's label readable on it.
+          AppTheme(
+            data: AppThemeData.dark,
+            child: AppButton(
               key: const ValueKey('home_quantum_safe_open_storage'),
               variant: AppButtonVariant.ghost,
-              size: AppButtonSize.medium,
+              size: AppButtonSize.small,
               growWithContent: true,
               constrainContent: true,
               onPressed: () {
@@ -317,19 +296,8 @@ class HomeQuantumSafeBreakdownRow extends ConsumerWidget {
               },
               child: Text(l10n.homeOpenStorage),
             ),
-            const SizedBox(height: AppSpacing.xxs),
-            // Same-account conversions between the three pools.
-            QuantumSafeConversionActions(
-              quantumSafeEnabled: available != null && available > BigInt.zero,
-              ironwoodEnabled: ready && sync.ironwoodBalance > BigInt.zero,
-              transparentEnabled:
-                  ready &&
-                  sync.transparentAuthority ==
-                      TransparentBalanceAuthority.current &&
-                  sync.transparentBalance > BigInt.zero,
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

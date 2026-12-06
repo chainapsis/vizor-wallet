@@ -3,11 +3,13 @@
 /// Every view takes display-ready values and draws the page the v2
 /// wireframes specify, built from the shared desktop pieces (settings
 /// sub-page chrome, Send review/status layouts, Receive widgets, Pay's amount
-/// card). They hold no wallet logic and are not routed yet; the capture
-/// scenarios in `lib/widgetbook/quantum_vault_use_cases.dart` show them.
+/// card). They hold no wallet logic: `quantum_vault_flow.dart` feeds them
+/// wallet state and routes them on desktop, and the capture scenarios show
+/// them with fixtures.
 library;
 
-import 'package:flutter/material.dart' show InputDecoration, TextField;
+import 'package:flutter/material.dart'
+    show InputDecoration, TextField, TextInputType;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/config/network_config.dart';
@@ -18,6 +20,7 @@ import '../../../core/layout/app_pane_scroll_scaffold.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/app_loading_icon.dart';
 import '../../../core/widgets/app_segmented_control.dart';
 import '../../../core/widgets/mobile/mobile_list_row.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
@@ -110,7 +113,10 @@ class _DesktopFrame extends StatelessWidget {
 
 /// 1a · First visit: what the vault is, before anything has moved in.
 class QuantumVaultEmptyView extends StatelessWidget {
-  const QuantumVaultEmptyView({super.key});
+  const QuantumVaultEmptyView({this.onMoveIn, this.onHowItWorks, super.key});
+
+  final VoidCallback? onMoveIn;
+  final VoidCallback? onHowItWorks;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +140,7 @@ class QuantumVaultEmptyView extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         AppButton(
           expand: true,
-          onPressed: () {},
+          onPressed: onMoveIn,
           child: Text(l10n.quantumSafeStorageMoveIn),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -145,7 +151,7 @@ class QuantumVaultEmptyView extends StatelessWidget {
               label: l10n.quantumSafeStorageHowItWorks,
               textStyle: AppTypography.labelLarge,
               showChevron: true,
-              onTap: () {},
+              onTap: onHowItWorks,
             ),
           ],
         ),
@@ -171,12 +177,20 @@ class QuantumVaultView extends StatelessWidget {
     required this.amountText,
     required this.fiatText,
     required this.activity,
+    this.onMoveIn,
+    this.onMoveOut,
+    this.onShowAddress,
+    this.onHowItWorks,
     super.key,
   });
 
   final String amountText;
   final String fiatText;
   final List<QuantumVaultActivity> activity;
+  final VoidCallback? onMoveIn;
+  final VoidCallback? onMoveOut;
+  final VoidCallback? onShowAddress;
+  final VoidCallback? onHowItWorks;
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +206,7 @@ class QuantumVaultView extends StatelessWidget {
             Expanded(
               child: AppButton(
                 expand: true,
-                onPressed: () {},
+                onPressed: onMoveIn,
                 leading: const AppIcon(AppIcons.arrowBottomLeft),
                 child: Text(l10n.quantumVaultMoveInShort),
               ),
@@ -202,7 +216,7 @@ class QuantumVaultView extends StatelessWidget {
               child: AppButton(
                 variant: AppButtonVariant.secondary,
                 expand: true,
-                onPressed: () {},
+                onPressed: onMoveOut,
                 leading: const AppIcon(AppIcons.arrowTopRight),
                 child: Text(l10n.quantumVaultMoveOutShort),
               ),
@@ -217,7 +231,7 @@ class QuantumVaultView extends StatelessWidget {
               label: l10n.quantumSafeStorageShowAddress,
               textStyle: AppTypography.labelLarge,
               showChevron: true,
-              onTap: () {},
+              onTap: onShowAddress,
             ),
           ],
         ),
@@ -245,17 +259,28 @@ class QuantumVaultView extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    l10n.quantumSafeStorageHowItWorks,
-                    style: AppTypography.labelLarge.copyWith(
-                      color: colors.button.ghost.label,
+                  Semantics(
+                    button: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onHowItWorks,
+                      child: Row(
+                        children: [
+                          Text(
+                            l10n.quantumSafeStorageHowItWorks,
+                            style: AppTypography.labelLarge.copyWith(
+                              color: colors.button.ghost.label,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                          AppIcon(
+                            AppIcons.chevronForward,
+                            size: 16,
+                            color: colors.icon.regular,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.xxs),
-                  AppIcon(
-                    AppIcons.chevronForward,
-                    size: 16,
-                    color: colors.icon.regular,
                   ),
                 ],
               ),
@@ -374,9 +399,18 @@ class _VaultBalanceCard extends StatelessWidget {
 
 /// 1b → Show vault address: the vault's tu1 address on Receive's layout.
 class QuantumVaultReceiveView extends StatelessWidget {
-  const QuantumVaultReceiveView({required this.address, super.key});
+  const QuantumVaultReceiveView({
+    required this.address,
+    this.onCopy,
+    this.onRequest,
+    super.key,
+  });
 
   final String address;
+  final VoidCallback? onCopy;
+
+  /// Request ZEC; hidden when null.
+  final VoidCallback? onRequest;
 
   @override
   Widget build(BuildContext context) {
@@ -413,21 +447,23 @@ class QuantumVaultReceiveView extends StatelessWidget {
             child: ReceiveCopyAddressButton(
               label: l10n.commonCopyAddress,
               type: type,
-              enabled: true,
-              onTap: () {},
+              enabled: onCopy != null,
+              onTap: onCopy ?? () {},
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Center(
-          child: AppButton(
-            variant: AppButtonVariant.ghost,
-            height: 44,
-            minWidth: 230,
-            onPressed: () {},
-            child: Text(l10n.receiveRequestZecButton),
+        if (onRequest != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Center(
+            child: AppButton(
+              variant: AppButtonVariant.ghost,
+              height: 44,
+              minWidth: 230,
+              onPressed: onRequest,
+              child: Text(l10n.receiveRequestZecButton),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -447,9 +483,30 @@ class QuantumVaultMoveInView extends StatefulWidget {
     required this.amountText,
     required this.fiatText,
     required this.vaultAddress,
+    this.controller,
+    this.focusNode,
+    this.onSourceChanged,
+    this.onMax,
+    this.onMoveAll,
+    this.onContinue,
+    this.status,
+    this.statusBusy = false,
     super.key,
   });
 
+  /// The amount input's controller; the view owns one when null.
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final ValueChanged<QuantumVaultSource>? onSourceChanged;
+  final VoidCallback? onMax;
+
+  /// Moves both balances; the button is hidden when null.
+  final VoidCallback? onMoveAll;
+  final VoidCallback? onContinue;
+
+  /// A line under the title (sync, errors), with a spinner when [statusBusy].
+  final String? status;
+  final bool statusBusy;
   final QuantumVaultSource source;
   final String shieldedText;
   final String transparentText;
@@ -465,11 +522,14 @@ class QuantumVaultMoveInView extends StatefulWidget {
 }
 
 class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
-  late final _controller = TextEditingController(text: widget.amountText);
+  late final _ownController = widget.controller == null
+      ? TextEditingController(text: widget.amountText)
+      : null;
+  TextEditingController get _controller => widget.controller ?? _ownController!;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ownController?.dispose();
     super.dispose();
   }
 
@@ -495,23 +555,27 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
           AppButton(
             size: AppButtonSize.large,
             minWidth: 196,
-            onPressed: () {},
+            onPressed: widget.onContinue,
             child: Text(l10n.commonContinue),
           ),
-          const SizedBox(height: AppSpacing.xs),
-          AppButton(
-            variant: AppButtonVariant.ghost,
-            minWidth: 196,
-            onPressed: () {},
-            child: Text(
-              l10n.quantumVaultMoveAll('${widget.totalText} $_ticker'),
+          if (widget.onMoveAll != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            AppButton(
+              variant: AppButtonVariant.ghost,
+              minWidth: 196,
+              onPressed: widget.onMoveAll,
+              child: Text(
+                l10n.quantumVaultMoveAll('${widget.totalText} $_ticker'),
+              ),
             ),
-          ),
+          ],
         ],
       ),
       children: [
-        _Note(l10n.quantumSafeMoveInIntro, center: true),
-        const SizedBox(height: AppSpacing.md),
+        if (widget.status != null) ...[
+          QuantumVaultStatusLine(text: widget.status!, busy: widget.statusBusy),
+          const SizedBox(height: AppSpacing.md),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm,
@@ -547,7 +611,7 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                         ),
                       ],
                       selected: widget.source,
-                      onChanged: (_) {},
+                      onChanged: widget.onSourceChanged ?? (_) {},
                       height: 36,
                     ),
                   ),
@@ -570,9 +634,14 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                             IntrinsicWidth(
                               child: TextField(
                                 controller: _controller,
+                                focusNode: widget.focusNode,
+                                autofocus: true,
                                 style: amountStyle,
                                 cursorColor: colors.text.accent,
-                                showCursor: false,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
                                 decoration: InputDecoration.collapsed(
                                   hintText: '0',
                                   hintStyle: AppTypography.displayLarge
@@ -601,7 +670,7 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                           color: colors.icon.regular,
                         ),
                         const SizedBox(width: AppSpacing.xxs),
-                        Text('\$${widget.fiatText}', style: secondary),
+                        Text(widget.fiatText, style: secondary),
                       ],
                     ),
                   ],
@@ -621,7 +690,7 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                     AppButton(
                       variant: AppButtonVariant.secondary,
                       size: AppButtonSize.small,
-                      onPressed: () {},
+                      onPressed: widget.onMax,
                       child: Text(l10n.sendMaxButton),
                     ),
                   ],
@@ -668,11 +737,19 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
   const QuantumVaultBeforeMoveView({
     required this.amountText,
     this.understood = true,
+    this.onUnderstoodChanged,
+    this.onContinue,
+    this.onBack,
+    this.error,
     super.key,
   });
 
   final String amountText;
   final bool understood;
+  final VoidCallback? onUnderstoodChanged;
+  final VoidCallback? onContinue;
+  final VoidCallback? onBack;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
@@ -702,14 +779,14 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
           AppButton(
             size: AppButtonSize.large,
             minWidth: 196,
-            onPressed: understood ? () {} : null,
+            onPressed: understood ? onContinue : null,
             child: Text(l10n.commonContinue),
           ),
           const SizedBox(height: AppSpacing.xs),
           AppButton(
             variant: AppButtonVariant.ghost,
             minWidth: 196,
-            onPressed: () {},
+            onPressed: onBack,
             child: Text(l10n.commonBack),
           ),
         ],
@@ -759,8 +836,12 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
         MobileRadioCard(
           title: l10n.quantumSafeBeforeUnderstand,
           selected: understood,
-          onTap: () {},
+          onTap: onUnderstoodChanged,
         ),
+        if (error != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _ErrorText(error!),
+        ],
       ],
     );
   }
@@ -779,9 +860,15 @@ class QuantumVaultReviewView extends StatelessWidget {
     required this.transparentText,
     required this.feeText,
     required this.vaultAddressText,
+    this.onCopyAddress,
+    this.onConfirm,
+    this.onCancel,
     super.key,
   });
 
+  final VoidCallback? onCopyAddress;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onCancel;
   final QuantumVaultMoveKind kind;
   final String amountText;
   final String fiatText;
@@ -805,7 +892,10 @@ class QuantumVaultReviewView extends StatelessWidget {
             amountText: '$amountText $_ticker',
             fiatText: fiatText,
             recipient: null,
-            recipientRow: QuantumVaultRecipientRow(address: vaultAddressText),
+            recipientRow: QuantumVaultRecipientRow(
+              address: vaultAddressText,
+              onCopy: onCopyAddress,
+            ),
           ),
           ReviewWrapCard(
             children: [
@@ -858,9 +948,9 @@ class QuantumVaultReviewView extends StatelessWidget {
           ReviewButtonsStack(
             primaryLabel: l10n.quantumVaultConfirmMove,
             primaryLeadingIconName: AppIcons.arrowDownCircle,
-            onPrimaryPressed: () {},
+            onPrimaryPressed: onConfirm,
             secondaryLabel: l10n.commonCancel,
-            onSecondaryPressed: () {},
+            onSecondaryPressed: onCancel,
           ),
         ],
       ),
@@ -870,9 +960,14 @@ class QuantumVaultReviewView extends StatelessWidget {
 
 /// The review/status "To" row for the vault: this account's tu1 address.
 class QuantumVaultRecipientRow extends StatelessWidget {
-  const QuantumVaultRecipientRow({required this.address, super.key});
+  const QuantumVaultRecipientRow({
+    required this.address,
+    this.onCopy,
+    super.key,
+  });
 
   final String address;
+  final VoidCallback? onCopy;
 
   @override
   Widget build(BuildContext context) => ReviewInfoRow(
@@ -881,7 +976,7 @@ class QuantumVaultRecipientRow extends StatelessWidget {
     leading: const ReviewInfoIconCircle(iconName: AppIcons.transparentBalance),
     bottomLeftIconName: AppIcons.transparentBalance,
     bottomLeftText: context.l10n.quantumVaultInThisAccount(address),
-    bottomLeftAccessory: const QuantumVaultCopyAddressButton(),
+    bottomLeftAccessory: QuantumVaultCopyAddressButton(onTap: onCopy),
   );
 }
 
@@ -971,12 +1066,24 @@ class QuantumVaultMoveOutView extends StatelessWidget {
     required this.coins,
     required this.feeText,
     required this.receiveText,
+    this.onConfirm,
+    this.onCancel,
+    this.status,
+    this.statusBusy = false,
     super.key,
   });
 
+  final VoidCallback? onConfirm;
+  final VoidCallback? onCancel;
+
+  /// A line under the title (loading, errors), spinning when [statusBusy].
+  final String? status;
+  final bool statusBusy;
   final String amountText;
   final String fiatText;
-  final int coins;
+
+  /// Hidden when unknown.
+  final int? coins;
   final String feeText;
   final String receiveText;
 
@@ -989,6 +1096,8 @@ class QuantumVaultMoveOutView extends StatelessWidget {
       child: SendReviewContentColumn(
         title: l10n.quantumVaultMoveOutTitle,
         children: [
+          if (status != null)
+            QuantumVaultStatusLine(text: status!, busy: statusBusy),
           SendReviewInfoSection(
             amountText: '$amountText $_ticker',
             fiatText: fiatText,
@@ -1013,7 +1122,11 @@ class QuantumVaultMoveOutView extends StatelessWidget {
                     label: l10n.activityReceiptFrom,
                     value: l10n.quantumSafeStorageTitle,
                   ),
-                  ReviewListRow(label: l10n.quantumVaultCoins, value: '$coins'),
+                  if (coins != null)
+                    ReviewListRow(
+                      label: l10n.quantumVaultCoins,
+                      value: '$coins',
+                    ),
                 ],
               ),
               const ReviewWrapDivider(),
@@ -1037,14 +1150,56 @@ class QuantumVaultMoveOutView extends StatelessWidget {
           ReviewButtonsStack(
             primaryLabel: l10n.quantumVaultConfirmMoveOut,
             primaryLeadingIconName: AppIcons.arrowUpward,
-            onPrimaryPressed: () {},
+            onPrimaryPressed: onConfirm,
             secondaryLabel: l10n.commonCancel,
-            onSecondaryPressed: () {},
+            onSecondaryPressed: onCancel,
           ),
         ],
       ),
     );
   }
+}
+
+/// A grey status line under a page title, with a spinner while [busy].
+class QuantumVaultStatusLine extends StatelessWidget {
+  const QuantumVaultStatusLine({
+    required this.text,
+    this.busy = false,
+    super.key,
+  });
+
+  final String text;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (busy) ...[
+          AppLoadingIcon(size: 16, color: context.colors.icon.muted),
+          const SizedBox(width: AppSpacing.xs),
+        ],
+        Flexible(child: _Note(text, center: true)),
+      ],
+    ),
+  );
+}
+
+class _ErrorText extends StatelessWidget {
+  const _ErrorText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    textAlign: TextAlign.center,
+    style: AppTypography.bodyMedium.copyWith(
+      color: context.colors.text.destructive,
+    ),
+  );
 }
 
 class _RowsCard extends StatelessWidget {

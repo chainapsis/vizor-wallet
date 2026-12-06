@@ -799,47 +799,6 @@ void main() {
     return feedback;
   }
 
-  testWidgets('inbound pool conversions work with zero Quantum-Safe holdings', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        SyncState(
-          accountUuid: 'account-1',
-          hasAccountScopedData: true,
-          isSyncComplete: true,
-          scannedHeight: 100,
-          chainTipHeight: 100,
-          quantumSafeTotalBalance: BigInt.zero,
-          quantumSafeBalance: BigInt.zero,
-          ironwoodBalance: BigInt.from(100000000),
-          transparentBalance: BigInt.from(200000000),
-          transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
-        ),
-        quantumSafe: true,
-        showVoting: false,
-      ),
-    );
-    await tester.pumpAndSettle();
-    AppButton action(String key) =>
-        tester.widget<AppButton>(find.byKey(ValueKey(key)));
-    expect(action('home_quantum_safe_shield').onPressed, isNull);
-    expect(action('home_shielded_to_quantum_safe').onPressed, isNotNull);
-    expect(action('home_transparent_to_quantum_safe').onPressed, isNotNull);
-    expect(
-      tester
-          .getRect(find.byKey(const ValueKey('home_shielded_to_quantum_safe')))
-          .bottom,
-      lessThan(
-        tester
-            .getRect(
-              find.byKey(const ValueKey('home_transparent_to_quantum_safe')),
-            )
-            .top,
-      ),
-    );
-  });
-
   testWidgets(
     'Quantum-Safe Home fits a long balance at large text on a narrow phone',
     (tester) async {
@@ -973,8 +932,6 @@ void main() {
       );
       expect(_inMobileBreakdown('12.45 ZEC'), findsOneWidget);
       expect(_inMobileBreakdown('4.80 ZEC'), findsOneWidget);
-      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
-      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
       expect(_inMobileBreakdown('2.42 ZEC'), findsOneWidget);
       expect(find.text('Shield'), findsOneWidget);
       // The breakdown grows the card above the actions instead of clipping.
@@ -993,13 +950,7 @@ void main() {
         tester.element(toggle),
       ).read(privacyModeProvider.notifier).set(true);
       await tester.pumpAndSettle();
-      for (final visible in [
-        '12.45 ZEC',
-        '4.80 ZEC',
-        'Available: 4.25 ZEC',
-        'Not spendable: 0.55 ZEC',
-        '2.42 ZEC',
-      ]) {
+      for (final visible in ['12.45 ZEC', '4.80 ZEC', '2.42 ZEC']) {
         expect(find.text(visible), findsNothing, reason: visible);
       }
       expect(
@@ -1010,7 +961,6 @@ void main() {
         find.bySemanticsLabel(RegExp(r'19\.67|12\.45|4\.80|4\.25|0\.55|2\.42')),
         findsNothing,
       );
-      expect(find.text('Available: •••••• ZEC'), findsOneWidget);
       expect(_inMobileBreakdown('•••••• ZEC'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
       semantics.dispose();

@@ -1383,9 +1383,14 @@ change. The subsections below this list carry the detailed rules.
   address". Move-in is a Send of all confirmed transparent funds to the
   account's own Quantum-Safe address (`SendFlowKind.quantumSafeMoveIn`):
   Overview and "Before you move" are its own pages, Review and the result
-  are the Send flow's, and every exit returns to the storage page. Shielded
-  funds and "Move funds out" stay disabled with their reason; never present
-  either as working. Details in `docs/bonsai-regtest.md`.
+  are the Send flow's, and every exit returns to the storage page. Ironwood
+  shielded funds (Move in's Shielded row) and "Move funds out" reuse Home's
+  same-account conversion review (`reviewQuantumSafeConversion`); older
+  shielded notes migrate to Ironwood first. Desktop draws the v2 design
+  (`quantum_vault_screens.dart`, fed and routed by `quantum_vault_flow.dart`):
+  Move in takes an amount from Shielded (Ironwood) or Transparent, Move out
+  moves everything back. Mobile keeps the Option A pages. Details in
+  `docs/bonsai-regtest.md`.
 - A titled group is a `MobileSection`: a 16px `text.secondary` label, 12
   above the card, sections 24 apart, rows split by `MobileSectionDivider`
   (0.5px `border.subtle`).

@@ -7870,7 +7870,7 @@ Widget buildQuantumVaultMoveInUseCase(BuildContext context) => _vaultPage(
     transparentText: '0.45',
     totalText: '12.45',
     amountText: '12.00',
-    fiatText: '3,961.56',
+    fiatText: r'$3,961.56',
     vaultAddress: _vaultAddress,
   ),
 );

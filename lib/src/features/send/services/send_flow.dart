@@ -1115,20 +1115,38 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         final password = ref
             .read(appSecurityProvider.notifier)
             .requireSessionPasswordForNativeSecretUse();
-        result = await rust_sync.executeProposalWithMacosStoredMnemonic(
-          dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          proposalId: args.proposalId,
-          sendFlowId: args.sendFlowId,
-          password: password,
-          spendParamsPath: args.needsSaplingParams
-              ? saplingParams.spendPath
-              : null,
-          outputParamsPath: args.needsSaplingParams
-              ? saplingParams.outputPath
-              : null,
+        result = await retryWhileQuantumSafeBehindTip(
+          syncNotifier: syncNotifier,
+          accountUuid: args.proposalAccountUuid,
+          attempt: () => rust_sync.executeProposalWithMacosStoredMnemonic(
+            dbPath: dbPath,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            proposalId: args.proposalId,
+            sendFlowId: args.sendFlowId,
+            password: password,
+            spendParamsPath: args.needsSaplingParams
+                ? saplingParams.spendPath
+                : null,
+            outputParamsPath: args.needsSaplingParams
+                ? saplingParams.outputPath
+                : null,
+          ),
         );
       } else {
+        Future<rust_sync.ExecuteProposalResult> execute(Uint8List bytes) =>
+            rust_sync.executeProposal(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              mnemonicBytes: bytes,
+              spendParamsPath: args.needsSaplingParams
+                  ? saplingParams.spendPath
+                  : null,
+              outputParamsPath: args.needsSaplingParams
+                  ? saplingParams.outputPath
+                  : null,
+            );
         final mnemonicBytes = await accountNotifier.getMnemonicBytesForAccount(
           args.proposalAccountUuid,
         );
@@ -1146,23 +1164,32 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               error: l10n.sendBroadcastMnemonicMissing,
             );
           }
-          resultFuture = rust_sync.executeProposal(
-            dbPath: dbPath,
-            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-            proposalId: args.proposalId,
-            sendFlowId: args.sendFlowId,
-            mnemonicBytes: mnemonicBytes,
-            spendParamsPath: args.needsSaplingParams
-                ? saplingParams.spendPath
-                : null,
-            outputParamsPath: args.needsSaplingParams
-                ? saplingParams.outputPath
-                : null,
-          );
+          resultFuture = execute(mnemonicBytes);
         } finally {
           mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
         }
-        result = await resultFuture;
+        var firstAttempt = true;
+        result = await retryWhileQuantumSafeBehindTip(
+          syncNotifier: syncNotifier,
+          accountUuid: args.proposalAccountUuid,
+          attempt: () async {
+            if (firstAttempt) {
+              firstAttempt = false;
+              return resultFuture;
+            }
+            final bytes = await accountNotifier.getMnemonicBytesForAccount(
+              args.proposalAccountUuid,
+            );
+            if (bytes == null || bytes.isEmpty) {
+              throw Exception(l10n.sendBroadcastMnemonicMissing);
+            }
+            try {
+              return await execute(bytes);
+            } finally {
+              bytes.fillRange(0, bytes.length, 0);
+            }
+          },
+        );
       }
       proposalConsumed = true;
       txids = result.txids;
@@ -1297,6 +1324,35 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }
 
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
+/// Rust's Bonsai signer refuses unless the wallet has scanned exactly to the
+/// server's tip (`rust/src/wallet/sync/bonsai.rs`), so a fast chain can move
+/// past it between Review and signing. The proposal survives that refusal:
+/// catch up and sign again.
+const _kQuantumSafeBehindTipError = 'Sync Quantum-Safe funds before sending';
+const _kQuantumSafeBehindTipRetries = 5;
+
+Future<T> retryWhileQuantumSafeBehindTip<T>({
+  required SyncNotifier syncNotifier,
+  required String accountUuid,
+  required Future<T> Function() attempt,
+}) async {
+  for (var retries = 0; ; retries++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (retries >= _kQuantumSafeBehindTipRetries ||
+          !'$error'.contains(_kQuantumSafeBehindTipError)) {
+        rethrow;
+      }
+      log('SendBroadcast: wallet behind tip, catching up (retry $retries)');
+      syncNotifier.startSync();
+      await syncNotifier.waitForAuthoritativeSpendable(
+        accountUuid: accountUuid,
+      );
+    }
+  }
+}
+
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
   await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
