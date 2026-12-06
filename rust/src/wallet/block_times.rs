@@ -82,7 +82,7 @@ fn table_point(index: usize) -> BlockTimePoint {
     }
 }
 
-fn last_table_point() -> BlockTimePoint {
+pub(crate) fn last_table_point() -> BlockTimePoint {
     table_point(TIMES.len() - 1)
 }
 
@@ -119,6 +119,15 @@ pub(crate) fn mainnet_height_for_time(
     tip: Option<BlockTimePoint>,
 ) -> u64 {
     height_for_time(target_epoch_seconds, tip, mainnet_nu7_activation())
+}
+
+/// Restore dates never extrapolate beyond the headers shipped in this version.
+pub(crate) fn mainnet_restore_height_for_time(target: i64) -> (u64, bool) {
+    let last = last_table_point();
+    (
+        mainnet_height_for_time(target.min(i64::from(last.time)), Some(last)),
+        target > i64::from(last.time),
+    )
 }
 
 fn height_for_time(
@@ -337,6 +346,26 @@ mod tests {
             height: last.height + 10_000,
             time: last.time + 10_000 * 75,
         }
+    }
+
+    #[test]
+    fn restore_dates_use_exact_table_points_and_never_extrapolate() {
+        for index in [0, 1, TIMES.len() - 2, TIMES.len() - 1] {
+            let point = table_point(index);
+            assert_eq!(
+                mainnet_restore_height_for_time(i64::from(point.time)),
+                (point.height, false)
+            );
+        }
+        let last = last_table_point();
+        assert_eq!(
+            mainnet_restore_height_for_time(i64::from(last.time) + 1),
+            (last.height, true)
+        );
+        assert_eq!(
+            mainnet_restore_height_for_time(i64::MAX),
+            (last.height, true)
+        );
     }
 
     #[test]
