@@ -319,9 +319,11 @@ def wallet_groups(props: List[dict]) -> List[tuple]:
 
 
 def count(statuses: List[str]) -> str:
+    """Summary totals; n/a cells stay in the tables but are left out here."""
     counts: Dict[str, int] = {}
     for s in statuses:
-        counts[s] = counts.get(s, 0) + 1
+        if s != "n/a":
+            counts[s] = counts.get(s, 0) + 1
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
 
 
@@ -415,11 +417,13 @@ def html_wallet(props, network, columns, latest) -> str:
 
 
 def tally(props, column, network, latest) -> Dict[str, int]:
+    """One wallet column's status totals on a network, without n/a (see `count`)."""
     counts: Dict[str, int] = {}
     for _, group in wallet_groups(props):
         for prop in group:
             s = wallet_status(prop, column, network, latest)
-            counts[s] = counts.get(s, 0) + 1
+            if s != "n/a":
+                counts[s] = counts.get(s, 0) + 1
     return counts
 
 
@@ -440,7 +444,8 @@ def chain_card(props, network, latest) -> str:
     for p in props:
         if p["layer"] == "chain":
             status = chain_status(p, network, latest)
-            counts[status] = counts.get(status, 0) + 1
+            if status != "n/a":
+                counts[status] = counts.get(status, 0) + 1
     return ("<div class=card><h3>Chain rules</h3>"
             + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
 
