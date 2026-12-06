@@ -2475,13 +2475,19 @@ fn pczt_broadcast_branch_and_expiry_error<P: Parameters>(
 
     let next_height = u32::try_from(current_height.saturating_add(1)).unwrap_or(u32::MAX);
     let expected_branch = BranchId::for_height(network, BlockHeight::from_u32(next_height));
-    if tx.consensus_branch_id() != expected_branch {
+    let tx_branch = tx.consensus_branch_id();
+    if crate::wallet::network::branch_precedes(tx_branch, expected_branch) {
         return Some(BroadcastNotice::text(
             "The network upgrade activated after this transaction was signed. Create a new transaction.",
         ));
     }
     let expiry_height = u32::from(tx.expiry_height());
-    let effective_expiry = if expiry_height == 0 {
+    // Only cap at expected_branch's end when the tx belongs to expected_branch;
+    // a newer-branch tx observed against a slightly stale cached tip (e.g. A-2)
+    // must not be falsely expired before the fresh pre-send check runs.
+    let effective_expiry = if tx_branch != expected_branch {
+        expiry_height
+    } else if expiry_height == 0 {
         network_upgrade::next_activation_after(network, BlockHeight::from_u32(next_height))
             .map_or(0, |next| {
                 u32::from((next - 1).max(BlockHeight::from_u32(next_height)))
@@ -2679,6 +2685,25 @@ mod tests {
         assert_eq!(
             notice.sentence(),
             crate::wallet::network_upgrade::SEND_HOLD_MESSAGE
+        );
+
+        // Newer-branch tx (NU7) checked against a slightly stale cached tip (A - 2)
+        // is not falsely expired or capped at the old branch boundary.
+        let newer_branch_tx = TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu7,
+            0,
+            BlockHeight::from_u32(tip + 40),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+        assert!(
+            pczt_broadcast_branch_and_expiry_error(&pending_nu7, &newer_branch_tx, u64::from(tip))
+                .is_none()
         );
     }
 

@@ -2,7 +2,9 @@
 use std::cell::Cell;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU32, Ordering};
-use zcash_protocol::consensus::{BlockHeight, Network, NetworkType, NetworkUpgrade, Parameters};
+use zcash_protocol::consensus::{
+    BlockHeight, BranchId, Network, NetworkType, NetworkUpgrade, Parameters,
+};
 
 /// Compiled-in unscheduled network upgrades eligible for stateless send-time
 /// activation from `GetLightdInfo`. Kept empty until a specific emergency
@@ -162,13 +164,8 @@ impl Parameters for RuntimeNetwork {
     }
 }
 
-/// Highest statically-known activation height on `network` strictly preceding
-/// `upgrade` (excluding regtest's `u32::MAX` inactive sentinel).
-pub(crate) fn highest_known_activation_before(
-    network: WalletNetwork,
-    upgrade: NetworkUpgrade,
-) -> Option<u32> {
-    let predecessor = |nu| match nu {
+fn preceding_upgrade(nu: NetworkUpgrade) -> Option<NetworkUpgrade> {
+    match nu {
         NetworkUpgrade::Overwinter => None,
         NetworkUpgrade::Sapling => Some(NetworkUpgrade::Overwinter),
         NetworkUpgrade::Blossom => Some(NetworkUpgrade::Sapling),
@@ -180,16 +177,45 @@ pub(crate) fn highest_known_activation_before(
         NetworkUpgrade::Nu6_2 => Some(NetworkUpgrade::Nu6_1),
         NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
         NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
+    }
+}
+
+/// Whether consensus branch `earlier` strictly precedes `later`.
+pub(crate) fn branch_precedes(earlier: BranchId, later: BranchId) -> bool {
+    if earlier == later {
+        return false;
+    }
+    let Some(later_nu) = later.network_upgrade() else {
+        return false;
     };
+    let Some(earlier_nu) = earlier.network_upgrade() else {
+        return true; // Sprout precedes every upgrade.
+    };
+    let mut cursor = preceding_upgrade(later_nu);
+    while let Some(nu) = cursor {
+        if nu == earlier_nu {
+            return true;
+        }
+        cursor = preceding_upgrade(nu);
+    }
+    false
+}
+
+/// Highest statically-known activation height on `network` strictly preceding
+/// `upgrade` (excluding regtest's `u32::MAX` inactive sentinel).
+pub(crate) fn highest_known_activation_before(
+    network: WalletNetwork,
+    upgrade: NetworkUpgrade,
+) -> Option<u32> {
     let mut best = None;
-    let mut cursor = predecessor(upgrade);
+    let mut cursor = preceding_upgrade(upgrade);
     while let Some(nu) = cursor {
         if let Some(height) = network.activation_height(nu).map(u32::from) {
             if height != u32::MAX {
                 best = Some(best.map_or(height, |prev: u32| prev.max(height)));
             }
         }
-        cursor = predecessor(nu);
+        cursor = preceding_upgrade(nu);
     }
     best
 }
