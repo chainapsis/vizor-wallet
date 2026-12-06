@@ -643,6 +643,11 @@ impl Parameters for PreIronwoodMainNetwork {
             | NetworkUpgrade::Nu6
             | NetworkUpgrade::Nu6_1
             | NetworkUpgrade::Nu6_2 => Some(BlockHeight::from_u32(1)),
+            // The hardware matrix turns every later upgrade on, NU8 included, to check
+            // whether the app signs on an NU8 chain.
+            _ if std::env::var_os("VIZOR_LEDGER_SMOKE_ALL_UPGRADES").is_some() => {
+                Some(BlockHeight::from_u32(1))
+            }
             _ => None,
         }
     }
