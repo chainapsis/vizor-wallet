@@ -3055,6 +3055,18 @@
   "@homeQuantumSafeChecking": {
     "description": "Detail line of the Quantum-Safe row in the Home balance breakdown when current spendability is not established."
   },
+  "homeQuantumSafeConversionFailed": "Couldn't convert funds",
+  "@homeQuantumSafeConversionFailed": {
+    "description": "Title when preparing a same-account pool conversion fails."
+  },
+  "homeQuantumSafePublic": "Addresses and amounts are public",
+  "@homeQuantumSafePublic": {
+    "description": "[security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts."
+  },
+  "homeQuantumSafeToShielded": "Quantum-Safe->Shielded",
+  "@homeQuantumSafeToShielded": {
+    "description": "Same-account Quantum-Safe to Shielded conversion action on Home; localize pool names with the glossary."
+  },
   "homeQuantumSafeUnspendable": "Not spendable: {amount}",
   "@homeQuantumSafeUnspendable": {
     "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.",
@@ -3286,6 +3298,10 @@
   "@homeShieldWaitingForPrivateRecovery": {
     "description": "Message when a Keystone shield must wait for private recovery; the signature is kept for the retry."
   },
+  "homeShieldedToQuantumSafe": "Shielded->Quantum-Safe",
+  "@homeShieldedToQuantumSafe": {
+    "description": "Explicit same-account Ironwood to PQ conversion on Home."
+  },
   "homeShieldingBalance": "Shielding your balance…",
   "@homeShieldingBalance": {
     "description": "Status text on the mobile shield screens while the transparent balance is being shielded."
@@ -3337,6 +3353,10 @@
   "homeTransparentStopWithdrawn": "The private recovery service withdrew data for this account. Vizor will try again later.",
   "@homeTransparentStopWithdrawn": {
     "description": "Why private transparent recovery stopped: the service withdrew data."
+  },
+  "homeTransparentToQuantumSafe": "Transparent->Quantum-Safe",
+  "@homeTransparentToQuantumSafe": {
+    "description": "Explicit same-account legacy transparent to PQ conversion on Home."
   },
   "homeTransparentUnavailable": "Unavailable",
   "@homeTransparentUnavailable": {
@@ -11750,6 +11770,23 @@
   "@sendFinishingSync": {
     "description": "Notice on the mobile review step while the wallet is finishing its sync before the fee can be shown."
   },
+  "sendFundingPublic": "Quantum-Safe / Transparent",
+  "@sendFundingPublic": {
+    "description": "Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins."
+  },
+  "sendFundingReview": "From: {source}",
+  "@sendFundingReview": {
+    "description": "Funding source shown in the Send review; source is the localized pool label.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "sendFundingSource": "From",
+  "@sendFundingSource": {
+    "description": "Label above the mutually exclusive Shielded and public input funding selector in Send."
+  },
   "sendInsufficientBalanceIncludingFeeShielded": "Insufficient shielded balance including fee",
   "@sendInsufficientBalanceIncludingFeeShielded": {
     "description": "[security] Error under the send amount field when the amount plus the network fee exceeds the spendable balance. Variant for a shielded or transparent recipient."
@@ -12215,6 +12252,10 @@
   "sendQuantumSafeInsufficient": "Not enough Quantum-Safe or transparent funds.",
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
+  },
+  "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
   "sendRecentsSection": "Recents",
   "@sendRecentsSection": {
@@ -15746,7 +15787,6 @@
   "@votingConfigCustomSource": {
     "description": "Name of the active voting config source when it is a URL the user added but did not save."
   },
-
   "votingConfigDeleteSaved": "Delete saved source",
   "@votingConfigDeleteSaved": {
     "description": "Accessibility label of the button that deletes a saved voting config source."
@@ -15836,7 +15876,6 @@
   "@votingConfigSource": {
     "description": "Mobile Vote config: label of the row naming where voting rounds come from, and title of the sheet that picks it."
   },
-
   "votingConfigTestVisibilityFailed": "Couldn't update the test round visibility setting.",
   "@votingConfigTestVisibilityFailed": {
     "description": "Error shown when changing the Show test rounds setting failed."
@@ -16344,7 +16383,9 @@
     "description": "Fallback body of the Ledger panel when the device has a problem and no detail is known."
   },
   "votingLedgerRequestRebuilt": "Your vote request was rebuilt for compatibility with the live vote. Review it again on your Ledger.",
-  "@votingLedgerRequestRebuilt": {"description": "Shown during the new Ledger approval after an unsigned voting request was repaired."},
+  "@votingLedgerRequestRebuilt": {
+    "description": "Shown during the new Ledger approval after an unsigned voting request was repaired."
+  },
   "votingLoadFailedRetry": "Try again in a moment.",
   "@votingLoadFailedRetry": {
     "description": "Shown in place of an untranslated voting SDK error when a voting screen fails to load: alone under a load-failed title, or as {error} in votingResultsLoadFailed, votingResultsRoundLoadFailed, votingReviewLoadFailed and votingConfirmationLoadFailed. The English error stays behind commonShowDetails."

@@ -1,0 +1,135 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/storage/linux_keyring_coordinator.dart';
+import '../core/storage/linux_secret_operation_guard.dart';
+import '../core/storage/wallet_paths.dart';
+import '../features/send/services/quantum_safe_operation_lifecycle.dart';
+import '../rust/api/sync.dart' as rust_sync;
+import 'account_provider.dart';
+import 'app_security_provider.dart';
+import 'rpc_endpoint_failover_provider.dart';
+import 'rpc_endpoint_provider.dart';
+
+final quantumSafeWalletDbPathProvider = Provider<Future<String> Function()>(
+  (_) => getWalletDbPath,
+);
+
+final quantumSafeDiscoveryProvider = Provider(QuantumSafeDiscovery.new);
+
+/// Share key provisioning when foreground sync, Receive and Send overlap.
+class QuantumSafeDiscovery {
+  QuantumSafeDiscovery(this.ref);
+
+  final Ref ref;
+  final _inFlight = <(String, int, String, String), Future<void>>{};
+
+  Future<void> refresh(String accountUuid) {
+    final store = ref.read(linuxSecretOperationStoreProvider);
+    final generation = store.authenticationGeneration;
+    final config = ref.read(rpcEndpointProvider);
+    final key = (
+      accountUuid,
+      generation,
+      config.networkName,
+      config.normalizedLightwalletdUrl,
+    );
+    return _inFlight.putIfAbsent(
+      key,
+      () => ref
+          .read(quantumSafeOperationLifecycleProvider)
+          .run(() => _refresh(accountUuid, generation))
+          .whenComplete(() {
+            _inFlight.remove(key);
+          }),
+    );
+  }
+
+  Future<void> _refresh(String accountUuid, int generation) async {
+    final store = ref.read(linuxSecretOperationStoreProvider);
+    bool current() =>
+        ref.mounted &&
+        store.isAuthenticationGenerationCurrent(generation) &&
+        !ref.read(appSecurityProvider).requiresUnlock &&
+        ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
+        ref.read(accountProvider).value?.activeAccount?.isHardware == false;
+    void check() {
+      if (!current()) {
+        throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
+      }
+    }
+
+    check();
+    final endpoint = await ref
+        .read(rpcEndpointFailoverProvider.notifier)
+        .ensureReady();
+    check();
+    void checkEndpoint() {
+      check();
+      final live = ref.read(rpcEndpointFailoverProvider).current;
+      if (live.networkName != endpoint.networkName ||
+          live.normalizedLightwalletdUrl !=
+              endpoint.normalizedLightwalletdUrl) {
+        throw StateError('Quantum-Safe endpoint changed during discovery.');
+      }
+    }
+
+    final path = await ref.read(quantumSafeWalletDbPathProvider)();
+    checkEndpoint();
+    final ready = await rust_sync.refreshBonsaiAccount(
+      dbPath: path,
+      network: endpoint.networkName,
+      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+      accountUuid: accountUuid,
+    );
+    checkEndpoint();
+    if (!ready) {
+      final guard = LinuxSecretOperationGuard(
+        store: ref.read(linuxSecretOperationStoreProvider),
+        coordinator: ref.read(linuxKeyringCoordinatorProvider),
+        isRequestCurrent: current,
+        readAccounts: () => ref.read(accountProvider).value,
+        accountUuid: accountUuid,
+      );
+      if (Platform.isMacOS && !guard.enabled) {
+        checkEndpoint();
+        final password = ref
+            .read(appSecurityProvider.notifier)
+            .requireSessionPasswordForNativeSecretUse();
+        final completed = await rust_sync.refreshBonsaiAccount(
+          dbPath: path,
+          network: endpoint.networkName,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          accountUuid: accountUuid,
+          password: password,
+        );
+        if (!completed) throw StateError('Bonsai key refill is incomplete.');
+      } else {
+        final bytes = await ref
+            .read(accountProvider.notifier)
+            .getMnemonicBytesForAccount(accountUuid);
+        try {
+          guard.check();
+          checkEndpoint();
+          if (bytes == null || bytes.isEmpty) {
+            throw StateError(
+              'Unlock the wallet to discover Quantum-Safe funds.',
+            );
+          }
+          final completed = await rust_sync.refreshBonsaiAccount(
+            dbPath: path,
+            network: endpoint.networkName,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            accountUuid: accountUuid,
+            mnemonicBytes: bytes,
+          );
+          if (!completed) throw StateError('Bonsai key refill is incomplete.');
+        } finally {
+          bytes?.fillRange(0, bytes.length, 0);
+        }
+      }
+      checkEndpoint();
+    }
+  }
+}

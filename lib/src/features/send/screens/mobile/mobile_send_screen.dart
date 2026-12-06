@@ -1,3 +1,5 @@
+import '../../../../core/config/bonsai_regtest.dart';
+import '../../widgets/quantum_safe_funding_control.dart';
 import '../../../../core/formatting/address_display.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
@@ -158,6 +160,7 @@ class _MobileSendMaxQuote {
     required this.accountUuid,
     required this.address,
     required this.memo,
+    required this.fundingPool,
     required this.amountZatoshi,
     required this.feeZatoshi,
   });
@@ -165,6 +168,7 @@ class _MobileSendMaxQuote {
   final String accountUuid;
   final String address;
   final String memo;
+  final String? fundingPool;
   final BigInt amountZatoshi;
   final BigInt feeZatoshi;
 }
@@ -174,6 +178,7 @@ class _MobileSendFeeQuote {
     required this.accountUuid,
     required this.address,
     required this.memo,
+    required this.fundingPool,
     required this.amountZatoshi,
     required this.feeZatoshi,
   });
@@ -181,6 +186,7 @@ class _MobileSendFeeQuote {
   final String accountUuid;
   final String address;
   final String memo;
+  final String? fundingPool;
   final BigInt amountZatoshi;
   final BigInt feeZatoshi;
 
@@ -188,12 +194,14 @@ class _MobileSendFeeQuote {
     required String? accountUuid,
     required String address,
     required String memo,
+    required String? fundingPool,
     required BigInt? amountZatoshi,
     required BigInt? feeZatoshi,
   }) {
     return this.accountUuid == accountUuid &&
         this.address == address &&
         this.memo == memo &&
+        this.fundingPool == fundingPool &&
         this.amountZatoshi == amountZatoshi &&
         this.feeZatoshi == feeZatoshi;
   }
@@ -208,6 +216,7 @@ typedef MobileSendAmountEditedCallback =
 class MobileSendAmountArgs {
   const MobileSendAmountArgs({
     required this.sendFlowId,
+    this.fundingPool,
     required this.recipient,
     required this.addressType,
     this.texAddress,
@@ -237,6 +246,7 @@ class MobileSendAmountArgs {
   final MobileSendAmountEditedCallback? onAmountEdited;
 
   final String sendFlowId;
+  final String? fundingPool;
   final String recipient;
   final String addressType;
   final String? texAddress;
@@ -290,6 +300,7 @@ typedef MobileSendMemoEditedCallback =
 class MobileSendReviewDraftArgs {
   const MobileSendReviewDraftArgs({
     required this.sendFlowId,
+    this.fundingPool,
     required this.recipient,
     required this.addressType,
     this.texAddress,
@@ -327,6 +338,7 @@ class MobileSendReviewDraftArgs {
   final BigInt? requestedAmountZatoshi;
 
   final String sendFlowId;
+  final String? fundingPool;
   final String recipient;
   final String addressType;
   final String? texAddress;
@@ -352,6 +364,7 @@ class MobileSendAmountScreen extends StatelessWidget {
       initialAmountStep: true,
       hasRecipientRouteBelow: true,
       initialSendFlowId: args.sendFlowId,
+      initialFundingPool: args.fundingPool,
       initialRecipient: args.recipient,
       initialAddressType: args.addressType,
       initialTexAddress: args.texAddress,
@@ -384,6 +397,7 @@ class MobileSendReviewScreen extends StatelessWidget {
       initialReview: true,
       initialAmountReady: true,
       initialSendFlowId: args.sendFlowId,
+      initialFundingPool: args.fundingPool,
       initialRecipient: args.recipient,
       initialAddressType: args.addressType,
       initialTexAddress: args.texAddress,
@@ -452,6 +466,7 @@ class MobileSendScreen extends ConsumerStatefulWidget {
     this.openScanner = showMobileSendScanSheet,
     this.useRouteSteps = false,
     this.initialSendFlowId,
+    this.initialFundingPool,
     this.initialRecipient,
     this.initialAddressType,
     this.initialTexAddress,
@@ -507,6 +522,7 @@ class MobileSendScreen extends ConsumerStatefulWidget {
   final String? initialMemo;
   final bool preserveInitialMemoWhitespace;
   final String? initialSendFlowId;
+  final String? initialFundingPool;
   final bool useRouteSteps;
   final SendFlowKind flowKind;
 
@@ -584,6 +600,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   String _addressType = '';
   String? _texAddress;
   bool _requiresTransparentInputs = false;
+  String? _fundingPoolChoice;
   final _recipientFieldMeasureKey = GlobalKey();
   double _recipientFieldHeight = _kMobileSendAddressFieldGroupHeight;
 
@@ -627,6 +644,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   @override
   void initState() {
     super.initState();
+    _fundingPoolChoice = widget.initialFundingPool;
     _syncNotifier = ref.read(syncProvider.notifier);
     _externalActionGuard = ref.read(externalActionGuardProvider.notifier);
     try {
@@ -896,6 +914,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   /// A `zcash:` link in the field is answered at once, however it got there:
   /// nobody types one by hand, so it arrived by paste.
   void _handleAddressEdited(String text) {
+    _fundingPoolChoice = null;
     if (_takePaymentLink(text)) return;
     _handleAddressChanged();
   }
@@ -1077,6 +1096,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       '/send/amount',
       extra: MobileSendAmountArgs(
         sendFlowId: _sendFlowId,
+        fundingPool: _fundingPool,
         recipient: _addressController.text.trim(),
         addressType: _addressType,
         texAddress: _texAddress,
@@ -1197,9 +1217,91 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // ── Amount step ────────────────────────────────────────────────────
 
+  String? get _fundingPool {
+    final account = ref.read(accountProvider).value?.activeAccount;
+    final sync = ref.read(syncProvider).value;
+    if (!ref.read(bonsaiRegtestConfiguredProvider) ||
+        account == null ||
+        account.isHardware ||
+        sync?.accountUuid != _activeAccountUuid ||
+        (_addressType != 'quantum_safe' && _addressType != 'unified')) {
+      return null;
+    }
+    if (_addressType == 'unified' &&
+        _fundingPoolChoice == null &&
+        sync!.quantumSafeBalance == BigInt.zero) {
+      return null;
+    }
+    return _fundingPoolChoice ??=
+        _addressType == 'quantum_safe' &&
+            sync!.quantumSafeBalance + sync.transparentBalance > BigInt.zero
+        ? 'quantum_safe'
+        : 'ironwood';
+  }
+
+  // A Shielded recipient uses the ordinary multi-pool wallet builder. The
+  // explicit Ironwood route is only for a Quantum-Safe recipient.
+  String? get _nativeFundingPool =>
+      _fundingPool == 'quantum_safe' ||
+          (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
+      ? _fundingPool
+      : null;
+
+  void _setFundingPool(String value) {
+    if (_isConfirmingSend) return;
+    setState(() {
+      _fundingPoolChoice = value;
+      _validateSeq++;
+      _maxSeq++;
+      _maxQuote = null;
+      _amountError = null;
+      _invalidateReviewFeeQuote();
+    });
+    if (_isMaxMode) {
+      unawaited(_resolveMaxEstimate());
+    } else {
+      unawaited(_validateAmount());
+    }
+  }
+
+  Future<BigInt> _estimateFee({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+    String? memo,
+  }) {
+    final estimator = widget.estimateFee;
+    if (estimator != null) {
+      return estimator(
+        dbPath: dbPath,
+        network: network,
+        accountUuid: accountUuid,
+        toAddress: toAddress,
+        amountZatoshi: amountZatoshi,
+        memo: memo,
+      );
+    }
+    return rust_sync.estimateFee(
+      dbPath: dbPath,
+      network: network,
+      accountUuid: accountUuid,
+      toAddress: toAddress,
+      amountZatoshi: amountZatoshi,
+      memo: memo,
+      fundingPool: _nativeFundingPool,
+    );
+  }
+
   BigInt get _spendable {
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     final sync = ref.read(syncProvider).value;
+    if (_nativeFundingPool != null && sync?.accountUuid == _activeAccountUuid) {
+      return _nativeFundingPool == 'ironwood'
+          ? sync!.ironwoodBalance
+          : sync!.quantumSafeBalance + sync.transparentBalance;
+    }
     if (sync?.accountUuid == accountUuid &&
         (_addressType == 'quantum_safe' ||
             (_addressType == 'transparent' &&
@@ -1267,6 +1369,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     return quote.accountUuid == _activeAccountUuid &&
         quote.address == _transactionAddress &&
         quote.memo == _effectiveMemo &&
+        quote.fundingPool == _fundingPool &&
         parseZecAmount(_amountText.trim()) == quote.amountZatoshi &&
         _feeZatoshi == quote.feeZatoshi;
   }
@@ -1281,6 +1384,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     }
     _maxQuote = _MobileSendMaxQuote(
       accountUuid: accountUuid,
+      fundingPool: _fundingPool,
       address: _transactionAddress,
       memo: _effectiveMemo,
       amountZatoshi: amountZatoshi,
@@ -1298,6 +1402,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     }
     _reviewFeeQuote = _MobileSendFeeQuote(
       accountUuid: accountUuid,
+      fundingPool: _fundingPool,
       address: _transactionAddress,
       memo: _effectiveMemo,
       amountZatoshi: amountZatoshi,
@@ -1322,6 +1427,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       accountUuid: _activeAccountUuid,
       address: _transactionAddress,
       memo: _effectiveMemo,
+      fundingPool: _fundingPool,
       amountZatoshi: parseZecAmount(_amountText.trim()),
       feeZatoshi: _feeZatoshi,
     );
@@ -1472,6 +1578,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
+                fundingPool: _nativeFundingPool,
                 toAddress: address,
                 memo: memo.isNotEmpty ? memo : null,
               );
@@ -1519,6 +1626,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _isResolvingMax = false;
         _maxQuote = _MobileSendMaxQuote(
           accountUuid: accountUuid,
+          fundingPool: _fundingPool,
           address: address,
           memo: memo,
           amountZatoshi: estimate.amountZatoshi,
@@ -1567,6 +1675,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   /// then a seq-guarded fee estimate so the total is covered. The
   /// mobile copy is the design's "Not enough ZEC".
   Future<void> _validateAmount() async {
+    if (_nativeFundingPool != null && _effectiveMemo.isNotEmpty) {
+      setState(() {
+        _amountError = context.l10n.sendQuantumSafeMemoUnsupported;
+        _invalidateReviewFeeQuote();
+      });
+      return;
+    }
     final seq = ++_validateSeq;
     _amountWaitTarget = null;
     final text = _amountText.trim();
@@ -1613,7 +1728,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       final dbPath = await widget.loadWalletDbPath();
       final endpoint = ref.read(rpcEndpointProvider);
       if (!isCurrent() || accountUuid == null) return;
-      final fee = await (widget.estimateFee ?? rust_sync.estimateFee)(
+      final fee = await _estimateFee(
         dbPath: dbPath,
         network: endpoint.networkName,
         accountUuid: accountUuid,
@@ -1630,6 +1745,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           _feeZatoshi = fee;
           _reviewFeeQuote = _MobileSendFeeQuote(
             accountUuid: accountUuid,
+            fundingPool: _fundingPool,
             address: address,
             memo: memo,
             amountZatoshi: zatoshi,
@@ -1715,6 +1831,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           '/send/review',
           extra: MobileSendReviewDraftArgs(
             sendFlowId: _sendFlowId,
+            fundingPool: _fundingPool,
             recipient: _addressController.text.trim(),
             addressType: _addressType,
             texAddress: _texAddress,
@@ -1842,7 +1959,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               )) {
                 return null;
               }
-              return (widget.estimateFee ?? rust_sync.estimateFee)(
+              return _estimateFee(
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
@@ -1878,6 +1995,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _amountError = null;
         _reviewFeeQuote = _MobileSendFeeQuote(
           accountUuid: accountUuid,
+          fundingPool: _fundingPool,
           address: address,
           memo: memo,
           amountZatoshi: zatoshi,
@@ -2048,6 +2166,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,
+        fundingPool: _nativeFundingPool,
         sendFlowId: _sendFlowId,
         address: address,
         addressType: _addressType,
@@ -2109,6 +2228,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             accountUuid: accountUuid,
             address: transactionAddress,
             memo: memo,
+            fundingPool: _fundingPool,
             amountZatoshi: amountZatoshi,
             feeZatoshi: _feeZatoshi,
           )) {
@@ -2832,6 +2952,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           // The actual supporting line is below the scrim. Reserve its space
           // here without mounting a second copy or obscuring it.
           SizedBox(height: supportingSpaceHeight),
+          if (_fundingPool != null)
+            QuantumSafeFundingControl(
+              value: _fundingPool!,
+              includesLegacy: true,
+              onChanged: _setFundingPool,
+            ),
           if (_recipientTarget.canRequireTransparentInputs)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.s),
@@ -3770,7 +3896,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                   if (!_isDonation) ...[
                     const SizedBox(height: AppSpacing.base),
                     _ReviewWrap(
-                      isShielded: _isShieldedAddress,
+                      isShielded:
+                          _isShieldedAddress &&
+                          (_nativeFundingPool == null || _memo.isNotEmpty),
+                      fundingSource: _fundingPool == null
+                          ? null
+                          : fundingPoolLabel(context, _fundingPool!),
                       memo: _effectiveMemo,
                       feeText: feeText,
                       onMemoTap:
@@ -4251,6 +4382,7 @@ bool _isTexAddressType(String addressType) =>
 class _ReviewWrap extends StatelessWidget {
   const _ReviewWrap({
     required this.isShielded,
+    this.fundingSource,
     required this.memo,
     required this.feeText,
     required this.onMemoTap,
@@ -4258,6 +4390,7 @@ class _ReviewWrap extends StatelessWidget {
   });
 
   final bool isShielded;
+  final String? fundingSource;
   final String memo;
   final String feeText;
   final VoidCallback? onMemoTap;
@@ -4268,7 +4401,9 @@ class _ReviewWrap extends StatelessWidget {
     final colors = context.colors;
     return SizedBox(
       key: const ValueKey('mobile_send_review_wrap'),
-      height: isShielded ? _kMobileSendReviewWrapHeight : 96,
+      height:
+          (isShielded ? _kMobileSendReviewWrapHeight : 96) +
+          (fundingSource == null ? 0 : 48),
       child: MobileSurfaceCard(
         cornerRadius: AppRadii.xLarge - AppSpacing.xs,
         padding: const EdgeInsets.symmetric(
@@ -4277,6 +4412,13 @@ class _ReviewWrap extends StatelessWidget {
         ),
         child: Column(
           children: [
+            if (fundingSource != null) ...[
+              _ReviewListRow(
+                leftLabel: context.l10n.sendFundingSource,
+                rightLabel: fundingSource!,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
             if (isShielded) ...[
               _ReviewListRow(
                 key: const ValueKey('mobile_send_memo_row'),

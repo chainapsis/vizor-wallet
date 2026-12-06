@@ -1,0 +1,117 @@
+[package]
+name = "zcash_voting"
+version = "5.4.1"
+edition = "2021"
+rust-version = "1.97"
+description = "Client-side library for Zcash shielded voting: ZKP delegation and vote-commitment proofs (Halo 2), ElGamal encryption, governance PCZT construction, Merkle witness generation, and SQLite round-state persistence."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/valargroup/zcash_voting"
+readme = "README.md"
+
+[features]
+default = ["zakura"]
+lrz = [
+    "voting-crypto-deps/lrz",
+    "voting-circuits/lrz",
+    "pir-client/upstream",
+    "pir-types/upstream",
+    "vote-commitment-tree/lrz",
+    "vote-commitment-tree-client/lrz",
+    "zakura-wallet-lib/lrz",
+    "dep:lrz_zcash_protocol",
+]
+zakura = [
+    "voting-crypto-deps/default",
+    "voting-circuits/default",
+    "pir-client/zakura",
+    "pir-types/zakura",
+    "vote-commitment-tree/zakura",
+    "vote-commitment-tree-client/zakura",
+    "zakura-wallet-lib/zakura",
+    "dep:zakura-client-backend-pin",
+    "dep:zakura-client-sqlite-pin",
+    "dep:zakura-pczt-pin",
+    "dep:zcash_protocol",
+]
+bonsai-regtest = ["zakura", "zakura-pczt-pin/v3"]
+test-fixtures = []
+
+[dependencies]
+rand = "0.8"
+futures-util = "0.3"
+rayon = "1.12"
+blake2b_simd = "1"
+voting-crypto-deps = { workspace = true }
+
+base64 = "0.22"
+hex = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+url = "2"
+prost = "0.14"
+sha2 = "0.10"
+ed25519-dalek = "2"
+
+pir-client = { version = "=0.10.0", default-features = false }
+pir-types = { version = "=0.9.0", default-features = false }
+# Select the shared-Spiral release accepted by pir-client's broader range.
+valar-ypir = { version = "=0.2.1", default-features = false }
+
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+tower-service = "0.3"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+# lightwalletd requires a gRPC client, without Tonic's default server/router.
+tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "tls-webpki-roots", "tls-ring"] }
+
+vote-commitment-tree = { path = "../vote-commitment-tree", version = "=0.9.0", default-features = false }
+vote-commitment-tree-client = { path = "../vote-commitment-tree-client", version = "=0.11.0", default-features = false, features = ["http"] }
+
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+anyhow = "1"
+thiserror = "2"
+zeroize = "1"
+
+subtle = "2.6"
+voting-circuits = { workspace = true }
+nonempty = "0.11"
+
+zcash_protocol = { workspace = true, optional = true }
+lrz_zcash_protocol = { workspace = true, optional = true }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "f662b20c600fa79e929bff407215c2ca6478acb6", version = "=0.2.0-alpha.1", default-features = false }
+# Pin the wallet crates the facade was tested with. Its prerelease requirements
+# also accept later rcs, which can move to another Common family.
+zakura-client-backend-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "f662b20c600fa79e929bff407215c2ca6478acb6", package = "zakura-client-backend", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+zakura-client-sqlite-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "f662b20c600fa79e929bff407215c2ca6478acb6", package = "zakura-client-sqlite", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+zakura-pczt-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "f662b20c600fa79e929bff407215c2ca6478acb6", package = "zakura-pczt", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+uuid = "1.23.1"
+
+[dev-dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytes = "1"
+ed25519-dalek = "2"
+hex = "0.4"
+http = "1"
+http-body-util = "0.1"
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-roots"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+secrecy = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
+tower-service = "0.3"
+
+# Smoke-only CLI invoked by tests/pir-smoke.sh / `make pir-smoke`.
+# An example target keeps Cargo test filters from being forwarded as commands.
+[[example]]
+name = "pir_smoke"
+path = "examples/pir_smoke.rs"
+test = false

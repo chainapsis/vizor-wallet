@@ -1866,7 +1866,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main).unwrap();
+        .encode(&WalletNetwork::Main)
+        .unwrap();
         let fingerprint = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes()

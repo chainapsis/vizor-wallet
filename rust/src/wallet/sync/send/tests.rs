@@ -290,7 +290,7 @@ impl Parameters for ExpiryTestNetwork {
     ) -> Option<BlockHeight> {
         match nu {
             zcash_protocol::consensus::NetworkUpgrade::Nu7 => self.nu7.map(BlockHeight::from_u32),
-            zcash_protocol::consensus::NetworkUpgrade::Nu7_1 => None,
+            zcash_protocol::consensus::NetworkUpgrade::Nu8 => None,
             _ => Some(BlockHeight::from_u32(1)),
         }
     }
@@ -2829,7 +2829,10 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(orchard_recipient),
                 None,
-                None, None, None)
+                None,
+                None,
+                None,
+            )
             .expect("UA with an Orchard receiver is valid");
             Address::from(ua).to_zcash_address(&network)
         }
@@ -4869,7 +4872,10 @@ fn gift_card_batch_address(index: u32) -> String {
     let ua = zcash_keys::address::UnifiedAddress::from_receivers(
         Some(gift_card_batch_orchard_receiver(index)),
         None,
-        None, None, None)
+        None,
+        None,
+        None,
+    )
     .expect("UA with an Orchard receiver is valid");
     Address::from(ua)
         .to_zcash_address(&WalletNetwork::Main)
@@ -4944,7 +4950,10 @@ fn fabricated_batch_step(
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(gift_card_batch_orchard_receiver(index + 1)),
                 None,
-                None, None, None)
+                None,
+                None,
+                None,
+            )
             .unwrap();
             Payment::new(
                 Address::from(ua).to_zcash_address(&network),
@@ -5020,7 +5029,9 @@ fn validate_batch(
     let result = validate_payment_link_batch_proposal(proposal, WalletNetwork::Regtest, signer);
     if let Err(error) = &result {
         assert!(
-            error.message.starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
+            error
+                .message
+                .starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
             "older builds show only prefixed batch errors: {}",
             error.message
         );

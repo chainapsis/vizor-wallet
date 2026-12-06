@@ -1228,7 +1228,7 @@ pub fn get_balance(
         if network == WalletNetwork::Regtest
             && crate::wallet::network::bonsai_activation().is_some()
         {
-            quantum = Some(wallet_sync::bonsai::balance(&db_path, &account_uuid)?);
+            quantum = wallet_sync::bonsai::balance(&db_path, &account_uuid)?;
         }
         Ok(WalletBalance {
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
@@ -1750,6 +1750,94 @@ fn api_proposal_result(result: wallet_sync::ProposalResult) -> ProposalResult {
 }
 
 /// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
+fn require_bonsai_funding(
+    network: WalletNetwork,
+    pool: &str,
+    memo: Option<&str>,
+) -> Result<(), String> {
+    if network != WalletNetwork::Regtest || !matches!(pool, "ironwood" | "quantum_safe") {
+        return Err("Unsupported Quantum-Safe funding source".into());
+    }
+    if memo.is_some_and(|m| !m.is_empty()) {
+        return Err("Cross-pool Quantum-Safe payments do not support memos".into());
+    }
+    #[cfg(feature = "bonsai-regtest")]
+    if crate::wallet::network::bonsai_activation().is_some() {
+        return Ok(());
+    }
+    Err("This build has no activated Quantum-Safe Regtest".into())
+}
+
+pub struct QuantumSafeShieldProposal {
+    pub proposal_id: u64,
+    pub amount_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub to_address: String,
+}
+
+/// Propose the explicit Quantum-Safe->Shield action; signing uses the ordinary Send pipeline.
+pub fn propose_quantum_safe_shield(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+) -> Result<QuantumSafeShieldProposal, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        require_bonsai_funding(network, "quantum_safe", None)?;
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let (proposal, amount, to) =
+                wallet_sync::bonsai::shielded::shield(&db_path, &account_uuid, &send_flow_id)?;
+            return Ok(QuantumSafeShieldProposal {
+                proposal_id: proposal.proposal_id,
+                amount_zatoshi: amount,
+                fee_zatoshi: proposal.fee_zatoshi,
+                to_address: to,
+            });
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        Err("This build does not include Quantum-Safe Regtest".into())
+    })
+}
+
+/// Review a same-account conversion with an exclusive funding pool.
+pub fn propose_quantum_safe_conversion(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+    source_pool: String,
+) -> Result<QuantumSafeShieldProposal, String> {
+    catch(|| {
+        if !matches!(
+            source_pool.as_str(),
+            "quantum_safe" | "ironwood" | "transparent"
+        ) {
+            return Err("Unsupported conversion source".into());
+        }
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        require_bonsai_funding(network, "quantum_safe", None)?;
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let (proposal, amount, to) = wallet_sync::bonsai::conversion::propose(
+                &db_path,
+                &account_uuid,
+                &send_flow_id,
+                &source_pool,
+            )?;
+            return Ok(QuantumSafeShieldProposal {
+                proposal_id: proposal.proposal_id,
+                amount_zatoshi: amount,
+                fee_zatoshi: proposal.fee_zatoshi,
+                to_address: to,
+            });
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        Err("This build does not include Quantum-Safe Regtest".into())
+    })
+}
+
 pub fn propose_send(
     db_path: String,
     network: String,
@@ -1758,9 +1846,34 @@ pub fn propose_send(
     to_address: String,
     amount_zatoshi: u64,
     memo: Option<String>,
+    funding_pool: Option<String>,
 ) -> Result<ProposalResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        if let Some(pool) = funding_pool.as_deref() {
+            require_bonsai_funding(network, pool, memo.as_deref())?;
+            #[cfg(feature = "bonsai-regtest")]
+            {
+                let proposal = if pool == "ironwood" {
+                    wallet_sync::bonsai::shielded::propose(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        amount_zatoshi,
+                        &send_flow_id,
+                    )?
+                } else {
+                    wallet_sync::bonsai::propose(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        amount_zatoshi,
+                        &send_flow_id,
+                    )?
+                };
+                return Ok(api_proposal_result(proposal));
+            }
+        }
         wallet_sync::propose_send(
             &db_path,
             network,
@@ -1806,9 +1919,32 @@ pub fn estimate_fee(
     to_address: String,
     amount_zatoshi: u64,
     memo: Option<String>,
+    funding_pool: Option<String>,
 ) -> Result<u64, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        if let Some(pool) = funding_pool.as_deref() {
+            require_bonsai_funding(network, pool, memo.as_deref())?;
+            #[cfg(feature = "bonsai-regtest")]
+            {
+                let (_, fee) = if pool == "ironwood" {
+                    wallet_sync::bonsai::shielded::quote(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        Some(amount_zatoshi),
+                    )?
+                } else {
+                    wallet_sync::bonsai::quote(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        Some(amount_zatoshi),
+                    )?
+                };
+                return Ok(fee);
+            }
+        }
         wallet_sync::estimate_fee(
             &db_path,
             network,
@@ -1827,9 +1963,31 @@ pub fn estimate_send_max(
     account_uuid: String,
     to_address: String,
     memo: Option<String>,
+    funding_pool: Option<String>,
 ) -> Result<SendMaxEstimateResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        if let Some(pool) = funding_pool.as_deref() {
+            require_bonsai_funding(network, pool, memo.as_deref())?;
+            #[cfg(feature = "bonsai-regtest")]
+            {
+                let (amount, fee) = if pool == "ironwood" {
+                    wallet_sync::bonsai::shielded::quote(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        None,
+                    )?
+                } else {
+                    wallet_sync::bonsai::quote(&db_path, &account_uuid, &to_address, None)?
+                };
+                return Ok(SendMaxEstimateResult {
+                    amount_zatoshi: amount,
+                    fee_zatoshi: fee,
+                    needs_sapling_params: false,
+                });
+            }
+        }
         let r = wallet_sync::estimate_send_max(
             &db_path,
             network,

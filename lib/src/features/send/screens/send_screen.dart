@@ -1,3 +1,5 @@
+import '../../../core/config/bonsai_regtest.dart';
+import '../widgets/quantum_safe_funding_control.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -162,12 +164,14 @@ class _MaxQuote {
     required this.accountUuid,
     required this.address,
     required this.memo,
+    required this.fundingPool,
     required this.amountZatoshi,
   });
 
   final String accountUuid;
   final String address;
   final String memo;
+  final String? fundingPool;
   final BigInt amountZatoshi;
 }
 
@@ -239,6 +243,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   String _addressType = '';
   String? _texAddress;
   bool _requiresTransparentInputs = false;
+  String? _fundingPoolChoice;
 
   /// True when the last validation refused the address only because it belongs
   /// to another Zcash network. `_addressType` stays `'invalid'` in that case so
@@ -478,6 +483,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// A `zcash:` link in the field opens at once, however it got there:
   /// nobody types one by hand, so it arrived by paste.
   void _handleAddressEdited(String text) {
+    _fundingPoolChoice = null;
     if (_takePaymentLink(text)) return;
     _handleAddressChanged();
   }
@@ -735,8 +741,56 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _preserveMemoWhitespace ? memo : memo.trim();
   }
 
+  String? get _fundingPool {
+    final account = ref.read(accountProvider).value?.activeAccount;
+    final sync = ref.read(syncProvider).value;
+    if (!ref.read(bonsaiRegtestConfiguredProvider) ||
+        account == null ||
+        account.isHardware ||
+        sync?.accountUuid != widget.activeAccountUuid ||
+        (_addressType != 'quantum_safe' && _addressType != 'unified')) {
+      return null;
+    }
+    if (_addressType == 'unified' &&
+        _fundingPoolChoice == null &&
+        sync!.quantumSafeBalance == BigInt.zero) {
+      return null;
+    }
+    return _fundingPoolChoice ??=
+        _addressType == 'quantum_safe' &&
+            sync!.quantumSafeBalance + sync.transparentBalance > BigInt.zero
+        ? 'quantum_safe'
+        : 'ironwood';
+  }
+
+  // A Shielded recipient uses the ordinary multi-pool wallet builder. The
+  // explicit Ironwood route is only for a Quantum-Safe recipient.
+  String? get _nativeFundingPool =>
+      _fundingPool == 'quantum_safe' ||
+          (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
+      ? _fundingPool
+      : null;
+
+  void _setFundingPool(String value) {
+    if (_isSending) return;
+    setState(() {
+      _fundingPoolChoice = value;
+      _validateSeq++;
+      _maxSeq++;
+      _maxQuote = null;
+      _amountError = null;
+    });
+    _handleAddressValidationSettled();
+  }
+
   BigInt get _availableBalanceForCurrentAddress {
     final state = ref.watch(syncProvider).value;
+    if (_nativeFundingPool != null &&
+        state?.accountUuid == widget.activeAccountUuid) {
+      return _nativeFundingPool == 'ironwood'
+          ? state!.ironwoodBalance
+          : state!.quantumSafeBalance + state.transparentBalance;
+    }
     if (state?.accountUuid == widget.activeAccountUuid &&
         (_addressType == 'quantum_safe' ||
             (_addressType == 'transparent' &&
@@ -785,6 +839,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return quote.accountUuid == widget.activeAccountUuid &&
         quote.address == _transactionAddress &&
         quote.memo == _effectiveMemo &&
+        quote.fundingPool == _fundingPool &&
         parseZecAmount(_amountText.trim()) == quote.amountZatoshi;
   }
 
@@ -792,6 +847,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   String? get _memoError {
     final memo = _effectiveMemo;
+    if (_nativeFundingPool != null && memo.isNotEmpty) {
+      return context.l10n.sendQuantumSafeMemoUnsupported;
+    }
     if (utf8.encode(memo).length > 512) {
       return context.l10n.commonMessageIsTooLong;
     }
@@ -934,6 +992,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
+                fundingPool: _nativeFundingPool,
                 toAddress: address,
                 memo: memo.isNotEmpty ? memo : null,
               );
@@ -983,6 +1042,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         _amountError = null;
         _maxQuote = _MaxQuote(
           accountUuid: accountUuid,
+          fundingPool: _fundingPool,
           address: address,
           memo: memo,
           amountZatoshi: estimate.amountZatoshi,
@@ -1085,6 +1145,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
+                fundingPool: _nativeFundingPool,
                 toAddress: address,
                 amountZatoshi: zatoshi,
                 memo: memo.isNotEmpty ? memo : null,
@@ -1219,6 +1280,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         ref: ref,
         loadDbPath: ref.read(sendWalletDbPathProvider),
         accountUuid: accountUuid,
+        fundingPool: _nativeFundingPool,
         sendFlowId: _sendFlowId,
         address: address,
         addressType: _addressType,
@@ -1422,7 +1484,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       'transparent' || 'tex' || 'quantum_safe' => colors.icon.muted,
       _ => addressHasText ? colors.icon.accent : colors.icon.regular,
     };
-    final hideMemoControls = _isTransparentLikeAddress;
+    final hideMemoControls =
+        _isTransparentLikeAddress ||
+        (_nativeFundingPool != null && _memoController.text.isEmpty);
     final showMemoPrompt =
         !hideMemoControls && !_messageExpanded && _memoController.text.isEmpty;
     final VoidCallback? memoPromptOnTap = _isShieldedAddress
@@ -1604,6 +1668,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                           : 0)
                                 : _singleLineFieldOverlayReserve,
                           ),
+                          if (_fundingPool != null)
+                            QuantumSafeFundingControl(
+                              value: _fundingPool!,
+                              includesLegacy: true,
+                              onChanged: _setFundingPool,
+                            ),
                           if (_recipientTarget.canRequireTransparentInputs)
                             Padding(
                               padding: const EdgeInsets.only(

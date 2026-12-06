@@ -3485,6 +3485,7 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     proposedAccounts.add(accountUuid);
     return ProposalResult(

@@ -29,6 +29,7 @@ import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
     show stripUnsupportedZip321MemoText;
 import '../../../providers/account_provider.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -103,6 +104,7 @@ class SendReviewArgs {
     required this.feeZatoshi,
     required this.needsSaplingParams,
     this.memo,
+    this.fundingPool,
     this.isPaymentRequest = false,
     this.requestedBy,
     this.requestedAmountZatoshi,
@@ -123,6 +125,7 @@ class SendReviewArgs {
   final BigInt feeZatoshi;
   final bool needsSaplingParams;
   final String? memo;
+  final String? fundingPool;
   final SendFlowKind flowKind;
 
   /// This send answers a ZIP-321 payment request rather than being composed
@@ -416,6 +419,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -432,6 +436,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   texAddress: texAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
+  fundingPool: fundingPool,
   isPaymentRequest: isPaymentRequest,
   requestedBy: requestedBy,
   requestedAmountZatoshi: requestedAmountZatoshi,
@@ -458,6 +463,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -482,6 +488,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         accountUuid: accountUuid,
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
+        fundingPool: fundingPool,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );
@@ -499,6 +506,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
     feeZatoshi: proposal.feeZatoshi,
     memo: (memo != null && memo.isNotEmpty) ? memo : null,
     needsSaplingParams: proposal.needsSaplingParams,
+    fundingPool: fundingPool,
     isPaymentRequest: isPaymentRequest,
     requestedBy: sanitisePaymentRequestLabel(requestedBy),
     requestedAmountZatoshi: requestedAmountZatoshi,
@@ -1289,64 +1297,10 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }
 
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
-Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) {
-  if (!bonsaiRegtestConfigured) return Future.value();
-  return ref
-      .read(quantumSafeOperationLifecycleProvider)
-      .run(() => _prepareQuantumSafeSend(ref, accountUuid));
-}
-
-Future<void> _prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
+Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
-  final endpoint = await ref
-      .read(rpcEndpointFailoverProvider.notifier)
-      .ensureReady();
-  final path = await getWalletDbPath();
-  final ready = await rust_sync.refreshBonsaiAccount(
-    dbPath: path,
-    network: endpoint.networkName,
-    lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-    accountUuid: accountUuid,
-  );
-  if (!ready) {
-    final guard = LinuxSecretOperationGuard(
-      store: ref.read(linuxSecretOperationStoreProvider),
-      coordinator: ref.read(linuxKeyringCoordinatorProvider),
-      isRequestCurrent: () => ref.context.mounted,
-      readAccounts: () => ref.read(accountProvider).value,
-      accountUuid: accountUuid,
-    );
-    if (Platform.isMacOS && !guard.enabled) {
-      final password = ref
-          .read(appSecurityProvider.notifier)
-          .requireSessionPasswordForNativeSecretUse();
-      await rust_sync.refreshBonsaiAccount(
-        dbPath: path,
-        network: endpoint.networkName,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        accountUuid: accountUuid,
-        password: password,
-      );
-    } else {
-      final bytes = await ref
-          .read(accountProvider.notifier)
-          .getMnemonicBytesForAccount(accountUuid);
-      try {
-        guard.check();
-        if (bytes == null || bytes.isEmpty) {
-          throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
-        }
-        await rust_sync.refreshBonsaiAccount(
-          dbPath: path,
-          network: endpoint.networkName,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          accountUuid: accountUuid,
-          mnemonicBytes: bytes,
-        );
-      } finally {
-        bytes?.fillRange(0, bytes.length, 0);
-      }
-    }
+  await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+  if (ref.context.mounted) {
+    await ref.read(syncProvider.notifier).refreshAfterSend();
   }
-  await ref.read(syncProvider.notifier).refreshAfterSend();
 }

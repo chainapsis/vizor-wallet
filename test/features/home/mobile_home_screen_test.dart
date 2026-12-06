@@ -799,6 +799,47 @@ void main() {
     return feedback;
   }
 
+  testWidgets('inbound pool conversions work with zero Quantum-Safe holdings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          quantumSafeTotalBalance: BigInt.zero,
+          quantumSafeBalance: BigInt.zero,
+          ironwoodBalance: BigInt.from(100000000),
+          transparentBalance: BigInt.from(200000000),
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+        ),
+        quantumSafe: true,
+        showVoting: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    AppButton action(String key) =>
+        tester.widget<AppButton>(find.byKey(ValueKey(key)));
+    expect(action('home_quantum_safe_shield').onPressed, isNull);
+    expect(action('home_shielded_to_quantum_safe').onPressed, isNotNull);
+    expect(action('home_transparent_to_quantum_safe').onPressed, isNotNull);
+    expect(
+      tester
+          .getRect(find.byKey(const ValueKey('home_shielded_to_quantum_safe')))
+          .bottom,
+      lessThan(
+        tester
+            .getRect(
+              find.byKey(const ValueKey('home_transparent_to_quantum_safe')),
+            )
+            .top,
+      ),
+    );
+  });
+
   testWidgets(
     'Quantum-Safe Home fits a long balance at large text on a narrow phone',
     (tester) async {

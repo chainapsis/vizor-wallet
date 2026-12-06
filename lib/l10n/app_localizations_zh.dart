@@ -2201,6 +2201,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeQuantumSafeChecking => '同步后查看可用余额';
 
   @override
+  String get homeQuantumSafeConversionFailed => '无法转换资金';
+
+  @override
+  String get homeQuantumSafePublic => '地址和金额公开可见';
+
+  @override
+  String get homeQuantumSafeToShielded => 'Quantum-Safe->隐私';
+
+  @override
   String homeQuantumSafeUnspendable(String amount) {
     return '不可用：$amount';
   }
@@ -2372,6 +2381,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '私密恢复正在同步最新区块。请稍后重试，Keystone 签名已保留。';
 
   @override
+  String get homeShieldedToQuantumSafe => '隐私->Quantum-Safe';
+
+  @override
   String get homeShieldingBalance => '正在转为隐私余额…';
 
   @override
@@ -2407,6 +2419,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeTransparentStopWithdrawn => '私密恢复服务撤回了此账户的数据。Vizor 稍后会重试。';
+
+  @override
+  String get homeTransparentToQuantumSafe => '公开->Quantum-Safe';
 
   @override
   String get homeTransparentUnavailable => '无法获取';
@@ -8543,6 +8558,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendFinishingSync => '正在完成钱包同步。';
 
   @override
+  String get sendFundingPublic => 'Quantum-Safe / 公开';
+
+  @override
+  String sendFundingReview(String source) {
+    return '支出余额：$source';
+  }
+
+  @override
+  String get sendFundingSource => '支出余额';
+
+  @override
   String get sendInsufficientBalanceIncludingFeeShielded => '含手续费后隐私余额不足';
 
   @override
@@ -8873,6 +8899,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendQuantumSafeInsufficient => 'Quantum-Safe 或公开资金不足。';
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      '此 Quantum-Safe 转账不支持消息。请删除消息或选择隐私余额。';
 
   @override
   String get sendRecentsSection => '最近';

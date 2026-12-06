@@ -173,6 +173,13 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- On Bonsai Regtest, a completed foreground scan also discovers the unlocked
+  active software account's PQ key window when its PQ balance is unknown.
+  `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
+  requests for the same account/session/endpoint. It checks session, account and
+  endpoint ownership after waits and before requesting signer credentials.
+  Receive keeps the mutation-drain lease through address issuance. Discovery
+  does not recursively refresh sync; its caller re-reads balances afterward.
 - Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
   `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
   from an unknown zero; cached ordinary balances never set it. Home's total and its
@@ -190,3 +197,12 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
 **Progress of a new sync job:** a new job shows 0% through its preparation phases (preflight, setup, active UTXO, chain prepare). Once scanning reports progress, the percentage is the job's share of scan work shown as 1-99% (`syncDisplayPercentageProvider`): a scanning job shows at least 1%, since the whole-percent label would round about the first minute of a full restore's scan to 0%. Checking keeps its own fraction, and only a completion shows 100%. A resumed job (relaunch, retry, endpoint fallback, unlock) keeps showing its stored percentage through preparation, including a job whose scan finished before the attempt could complete. After a wallet reset the next wallet's first sync is a new job. The status reads "N% Syncing…"; screen readers announce the same words without the ellipsis.
 
 **Status during a catch-up:** a sync that starts from a completed one (`SyncState.startedFromCompletedSync`; unlock, and a launch with no bootstrap snapshot, restore a completed wallet from the stored status; a catch-up that a failure, a stop or a lock interrupted continues as one, and so does one the app was killed during, since its stored job records that it started from a completed sync (`progress_job_from_completed_sync`, reported by `get_sync_status`) unless its pending work reaches more than 100 blocks below that sync, as an added account's history does (checked when the job is measured and whenever the loop reads new ranges, so an account added during the catch-up counts too); a sync after an account was added is a rescan, not a catch-up) shows the sync status as "Syncing…" without a percentage on Home, the migration status and the desktop sidebar, with the synced look kept (the synced color and bar, no shimmer, and the sidebar's block height following the scan), keeps neither the screen awake nor the keep-awake privacy lock up, and leaves a keep-awake screen already showing "Sync Complete" on it, while it has at most 1,000 blocks to scan (about 21 hours of 75-second blocks) and has run under 10 seconds (`syncShortCatchUpProvider`). Past either limit the percentage shows with the syncing look, and it stays for the rest of that sync job, including its restarts after a failure, an endpoint fallback or a lock, which resume the job with fewer blocks left; a keep-awake screen that showed "Sync Complete" through the catch-up keeps showing it until the attempt ends. The mobile top nav reserves the width of "Vizor is synced" for its label, and percentages use tabular figures, so the label changes without moving the nav. Checking, failures, a failed Tor route and a Tor route still coming up keep their own labels; over a connected Tor route, the catch-up's wait for its first answer does not read as "Connecting to Tor…".
+
+Bonsai Regtest receipt discovery also admits mined, legacy-funded PQ payments
+into the ordinary wallet's transaction/spend map and SDK parent-retrieval queue.
+The SDK currently does not recognize PQ outputs as wallet involvement on this
+path. Without admission, seed restoration can miss an already-spent transparent
+ancestor and misclassify a self-conversion as a receipt. Admission performs no
+network I/O; normal sync consumes the SDK's generation-stamped enhancement work
+through the existing public/private route policy. No address-query or Tor gate
+is bypassed. Activity reconciles these facts once parent recovery completes.

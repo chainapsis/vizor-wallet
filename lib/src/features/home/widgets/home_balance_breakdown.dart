@@ -16,6 +16,8 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/sync.dart' show TransparentBalanceAuthority;
+import 'quantum_safe_conversion_actions.dart';
 import '../../quantum_safe/quantum_safe_move_in.dart'
     show kQuantumSafeStorageRoute;
 
@@ -270,6 +272,14 @@ class HomeQuantumSafeBreakdownRow extends ConsumerWidget {
     String amount(BigInt? value) =>
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final l10n = context.l10n;
+    final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    final sync = ref.watch(syncProvider).value;
+    final ready =
+        sync != null &&
+        sync.accountUuid == account &&
+        sync.isSyncedToTip &&
+        !sync.isSyncing &&
+        sync.failure == null;
     return HomeBalanceBreakdownRow(
       key: const ValueKey('home_quantum_safe_row'),
       icon: AppIcons.transparentBalance,
@@ -291,17 +301,34 @@ class HomeQuantumSafeBreakdownRow extends ConsumerWidget {
       // button's label readable on it.
       action: AppTheme(
         data: AppThemeData.dark,
-        child: AppButton(
-          key: const ValueKey('home_quantum_safe_open_storage'),
-          variant: AppButtonVariant.ghost,
-          size: AppButtonSize.medium,
-          growWithContent: true,
-          constrainContent: true,
-          onPressed: () {
-            unawaited(AppHaptics.action());
-            unawaited(context.push(kQuantumSafeStorageRoute));
-          },
-          child: Text(l10n.homeOpenStorage),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppButton(
+              key: const ValueKey('home_quantum_safe_open_storage'),
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.medium,
+              growWithContent: true,
+              constrainContent: true,
+              onPressed: () {
+                unawaited(AppHaptics.action());
+                unawaited(context.push(kQuantumSafeStorageRoute));
+              },
+              child: Text(l10n.homeOpenStorage),
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            // Same-account conversions between the three pools.
+            QuantumSafeConversionActions(
+              quantumSafeEnabled: available != null && available > BigInt.zero,
+              ironwoodEnabled: ready && sync.ironwoodBalance > BigInt.zero,
+              transparentEnabled:
+                  ready &&
+                  sync.transparentAuthority ==
+                      TransparentBalanceAuthority.current &&
+                  sync.transparentBalance > BigInt.zero,
+            ),
+          ],
         ),
       ),
     );

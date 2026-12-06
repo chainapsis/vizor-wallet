@@ -27,6 +27,7 @@ class SendReviewContentView extends StatelessWidget {
     this.isShieldedRecipient = true,
     this.recipientAddressType,
     this.fiatText,
+    this.fundingSource,
     this.memoText,
     this.memoExpanded = false,
     this.requestedAmountText,
@@ -57,6 +58,7 @@ class SendReviewContentView extends StatelessWidget {
 
   /// Optional fiat sub-label under the amount; the row is hidden when null.
   final String? fiatText;
+  final String? fundingSource;
 
   /// Optional memo. When null the Message row (and its divider) is omitted
   /// from the wrap card; when present it renders single-line truncated with
@@ -108,6 +110,13 @@ class SendReviewContentView extends StatelessWidget {
         ),
         ReviewWrapCard(
           children: [
+            if (fundingSource != null) ...[
+              ReviewListRow(
+                label: context.l10n.sendFundingSource,
+                value: fundingSource!,
+              ),
+              const ReviewWrapDivider(),
+            ],
             if (memoText != null) ...[
               ReviewMemoRows(
                 memoText: memoText!,

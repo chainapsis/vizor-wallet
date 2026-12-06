@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import '../../support/home_initialization_checks.dart';
@@ -95,6 +96,61 @@ void main() {
       await loader.load();
     }
   });
+  testWidgets(
+    'zero Quantum-Safe balance still allows source-funded conversions',
+    (tester) async {
+      final sync = FakeSyncNotifier(
+        SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          quantumSafeTotalBalance: BigInt.zero,
+          quantumSafeBalance: BigInt.zero,
+          ironwoodBalance: BigInt.from(100000000),
+          transparentBalance: BigInt.from(200000000),
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+        ),
+      );
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      // The conversions sit under the Quantum-Safe row of the breakdown.
+      await _expandHomeBreakdown(tester);
+      AppButton action(String key) =>
+          tester.widget<AppButton>(find.byKey(ValueKey(key)));
+      expect(action('home_quantum_safe_shield').onPressed, isNull);
+      expect(action('home_shielded_to_quantum_safe').onPressed, isNotNull);
+      expect(action('home_transparent_to_quantum_safe').onPressed, isNotNull);
+      expect(find.text('Quantum-Safe->Shielded'), findsOneWidget);
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('home_quantum_safe_shield')))
+            .bottom,
+        lessThan(
+          tester
+              .getRect(
+                find.byKey(const ValueKey('home_shielded_to_quantum_safe')),
+              )
+              .top,
+        ),
+      );
+
+      sync.emit(
+        sync.initialState!.copyWith(
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(action('home_transparent_to_quantum_safe').onPressed, isNull);
+      sync.emit(sync.initialState!.copyWith(accountUuid: 'foreign'));
+      await tester.pumpAndSettle();
+      expect(action('home_shielded_to_quantum_safe').onPressed, isNull);
+    },
+  );
+
   for (final kind in HardwareSignerKind.values) {
     testWidgets('Quantum-Safe breakdown row is hidden for $kind', (
       tester,
@@ -282,6 +338,9 @@ void main() {
       expect(find.text('Available: •••••• ZEC'), findsOneWidget);
       expect(_inBreakdown('•••••• ZEC'), findsNWidgets(3));
 
+      // The toggle closes the expanded card, below the fold here.
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(

@@ -2303,6 +2303,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeQuantumSafeChecking => 'Sync to check available balance';
 
   @override
+  String get homeQuantumSafeConversionFailed => 'Couldn\'t convert funds';
+
+  @override
+  String get homeQuantumSafePublic => 'Addresses and amounts are public';
+
+  @override
+  String get homeQuantumSafeToShielded => 'Quantum-Safe->Shielded';
+
+  @override
   String homeQuantumSafeUnspendable(String amount) {
     return 'Not spendable: $amount';
   }
@@ -2490,6 +2499,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
 
   @override
+  String get homeShieldedToQuantumSafe => 'Shielded->Quantum-Safe';
+
+  @override
   String get homeShieldingBalance => 'Shielding your balance…';
 
   @override
@@ -2527,6 +2539,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get homeTransparentStopWithdrawn =>
       'The private recovery service withdrew data for this account. Vizor will try again later.';
+
+  @override
+  String get homeTransparentToQuantumSafe => 'Transparent->Quantum-Safe';
 
   @override
   String get homeTransparentUnavailable => 'Unavailable';
@@ -9242,6 +9257,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendFinishingSync => 'Finishing wallet sync.';
 
   @override
+  String get sendFundingPublic => 'Quantum-Safe / Transparent';
+
+  @override
+  String sendFundingReview(String source) {
+    return 'From: $source';
+  }
+
+  @override
+  String get sendFundingSource => 'From';
+
+  @override
   String get sendInsufficientBalanceIncludingFeeShielded =>
       'Insufficient shielded balance including fee';
 
@@ -9617,6 +9643,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendQuantumSafeInsufficient =>
       'Not enough Quantum-Safe or transparent funds.';
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.';
 
   @override
   String get sendRecentsSection => 'Recents';

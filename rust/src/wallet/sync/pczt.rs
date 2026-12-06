@@ -329,7 +329,7 @@ pub(crate) fn expiry_height_from_io_finalized_pczt(pczt_bytes: &[u8]) -> Result<
     Ok(u32::from(effects.expiry_height()))
 }
 
-fn ironwood_orchard_proving_key() -> &'static orchard::circuit::ProvingKey {
+pub(super) fn ironwood_orchard_proving_key() -> &'static orchard::circuit::ProvingKey {
     cached_orchard_proving_key(ironwood_orchard_circuit_version())
         .expect("the current Orchard circuit supports proving")
 }

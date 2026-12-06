@@ -5905,7 +5905,7 @@ async fn run_sync_impl(
             .map_err(|e| SyncError::db(e.to_string()))?
         {
             let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
-                "SELECT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
                 [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
                 if let Err(error) = sync::bonsai::refresh(
