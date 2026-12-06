@@ -3,8 +3,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show ThemeMode;
-
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 // ignore: depend_on_referenced_packages
@@ -13,16 +11,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
-import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
-import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
-
+import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
-import 'package:zcash_wallet/src/providers/sync_provider.dart';
-import '../fakes/fake_sync_notifier.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -33,40 +27,6 @@ void main() {
   late Directory support;
   late ProviderContainer c;
   final originalPaths = PathProviderPlatform.instance;
-  ProviderContainer containerFor(
-    String network, {
-    bool bonsai = true,
-    bool bonsaiHardware = true,
-  }) => ProviderContainer(
-    overrides: [
-      appBootstrapProvider.overrideWithValue(
-        AppBootstrapState(
-          initialLocation: '/home',
-          initialAccountState: const AccountState(),
-          initialSyncSnapshot: AppSyncSnapshot.empty,
-          network: network,
-          rpcEndpointConfig: defaultRpcEndpointConfig(network),
-          themeMode: ThemeMode.system,
-          privacyModeEnabled: false,
-          isPasswordConfigured: true,
-          isUnlocked: true,
-          passwordRotationRecoveryFailed: false,
-        ),
-      ),
-      postQuantumActiveProvider.overrideWithValue(bonsai),
-      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
-      syncProvider.overrideWith(
-        () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
-      ),
-      quantumSafeWalletDbPathProvider.overrideWithValue(
-        () async => '${support.path}/qa.db',
-      ),
-      accountProvider.overrideWith(_Accounts.new),
-      appSecurityProvider.overrideWith(_Security.new),
-      rpcEndpointProvider.overrideWith(_Endpoint.new),
-      rpcEndpointFailoverProvider.overrideWith(_Failover.new),
-    ],
-  );
   setUpAll(() => RustLib.initMock(api: api));
   tearDownAll(RustLib.dispose);
   setUp(() async {
@@ -76,7 +36,18 @@ void main() {
     });
     support = Directory.systemTemp.createTempSync('vizor-pq-discovery-');
     PathProviderPlatform.instance = _Paths(support.path);
-    c = containerFor('regtest');
+    c = ProviderContainer(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        quantumSafeWalletDbPathProvider.overrideWithValue(
+          () async => '${support.path}/qa.db',
+        ),
+        accountProvider.overrideWith(_Accounts.new),
+        appSecurityProvider.overrideWith(_Security.new),
+        rpcEndpointProvider.overrideWith(_Endpoint.new),
+        rpcEndpointFailoverProvider.overrideWith(_Failover.new),
+      ],
+    );
     await c.read(accountProvider.future);
   });
   tearDown(() async {
@@ -86,62 +57,118 @@ void main() {
     PathProviderPlatform.instance = originalPaths;
   });
 
-  test('Ledger stays excluded even when Keystone is enabled', () async {
-    (c.read(accountProvider.notifier) as _Accounts).hardware(
-      HardwareSignerKind.ledger,
-    );
-    await expectLater(
-      c.read(quantumSafeDiscoveryProvider).refresh('a'),
-      throwsStateError,
-    );
-    expect(api.calls, 0);
-  });
-  test('Keystone is refused before network discovery without hardware vault '
-      'signing', () async {
-    c.dispose();
-    c = containerFor('regtest', bonsaiHardware: false);
-    await c.read(accountProvider.future);
-    (c.read(accountProvider.notifier) as _Accounts).hardware(
-      HardwareSignerKind.keystone,
-    );
-    await expectLater(
-      c.read(quantumSafeDiscoveryProvider).refresh('a'),
-      throwsStateError,
-    );
-    expect(api.calls, 0);
+  test(
+    'Receive and concurrent discovery share one complete provisioning pass',
+    () async {
+      api.gate = Completer<bool>();
+      final service = c.read(quantumSafeDiscoveryProvider);
+      final first = service.refresh('a');
+      final receive = c
+          .read(receiveAddressServiceProvider)
+          .loadBonsaiReceiveAddress('a');
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        first.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      expect(api.calls, 1);
+      api.gate!.complete(false);
+      await first;
+      expect(await receive, 'turegtest-disposable');
+      expect(api.calls, 2);
+      expect(api.secretCalls, 1);
+      expect(api.addressCalls, 1);
+      // An independent later refresh must not reuse a completed future.
+      await service.refresh('a');
+      expect(api.calls, 3);
+    },
+  );
+
+  test('lock during seedless discovery prevents any secret use', () async {
+    api.gate = Completer<bool>();
+    final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+    final assertion = expectLater(work, throwsStateError);
+    await Future.any([
+      api.started.future.timeout(const Duration(seconds: 3)),
+      work.then(
+        (_) => throw StateError('Discovery returned before native call'),
+      ),
+    ]);
+    (c.read(appSecurityProvider.notifier) as _Security).lockForTest();
+    api.gate!.complete(false);
+    await assertion;
+    expect(api.secretCalls, 0);
   });
 
   test(
-    'Keystone discovery that needs keys asks the device, not a seed',
+    'account switch during discovery prevents credentials for the old account',
     () async {
-      (c.read(accountProvider.notifier) as _Accounts).hardware(
-        HardwareSignerKind.keystone,
-      );
-      api.gate = Completer<bool>()..complete(false);
-      await expectLater(
-        c.read(quantumSafeDiscoveryProvider).refresh('a'),
-        throwsA(isA<KeystoneBonsaiKeysNeeded>()),
-      );
-      expect(api.calls, 1);
+      api.gate = Completer<bool>();
+      final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      final assertion = expectLater(work, throwsStateError);
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        work.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      (c.read(accountProvider.notifier) as _Accounts).activate('b');
+      api.gate!.complete(false);
+      await assertion;
       expect(api.secretCalls, 0);
     },
   );
 
-  test('Keystone Receive keeps its key request across cached reads', () async {
-    (c.read(accountProvider.notifier) as _Accounts).hardware(
-      HardwareSignerKind.keystone,
+  test(
+    'endpoint change rejects the stale discovery without requesting secrets',
+    () async {
+      api.gate = Completer<bool>();
+      final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      final assertion = expectLater(work, throwsStateError);
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        work.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      (c.read(rpcEndpointFailoverProvider.notifier) as _Failover)
+          .changeEndpoint();
+      api.gate!.complete(false);
+      await assertion;
+      expect(api.secretCalls, 0);
+    },
+  );
+
+  test('reset drain covers Receive through the address issuance', () async {
+    api.addressGate = Completer<String?>();
+    final receive = c
+        .read(receiveAddressServiceProvider)
+        .loadBonsaiReceiveAddress('a');
+    await api.addressStarted.future;
+    var drained = false;
+    final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+    final drain = lifecycle.quiesceAndDrain().then((_) => drained = true);
+    await Future<void>.delayed(Duration.zero);
+    expect(drained, isFalse);
+    await expectLater(
+      c.read(quantumSafeDiscoveryProvider).refresh('a'),
+      throwsStateError,
     );
-    api.keysMissing = true;
-    final provider = bonsaiReceiveAddressProvider('a');
-    final subscription = c.listen(provider, (_, _) {});
-    addTearDown(subscription.close);
-    await api.started.future;
-    await Future<void>.delayed(Duration.zero);
-    expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
-    c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
-    await Future<void>.delayed(Duration.zero);
-    expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
-    expect(api.secretCalls, 0);
+    api.addressGate!.complete('turegtest-disposable');
+    await receive;
+    await drain;
+    expect(drained, isTrue);
+    lifecycle.resume();
+  });
+
+  test('hardware account is refused before network discovery', () async {
+    (c.read(accountProvider.notifier) as _Accounts).hardware();
+    await expectLater(
+      c.read(quantumSafeDiscoveryProvider).refresh('a'),
+      throwsStateError,
+    );
+    expect(api.calls, 0);
   });
 }
 
@@ -156,16 +183,10 @@ class _Accounts extends AccountNotifier {
   );
   void activate(String id) =>
       state = AsyncData(state.requireValue.copyWith(activeAccountUuid: id));
-  void hardware(HardwareSignerKind kind) => state = AsyncData(
+  void hardware() => state = const AsyncData(
     AccountState(
       accounts: [
-        AccountInfo(
-          uuid: 'a',
-          name: 'Hardware',
-          order: 0,
-          isHardware: true,
-          hardwareSignerKind: kind,
-        ),
+        AccountInfo(uuid: 'a', name: 'Hardware', order: 0, isHardware: true),
       ],
       activeAccountUuid: 'a',
     ),
@@ -187,7 +208,7 @@ class _Security extends AppSecurityNotifier {
 
 class _Endpoint extends RpcEndpointNotifier {
   @override
-  RpcEndpointConfig build() => ref.read(appBootstrapProvider).rpcEndpointConfig;
+  RpcEndpointConfig build() => defaultRpcEndpointConfig('regtest');
 }
 
 class _Failover extends RpcEndpointFailoverNotifier {
@@ -210,25 +231,11 @@ class _Failover extends RpcEndpointFailoverNotifier {
 
 class _Api implements RustLibApi {
   int calls = 0, secretCalls = 0, addressCalls = 0;
-  final networks = <String>[];
-  String? cachedAddress;
-  int cachedReads = 0;
-  bool failCachedRead = false;
-  bool keysMissing = false;
-  Completer<String?>? cachedReadGate;
-  Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
   Completer<String?>? addressGate;
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
-    networks.clear();
-    cachedAddress = null;
-    cachedReads = 0;
-    failCachedRead = false;
-    keysMissing = false;
-    cachedReadGate = null;
-    cachedReadStarted = Completer<void>();
     calls = 0;
     secretCalls = 0;
     addressCalls = 0;
@@ -247,29 +254,13 @@ class _Api implements RustLibApi {
     Uint8List? mnemonicBytes,
     String? password,
   }) async {
-    networks.add(network);
     calls++;
     if (!started.isCompleted) started.complete();
     if (mnemonicBytes != null || password != null) {
       secretCalls++;
       return true;
     }
-    return calls == 1 && gate != null ? gate!.future : !keysMissing;
-  }
-
-  @override
-  Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({
-    required String dbPath,
-    required String network,
-    required String accountUuid,
-  }) async {
-    networks.add(network);
-    cachedReads++;
-    if (!cachedReadStarted.isCompleted) cachedReadStarted.complete();
-    if (failCachedRead) throw StateError('cached read failed');
-    return cachedReads == 1 && cachedReadGate != null
-        ? cachedReadGate!.future
-        : cachedAddress;
+    return calls == 1 && gate != null ? gate!.future : true;
   }
 
   @override
@@ -279,14 +270,9 @@ class _Api implements RustLibApi {
     required String accountUuid,
     Uint8List? mnemonicBytes,
   }) async {
-    networks.add(network);
     addressCalls++;
     if (!addressStarted.isCompleted) addressStarted.complete();
-    final address = addressGate == null
-        ? (network == 'test' ? 'tutest-disposable' : 'turegtest-disposable')
-        : await addressGate!.future;
-    cachedAddress = address;
-    return address;
+    return addressGate?.future ?? 'turegtest-disposable';
   }
 
   @override
