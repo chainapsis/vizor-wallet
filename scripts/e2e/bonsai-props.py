@@ -291,9 +291,7 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
         return record["status"]
     if "signers" not in prop and network not in prop["profiles"]:
         return "n/a"
-    if prop["test"]["kind"] == "none":
-        return "untested"
-    return "not run"
+    return "untested"
 
 
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
@@ -302,7 +300,7 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
         return record["status"]
     if network not in prop["profiles"]:
         return "n/a"
-    return "untested" if prop["test"]["kind"] == "none" else "not run"
+    return "untested"
 
 
 def report_networks(props: List[dict], latest: Dict[tuple, dict]) -> List[str]:
@@ -368,7 +366,6 @@ COLORS = {
     "expected fail": "#8250df",
     "flaky": "#bc4c00",
     "skip": "#9a6700",
-    "not run": "#6e7781",
     "untested": "#6e7781",
     "n/a": "#afb8c1",
 }
