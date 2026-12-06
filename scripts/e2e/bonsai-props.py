@@ -191,7 +191,8 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
     """Returns one record per `record_key` across runs.
 
     A property that passed in one run and failed in another reports `flaky`, with the
-    latest failure as its evidence. Otherwise the latest non-skip record wins."""
+    latest failure as its evidence. Otherwise the latest non-skip record wins. Each kept record
+    carries `first_time`, when its key first ran, so later reruns don't reorder firmwares."""
     runs: Dict[tuple, List[dict]] = {}
     for d in dirs:
         path = d / "results.jsonl"
@@ -211,6 +212,7 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
             latest[key] = {**failed, "status": "flaky", "runs": len(ran)}
         else:
             latest[key] = ran[-1]
+        latest[key]["first_time"] = records[0]["time"]
     return latest
 
 
@@ -260,7 +262,7 @@ def wallet_columns(latest: Dict[tuple, dict]) -> List[Column]:
     columns = [Column("software")]
     for signer in DEVICES:
         seen: Dict[str, dict] = {}
-        for (_, s, firmware, _), record in sorted(latest.items(), key=lambda kv: kv[1]["time"]):
+        for (_, s, firmware, _), record in sorted(latest.items(), key=lambda kv: kv[1]["first_time"]):
             if s == signer:
                 seen.setdefault(firmware, record)
         firmwares = list(seen)
