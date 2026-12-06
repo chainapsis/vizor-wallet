@@ -1,0 +1,1269 @@
+{
+ "version": 1,
+ "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Error texts are what a Zakura node's sendrawtransaction returns.",
+ "properties": [
+  {
+   "id": "C-SIG-01",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A Bonsai coin spent with a correct single-key signature is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Single-key body, §Signature checks",
+    "common:zcash_transparent/src/pq/script.rs",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1505"
+   ]
+  },
+  {
+   "id": "C-SIG-02",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A signature by a key the coin does not commit to is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-outsider-signs",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_script/src/pq.rs:246 (PqNullFail)"
+   ]
+  },
+  {
+   "id": "C-SIG-03",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A correct signature with one byte flipped is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-corrupted-sig",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_script/src/pq.rs:246"
+   ]
+  },
+  {
+   "id": "C-SIG-04",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A signature one byte short of 7,812 bytes is rejected as malformed.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "invalid PQ signature length"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-truncated-sig",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_transparent/src/pq/script.rs:51 (PqSignatureSize)"
+   ]
+  },
+  {
+   "id": "C-SIG-05",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A signature whose hash type is not SIGHASH_ALL (0x02) is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "not SIGHASH_ALL"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-sighash-none",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_transparent/src/pq/script.rs (SigHashNotAll)"
+   ]
+  },
+  {
+   "id": "C-SIG-06",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "An empty signature makes a single-key spend evaluate to false, so it is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "the PQ spending script evaluated to false"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-empty-sig",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_transparent/src/pq/script.rs:47"
+   ]
+  },
+  {
+   "id": "C-SIG-07",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A valid signature of a different message than the input's v7 digest is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-wrong-digest",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature digest of a PQ input, §Signed message",
+    "zakura:crates/zakura-chain/src/transaction.rs:878"
+   ]
+  },
+  {
+   "id": "C-SIG-08",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A spend that pushes a body the coin does not commit to is rejected (commitment mismatch; the mempool screens it as non-standard).",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-standard transparent inputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-wrong-body",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script 6",
+    "common:zcash_transparent/src/pq/output.rs:158",
+    "zakura:crates/zakura-script/src/standard.rs:205"
+   ]
+  },
+  {
+   "id": "C-MS-01",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 CHECKPQSIGADD coin spent with keys 1 and 2 is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Single-key body (2-of-3 example)",
+    "common:zcash_script/src/pq.rs:359 (CHECKPQSIGADD)"
+   ]
+  },
+  {
+   "id": "C-MS-02",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 coin spent with keys 1 and 3, key 2's slot empty, is accepted.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-keys-1-3",
+    "check": "submit"
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:38"
+   ]
+  },
+  {
+   "id": "C-MS-03",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 spend with only one signature evaluates to false and is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "the PQ spending script evaluated to false"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-one-sig",
+    "check": "submit"
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:359",
+    "common:zcash_transparent/src/pq/output.rs:185"
+   ]
+  },
+  {
+   "id": "C-MS-04",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 spend with all three signatures is rejected, because the NUMEQUAL template needs exactly k.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "the PQ spending script evaluated to false"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-three-sigs",
+    "check": "submit"
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:359"
+   ]
+  },
+  {
+   "id": "C-MS-05",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 spend with two good signatures and an outsider's third is rejected: any failing non-empty signature invalidates the spend.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-outsider-third",
+    "check": "submit"
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:41",
+    "common:zcash_script/src/pq.rs:246"
+   ]
+  },
+  {
+   "id": "C-MS-06",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-3 spend with the two signatures in each other's slots is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of3-swapped",
+    "check": "submit"
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:246"
+   ]
+  },
+  {
+   "id": "C-MS-07",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 15-of-15 spend, the most checks the mempool relays, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-15of15-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-script/src/standard.rs:18"
+   ]
+  },
+  {
+   "id": "C-MS-08",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 16-of-16 spend is consensus-valid but non-standard (more than 15 counted checks), so the mempool rejects it.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-standard transparent inputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-16of16-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-script/src/standard.rs:18",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:711"
+   ]
+  },
+  {
+   "id": "C-MS-09",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "An input running more than 20 signature checks is invalid by consensus.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "PQ signature checks exceed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock: the mempool rejects more than 15 checks as non-standard first."
+   },
+   "sources": [
+    "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)"
+   ]
+  },
+  {
+   "id": "C-SIZE-01",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "A 127,243-byte PQ input script, the mempool's largest, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "input-script-standard-max",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-script/src/standard.rs:40"
+   ]
+  },
+  {
+   "id": "C-SIZE-02",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "A 127,244-byte PQ input script is rejected by the mempool as non-standard.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-standard transparent inputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "input-script-standard-over",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-script/src/standard.rs:40",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:697"
+   ]
+  },
+  {
+   "id": "C-SIZE-03",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "A PQ input script may be 174,080 bytes (170 KiB) by consensus, and no larger.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "PQ input exceeds 174080 bytes"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock: over RPC both sides of the boundary are already non-standard."
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script 1",
+    "common:zcash_script/src/pq.rs:109",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:805"
+   ]
+  },
+  {
+   "id": "C-SIZE-04",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "A 250,000-byte transaction, the mempool's default maximum, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "tx-mempool-max",
+    "check": "submit"
+   },
+   "sources": [
+    "zakura:crates/zakurad/src/components/mempool/config.rs:152"
+   ]
+  },
+  {
+   "id": "C-SIZE-05",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "A 250,001-byte transaction is rejected by mempool policy.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "exceeding the configured mempool maximum"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "tx-mempool-over",
+    "check": "submit"
+   },
+   "sources": [
+    "zakura:crates/zakurad/src/components/mempool/core/verifier.rs:85"
+   ]
+  },
+  {
+   "id": "C-KIND-01",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A legacy input naming a PQ coin is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "spends a post-quantum coin"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "legacy-input-spends-pq",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Outpoints and coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1047"
+   ]
+  },
+  {
+   "id": "C-KIND-02",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A PQ input naming a legacy coin is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "spends a legacy transparent coin"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pq-input-spends-legacy",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Outpoints and coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1127"
+   ]
+  },
+  {
+   "id": "C-FEE-01",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "A PQ spend paying one zatoshi under its ZIP 317 conventional fee is rejected by the mempool.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "Unpaid actions is higher than the limit"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "low-fee",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Fees",
+    "zakura:crates/zakura-chain/src/transaction/unmined/zip317.rs:127",
+    "zakura:crates/zakura-consensus/src/transaction.rs:677"
+   ]
+  },
+  {
+   "id": "C-FEE-02",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "A v7 transaction whose value deltas state more fee than it pays is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "transparent value pool delta"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "fee-mismatch",
+    "check": "submit"
+   },
+   "sources": [
+    "ZIP 248 cross-bundle and chain-context rules",
+    "PQ transparent ZIP draft §Value pool delta",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:245"
+   ]
+  },
+  {
+   "id": "C-VAL-01",
+   "layer": "chain",
+   "area": "values",
+   "statement": "A 56-zatoshi PQ output is dust, so the mempool rejects it as non-standard.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-standard"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pq-output-dust",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-chain/src/transparent/pq.rs:151",
+    "zakura:crates/zakura-mempool/src/storage.rs:1013"
+   ]
+  },
+  {
+   "id": "C-VAL-02",
+   "layer": "chain",
+   "area": "values",
+   "statement": "A 57-zatoshi PQ output, the smallest non-dust value, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pq-output-min",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-chain/src/transparent/pq.rs:151"
+   ]
+  },
+  {
+   "id": "C-DS-01",
+   "layer": "chain",
+   "area": "double spends",
+   "statement": "A second, different spend of a PQ coin already spent in the mempool is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "already spent some of its inputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "double-spend",
+    "check": "double-spend-mempool"
+   },
+   "sources": [
+    "zakura:crates/zakura-mempool/src/machine.rs:1201"
+   ]
+  },
+  {
+   "id": "C-DS-02",
+   "layer": "chain",
+   "area": "double spends",
+   "statement": "A spend of a PQ coin already spent in a mined block is rejected (after the node holds it up to 60 s).",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "could not find transparent input UTXO"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "double-spend",
+    "check": "double-spend-mined"
+   },
+   "sources": [
+    "zakura:crates/zakura-consensus/src/error.rs:273",
+    "zakura:crates/zakurad/src/components/mempool/core/verifier.rs:168"
+   ]
+  },
+  {
+   "id": "C-CHAIN-01",
+   "layer": "chain",
+   "area": "double spends",
+   "statement": "A PQ spend of a coin whose funding is still unmined is not accepted; the node holds it up to 60 s, then rejects it.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "could not find transparent input UTXO"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-valid",
+    "check": "chained-spend"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1110",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:628"
+   ]
+  },
+  {
+   "id": "C-CB-01",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "Spending an OP_TRUE coinbase output 50 blocks before maturity is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "immature transparent coinbase spend"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "op-true-spend",
+    "check": "coinbase-immature"
+   },
+   "sources": [
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:785",
+    "zakura:crates/zakura-state/src/service/check/utxo.rs:215"
+   ]
+  },
+  {
+   "id": "C-CB-02",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A coinbase output from height C is rejected at tip C+98 and accepted at tip C+99 (spendable in block C+100).",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "op-true-spend",
+    "check": "coinbase-boundary"
+   },
+   "sources": [
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:785"
+   ]
+  },
+  {
+   "id": "C-CB-03",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A v7 coinbase may pay PQ outputs directly.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built block: the node's miner never builds one."
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Consensus rules",
+    "zakura:crates/zakura-consensus/src/block/check.rs:447"
+   ]
+  },
+  {
+   "id": "C-V7-01",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "PQ inputs and outputs exist only in v7 transactions.",
+   "expect": {
+    "outcome": "by construction",
+    "text": "v4 to v6 have no field for them"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Holds by encoding: no older transaction format can carry a PQ entry."
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Changes to the v7 transparent bundle",
+    "zakura:crates/zakura-chain/src/transaction.rs:858"
+   ]
+  },
+  {
+   "id": "C-V7-02",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "A v7 transaction is rejected before NU8 activates.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "incorrect consensus branch id"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a chain whose NU8 height is above the tip; both profiles activate NU8 at height 2."
+   },
+   "sources": [
+    "ZIP 248 bundle availability",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:937"
+   ]
+  },
+  {
+   "id": "C-V7-03",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "PQ inputs and outputs are rejected below the PQ activation height.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "post-quantum transparent inputs and outputs are not active"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a chain whose PQ activation is above the tip."
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Deployment",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:130"
+   ]
+  },
+  {
+   "id": "W-RECV-01",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "A new wallet shows a zero Quantum-Safe balance and Receive shows a turegtest1 Quantum-Safe address.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "zero balance; Receive shows a Quantum-Safe address"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "receive"
+   },
+   "sources": [
+    "vizor:lib/src/features/receive/widgets/bonsai_receive_button.dart"
+   ]
+  },
+  {
+   "id": "W-RECV-02",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "Funds paid to the Quantum-Safe address show as total and available after 6 confirmations, matching the node's address index.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "total and available equal the payment at 6 confirmations"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "receive"
+   },
+   "sources": [
+    "vizor:integration_test/support/bonsai_flow.dart (bonsaiSpendableConfirmations)"
+   ]
+  },
+  {
+   "id": "W-ACCT-01",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "Two accounts in one wallet get different Quantum-Safe addresses.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "addresses differ"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "pq-send"
+   },
+   "sources": []
+  },
+  {
+   "id": "W-SEND-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "A wallet with only Quantum-Safe funds pays a Quantum-Safe address: Review labels it Quantum-Safe, the payment spends only PQ coins, and the recipient gets the exact amount.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; only PQ inputs; exact amount arrives"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "pq-send"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (plan, source_pool)"
+   ]
+  },
+  {
+   "id": "W-CHANGE-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Change from a Quantum-Safe payment returns to the sender as a Quantum-Safe coin, the fee is at most 0.001 ZEC, and the change is spendable after 6 confirmations.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "two PQ outputs, no legacy outputs; change available"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "pq-send"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (Change::PqTransparent)"
+   ]
+  },
+  {
+   "id": "W-RECV-03",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "The recipient wallet shows a Quantum-Safe payment from another wallet as available after 6 confirmations.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "recipient total and available equal the payment"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "pq-send"
+   },
+   "sources": []
+  },
+  {
+   "id": "W-ERR-01",
+   "layer": "wallet",
+   "area": "errors",
+   "statement": "Send refuses an amount above the Quantum-Safe balance with \"Not enough Quantum-Safe or transparent funds.\" and creates no transaction.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "amount error shown; the coin stays unspent"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cancel"
+   },
+   "sources": [
+    "vizor:lib/l10n/app_en.arb (sendQuantumSafeInsufficient)"
+   ]
+  },
+  {
+   "id": "W-CANCEL-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Cancelling at Review releases the coins Review reserved, so the same single coin can pay right after.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "balance stays available; the next send of the same coin completes"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cancel"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/screens/send_review_screen.dart (_scheduleDiscard)",
+    "vizor:rust/src/wallet/sync/bonsai.rs (discard)"
+   ]
+  },
+  {
+   "id": "W-SEND-02",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "A wallet with only Quantum-Safe funds pays a legacy transparent address, spending only PQ coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; only PQ inputs; exact amount at the t-address"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "legacy"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (should_route)"
+   ]
+  },
+  {
+   "id": "W-SEND-03",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "A wallet with only legacy transparent funds pays a Quantum-Safe address in a v7 transaction spending only legacy coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; only legacy inputs; v7"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "legacy"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (source_pool transparent)"
+   ]
+  },
+  {
+   "id": "W-SEND-04",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "A wallet holding Quantum-Safe and legacy coins pays an amount only both together cover, spending both kinds.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; legacy and PQ inputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "legacy"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (source_pool mixed)"
+   ]
+  },
+  {
+   "id": "W-SEND-05",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Quantum-Safe Send keeps working when a new block arrives mid-flow: while the recipient is validated, between Review and Confirm, and while the status screen waits.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the wallet re-syncs or retries and the send completes; no 'wallet and address index are at different tips' or 'Sync Quantum-Safe funds before sending' dead end"
+   },
+   "profiles": [
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "needs a block to land at a chosen moment. The legacy scenario hit it three ways on devnet on 2026-12-06 (W-SEND-02, W-SEND-03, W-SEND-04): a send failed at signing, Review stayed disabled after recipient validation, and a mined send never showed completed."
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (require_index, require_live_index, live tip check at signing)",
+    "vizor:lib/src/features/send (recipient validation, send status screen)"
+   ]
+  },
+  {
+   "id": "W-RESTORE-01",
+   "layer": "wallet",
+   "area": "restore",
+   "statement": "A fresh install that restores the seed phrase rediscovers its Quantum-Safe funds, and Receive works.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "restored balance equals the funded amount"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "restore"
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (refresh)"
+   ]
+  },
+  {
+   "id": "W-RESTART-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "A payment interrupted by an app stop between signing and broadcast is rebroadcast or released on the next start, never lost or double-spent.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "payment completes once, or its coins return"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Next batch: needs a hook that stops the app at broadcast."
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (ext_vizor_bonsai_payments.submitted)"
+   ]
+  },
+  {
+   "id": "W-PENDING-01",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "Received Quantum-Safe funds are not spendable before 6 confirmations.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "available stays 0 while unconfirmed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Next batch."
+   },
+   "sources": [
+    "vizor:integration_test/support/bonsai_flow.dart (bonsaiSpendableConfirmations)"
+   ]
+  },
+  {
+   "id": "W-SHIELD-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Shielding Quantum-Safe funds into Ironwood.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "Shielded recipients are not supported for Quantum-Safe funds yet"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Not supported by the NU8 Regtest build: bonsai.rs refuses shielded recipients. Test once a shielding path lands."
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (plan)"
+   ]
+  },
+  {
+   "id": "W-HW-01",
+   "layer": "wallet",
+   "area": "errors",
+   "statement": "Hardware accounts refuse Quantum-Safe payments.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "Quantum-Safe payments are not supported for hardware accounts"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a hardware signer in the e2e (Keystone or Ledger simulator)."
+   },
+   "sources": [
+    "vizor:rust/src/wallet/sync/bonsai.rs (account)"
+   ]
+  },
+  {
+   "id": "W-HISTORY-01",
+   "layer": "wallet",
+   "area": "history",
+   "statement": "Activity lists Quantum-Safe sends and receives with their amounts.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "rows for each payment"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Next batch."
+   },
+   "sources": [
+    "vizor:lib/src/features/activity/activity_row_mapper.dart"
+   ]
+  }
+ ]
+}

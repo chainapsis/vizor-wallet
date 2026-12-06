@@ -1,6 +1,7 @@
 // Bonsai scenario: a wallet holding only Quantum-Safe funds pays another
 // wallet's Quantum-Safe address, and both sides see the result. Run with
-// scripts/e2e/flutter-macos-bonsai-pq-send.sh.
+// scripts/e2e/flutter-macos-bonsai-pq-send.sh. Checks catalog properties
+// W-ACCT-01, W-SEND-01, W-CHANGE-01 and W-RECV-03.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -43,9 +44,17 @@ void main() {
       available: _funding,
     );
 
-    final recipient = await addBonsaiAccount(tester);
-    final recipientAddress = await readQuantumSafeAddress(tester);
-    expect(recipientAddress, isNot(senderAddress));
+    final (recipient, recipientAddress) = await checkProperty(
+      driver,
+      'W-ACCT-01',
+      (evidence) async {
+        final recipient = await addBonsaiAccount(tester);
+        final recipientAddress = await readQuantumSafeAddress(tester);
+        expect(recipientAddress, isNot(senderAddress));
+        evidence['addresses'] = [senderAddress, recipientAddress];
+        return (recipient, recipientAddress);
+      },
+    );
     await switchBonsaiAccount(tester, sender);
     await waitForQuantumSafeBalance(
       tester,
@@ -53,39 +62,61 @@ void main() {
       available: _funding,
     );
 
-    await sendFromHome(tester, address: recipientAddress, amount: _paymentText);
-    // The node's address index lists only mined coins, so mine the payment first.
-    await driver.mine(1);
-    final coin = await driver.waitForCoin(recipientAddress);
-    expect(coin['satoshis'], _payment.toInt());
-    final sendTxid = coin['txid']! as String;
-    e2eLog('payment $sendTxid');
-    // The sender's change and the recipient's coin both become spendable at this depth.
-    await driver.confirm(sendTxid, bonsaiSpendableConfirmations);
+    final sendTxid = await checkProperty(driver, 'W-SEND-01', (evidence) async {
+      await sendFromHome(
+        tester,
+        address: recipientAddress,
+        amount: _paymentText,
+      );
+      // The node's address index lists only mined coins, so mine the payment first.
+      await driver.mine(1);
+      final coin = await driver.waitForCoinOf(recipientAddress, _payment);
+      final txid = coin['txid']! as String;
+      // The sender's change and the recipient's coin both become spendable at this depth.
+      await driver.confirm(txid, bonsaiSpendableConfirmations);
+      final tx = await driver.tx(txid);
+      evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
+      expect(tx['pqInputs'], greaterThan(0), reason: 'spends PQ coins');
+      expect(tx['legacyInputs'], 0, reason: 'spends no legacy coins');
+      return txid;
+    });
 
-    await openBonsaiHome(tester);
-    // The sender keeps the funding minus the payment and fee as Quantum-Safe change.
-    await pumpUntil(
-      tester,
-      () {
-        final balance = quantumSafeBalance(tester);
-        if (balance == null) return false;
-        final fee = _funding - _payment - balance.total;
-        return fee > BigInt.zero && fee <= _maxFee;
-      },
-      description: 'sender Quantum-Safe change',
-      timeout: const Duration(minutes: 5),
-    );
-    final change = quantumSafeBalance(tester)!.total;
-    e2eLog('sender change $change, fee ${_funding - _payment - change}');
-    await waitForQuantumSafeBalance(tester, total: change, available: change);
+    await checkProperty(driver, 'W-CHANGE-01', (evidence) async {
+      await openBonsaiHome(tester);
+      // The sender keeps the funding minus the payment and fee as Quantum-Safe change.
+      await pumpUntil(
+        tester,
+        () {
+          final balance = quantumSafeBalance(tester);
+          if (balance == null) return false;
+          final fee = _funding - _payment - balance.total;
+          return fee > BigInt.zero && fee <= _maxFee;
+        },
+        description: 'sender Quantum-Safe change',
+        timeout: const Duration(minutes: 5),
+      );
+      final change = quantumSafeBalance(tester)!.total;
+      await waitForQuantumSafeBalance(tester, total: change, available: change);
+      final tx = await driver.tx(sendTxid);
+      // One PQ output pays the recipient and one returns the change.
+      expect(tx['pqOutputs'], 2);
+      expect(tx['legacyOutputs'], 0);
+      evidence.addAll({
+        'txid': sendTxid,
+        'change': change.toInt(),
+        'fee': (_funding - _payment - change).toInt(),
+      });
+    });
 
-    await switchBonsaiAccount(tester, recipient);
-    await waitForQuantumSafeBalance(
-      tester,
-      total: _payment,
-      available: _payment,
-    );
+    await checkProperty(driver, 'W-RECV-03', (evidence) async {
+      await switchBonsaiAccount(tester, recipient);
+      await waitForQuantumSafeBalance(
+        tester,
+        total: _payment,
+        available: _payment,
+      );
+      evidence.addAll({'txid': sendTxid, 'zatoshi': _payment.toInt()});
+    });
     await finishBonsaiScenario(tester);
   });
 }
