@@ -672,10 +672,10 @@
    "id": "C-VAL-01",
    "layer": "chain",
    "area": "values",
-   "statement": "A transaction whose one PQ output is 56 zatoshis, one under the dust threshold, is rejected by the mempool as non-standard. The RPC error does not name dust, so the check also pins the output value.",
+   "statement": "A transaction whose one PQ output is 56 zatoshis, one under the dust threshold, is rejected by the mempool as dust.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "transaction is non-standard"
+    "error_contains": "transaction is non-standard: transaction is dust"
    },
    "profiles": [
     "local",
@@ -696,6 +696,7 @@
     "PQ transparent ZIP draft §Relay policy",
     "zakura:crates/zakura-chain/src/transparent/pq.rs:151",
     "zakura:crates/zakura-mempool/src/storage.rs:1013",
+    "zakura:crates/zakura-mempool/src/error.rs (NonStandardTransaction names its reason)",
     "zakura:crates/zakura-mempool/src/storage/tests/standardness.rs (0 and 56 zatoshis are IsDust)"
    ]
   },
