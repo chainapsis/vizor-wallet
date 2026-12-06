@@ -11,6 +11,8 @@
 #     contains the English term;
 #   - `confirmed` terms appear in every translation of a message that contains
 #     the English term.
+#   - `preserved_source_copy` pins explicitly approved imported messages to
+#     their exact source value instead of rewriting their terminology.
 # Candidates are guidance only.
 #
 # Sources for candidates: Keplr's ko and zh-cn strings (consistency within the
@@ -122,8 +124,24 @@ terms:
   - id: transparent
     en: transparent
     definition: Funds or addresses whose amounts and parties are public on chain.
-    ko: {term: 공개, status: confirmed, forbidden: [투명], note: "공개 주소, 공개 잔액. Describes on-chain visibility, independently of whether Private queries is enabled."}
-    zh: {term: 公开, status: confirmed, forbidden: [透明], note: "公开地址, 公开余额. Describes on-chain visibility, independently of whether 隐私查询 is enabled."}
+    # The approved Quantum Vault UI import preserves c8a4e119e's wording.
+    # These exact values are checked; the exception does not allow new copy.
+    ko:
+      term: 공개
+      status: confirmed
+      forbidden: [투명]
+      note: "공개 주소, 공개 잔액. Describes on-chain visibility, independently of whether Private queries is enabled."
+      preserved_source_copy:
+        quantumVaultActivityFromTransparent: "투명 잔액에서"
+        quantumVaultFromTransparent: "투명 잔액에서"
+    zh:
+      term: 公开
+      status: confirmed
+      forbidden: [透明]
+      note: "公开地址, 公开余额. Describes on-chain visibility, independently of whether 隐私查询 is enabled."
+      preserved_source_copy:
+        quantumVaultActivityFromTransparent: "来自透明余额"
+        quantumVaultFromTransparent: "来自透明余额"
   - id: shield_verb
     en: shield
     definition: Move transparent funds into a shielded pool.
