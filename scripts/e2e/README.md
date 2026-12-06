@@ -237,8 +237,9 @@ scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET --md report.md --html re
 Each run writes `results.jsonl` (one record per property: ID, status, profile,
 evidence such as txids, heights and error text, and the log path), `chain.log`, and a
 log directory per wallet scenario. The report lists every catalog property with its
-status on each profile: `pass`, `fail`, `skip`, `not run` (has a test, not run here),
-`untested` (no test yet, with the reason) or `n/a` (not for this profile).
+status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and failed
+in another), `skip`, `not run` (has a test, not run here), `untested` (no test yet, with
+the reason) or `n/a` (not for this profile).
 `C-CHAIN-01` and `C-CB-02` run only on `local`, since they need a chain nobody else
 mines. Chain properties need a `pqnet-smoke` with `--case` support.
 
