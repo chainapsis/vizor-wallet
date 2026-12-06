@@ -71,7 +71,7 @@ impl Fixture {
         };
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
-        configure_bonsai(2, 5).unwrap();
+        configure_bonsai(5, 5).unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
         let mnemonic = keys::generate_mnemonic();

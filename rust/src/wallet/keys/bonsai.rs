@@ -64,7 +64,7 @@ mod tests {
     fn hardware_accounts_cannot_issue_preprovisioned_bonsai_addresses() {
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
-        configure_bonsai(2, 5).unwrap();
+        configure_bonsai(5, 5).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("hardware.db");
         let path = path.to_str().unwrap();
@@ -125,7 +125,7 @@ mod tests {
     fn bonsai_regtest_issues_and_reopens_with_only_provisioned_public_keys() {
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
-        configure_bonsai(2, 5).unwrap();
+        configure_bonsai(5, 5).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("receive.db");
         let path = path.to_str().unwrap();

@@ -82,12 +82,12 @@ fn with_bonsai_activation<T>(
 }
 
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
+pub(crate) fn configure_bonsai(nu8: u32, pq: u32) -> Result<(), String> {
     let nu7 = regtest_nu7_activation_height().ok_or("Configure Regtest NU7 first")?;
-    if nu7_1 < u32::from(nu7) || pq < nu7_1 {
-        return Err("Regtest NU7.1 must activate between NU7 and Bonsai".into());
+    if nu8 < u32::from(nu7) || pq != nu8 {
+        return Err("Regtest PQ transparent activation must match NU8 at or after NU7".into());
     }
-    let activation = (nu7_1.into(), pq.into());
+    let activation = (nu8.into(), pq.into());
     if with_bonsai_activation(|state| *state.get_or_init(|| activation)) != activation {
         return Err("Regtest activation already configured for another chain".into());
     }
