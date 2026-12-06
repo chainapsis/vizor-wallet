@@ -1,0 +1,128 @@
+// Bonsai scenario: Quantum-Safe payments across pools. A wallet with only
+// Quantum-Safe funds pays a legacy transparent address, a wallet with only legacy
+// transparent funds pays a Quantum-Safe address, and a wallet with both pays an
+// amount only both together cover. Run with
+// scripts/e2e/flutter-macos-bonsai-legacy.sh. Checks catalog properties
+// W-SEND-02, W-SEND-03 and W-SEND-04.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:zcash_wallet/app.dart';
+
+import 'support/bonsai_flow.dart';
+import 'support/desktop_regtest_flow.dart';
+
+final _funding = BigInt.from(50_000_000);
+final _toLegacy = BigInt.from(20_000_000);
+final _toPq = BigInt.from(10_000_000);
+final _mixed = BigInt.from(25_000_000);
+
+String _zec(BigInt zatoshi) => (zatoshi.toDouble() / 1e8).toString();
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await initializeZcashWalletRuntime();
+  });
+
+  testWidgets('pays across Quantum-Safe and legacy transparent pools', (
+    tester,
+  ) async {
+    final driver = BonsaiDriver.fromEnvironment();
+    e2eLog('profile ${(await driver.profile())['name']}');
+    await cleanupBonsaiWallet();
+    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+    await createBonsaiWallet(tester);
+    final alice = (await bonsaiAccounts()).single.uuid;
+    final alicePq = await readQuantumSafeAddress(tester);
+    final funding = await driver.fund(alicePq, _funding);
+    await driver.confirm(
+      funding['txid']! as String,
+      bonsaiSpendableConfirmations,
+    );
+    await waitForQuantumSafeBalance(
+      tester,
+      total: _funding,
+      available: _funding,
+    );
+
+    final bob = await addBonsaiAccount(tester);
+    await readQuantumSafeAddress(tester);
+    final bobLegacy = await readLegacyAddress(bob);
+    await switchBonsaiAccount(tester, alice);
+    await waitForQuantumSafeBalance(
+      tester,
+      total: _funding,
+      available: _funding,
+    );
+
+    await checkProperty(driver, 'W-SEND-02', (evidence) async {
+      final labelled = await openSendReview(
+        tester,
+        address: bobLegacy,
+        amount: _zec(_toLegacy),
+      );
+      evidence['reviewLabelledQuantumSafe'] = labelled;
+      await cancelSendReview(tester);
+      await openBonsaiHome(tester);
+      await sendFromHome(
+        tester,
+        address: bobLegacy,
+        amount: _zec(_toLegacy),
+        quantumSafeLabel: false,
+      );
+      await driver.mine(bonsaiSpendableConfirmations);
+      final coin = await driver.waitForCoinOf(bobLegacy, _toLegacy);
+      final tx = await driver.tx(coin['txid']! as String);
+      evidence.addAll({'txid': coin['txid'], 'height': tx['height'], 'tx': tx});
+      expect(tx['pqInputs'], greaterThan(0), reason: 'spends PQ coins');
+      expect(tx['legacyInputs'], 0, reason: 'spends no legacy coins');
+    });
+
+    await checkProperty(driver, 'W-SEND-03', (evidence) async {
+      await switchBonsaiAccount(tester, bob);
+      await waitForLegacyBalance(tester, _toLegacy);
+      await sendFromHome(tester, address: alicePq, amount: _zec(_toPq));
+      await driver.mine(bonsaiSpendableConfirmations);
+      final coin = await driver.waitForCoinOf(alicePq, _toPq);
+      final tx = await driver.tx(coin['txid']! as String);
+      evidence.addAll({'txid': coin['txid'], 'height': tx['height'], 'tx': tx});
+      expect(tx['legacyInputs'], greaterThan(0), reason: 'spends legacy coins');
+      expect(tx['pqInputs'], 0, reason: 'spends no PQ coins');
+      expect(tx['version'], 7);
+    });
+
+    await checkProperty(driver, 'W-SEND-04', (evidence) async {
+      // Bob now holds Quantum-Safe change below the payment. A legacy coin below
+      // it too makes the payment need both.
+      final legacy = await driver.fund(bobLegacy, BigInt.from(20_000_000));
+      await driver.confirm(
+        legacy['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      await openBonsaiHome(tester);
+      await pumpUntil(
+        tester,
+        () {
+          final balance = quantumSafeBalance(tester);
+          return balance != null &&
+              balance.spendable > BigInt.zero &&
+              balance.spendable < _mixed;
+        },
+        description: 'Bob Quantum-Safe change',
+        timeout: const Duration(minutes: 5),
+      );
+      await waitForLegacyBalance(tester, BigInt.from(20_000_000));
+      await sendFromHome(tester, address: alicePq, amount: _zec(_mixed));
+      await driver.mine(bonsaiSpendableConfirmations);
+      final coin = await driver.waitForCoinOf(alicePq, _mixed);
+      final tx = await driver.tx(coin['txid']! as String);
+      evidence.addAll({'txid': coin['txid'], 'height': tx['height'], 'tx': tx});
+      expect(tx['legacyInputs'], greaterThan(0), reason: 'spends legacy coins');
+      expect(tx['pqInputs'], greaterThan(0), reason: 'spends PQ coins');
+    });
+    await openBonsaiHome(tester);
+    await finishBonsaiScenario(tester);
+  });
+}
