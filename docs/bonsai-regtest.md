@@ -27,7 +27,7 @@ The wallet-library Regtest test exercises legacy funding, spending with fresh Bo
 | Common | `ae5f68ebefe38b8f7381b55741a487f0827295d6` |
 | Zakura node | `9dc9578e048303db0cf2654b0414fe78baf2cf37` |
 | ztreamer | `23e38946b480affe4921872b8a34ad181c6ae3b6` |
-| Wallet libraries used by Vizor and voting | `8e368274edb35e0df74bb3258f2724b850b12d89` |
+| Wallet libraries used by Vizor and voting | `64d9618a2d1f2cdb78e266d2714dbf579760bc4d` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
