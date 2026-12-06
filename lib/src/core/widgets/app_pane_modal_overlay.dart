@@ -45,25 +45,21 @@ class AppPaneModalOverlay extends StatelessWidget {
             }
             return KeyEventResult.ignored;
           },
-          child: Builder(
-            builder: (modalContext) => _ModalClip(
-              borderRadius: borderRadius,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: barrierDismissible ? onDismiss : null,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: scrimColor ?? colors.background.neutralScrim,
-                  ),
-                  child: Align(
-                    alignment: alignment,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      // Clear a child's focus while keeping Escape and Tab in
-                      // the modal's keyboard handler, rather than its route scope.
-                      onTap: () => Focus.of(modalContext).requestFocus(),
-                      child: child,
-                    ),
+          child: _ModalClip(
+            borderRadius: borderRadius,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: barrierDismissible ? onDismiss : null,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scrimColor ?? colors.background.neutralScrim,
+                ),
+                child: Align(
+                  alignment: alignment,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {},
+                    child: child,
                   ),
                 ),
               ),
