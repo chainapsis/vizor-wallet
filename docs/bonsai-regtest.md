@@ -24,10 +24,10 @@ The wallet-library Regtest test exercises legacy funding, spending with fresh Bo
 
 | Component | Revision |
 | --- | --- |
-| Common | `7e8cd8abe6f29a340f36248d90f32fb1bde6b047` |
+| Common | `ae5f68ebefe38b8f7381b55741a487f0827295d6` |
 | Zakura node | `9dc9578e048303db0cf2654b0414fe78baf2cf37` |
 | ztreamer | `23e38946b480affe4921872b8a34ad181c6ae3b6` |
-| Wallet libraries used by Vizor and voting | `f662b20c600fa79e929bff407215c2ca6478acb6` |
+| Wallet libraries used by Vizor and voting | `8e368274edb35e0df74bb3258f2724b850b12d89` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
@@ -78,7 +78,7 @@ shared-chain test.
 For `pqnet`, all four activation-height defines in the launch command are `2`, rather
 than the local demo's `103`/`104`. Obtain its current endpoint, deployed SHAs and block-2
 chain ID from the operator status output. Verify `GetLightdInfo.chainName == regtest`,
-`pqTransparentSupport == true`, `pqReceiverHistorySupport == true`, and the matching `42e13092` branch before connecting.
+`pqTransparentSupport == true`, and the matching `42e13092` branch before connecting.
 Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
 identity fix rather than weakening the wallet's Testnet/Regtest separation. Use a fresh
 disposable Regtest seed/database for each chain generation.
