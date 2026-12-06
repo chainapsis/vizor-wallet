@@ -199,8 +199,8 @@ impl LedgerTransport {
         account_key.verify(&response)
     }
 
-    pub(super) fn ufvk(&self, account_index: u32) -> Result<String, String> {
-        let (first, continuation) = ufvk_commands(account_index)?;
+    pub(super) fn ufvk(&self, account_index: u32, coin_type: u32) -> Result<String, String> {
+        let (first, continuation) = ufvk_commands(account_index, coin_type)?;
         let mut chunks = vec![self.exchange(first.ins, first.p1, first.p2, first.data)?];
         let expected_len = chunks[0]
             .get(..2)
@@ -469,6 +469,13 @@ impl LedgerTransport {
 
 /// SDK 1.37.0 can return 0x6901 before the Zcash app receives the first
 /// display APDU. Replaying only that rejected APDU is therefore safe.
+#[cfg(feature = "ledger-bonsai")]
+impl super::bonsai::Device for LedgerTransport {
+    fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
+        LedgerTransport::exchange(self, ins, p1, p2, data)
+    }
+}
+
 fn retry_review_busy<T>(
     mut exchange: impl FnMut() -> Result<T, String>,
     status: impl Fn(&T) -> u16,

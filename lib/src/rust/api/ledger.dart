@@ -5,10 +5,12 @@
 
 import '../frb_generated.dart';
 import '../wallet/ledger.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
 import 'sync.dart';
 
-// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `ledger_account_fingerprint`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
+// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
 
 /// Read the application currently running on the connected Ledger device.
 Future<LedgerDeviceApp> ledgerDeviceApp() =>
@@ -21,6 +23,57 @@ Future<LedgerDeviceApp> ledgerOpenZcashApp() =>
 /// Cancel the Ledger operation currently waiting for device interaction.
 void ledgerCancelOperation() =>
     RustLib.instance.api.crateApiLedgerLedgerCancelOperation();
+
+/// Whether this build signs Bonsai (Quantum-Safe) payments with a Ledger. Only
+/// a `ledger-bonsai` desktop build does. Dart offers Ledger Bonsai receive and
+/// send only when this is true.
+bool ledgerBonsaiEnabled() =>
+    RustLib.instance.api.crateApiLedgerLedgerBonsaiEnabled();
+
+/// Whether `proposal_id` is a Bonsai payment. A Ledger account signs one with
+/// [`ledger_bonsai_execute_proposal`] instead of the PCZT signing flow.
+bool ledgerBonsaiOwnsProposal({
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiLedgerLedgerBonsaiOwnsProposal(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// Discovers a Ledger account's Bonsai receipts, setting up keys on the device
+/// whenever discovery needs more. Each key takes the device about 11 seconds.
+/// `app_version` is the version app readiness reported.
+Future<bool> ledgerBonsaiRefresh({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String accountUuid,
+  required String appVersion,
+}) => RustLib.instance.api.crateApiLedgerLedgerBonsaiRefresh(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  accountUuid: accountUuid,
+  appVersion: appVersion,
+);
+
+/// Has the Ledger review and sign a Bonsai payment from
+/// `propose_send`, then stores and broadcasts it.
+Future<ExecuteProposalResult> ledgerBonsaiExecuteProposal({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required BigInt proposalId,
+  required String sendFlowId,
+  required String appVersion,
+}) => RustLib.instance.api.crateApiLedgerLedgerBonsaiExecuteProposal(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  appVersion: appVersion,
+);
 
 /// Reject a PCZT shape that the currently supported Ledger Zcash app cannot
 /// sign correctly. This release gate intentionally sits above the raw

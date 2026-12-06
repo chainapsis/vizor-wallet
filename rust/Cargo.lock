@@ -3142,6 +3142,7 @@ dependencies = [
  "nonempty",
  "oslog",
  "pbkdf2",
+ "postcard",
  "prost 0.13.5",
  "prost 0.14.4",
  "rand 0.8.8",

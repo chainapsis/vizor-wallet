@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'account_initialization_provider.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, protected;
@@ -9,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
+import '../features/ledger/ledger_bonsai.dart';
 import 'quantum_safe_discovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
@@ -4166,8 +4169,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+            quantumSafeAccountSupported(
+              ref.read(accountProvider).value?.activeAccount,
+              ref.read(ledgerBonsaiEnabledProvider),
+            )) {
           try {
             await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
             if (!ref.mounted ||
