@@ -898,10 +898,10 @@
    "id": "W-RECV-02",
    "layer": "wallet",
    "area": "receive",
-   "statement": "Funds paid to the Quantum-Safe address show as total and available after one confirmation, matching the node's address index.",
+   "statement": "Funds paid to the Quantum-Safe address show as total and available after 6 confirmations, matching the node's address index.",
    "expect": {
     "outcome": "behaves",
-    "text": "total and available equal the payment at 1 confirmation"
+    "text": "total and available equal the payment at 6 confirmations"
    },
    "profiles": [
     "local",
@@ -962,7 +962,7 @@
    "id": "W-CHANGE-01",
    "layer": "wallet",
    "area": "send",
-   "statement": "Change from a Quantum-Safe payment returns to the sender as a Quantum-Safe coin, the fee is at most 0.001 ZEC, and the change is spendable after one confirmation.",
+   "statement": "Change from a Quantum-Safe payment returns to the sender as a Quantum-Safe coin, the fee is at most 0.001 ZEC, and the change is spendable after 6 confirmations.",
    "expect": {
     "outcome": "behaves",
     "text": "two PQ outputs, no legacy outputs; change available"
@@ -984,7 +984,7 @@
    "id": "W-RECV-03",
    "layer": "wallet",
    "area": "receive",
-   "statement": "The recipient wallet shows a Quantum-Safe payment from another wallet as available after one confirmation.",
+   "statement": "The recipient wallet shows a Quantum-Safe payment from another wallet as available after 6 confirmations.",
    "expect": {
     "outcome": "behaves",
     "text": "recipient total and available equal the payment"
@@ -1181,7 +1181,7 @@
    "id": "W-PENDING-01",
    "layer": "wallet",
    "area": "receive",
-   "statement": "Received Quantum-Safe funds are not spendable before one confirmation.",
+   "statement": "Received Quantum-Safe funds are not spendable before 6 confirmations.",
    "expect": {
     "outcome": "behaves",
     "text": "available stays 0 while unconfirmed"
