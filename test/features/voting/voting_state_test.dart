@@ -126,16 +126,16 @@ void main() {
     );
   });
 
-  test('round details require 32-byte round parameter fields', () {
-    for (final entry in const {
-      'ea_pk': 31,
-      'nc_root': 33,
-      'nullifier_imt_root': 1,
-    }.entries) {
+  test('round details require sized round parameter fields', () {
+    for (final (key, length, expected) in const [
+      ('ea_pk', 31, '32 or 67'),
+      ('nc_root', 33, '32'),
+      ('nullifier_imt_root', 1, '32'),
+    ]) {
       final status = VotingRoundStatus(
         roundId: 'round-1',
         status: 'active',
-        rawJson: _roundJsonWithField(entry.key, _b64(entry.value)),
+        rawJson: _roundJsonWithField(key, _b64(length)),
       );
 
       expect(
@@ -144,11 +144,21 @@ void main() {
           isA<FormatException>().having(
             (error) => error.message,
             'message',
-            '${entry.key} must decode to 32 bytes',
+            '$key must decode to $expected bytes',
           ),
         ),
       );
     }
+  });
+
+  test('round details accept a 67-byte suite 1 ea_pk', () {
+    final status = VotingRoundStatus(
+      roundId: 'round-1',
+      status: 'active',
+      rawJson: _roundJson(eaPk: _b64(67)),
+    );
+
+    expect(VotingRoundDetails.fromStatus(status).eaPk, hasLength(67));
   });
 }
 
