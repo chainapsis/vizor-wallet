@@ -333,6 +333,29 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
 }
 
 #[test]
+fn paying_the_own_address_moves_only_legacy_funds_in() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 2_000_000);
+    let p = propose(f.path(), &f.uuid, &f.address, max, "move-in").unwrap();
+    assert_eq!(p.fee_zatoshi, fee);
+    let r = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .cloned()
+        .unwrap();
+    assert!(r.pq_keys.is_empty());
+    assert_eq!(r.legacy.len(), 1);
+    super::super::pczt::discard_proposal(p.proposal_id, "move-in").unwrap();
+    // Another wallet's Quantum-Safe address still spends Quantum-Safe coins first.
+    let other = Fixture::new();
+    let (other_max, other_fee) = quote(f.path(), &f.uuid, &other.address, None).unwrap();
+    assert_eq!(other_max + other_fee, 3_000_000);
+}
+
+#[test]
 fn failed_metadata_commit_unwinds_the_complete_draft() {
     let f = Fixture::new();
     schema(f.path()).unwrap();
@@ -400,7 +423,10 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             conn.execute("DELETE FROM bonsai_transactions", []).unwrap();
         }
         let amount = if legacy_only { 100_000 } else { 1_500_000 };
-        let p = propose(f.path(), &f.uuid, &f.address, amount, "legacy").unwrap();
+        // Mixed funding pays another wallet: paying the own address moves legacy funds only.
+        let other = Fixture::new();
+        let to = if legacy_only { &f.address } else { &other.address };
+        let p = propose(f.path(), &f.uuid, to, amount, "legacy").unwrap();
         let r = REQUESTS
             .lock()
             .unwrap()

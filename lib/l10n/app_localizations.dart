@@ -3674,6 +3674,36 @@ abstract class AppLocalizations {
   /// **'Secure your wallet'**
   String get homeBackupTitle;
 
+  /// Toggle under the total on the Home balance card. Expands one row per pool (Shielded, Quantum-Safe, Transparent) inside the card; collapsed by default.
+  ///
+  /// In en, this message translates to:
+  /// **'Breakdown'**
+  String get homeBalanceBreakdown;
+
+  /// Home balance card. Centered toggle at the bottom of the card that hides the per-pool breakdown rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse'**
+  String get homeBalanceCollapse;
+
+  /// Home balance card. Centered toggle at the bottom of the card that shows the per-pool breakdown rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand'**
+  String get homeBalanceExpand;
+
+  /// [security] Short qualifier under the Shielded row of the Home balance breakdown: addresses and amounts are hidden on chain.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get homeBalancePrivate;
+
+  /// [security] Short qualifier under the Transparent and Quantum-Safe rows of the Home balance breakdown: addresses and amounts are visible on chain. Quantum-safe signatures do not make funds private.
+  ///
+  /// In en, this message translates to:
+  /// **'Public'**
+  String get homeBalancePublic;
+
   /// Action on a desktop Home notice that hides the notice.
   ///
   /// In en, this message translates to:
@@ -3914,6 +3944,12 @@ abstract class AppLocalizations {
   /// **'NU7 Update is live.\nWhat does this mean?'**
   String get homeNu7Title;
 
+  /// Button on the Quantum-Safe row of the Home balance breakdown. Opens the Quantum-Safe storage page.
+  ///
+  /// In en, this message translates to:
+  /// **'Open vault'**
+  String get homeOpenStorage;
+
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
   /// In en, this message translates to:
@@ -3926,37 +3962,19 @@ abstract class AppLocalizations {
   /// **'Pay in USDC'**
   String get homePayInUsdc;
 
-  /// Available Quantum-Safe funds on the separate Home balance card. The amount is privacy-masked when balances are hidden.
+  /// Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.
   ///
   /// In en, this message translates to:
   /// **'Available: {amount}'**
   String homeQuantumSafeAvailable(String amount);
 
-  /// Home Quantum-Safe card when current spendability is not established.
+  /// Detail line of the Quantum-Safe row in the Home balance breakdown when current spendability is not established.
   ///
   /// In en, this message translates to:
   /// **'Sync to check available balance'**
   String get homeQuantumSafeChecking;
 
-  /// Button expanding the separate Home Quantum-Safe balance card.
-  ///
-  /// In en, this message translates to:
-  /// **'Details'**
-  String get homeQuantumSafeDetails;
-
-  /// Button collapsing the separate Home Quantum-Safe balance card.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide details'**
-  String get homeQuantumSafeHideDetails;
-
-  /// [security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts.
-  ///
-  /// In en, this message translates to:
-  /// **'Addresses and amounts are public'**
-  String get homeQuantumSafePublic;
-
-  /// Expanded Home Quantum-Safe card: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.
+  /// Detail line of the Quantum-Safe row in the Home balance breakdown: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.
   ///
   /// In en, this message translates to:
   /// **'Not spendable: {amount}'**
@@ -4010,11 +4028,17 @@ abstract class AppLocalizations {
   /// **'Send'**
   String get homeSend;
 
-  /// [security] Card text in the desktop Home setup carousel reminding the user to back up their secret passphrase.
+  /// [security] Desktop Home setup carousel card, backup reminder: one-line caption under the title.
   ///
   /// In en, this message translates to:
-  /// **'Back up your wallet. Keep your secret passphrase safe.'**
-  String get homeSetupBackupMessage;
+  /// **'You need it to restore this wallet'**
+  String get homeSetupBackupCaption;
+
+  /// [security] Desktop Home setup carousel card, backup reminder: bold title. Opens the backup flow.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up your secret passphrase'**
+  String get homeSetupBackupTitle;
 
   /// Screen-reader name of the desktop Home carousel with wallet setup reminders.
   ///
@@ -4028,11 +4052,29 @@ abstract class AppLocalizations {
   /// **'wallet setup banner'**
   String get homeSetupCarouselName;
 
-  /// Card text in the desktop Home setup carousel that opens the Zcash introduction.
+  /// Desktop Home setup carousel card, Zcash introduction: one-line caption under the title.
   ///
   /// In en, this message translates to:
-  /// **'Learn how Zcash protects your privacy and which address to use.'**
-  String get homeSetupEducationMessage;
+  /// **'How it keeps your payments private'**
+  String get homeSetupEducationCaption;
+
+  /// Desktop Home setup carousel card, Zcash introduction: bold title. Opens the introduction.
+  ///
+  /// In en, this message translates to:
+  /// **'Get to know Zcash'**
+  String get homeSetupEducationTitle;
+
+  /// Desktop Home setup carousel card (Bonsai Regtest), quantum vault: one-line caption under the title.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional. Uses post-quantum cryptography'**
+  String get homeSetupQuantumVaultCaption;
+
+  /// Desktop Home setup carousel card (Bonsai Regtest), quantum vault: bold title. Opens the Quantum vault page.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum vault available'**
+  String get homeSetupQuantumVaultTitle;
 
   /// Label of the mobile Home button that shields the transparent balance.
   ///
@@ -4268,11 +4310,11 @@ abstract class AppLocalizations {
   /// **'Shielding your balance…'**
   String get homeShieldingBalance;
 
-  /// Row on the mobile Home card showing the transparent balance. {balance} is a formatted amount such as 0.5 ZEC.
+  /// Title of the dark Home balance card. The amount under it adds the Shielded, Transparent and Quantum-Safe holdings of the active account.
   ///
   /// In en, this message translates to:
-  /// **'Transparent: {balance}'**
-  String homeTransparentBalance(String balance);
+  /// **'Total balance'**
+  String get homeTotalBalance;
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///
@@ -14173,6 +14215,390 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t update profile picture.'**
   String get profilePictureUpdateFailed;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the third trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'Funds still confirming stay where they are. Moved funds can\'t be spent until they are confirmed.'**
+  String get quantumSafeBeforeConfirmedBody;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the third trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'Only confirmed funds move'**
+  String get quantumSafeBeforeConfirmedTitle;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending from Quantum-Safe funds later pays a higher fee for each coin.'**
+  String get quantumSafeBeforeFeeBody;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'Spending from the vault costs more'**
+  String get quantumSafeBeforeFeeTitle;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the fourth trade-off: this test build has no way back to the shielded pool.
+  ///
+  /// In en, this message translates to:
+  /// **'In this build you can send from Quantum-Safe funds, but you can\'t move them back to shielded.'**
+  String get quantumSafeBeforeNoReturnBody;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the fourth trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'No moving back to shielded yet'**
+  String get quantumSafeBeforeNoReturnTitle;
+
+  /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'Amounts and payments on a Quantum-Safe address are visible to anyone, forever.'**
+  String get quantumSafeBeforePublicBody;
+
+  /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the first trade-off.
+  ///
+  /// In en, this message translates to:
+  /// **'Your funds become public'**
+  String get quantumSafeBeforePublicTitle;
+
+  /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Page title.
+  ///
+  /// In en, this message translates to:
+  /// **'Before you move'**
+  String get quantumSafeBeforeTitle;
+
+  /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Acknowledgement the user must select before Continue opens Review.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand my funds will be public'**
+  String get quantumSafeBeforeUnderstand;
+
+  /// How it works page of Quantum-Safe storage: what the keys are. Keep the audit caveat.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe addresses use Bonsai, a hash-based signature that relies only on SHA-2, which Zcash already uses. It is designed to resist forged signatures from quantum and classical computers. The scheme still needs an independent security audit.'**
+  String get quantumSafeHowItWorksKeys;
+
+  /// How it works page of Quantum-Safe storage: limits of this test build.
+  ///
+  /// In en, this message translates to:
+  /// **'In this build, only transparent funds can move in. Shielded funds can\'t move yet, and moving funds back to shielded isn\'t supported. You can still send from Quantum-Safe funds.'**
+  String get quantumSafeHowItWorksLimits;
+
+  /// [security] How it works page of Quantum-Safe storage: what it does not do.
+  ///
+  /// In en, this message translates to:
+  /// **'It protects only funds on a Quantum-Safe address. Addresses and amounts there are public, like transparent funds. Shielded stays the private way to hold ZEC.'**
+  String get quantumSafeHowItWorksPublic;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Caption under the amount being moved.
+  ///
+  /// In en, this message translates to:
+  /// **'Moves all confirmed transparent funds. Choosing an amount isn\'t supported yet.'**
+  String get quantumSafeMoveInAmountEverything;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note when incoming transparent funds are not yet confirmed. Privacy-masked.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is still confirming and will be left for later.'**
+  String quantumSafeMoveInConfirming(String amount);
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the transparent funds do not cover the fee; Continue is disabled. Privacy-masked.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} is too small to move. The fee would cost more.'**
+  String quantumSafeMoveInDust(String amount);
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t prepare the move. Try again later.'**
+  String get quantumSafeMoveInFailed;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Intro line under the amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional. Shielded stays the private way to hold ZEC.'**
+  String get quantumSafeMoveInIntro;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when there is nothing to move; Continue is disabled.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no confirmed transparent funds to move.'**
+  String get quantumSafeMoveInNothing;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Value of the Shielded row: the shielded balance, which this build cannot move. Privacy-masked.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} · can\'t move yet'**
+  String quantumSafeMoveInShieldedCantMove(String amount);
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note under the breakdown explaining the disabled Shielded row.
+  ///
+  /// In en, this message translates to:
+  /// **'Shielded funds can\'t move to the quantum vault in this build. They stay private where they are.'**
+  String get quantumSafeMoveInShieldedNote;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing sync… You can move funds when it\'s done.'**
+  String get quantumSafeMoveInSyncing;
+
+  /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Page title.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to your quantum vault'**
+  String get quantumSafeMoveInTitle;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the Show storage address row.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get quantumSafeStorageAdvanced;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and page title explaining Quantum-Safe storage.
+  ///
+  /// In en, this message translates to:
+  /// **'How it works'**
+  String get quantumSafeStorageHowItWorks;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Caption under the Quantum-Safe total.
+  ///
+  /// In en, this message translates to:
+  /// **'In vault'**
+  String get quantumSafeStorageInStorage;
+
+  /// [security] Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Intro paragraph. Optional and calm; never says funds are at risk.
+  ///
+  /// In en, this message translates to:
+  /// **'An optional place to hold ZEC with keys designed to resist future quantum computers. Funds here are public. Shielded stays the private way to hold ZEC.'**
+  String get quantumSafeStorageIntro;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and button that start moving transparent funds into storage.
+  ///
+  /// In en, this message translates to:
+  /// **'Move funds in'**
+  String get quantumSafeStorageMoveIn;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Disabled row: moving storage funds back to shielded (the intro paragraph names shielded). Keep short; it shares the row with the not-supported label.
+  ///
+  /// In en, this message translates to:
+  /// **'Move funds out'**
+  String get quantumSafeStorageMoveOut;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the disabled Move funds out row.
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported yet'**
+  String get quantumSafeStorageNotSupported;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row that shows the account's Quantum-Safe address and QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Show vault address'**
+  String get quantumSafeStorageShowAddress;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Second paragraph, honest about this build's limits.
+  ///
+  /// In en, this message translates to:
+  /// **'You can send from these funds. Moving them back to shielded isn\'t supported yet.'**
+  String get quantumSafeStorageSpendNote;
+
+  /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum vault'**
+  String get quantumSafeStorageTitle;
+
+  /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support.
+  ///
+  /// In en, this message translates to:
+  /// **'The quantum vault isn\'t available for this account.'**
+  String get quantumSafeStorageUnavailable;
+
+  /// Quantum vault page (Bonsai Regtest). Subtitle of a Moved in row in Vault activity: where the funds came from.
+  ///
+  /// In en, this message translates to:
+  /// **'From transparent'**
+  String get quantumVaultActivityFromTransparent;
+
+  /// Quantum vault page (Bonsai Regtest). Title of a Vault activity row for funds moved into the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved in'**
+  String get quantumVaultActivityMovedIn;
+
+  /// Quantum vault page (Bonsai Regtest). Heading of the list of moves into and out of the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault activity'**
+  String get quantumVaultActivityTitle;
+
+  /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Intro line; amount is e.g. "12 ZEC". Privacy-masked.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving {amount} to your quantum vault. Please read these before you continue.'**
+  String quantumVaultBeforeIntro(String amount);
+
+  /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets.
+  ///
+  /// In en, this message translates to:
+  /// **'Many wallets and exchanges can\'t send to this address yet.'**
+  String get quantumVaultBeforeWalletsBody;
+
+  /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Title of the trade-off about other wallets.
+  ///
+  /// In en, this message translates to:
+  /// **'Other wallets may not support it yet'**
+  String get quantumVaultBeforeWalletsTitle;
+
+  /// Quantum vault page (Bonsai Regtest). Line under the amount on the dark balance card.
+  ///
+  /// In en, this message translates to:
+  /// **'Public on chain · protected by Bonsai keys'**
+  String get quantumVaultCardCaption;
+
+  /// Move-out review of the quantum vault (Bonsai Regtest). Row label: how many coins (notes) the move spends.
+  ///
+  /// In en, this message translates to:
+  /// **'Coins'**
+  String get quantumVaultCoins;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & move'**
+  String get quantumVaultConfirmMove;
+
+  /// Move-out review of the quantum vault (Bonsai Regtest). Primary button that sends the move out.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & move out'**
+  String get quantumVaultConfirmMoveOut;
+
+  /// Move-in result of the quantum vault (Bonsai Regtest). Note under the completed move.
+  ///
+  /// In en, this message translates to:
+  /// **'Spendable after about 1 confirmation.'**
+  String get quantumVaultDoneNotice;
+
+  /// Move-in result of the quantum vault (Bonsai Regtest). Page title when the move succeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to your quantum vault'**
+  String get quantumVaultDoneTitle;
+
+  /// Quantum vault first visit (Bonsai Regtest). First paragraph explaining what the vault is.
+  ///
+  /// In en, this message translates to:
+  /// **'A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.'**
+  String get quantumVaultEmptyBody;
+
+  /// Quantum vault first visit (Bonsai Regtest). Second paragraph: the benefit.
+  ///
+  /// In en, this message translates to:
+  /// **'ZEC you move here stays protected even if future quantum computers can break today\'s keys.'**
+  String get quantumVaultEmptyProtected;
+
+  /// [security] Quantum vault first visit (Bonsai Regtest). Note that vault funds are public.
+  ///
+  /// In en, this message translates to:
+  /// **'Funds here are public. To spend them, move them back to shielded.'**
+  String get quantumVaultEmptyPublic;
+
+  /// Quantum vault first visit (Bonsai Regtest). Heading above the explanation.
+  ///
+  /// In en, this message translates to:
+  /// **'What is a quantum vault?'**
+  String get quantumVaultEmptyTitle;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Row label for the shielded part of a Move all.
+  ///
+  /// In en, this message translates to:
+  /// **'From shielded'**
+  String get quantumVaultFromShielded;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Row label for the transparent part of a Move all.
+  ///
+  /// In en, this message translates to:
+  /// **'From transparent'**
+  String get quantumVaultFromTransparent;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Line under the To value; address is a shortened tu1 address.
+  ///
+  /// In en, this message translates to:
+  /// **'In this account · {address}'**
+  String quantumVaultInThisAccount(String address);
+
+  /// Move-in page of the quantum vault (Bonsai Regtest). Secondary button that moves both shielded and transparent balances; amount is e.g. "12.45 ZEC". Privacy-masked.
+  ///
+  /// In en, this message translates to:
+  /// **'Move all · {amount}'**
+  String quantumVaultMoveAll(String amount);
+
+  /// Move-in page of the quantum vault (Bonsai Regtest). Label left of the Shielded / Transparent switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Move from'**
+  String get quantumVaultMoveFrom;
+
+  /// Quantum vault page (Bonsai Regtest). Primary button under the balance card that starts moving funds in. Keep short.
+  ///
+  /// In en, this message translates to:
+  /// **'Move in'**
+  String get quantumVaultMoveInShort;
+
+  /// Quantum vault page (Bonsai Regtest). Secondary button beside Move in that starts moving funds back to the shielded balance. Keep short.
+  ///
+  /// In en, this message translates to:
+  /// **'Move out'**
+  String get quantumVaultMoveOutShort;
+
+  /// Quantum vault (Bonsai Regtest). Secondary button on the vault page and title of the move-out review.
+  ///
+  /// In en, this message translates to:
+  /// **'Move out to shielded'**
+  String get quantumVaultMoveOutTitle;
+
+  /// Move-in progress of the quantum vault (Bonsai Regtest). Page title while the move is being sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving your funds'**
+  String get quantumVaultProgressTitle;
+
+  /// Receive page, Transparent tab, Quantum-Safe option (Bonsai Regtest). Note under the address.
+  ///
+  /// In en, this message translates to:
+  /// **'ZEC sent to this tu1 address lands in your quantum vault, not your shielded balance.'**
+  String get quantumVaultReceiveNote;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Note above the buttons.
+  ///
+  /// In en, this message translates to:
+  /// **'This can\'t be undone. Moving back to shielded later costs a higher fee.'**
+  String get quantumVaultReviewNote;
+
+  /// Move-in and move-out review of the quantum vault (Bonsai Regtest). Page title.
+  ///
+  /// In en, this message translates to:
+  /// **'Review move'**
+  String get quantumVaultReviewTitle;
+
+  /// Move-in review of the quantum vault (Bonsai Regtest). Row label: how many transactions the move sends.
+  ///
+  /// In en, this message translates to:
+  /// **'Transactions'**
+  String get quantumVaultTransactions;
+
+  /// Move-out review of the quantum vault (Bonsai Regtest). Row label for the amount that arrives in the shielded balance after the fee.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ll receive'**
+  String get quantumVaultYouReceive;
 
   /// Accessibility label of the help button that explains shielded versus transparent addresses.
   ///

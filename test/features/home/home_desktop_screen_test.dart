@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import '../../support/home_initialization_checks.dart';
@@ -95,15 +96,15 @@ void main() {
     }
   });
   for (final kind in HardwareSignerKind.values) {
-    testWidgets('Quantum-Safe Home card is hidden for $kind', (tester) async {
+    testWidgets('Quantum-Safe breakdown row is hidden for $kind', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('home_quantum_safe_card')),
-        findsNothing,
-      );
+      await _expandHomeBreakdown(tester);
+      expect(find.byKey(const ValueKey('home_quantum_safe_row')), findsNothing);
     });
   }
 
@@ -117,6 +118,7 @@ void main() {
         _appHarness('/home', quantumSafe: true, syncNotifier: sync),
       );
       await tester.pumpAndSettle();
+      await _expandHomeBreakdown(tester);
       final amount = find.byKey(const ValueKey('home_quantum_safe_total'));
       expect(tester.widget<Text>(amount).data, '—');
       sync.emit(
@@ -128,6 +130,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.widget<Text>(amount).data, '—');
+      expect(_desktopHeroText(tester), isNot(contains('4.8')));
       sync.emit(
         SyncState(
           accountUuid: 'account-1',
@@ -160,20 +163,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('home_quantum_safe_card')),
-      findsOneWidget,
-    );
-    expect(
       find.byKey(const ValueKey('home_desktop_send_button')),
       findsOneWidget,
     );
+    expect(_desktopHeroText(tester), contains('4.8'));
+    await _expandHomeBreakdown(tester);
+    expect(find.byKey(const ValueKey('home_quantum_safe_row')), findsOneWidget);
     expect(find.text('4.80 ZEC'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('home_quantum_safe_open_storage')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumSafeStorageScreen), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('quantum_safe_storage_total')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'Quantum-Safe is a separate vertical Home card with private amounts',
+    'Total balance adds every pool and its breakdown follows privacy mode',
     (tester) async {
+      final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
         _appHarness(
           '/home',
@@ -184,7 +196,9 @@ void main() {
             scannedHeight: 100,
             chainTipHeight: 100,
             orchardBalance: BigInt.from(1245000000),
-            totalBalance: BigInt.from(1245000000),
+            transparentBalance: BigInt.from(242000000),
+            canShieldTransparentBalance: true,
+            totalBalance: BigInt.from(1487000000),
             quantumSafeTotalBalance: BigInt.from(480000000),
             quantumSafeBalance: BigInt.from(425000000),
           ),
@@ -192,64 +206,90 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final card = find.byKey(const ValueKey('home_quantum_safe_card'));
-      expect(card, findsOneWidget);
-      expect(
-        find.descendant(of: card, matching: find.text('4.80 ZEC')),
-        findsOneWidget,
-      );
-      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
-      expect(
-        tester
-                .widget<Text>(
-                  find.byKey(
-                    const ValueKey('home_desktop_balance_amount_text'),
-                  ),
-                )
-                .data ??
-            tester
-                .widget<Text>(
-                  find.byKey(
-                    const ValueKey('home_desktop_balance_amount_text'),
-                  ),
-                )
-                .textSpan!
-                .toPlainText(),
-        contains('12.45'),
+      expect(find.text('Total balance'), findsOneWidget);
+      expect(_desktopHeroText(tester), contains('19.67'));
+
+      // Collapsed by default: no pool rows.
+      final toggle = find.byKey(
+        const ValueKey('home_balance_breakdown_toggle'),
       );
       expect(
-        tester.getTopLeft(card).dy,
-        greaterThan(
-          tester
-              .getBottomLeft(
-                find.byKey(const ValueKey('home_desktop_balance_amount_text')),
-              )
-              .dy,
+        find.byKey(const ValueKey('home_balance_breakdown_rows')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('home_desktop_transparent_balance_strip')),
+        findsNothing,
+      );
+      expect(
+        tester.getSemantics(toggle),
+        isSemantics(
+          label: 'Breakdown',
+          isButton: true,
+          hasExpandedState: true,
+          isExpanded: false,
         ),
       );
+      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
+
+      await _expandHomeBreakdown(tester);
+      expect(
+        tester.getSemantics(toggle),
+        isSemantics(isButton: true, isExpanded: true),
+      );
+      expect(_inBreakdown('12.45 ZEC'), findsOneWidget);
+      expect(find.text('4.80 ZEC'), findsOneWidget);
+      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
+      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
+      expect(find.text('2.42 ZEC'), findsOneWidget);
+      expect(find.text('Shield now'), findsOneWidget);
+      expect(find.text('Private'), findsOneWidget);
+      expect(find.text('Public'), findsNWidgets(2));
+      // Rows stay inside the card, above the actions.
       expect(
         tester
             .getTopLeft(find.byKey(const ValueKey('home_desktop_send_button')))
             .dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(card).dy),
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(
+                  const ValueKey('home_desktop_transparent_balance_strip'),
+                ),
+              )
+              .dy,
+        ),
       );
-      await tester.tap(find.byKey(const ValueKey('home_quantum_safe_details')));
-      await tester.pumpAndSettle();
-      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
-      final context = tester.element(card);
+
       await ProviderScope.containerOf(
-        context,
+        tester.element(toggle),
       ).read(privacyModeProvider.notifier).set(true);
       await tester.pumpAndSettle();
-      expect(find.text('4.80 ZEC'), findsNothing);
-      expect(find.text('Available: 4.25 ZEC'), findsNothing);
-      expect(find.text('Not spendable: 0.55 ZEC'), findsNothing);
+      for (final visible in [
+        '12.45 ZEC',
+        '4.80 ZEC',
+        'Available: 4.25 ZEC',
+        'Not spendable: 0.55 ZEC',
+        '2.42 ZEC',
+      ]) {
+        expect(find.text(visible), findsNothing, reason: visible);
+      }
+      expect(_desktopHeroText(tester), isNot(contains('19.67')));
       expect(
-        find.bySemanticsLabel(RegExp(r'4\.80 ZEC|4\.25 ZEC|0\.55 ZEC')),
+        find.bySemanticsLabel(RegExp(r'19\.67|12\.45|4\.80|4\.25|0\.55|2\.42')),
         findsNothing,
       );
       expect(find.text('Available: •••••• ZEC'), findsOneWidget);
+      expect(_inBreakdown('•••••• ZEC'), findsNWidgets(3));
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home_balance_breakdown_rows')),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     },
   );
 
@@ -661,6 +701,7 @@ void main() {
         find.byKey(const ValueKey('home_desktop_pay_button')),
         findsOneWidget,
       );
+      await _expandHomeBreakdown(tester);
       final shieldSemantics = tester.widget<Semantics>(
         find.byKey(const ValueKey('home_shield_balance_button')),
       );
@@ -994,8 +1035,9 @@ void main() {
       );
 
       expect(find.text('100 ZEC still migrating'), findsOneWidget);
-      expect(find.text('40.11'), findsOneWidget);
-      expect(find.text('Shielded balance'), findsOneWidget);
+      // Ironwood 40.11 plus transparent 14.12.
+      expect(find.text('54.23'), findsOneWidget);
+      expect(find.text('Total balance'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('Migration Required'), findsNothing);
       expect(
@@ -1016,6 +1058,8 @@ void main() {
         find.byKey(const ValueKey('home_desktop_pay_button')),
         findsOneWidget,
       );
+      await _expandHomeBreakdown(tester);
+      expect(_inBreakdown('40.11 ZEC'), findsOneWidget);
       expect(
         tester
             .widget<Semantics>(
@@ -1181,7 +1225,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('143.12'), findsOneWidget);
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Total balance'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     expect(find.text('0'), findsNothing);
   });
@@ -1203,8 +1247,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
 
-    expect(find.text('Transparent: 0.12345 ZEC'), findsOneWidget);
+    expect(find.text('0.12345 ZEC'), findsOneWidget);
   });
 
   testWidgets('home desktop uses compact balance precision for long decimals', (
@@ -1232,10 +1277,13 @@ void main() {
             find.byKey(const ValueKey('home_desktop_balance_amount_text')),
           )
           .data,
-      '0.44291',
+      // Shielded 0.44291641 plus transparent 0.12345678.
+      '0.56637',
     );
-    expect(find.text('0.44291641'), findsNothing);
-    expect(find.text('Transparent: 0.12345 ZEC'), findsOneWidget);
+    expect(find.text('0.56637319'), findsNothing);
+    await _expandHomeBreakdown(tester);
+    expect(find.text('0.44291 ZEC'), findsOneWidget);
+    expect(find.text('0.12345 ZEC'), findsOneWidget);
   });
 
   testWidgets(
@@ -1258,7 +1306,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.text('Total balance'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('40.11'), findsOneWidget);
       expect(find.text('40.12'), findsNothing);
@@ -1282,7 +1330,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Total balance'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     final sendRect = tester.getRect(
       find.byKey(const ValueKey('home_desktop_send_button')),
@@ -1711,12 +1759,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('home_desktop_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
+    expect(find.text('2.42 ZEC'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('home_shield_balance_button')),
       findsOneWidget,
@@ -1743,15 +1792,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('home_desktop_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(
-      find.textContaining('Transparent: Recovery stopped'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Recovery stopped'), findsOneWidget);
     expect(find.text('Shield now'), findsNothing);
     final hint = tester.widget<AppTooltip>(
       find.byKey(const ValueKey('home_transparent_balance_hint')),
@@ -1776,6 +1823,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
 
     await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
     await tester.pump();
@@ -1810,6 +1858,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
     await tester.tap(find.byKey(const ValueKey('home_shield_balance_button')));
     await tester.pump();
 
@@ -2839,3 +2888,20 @@ class _MemoryNu7AnnouncementStore implements Nu7AnnouncementStore {
   @override
   Future<void> markSeen(String network) async => seen.add(network);
 }
+
+Future<void> _expandHomeBreakdown(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('home_balance_breakdown_toggle')));
+  await tester.pumpAndSettle();
+}
+
+String _desktopHeroText(WidgetTester tester) {
+  final text = tester.widget<Text>(
+    find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+  );
+  return text.data ?? text.textSpan!.toPlainText();
+}
+
+Finder _inBreakdown(String text) => find.descendant(
+  of: find.byKey(const ValueKey('home_balance_breakdown_rows')),
+  matching: find.text(text),
+);

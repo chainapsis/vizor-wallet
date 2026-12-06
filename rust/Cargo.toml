@@ -350,3 +350,21 @@ zakura-zip321 = { git = "https://github.com/zakura-core/common.git", rev = "b190
 voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits.git", rev = "726727a54303b76a072d61bdee0a0c5a968ad231" }
 zcash_voting = { git = "https://github.com/valargroup/zcash_voting.git", rev = "659d8dae227232e9fe7095fc6a4652ace3460dda" }
 vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting.git", rev = "659d8dae227232e9fe7095fc6a4652ace3460dda" }
+
+# LOCAL ONLY, do not commit: wallet-libraries 90bb735 accepting the droplet's "test" chain name (.local/ is git-excluded).
+[patch."https://github.com/zakura-core/wallet-libraries.git"]
+zakura-wallet-lib = { path = "../.local/wallet-libraries-90bb735/wallet-lib" }
+zakura-pczt = { path = "../.local/wallet-libraries-90bb735/librustzcash/pczt" }
+zakura-service-config = { path = "../.local/wallet-libraries-90bb735/zakura/service-config" }
+zakura-client-sqlite = { path = "../.local/wallet-libraries-90bb735/librustzcash/zcash_client_sqlite" }
+zakura-filters = { path = "../.local/wallet-libraries-90bb735/zakura/filters" }
+zakura-client-backend = { path = "../.local/wallet-libraries-90bb735/librustzcash/zcash_client_backend" }
+zakura-pir-protocol = { path = "../.local/wallet-libraries-90bb735/zakura/pir-protocol" }
+zakura-pir-server-core = { path = "../.local/wallet-libraries-90bb735/zakura/pir-server-core" }
+zakura-pir-client = { path = "../.local/wallet-libraries-90bb735/zakura/pir-client" }
+zakura-one-time-ivk = { path = "../.local/wallet-libraries-90bb735/zakura/one-time-ivk" }
+zakura-pq-keys = { path = "../.local/wallet-libraries-90bb735/zakura/pq-keys" }
+zakura-pir-publisher = { path = "../.local/wallet-libraries-90bb735/zakura/pir-publisher" }
+zakura-near-intents = { path = "../.local/wallet-libraries-90bb735/zakura/near-intents" }
+zakura-pir-query-server = { path = "../.local/wallet-libraries-90bb735/zakura/pir-query-server" }
+zakura-pir-config = { path = "../.local/wallet-libraries-90bb735/zakura/pir-config" }

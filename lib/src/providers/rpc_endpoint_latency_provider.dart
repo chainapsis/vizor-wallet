@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/config/bonsai_regtest.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
 import '../core/l10n/l10n.dart';
@@ -67,7 +68,7 @@ Future<RpcEndpointLatencySample> measureRpcEndpointLatency({
   // worker starts, so queued work is not reported as endpoint latency.
   try {
     final probe = await getProbe(lightwalletdUrl);
-    if (probe.chainName != expectedNetworkName) {
+    if (!chainNameMatches(probe.chainName, expectedNetworkName)) {
       return const RpcEndpointLatencySample.wrongNetwork();
     }
     return RpcEndpointLatencySample.available(

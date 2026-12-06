@@ -1718,6 +1718,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(
+        find.byKey(const ValueKey('home_balance_breakdown_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
         find.byKey(const ValueKey('mobile_home_shield_balance_button')),
       );
       await tester.pump();

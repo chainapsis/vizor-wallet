@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../feedback/app_review.dart';
+import '../../features/quantum_safe/quantum_safe_move_in.dart';
+import '../../features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../../features/donation/donation_config.dart';
 import '../../features/donation/screens/donation_screen.dart';
 import '../../features/donation/screens/mobile/mobile_donation_review_screen.dart';
@@ -229,6 +231,39 @@ List<RouteBase> _walletRoutes() {
       path: '/settings/explorer',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileExplorerScreen()),
+    ),
+    GoRoute(
+      path: kQuantumSafeStorageRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeStorageScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeHowItWorksRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeHowItWorksScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeMoveInRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeMoveInScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeBeforeMoveRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: switch (state.extra) {
+          final QuantumSafeMoveIn move => QuantumSafeBeforeMoveScreen(
+            move: move,
+          ),
+          _ => const QuantumSafeMoveInScreen(),
+        },
+      ),
     ),
     // The Set New Passcode frames also drop the tab bar — same
     // full-screen push pattern.

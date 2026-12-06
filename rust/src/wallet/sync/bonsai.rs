@@ -494,6 +494,13 @@ struct Inputs {
 }
 
 impl Inputs {
+    /// Bonsai coins precede legacy ones in every vector `inputs` fills.
+    fn keep_legacy_only(&mut self) {
+        let pq = self.pq_keys.len();
+        self.selected.drain(..pq);
+        self.funding.drain(..pq);
+        self.pq_keys.clear();
+    }
     fn truncate(&mut self, count: usize) {
         let pq = self.pq_keys.len();
         self.selected.truncate(count);
@@ -656,7 +663,17 @@ fn plan(
         Destination::from_payment_address(&WalletNetwork::Regtest, bonsai_activation(), height, to)
             .map_err(|e| format!("Unsupported Quantum-Safe recipient: {e:?}"))?
             .ok_or("Shielded recipients are not supported for Quantum-Safe funds yet")?;
+    let conn = open_readonly_conn(path)?;
+    let recipient_owned=match &recipient {
+        Destination::Bonsai(receiver)=>conn.query_row("SELECT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),receiver.commitment().as_slice()],|r|r.get::<_,bool>(0)).map_err(error)?,
+        Destination::Legacy(address)=>db.get_transparent_receivers(id,true,true).map_err(error)?.contains_key(address),
+    };
     let mut source = inputs(path, &db, id, height)?;
+    // Paying this account's own Quantum-Safe address moves legacy transparent funds in.
+    // Re-spending Quantum-Safe coins into the same storage would only pay their higher fee.
+    if recipient_owned && matches!(recipient, Destination::Bonsai(_)) && !source.legacy.is_empty() {
+        source.keep_legacy_only();
+    }
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
     }
@@ -678,7 +695,6 @@ fn plan(
     )
     .ok_or("Invalid fee rule")?;
     // Same encoded output size, with no key issuance or reservation during fee and Max reads.
-    let conn = open_readonly_conn(path)?;
     let pk:[u8;40] = conn.query_row("SELECT k.public_key FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 ORDER BY k.key_index LIMIT 1",[id.expose_uuid()],|r|r.get(0)).map_err(error)?;
     let key = zakura_pq_keys::PqPublicKeyRecord {
         public_key: pk,
@@ -716,10 +732,6 @@ fn plan(
         (true, _) => "transparent",
         (_, true) => "quantum_safe",
         _ => "mixed",
-    };
-    let recipient_owned=match &recipient {
-        Destination::Bonsai(receiver)=>conn.query_row("SELECT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),receiver.commitment().as_slice()],|r|r.get::<_,bool>(0)).map_err(error)?,
-        Destination::Legacy(address)=>db.get_transparent_receivers(id,true,true).map_err(error)?.contains_key(address),
     };
     let stage = Uuid::new_v4();
     let mut draft = DraftReservation {

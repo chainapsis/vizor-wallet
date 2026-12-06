@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../main.dart' show log;
+import '../core/config/bonsai_regtest.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'rpc_endpoint_provider.dart';
@@ -181,7 +182,7 @@ Future<RpcEndpointHealth> checkRpcEndpointHealth({
   required RpcEndpointLatestBlockHeightGetter getLatestBlockHeight,
 }) async {
   final chainName = await getChainName(endpoint.normalizedLightwalletdUrl);
-  if (chainName != endpoint.networkName) {
+  if (!chainNameMatches(chainName, endpoint.networkName)) {
     throw RpcEndpointNetworkMismatch(
       endpointNetwork: chainName,
       walletNetwork: endpoint.networkName,

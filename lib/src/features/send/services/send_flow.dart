@@ -76,7 +76,21 @@ String? sanitisePaymentRequestLabel(String? raw) {
 }
 
 /// Route-extra payload for the review/status legs of the send flow.
-enum SendFlowKind { send, donation }
+enum SendFlowKind {
+  send,
+  donation,
+
+  /// Moving transparent funds into Quantum-Safe storage: a Send to the own
+  /// Quantum-Safe address that starts and ends on the storage page.
+  quantumSafeMoveIn,
+}
+
+/// Where a send flow returns when it ends; ordinary sends go Home.
+String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
+  SendFlowKind.send => '/home',
+  SendFlowKind.donation => '/settings',
+  SendFlowKind.quantumSafeMoveIn => '/settings/quantum-safe-storage',
+};
 
 class SendReviewArgs {
   const SendReviewArgs({

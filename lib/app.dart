@@ -51,6 +51,8 @@ import 'src/core/widgets/mobile/sync_keep_awake_native_host.dart';
 import 'src/core/widgets/mobile/sync_keep_awake_privacy_lock_host.dart';
 import 'src/core/widgets/network_fallback_toast.dart';
 import 'src/core/zcash/zip321_payment_request.dart';
+import 'src/features/quantum_safe/quantum_safe_move_in.dart';
+import 'src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'src/features/activity/screens/activity_screen.dart';
 import 'src/features/activity/screens/activity_transaction_status_screen.dart';
 import 'src/features/activity/screens/swap_activity_detail_screen.dart';
@@ -1782,6 +1784,25 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
   GoRoute(
     path: '/settings/explorer',
     builder: (_, _) => const SettingsExplorerScreen(),
+  ),
+  GoRoute(
+    path: kQuantumSafeStorageRoute,
+    builder: (_, _) => const QuantumSafeStorageScreen(),
+  ),
+  GoRoute(
+    path: kQuantumSafeHowItWorksRoute,
+    builder: (_, _) => const QuantumSafeHowItWorksScreen(),
+  ),
+  GoRoute(
+    path: kQuantumSafeMoveInRoute,
+    builder: (_, _) => const QuantumSafeMoveInScreen(),
+  ),
+  GoRoute(
+    path: kQuantumSafeBeforeMoveRoute,
+    builder: (_, state) => switch (state.extra) {
+      final QuantumSafeMoveIn move => QuantumSafeBeforeMoveScreen(move: move),
+      _ => const QuantumSafeMoveInScreen(),
+    },
   ),
   GoRoute(
     path: '/settings/link-mobile',

@@ -1369,10 +1369,23 @@ change. The subsections below this list carry the detailed rules.
 - Cards are `MobileSurfaceCard`: ground fill with the `mobileSurfaceShadows`
   lift and no stroke. Borders mark structure (hairlines, a selected choice,
   inputs), never elevation.
-- The Bonsai Regtest Home companion is `QuantumSafeHomeBalanceCard`, below the
-  existing balance card and above its actions on both form factors. Keep its
-  holdings separate from the Shielded hero and the ordinary total; use
-  `MobileSurfaceCard` on mobile and mask every holdings line in privacy mode.
+- Home's dark balance card shows the total (Shielded + Transparent + the
+  Bonsai Regtest Quantum-Safe total once known) on both form factors. Its
+  collapsed Breakdown toggle (`HomeBalanceBreakdown`, `AppIcons.expand`)
+  reveals one `HomeBalanceBreakdownRow` per pool inside the card: Shielded
+  (private), `HomeQuantumSafeBreakdownRow` (public, "Open vault" action)
+  and Transparent (public, Shield action). The card grows with the
+  breakdown; mask every amount in privacy mode. Quantum-Safe funds stay out
+  of the ordinary `WalletBalance.total` and its cache.
+- Bonsai Regtest Quantum vault (Option A; code still says Quantum-Safe
+  storage, `lib/src/features/quantum_safe/`) lives at Settings › Quantum vault
+  for software accounts only; its address sits behind "Show vault
+  address". Move-in is a Send of all confirmed transparent funds to the
+  account's own Quantum-Safe address (`SendFlowKind.quantumSafeMoveIn`):
+  Overview and "Before you move" are its own pages, Review and the result
+  are the Send flow's, and every exit returns to the storage page. Shielded
+  funds and "Move funds out" stay disabled with their reason; never present
+  either as working. Details in `docs/bonsai-regtest.md`.
 - A titled group is a `MobileSection`: a 16px `text.secondary` label, 12
   above the card, sections 24 apart, rows split by `MobileSectionDivider`
   (0.5px `border.subtle`).

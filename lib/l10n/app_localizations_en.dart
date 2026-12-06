@@ -2119,6 +2119,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeBackupTitle => 'Secure your wallet';
 
   @override
+  String get homeBalanceBreakdown => 'Breakdown';
+
+  @override
+  String get homeBalanceCollapse => 'Collapse';
+
+  @override
+  String get homeBalanceExpand => 'Expand';
+
+  @override
+  String get homeBalancePrivate => 'Private';
+
+  @override
+  String get homeBalancePublic => 'Public';
+
+  @override
   String get homeDismiss => 'Dismiss';
 
   @override
@@ -2270,6 +2285,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNu7Title => 'NU7 Update is live.\nWhat does this mean?';
 
   @override
+  String get homeOpenStorage => 'Open vault';
+
+  @override
   String get homePasswordChangeUnverified =>
       'We couldn\'t verify the previous password change. Try again or restart Vizor.';
 
@@ -2283,15 +2301,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeQuantumSafeChecking => 'Sync to check available balance';
-
-  @override
-  String get homeQuantumSafeDetails => 'Details';
-
-  @override
-  String get homeQuantumSafeHideDetails => 'Hide details';
-
-  @override
-  String get homeQuantumSafePublic => 'Addresses and amounts are public';
 
   @override
   String homeQuantumSafeUnspendable(String amount) {
@@ -2323,8 +2332,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSend => 'Send';
 
   @override
-  String get homeSetupBackupMessage =>
-      'Back up your wallet. Keep your secret passphrase safe.';
+  String get homeSetupBackupCaption => 'You need it to restore this wallet';
+
+  @override
+  String get homeSetupBackupTitle => 'Back up your secret passphrase';
 
   @override
   String get homeSetupCarouselLabel => 'Wallet setup';
@@ -2333,8 +2344,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSetupCarouselName => 'wallet setup banner';
 
   @override
-  String get homeSetupEducationMessage =>
-      'Learn how Zcash protects your privacy and which address to use.';
+  String get homeSetupEducationCaption => 'How it keeps your payments private';
+
+  @override
+  String get homeSetupEducationTitle => 'Get to know Zcash';
+
+  @override
+  String get homeSetupQuantumVaultCaption =>
+      'Optional. Uses post-quantum cryptography';
+
+  @override
+  String get homeSetupQuantumVaultTitle => 'Quantum vault available';
 
   @override
   String get homeShield => 'Shield';
@@ -2473,9 +2493,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeShieldingBalance => 'Shielding your balance…';
 
   @override
-  String homeTransparentBalance(String balance) {
-    return 'Transparent: $balance';
-  }
+  String get homeTotalBalance => 'Total balance';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -8669,6 +8687,235 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profilePictureUpdateFailed => 'Couldn\'t update profile picture.';
+
+  @override
+  String get quantumSafeBeforeConfirmedBody =>
+      'Funds still confirming stay where they are. Moved funds can\'t be spent until they are confirmed.';
+
+  @override
+  String get quantumSafeBeforeConfirmedTitle => 'Only confirmed funds move';
+
+  @override
+  String get quantumSafeBeforeFeeBody =>
+      'Sending from Quantum-Safe funds later pays a higher fee for each coin.';
+
+  @override
+  String get quantumSafeBeforeFeeTitle => 'Spending from the vault costs more';
+
+  @override
+  String get quantumSafeBeforeNoReturnBody =>
+      'In this build you can send from Quantum-Safe funds, but you can\'t move them back to shielded.';
+
+  @override
+  String get quantumSafeBeforeNoReturnTitle => 'No moving back to shielded yet';
+
+  @override
+  String get quantumSafeBeforePublicBody =>
+      'Amounts and payments on a Quantum-Safe address are visible to anyone, forever.';
+
+  @override
+  String get quantumSafeBeforePublicTitle => 'Your funds become public';
+
+  @override
+  String get quantumSafeBeforeTitle => 'Before you move';
+
+  @override
+  String get quantumSafeBeforeUnderstand =>
+      'I understand my funds will be public';
+
+  @override
+  String get quantumSafeHowItWorksKeys =>
+      'Quantum-Safe addresses use Bonsai, a hash-based signature that relies only on SHA-2, which Zcash already uses. It is designed to resist forged signatures from quantum and classical computers. The scheme still needs an independent security audit.';
+
+  @override
+  String get quantumSafeHowItWorksLimits =>
+      'In this build, only transparent funds can move in. Shielded funds can\'t move yet, and moving funds back to shielded isn\'t supported. You can still send from Quantum-Safe funds.';
+
+  @override
+  String get quantumSafeHowItWorksPublic =>
+      'It protects only funds on a Quantum-Safe address. Addresses and amounts there are public, like transparent funds. Shielded stays the private way to hold ZEC.';
+
+  @override
+  String get quantumSafeMoveInAmountEverything =>
+      'Moves all confirmed transparent funds. Choosing an amount isn\'t supported yet.';
+
+  @override
+  String quantumSafeMoveInConfirming(String amount) {
+    return '$amount is still confirming and will be left for later.';
+  }
+
+  @override
+  String quantumSafeMoveInDust(String amount) {
+    return '$amount is too small to move. The fee would cost more.';
+  }
+
+  @override
+  String get quantumSafeMoveInFailed =>
+      'Couldn\'t prepare the move. Try again later.';
+
+  @override
+  String get quantumSafeMoveInIntro =>
+      'Optional. Shielded stays the private way to hold ZEC.';
+
+  @override
+  String get quantumSafeMoveInNothing =>
+      'There are no confirmed transparent funds to move.';
+
+  @override
+  String quantumSafeMoveInShieldedCantMove(String amount) {
+    return '$amount · can\'t move yet';
+  }
+
+  @override
+  String get quantumSafeMoveInShieldedNote =>
+      'Shielded funds can\'t move to the quantum vault in this build. They stay private where they are.';
+
+  @override
+  String get quantumSafeMoveInSyncing =>
+      'Finishing sync… You can move funds when it\'s done.';
+
+  @override
+  String get quantumSafeMoveInTitle => 'Move to your quantum vault';
+
+  @override
+  String get quantumSafeStorageAdvanced => 'Advanced';
+
+  @override
+  String get quantumSafeStorageHowItWorks => 'How it works';
+
+  @override
+  String get quantumSafeStorageInStorage => 'In vault';
+
+  @override
+  String get quantumSafeStorageIntro =>
+      'An optional place to hold ZEC with keys designed to resist future quantum computers. Funds here are public. Shielded stays the private way to hold ZEC.';
+
+  @override
+  String get quantumSafeStorageMoveIn => 'Move funds in';
+
+  @override
+  String get quantumSafeStorageMoveOut => 'Move funds out';
+
+  @override
+  String get quantumSafeStorageNotSupported => 'Not supported yet';
+
+  @override
+  String get quantumSafeStorageShowAddress => 'Show vault address';
+
+  @override
+  String get quantumSafeStorageSpendNote =>
+      'You can send from these funds. Moving them back to shielded isn\'t supported yet.';
+
+  @override
+  String get quantumSafeStorageTitle => 'Quantum vault';
+
+  @override
+  String get quantumSafeStorageUnavailable =>
+      'The quantum vault isn\'t available for this account.';
+
+  @override
+  String get quantumVaultActivityFromTransparent => 'From transparent';
+
+  @override
+  String get quantumVaultActivityMovedIn => 'Moved in';
+
+  @override
+  String get quantumVaultActivityTitle => 'Vault activity';
+
+  @override
+  String quantumVaultBeforeIntro(String amount) {
+    return 'Moving $amount to your quantum vault. Please read these before you continue.';
+  }
+
+  @override
+  String get quantumVaultBeforeWalletsBody =>
+      'Many wallets and exchanges can\'t send to this address yet.';
+
+  @override
+  String get quantumVaultBeforeWalletsTitle =>
+      'Other wallets may not support it yet';
+
+  @override
+  String get quantumVaultCardCaption =>
+      'Public on chain · protected by Bonsai keys';
+
+  @override
+  String get quantumVaultCoins => 'Coins';
+
+  @override
+  String get quantumVaultConfirmMove => 'Confirm & move';
+
+  @override
+  String get quantumVaultConfirmMoveOut => 'Confirm & move out';
+
+  @override
+  String get quantumVaultDoneNotice => 'Spendable after about 1 confirmation.';
+
+  @override
+  String get quantumVaultDoneTitle => 'Moved to your quantum vault';
+
+  @override
+  String get quantumVaultEmptyBody =>
+      'A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.';
+
+  @override
+  String get quantumVaultEmptyProtected =>
+      'ZEC you move here stays protected even if future quantum computers can break today\'s keys.';
+
+  @override
+  String get quantumVaultEmptyPublic =>
+      'Funds here are public. To spend them, move them back to shielded.';
+
+  @override
+  String get quantumVaultEmptyTitle => 'What is a quantum vault?';
+
+  @override
+  String get quantumVaultFromShielded => 'From shielded';
+
+  @override
+  String get quantumVaultFromTransparent => 'From transparent';
+
+  @override
+  String quantumVaultInThisAccount(String address) {
+    return 'In this account · $address';
+  }
+
+  @override
+  String quantumVaultMoveAll(String amount) {
+    return 'Move all · $amount';
+  }
+
+  @override
+  String get quantumVaultMoveFrom => 'Move from';
+
+  @override
+  String get quantumVaultMoveInShort => 'Move in';
+
+  @override
+  String get quantumVaultMoveOutShort => 'Move out';
+
+  @override
+  String get quantumVaultMoveOutTitle => 'Move out to shielded';
+
+  @override
+  String get quantumVaultProgressTitle => 'Moving your funds';
+
+  @override
+  String get quantumVaultReceiveNote =>
+      'ZEC sent to this tu1 address lands in your quantum vault, not your shielded balance.';
+
+  @override
+  String get quantumVaultReviewNote =>
+      'This can\'t be undone. Moving back to shielded later costs a higher fee.';
+
+  @override
+  String get quantumVaultReviewTitle => 'Review move';
+
+  @override
+  String get quantumVaultTransactions => 'Transactions';
+
+  @override
+  String get quantumVaultYouReceive => 'You\'ll receive';
 
   @override
   String get receiveAboutAddressType => 'About this address type';

@@ -19,3 +19,9 @@ bool get bonsaiRegtestConfigured =>
 final bonsaiRegtestConfiguredProvider = Provider<bool>(
   (_) => bonsaiRegtestConfigured,
 );
+
+// shortcut: local Bonsai build only — the shared dev droplet's lightwalletd
+// reports chain "test" for a Regtest chain; drop once it reports "regtest".
+bool chainNameMatches(String reported, String expected) =>
+    reported == expected ||
+    (bonsaiRegtestConfigured && expected == 'regtest' && reported == 'test');

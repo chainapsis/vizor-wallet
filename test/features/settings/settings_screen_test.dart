@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -47,6 +48,42 @@ import '../../support/test_l10n.dart';
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
+  for (final (name, bonsai, hardware) in [
+    ('Bonsai off', false, false),
+    ('a hardware account', true, true),
+    ('a Bonsai software account', true, false),
+  ]) {
+    // Desktop reaches the Quantum vault from the sidebar only.
+    testWidgets('no Quantum vault row with $name', (tester) async {
+      await tester.pumpWidget(
+        _settingsHarness(
+          accountState: AccountState(
+            accounts: [
+              AccountInfo(
+                uuid: 'account-1',
+                name: 'Account 1',
+                order: 0,
+                isHardware: hardware,
+              ),
+            ],
+            activeAccountUuid: 'account-1',
+          ),
+          extraOverrides: [
+            bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(
+          const ValueKey('settings_quantum_safe_storage_row'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+    });
+  }
+
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_bootstrap.dart';
+import '../core/config/bonsai_regtest.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/storage/app_secure_store.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
@@ -77,7 +78,7 @@ class RpcEndpointNotifier extends Notifier<RpcEndpointConfig> {
 
   Future<void> _verifyNetwork(String lightwalletdUrl) async {
     final chainName = await getChainName(lightwalletdUrl);
-    if (chainName != state.networkName) {
+    if (!chainNameMatches(chainName, state.networkName)) {
       throw RpcEndpointNetworkMismatch(
         endpointNetwork: chainName,
         walletNetwork: state.networkName,

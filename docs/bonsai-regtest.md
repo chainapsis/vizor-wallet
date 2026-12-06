@@ -41,13 +41,43 @@ support software-account v7 payments. A selected Bonsai receiver is labeled `Qua
 This means post-quantum signature protection; addresses and amounts remain public. Memos
 are not supported. Ledger and Keystone remain blocked.
 
-Home shows Quantum-Safe holdings in a separate companion card below the existing
-Shielded card on desktop and mobile. Quantum-Safe funds are excluded from the
-ordinary balance total and its persisted cache. The card waits for an account-scoped
-Quantum-Safe read instead of treating an unknown balance as zero, and shows available
-funds only after sync establishes the current tip. Its Receive action reuses the
-Bonsai address flow; Details shows funds that are not currently spendable, including
-confirmation waits and reservations. Hide balance masks all of these amounts.
+Home's dark card shows the total balance on desktop and mobile: Shielded plus
+Transparent plus Quantum-Safe for the active account, with the fiat line on the same
+total. A collapsed Breakdown toggle under it reveals one row per pool inside the card:
+Shielded (private), Quantum-Safe (public) and Transparent (public, with its Shield
+action). Quantum-Safe funds stay excluded from the ordinary `WalletBalance.total` and
+its persisted cache; Home adds them only to the displayed total, and only once an
+account-scoped Quantum-Safe read exists. Until then the row shows `—` and the total
+leaves them out, rather than treating an unknown balance as zero. The row shows
+available funds only after sync establishes the current tip, plus funds that are not
+currently spendable (confirmation waits and reservations), and its "Open vault"
+action opens the Quantum vault. Hide balance masks the total, the fiat line and
+every row.
+
+## Quantum vault
+
+Settings › Quantum vault (the code calls it Quantum-Safe storage; desktop and mobile, software accounts only, hidden
+without Bonsai Regtest) is the wireframe spec's Option A vault. The page shows the
+Quantum-Safe total, available and not-yet-spendable funds (`—` while unknown, masked
+by Hide balance) and the rows Move funds in, Move funds out (disabled, "Not supported
+yet"), Show vault address (Advanced; the existing Bonsai address dialog) and How it
+works. Its copy states that the funds are public, that Send can still spend them, and
+that moving back to shielded is not supported in this build.
+
+Move funds in opens an Overview (confirmed transparent funds move, shielded funds are
+listed as unable to move, the destination is the account's own Quantum-Safe address,
+and the Max fee quote) and then "Before you move", whose Continue waits for "I
+understand my funds will be public". Continuing opens the ordinary Send review for a
+Max payment to the own address with `SendFlowKind.quantumSafeMoveIn`; authentication,
+signing, broadcast, the progress/result screens and proposal release are the Send
+flow's, and its exits return to the storage page. The amount is always everything
+movable; choosing an amount is not offered. The Overview stays disabled while syncing,
+with no confirmed transparent funds, or when the funds do not cover the fee.
+
+The adapter funds a payment to one of the account's own Quantum-Safe receivers from
+legacy transparent coins only whenever the account has any: re-spending storage coins
+into the same storage would only pay their higher fee. Shielded inputs are never
+selected by the adapter, so held shielded funds do not affect a move-in.
 
 The adapter supports legacy transparent funds, Quantum-Safe funds, and their combination
 paying a Quantum-Safe receiver. A wallet with Quantum-Safe funds and no spendable shielded

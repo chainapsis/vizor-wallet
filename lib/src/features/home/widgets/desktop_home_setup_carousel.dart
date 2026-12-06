@@ -7,7 +7,12 @@ import '../../../core/widgets/app_carousel.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../quantum_safe/quantum_safe_move_in.dart';
 import '../providers/backup_reminder_provider.dart';
+
+/// Bonsai Regtest: adds the Quantum vault notice to the setup carousel.
+/// Off until the vault ships; capture scenarios turn it on.
+final quantumVaultNoticeProvider = Provider<bool>((ref) => false);
 
 final showDesktopHomeSetupCarouselProvider = Provider.autoDispose<bool>(
   (ref) {
@@ -16,12 +21,14 @@ final showDesktopHomeSetupCarouselProvider = Provider.autoDispose<bool>(
       return false;
     }
     return account.giftEducationPending ||
+        ref.watch(quantumVaultNoticeProvider) ||
         (!account.isHardware && ref.watch(showBackupReminderProvider));
   },
   dependencies: [
     accountProvider,
     appSecurityProvider,
     showBackupReminderProvider,
+    quantumVaultNoticeProvider,
   ],
 );
 
@@ -37,7 +44,8 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
     }
     final backup = !account.isHardware && ref.watch(showBackupReminderProvider);
     final education = account.giftEducationPending;
-    if (!backup && !education) return const SizedBox.shrink();
+    final vault = ref.watch(quantumVaultNoticeProvider);
+    if (!backup && !education && !vault) return const SizedBox.shrink();
     return AppCarousel(
       key: ValueKey('desktop_setup_carousel_${account.uuid}'),
       showAdjacentCards: false,
@@ -46,18 +54,28 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
       items: [
         if (backup)
           AppCarouselItem.icon(
-            message: context.l10n.homeSetupBackupMessage,
+            title: context.l10n.homeSetupBackupTitle,
+            message: context.l10n.homeSetupBackupCaption,
             tileColor: const Color(0xFF00A460),
             icon: AppIcons.key,
             onTap: () => context.push('/setup/backup', extra: account.uuid),
           ),
         if (education)
           AppCarouselItem.icon(
-            message: context.l10n.homeSetupEducationMessage,
+            title: context.l10n.homeSetupEducationTitle,
+            message: context.l10n.homeSetupEducationCaption,
             tileColor: const Color(0xFF9667E2),
             icon: AppIcons.zcash,
             onTap: () =>
                 context.push('/setup/education/intro', extra: account.uuid),
+          ),
+        if (vault)
+          AppCarouselItem.icon(
+            title: context.l10n.homeSetupQuantumVaultTitle,
+            message: context.l10n.homeSetupQuantumVaultCaption,
+            tileColor: const Color(0xFF1B1F1F),
+            icon: AppIcons.transparentBalance,
+            onTap: () => context.push(kQuantumSafeStorageRoute),
           ),
       ],
     );

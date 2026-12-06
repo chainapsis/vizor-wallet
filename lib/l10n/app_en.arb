@@ -2814,6 +2814,26 @@
   "@homeBackupTitle": {
     "description": "[security] Title of the mobile Home card that reminds the user to back up their secret passphrase."
   },
+  "homeBalanceBreakdown": "Breakdown",
+  "@homeBalanceBreakdown": {
+    "description": "Toggle under the total on the Home balance card. Expands one row per pool (Shielded, Quantum-Safe, Transparent) inside the card; collapsed by default."
+  },
+  "homeBalanceCollapse": "Collapse",
+  "@homeBalanceCollapse": {
+    "description": "Home balance card. Centered toggle at the bottom of the card that hides the per-pool breakdown rows."
+  },
+  "homeBalanceExpand": "Expand",
+  "@homeBalanceExpand": {
+    "description": "Home balance card. Centered toggle at the bottom of the card that shows the per-pool breakdown rows."
+  },
+  "homeBalancePrivate": "Private",
+  "@homeBalancePrivate": {
+    "description": "[security] Short qualifier under the Shielded row of the Home balance breakdown: addresses and amounts are hidden on chain."
+  },
+  "homeBalancePublic": "Public",
+  "@homeBalancePublic": {
+    "description": "[security] Short qualifier under the Transparent and Quantum-Safe rows of the Home balance breakdown: addresses and amounts are visible on chain. Quantum-safe signatures do not make funds private."
+  },
   "homeDismiss": "Dismiss",
   "@homeDismiss": {
     "description": "Action on a desktop Home notice that hides the notice."
@@ -3010,6 +3030,10 @@
   "@homeNu7Title": {
     "description": "Two-line title of the announcement shown after the NU7 network upgrade activates."
   },
+  "homeOpenStorage": "Open vault",
+  "@homeOpenStorage": {
+    "description": "Button on the Quantum-Safe row of the Home balance breakdown. Opens the Quantum-Safe storage page."
+  },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
     "description": "[security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed."
@@ -3020,7 +3044,7 @@
   },
   "homeQuantumSafeAvailable": "Available: {amount}",
   "@homeQuantumSafeAvailable": {
-    "description": "Available Quantum-Safe funds on the separate Home balance card. The amount is privacy-masked when balances are hidden.",
+    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.",
     "placeholders": {
       "amount": {
         "type": "String"
@@ -3029,23 +3053,11 @@
   },
   "homeQuantumSafeChecking": "Sync to check available balance",
   "@homeQuantumSafeChecking": {
-    "description": "Home Quantum-Safe card when current spendability is not established."
-  },
-  "homeQuantumSafeDetails": "Details",
-  "@homeQuantumSafeDetails": {
-    "description": "Button expanding the separate Home Quantum-Safe balance card."
-  },
-  "homeQuantumSafeHideDetails": "Hide details",
-  "@homeQuantumSafeHideDetails": {
-    "description": "Button collapsing the separate Home Quantum-Safe balance card."
-  },
-  "homeQuantumSafePublic": "Addresses and amounts are public",
-  "@homeQuantumSafePublic": {
-    "description": "[security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts."
+    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown when current spendability is not established."
   },
   "homeQuantumSafeUnspendable": "Not spendable: {amount}",
   "@homeQuantumSafeUnspendable": {
-    "description": "Expanded Home Quantum-Safe card: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.",
+    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.",
     "placeholders": {
       "amount": {
         "type": "String"
@@ -3084,9 +3096,13 @@
   "@homeSend": {
     "description": "Home action button that opens the send screen."
   },
-  "homeSetupBackupMessage": "Back up your wallet. Keep your secret passphrase safe.",
-  "@homeSetupBackupMessage": {
-    "description": "[security] Card text in the desktop Home setup carousel reminding the user to back up their secret passphrase."
+  "homeSetupBackupCaption": "You need it to restore this wallet",
+  "@homeSetupBackupCaption": {
+    "description": "[security] Desktop Home setup carousel card, backup reminder: one-line caption under the title."
+  },
+  "homeSetupBackupTitle": "Back up your secret passphrase",
+  "@homeSetupBackupTitle": {
+    "description": "[security] Desktop Home setup carousel card, backup reminder: bold title. Opens the backup flow."
   },
   "homeSetupCarouselLabel": "Wallet setup",
   "@homeSetupCarouselLabel": {
@@ -3096,9 +3112,21 @@
   "@homeSetupCarouselName": {
     "description": "Lowercase name of the Home wallet-setup carousel, used in the screen-reader label of its page dots (Show wallet setup banner 1 of 2)."
   },
-  "homeSetupEducationMessage": "Learn how Zcash protects your privacy and which address to use.",
-  "@homeSetupEducationMessage": {
-    "description": "Card text in the desktop Home setup carousel that opens the Zcash introduction."
+  "homeSetupEducationCaption": "How it keeps your payments private",
+  "@homeSetupEducationCaption": {
+    "description": "Desktop Home setup carousel card, Zcash introduction: one-line caption under the title."
+  },
+  "homeSetupEducationTitle": "Get to know Zcash",
+  "@homeSetupEducationTitle": {
+    "description": "Desktop Home setup carousel card, Zcash introduction: bold title. Opens the introduction."
+  },
+  "homeSetupQuantumVaultCaption": "Optional. Uses post-quantum cryptography",
+  "@homeSetupQuantumVaultCaption": {
+    "description": "Desktop Home setup carousel card (Bonsai Regtest), quantum vault: one-line caption under the title."
+  },
+  "homeSetupQuantumVaultTitle": "Quantum vault available",
+  "@homeSetupQuantumVaultTitle": {
+    "description": "Desktop Home setup carousel card (Bonsai Regtest), quantum vault: bold title. Opens the Quantum vault page."
   },
   "homeShield": "Shield",
   "@homeShield": {
@@ -3262,15 +3290,9 @@
   "@homeShieldingBalance": {
     "description": "Status text on the mobile shield screens while the transparent balance is being shielded."
   },
-  "homeTransparentBalance": "Transparent: {balance}",
-  "@homeTransparentBalance": {
-    "description": "Row on the mobile Home card showing the transparent balance. {balance} is a formatted amount such as 0.5 ZEC.",
-    "placeholders": {
-      "balance": {
-        "type": "String",
-        "example": "0.5 ZEC"
-      }
-    }
+  "homeTotalBalance": "Total balance",
+  "@homeTotalBalance": {
+    "description": "Title of the dark Home balance card. The amount under it adds the Shielded, Transparent and Quantum-Safe holdings of the active account."
   },
   "homeTransparentLastKnown": "{amount} (last known)",
   "@homeTransparentLastKnown": {
@@ -11058,6 +11080,295 @@
   "profilePictureUpdateFailed": "Couldn't update profile picture.",
   "@profilePictureUpdateFailed": {
     "description": "Error in the profile picture picker when saving failed."
+  },
+  "quantumSafeBeforeConfirmedBody": "Funds still confirming stay where they are. Moved funds can't be spent until they are confirmed.",
+  "@quantumSafeBeforeConfirmedBody": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the third trade-off."
+  },
+  "quantumSafeBeforeConfirmedTitle": "Only confirmed funds move",
+  "@quantumSafeBeforeConfirmedTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the third trade-off."
+  },
+  "quantumSafeBeforeFeeBody": "Sending from Quantum-Safe funds later pays a higher fee for each coin.",
+  "@quantumSafeBeforeFeeBody": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network."
+  },
+  "quantumSafeBeforeFeeTitle": "Spending from the vault costs more",
+  "@quantumSafeBeforeFeeTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off."
+  },
+  "quantumSafeBeforeNoReturnBody": "In this build you can send from Quantum-Safe funds, but you can't move them back to shielded.",
+  "@quantumSafeBeforeNoReturnBody": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the fourth trade-off: this test build has no way back to the shielded pool."
+  },
+  "quantumSafeBeforeNoReturnTitle": "No moving back to shielded yet",
+  "@quantumSafeBeforeNoReturnTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the fourth trade-off."
+  },
+  "quantumSafeBeforePublicBody": "Amounts and payments on a Quantum-Safe address are visible to anyone, forever.",
+  "@quantumSafeBeforePublicBody": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off."
+  },
+  "quantumSafeBeforePublicTitle": "Your funds become public",
+  "@quantumSafeBeforePublicTitle": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the first trade-off."
+  },
+  "quantumSafeBeforeTitle": "Before you move",
+  "@quantumSafeBeforeTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Page title."
+  },
+  "quantumSafeBeforeUnderstand": "I understand my funds will be public",
+  "@quantumSafeBeforeUnderstand": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Acknowledgement the user must select before Continue opens Review."
+  },
+  "quantumSafeHowItWorksKeys": "Quantum-Safe addresses use Bonsai, a hash-based signature that relies only on SHA-2, which Zcash already uses. It is designed to resist forged signatures from quantum and classical computers. The scheme still needs an independent security audit.",
+  "@quantumSafeHowItWorksKeys": {
+    "description": "How it works page of Quantum-Safe storage: what the keys are. Keep the audit caveat."
+  },
+  "quantumSafeHowItWorksLimits": "In this build, only transparent funds can move in. Shielded funds can't move yet, and moving funds back to shielded isn't supported. You can still send from Quantum-Safe funds.",
+  "@quantumSafeHowItWorksLimits": {
+    "description": "How it works page of Quantum-Safe storage: limits of this test build."
+  },
+  "quantumSafeHowItWorksPublic": "It protects only funds on a Quantum-Safe address. Addresses and amounts there are public, like transparent funds. Shielded stays the private way to hold ZEC.",
+  "@quantumSafeHowItWorksPublic": {
+    "description": "[security] How it works page of Quantum-Safe storage: what it does not do."
+  },
+  "quantumSafeMoveInAmountEverything": "Moves all confirmed transparent funds. Choosing an amount isn't supported yet.",
+  "@quantumSafeMoveInAmountEverything": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Caption under the amount being moved."
+  },
+  "quantumSafeMoveInConfirming": "{amount} is still confirming and will be left for later.",
+  "@quantumSafeMoveInConfirming": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note when incoming transparent funds are not yet confirmed. Privacy-masked.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "0.18 ZEC"
+      }
+    }
+  },
+  "quantumSafeMoveInDust": "{amount} is too small to move. The fee would cost more.",
+  "@quantumSafeMoveInDust": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the transparent funds do not cover the fee; Continue is disabled. Privacy-masked.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "0.18 ZEC"
+      }
+    }
+  },
+  "quantumSafeMoveInFailed": "Couldn't prepare the move. Try again later.",
+  "@quantumSafeMoveInFailed": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason."
+  },
+  "quantumSafeMoveInIntro": "Optional. Shielded stays the private way to hold ZEC.",
+  "@quantumSafeMoveInIntro": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Intro line under the amount."
+  },
+  "quantumSafeMoveInNothing": "There are no confirmed transparent funds to move.",
+  "@quantumSafeMoveInNothing": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when there is nothing to move; Continue is disabled."
+  },
+  "quantumSafeMoveInShieldedCantMove": "{amount} · can't move yet",
+  "@quantumSafeMoveInShieldedCantMove": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Value of the Shielded row: the shielded balance, which this build cannot move. Privacy-masked.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "0.18 ZEC"
+      }
+    }
+  },
+  "quantumSafeMoveInShieldedNote": "Shielded funds can't move to the quantum vault in this build. They stay private where they are.",
+  "@quantumSafeMoveInShieldedNote": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Note under the breakdown explaining the disabled Shielded row."
+  },
+  "quantumSafeMoveInSyncing": "Finishing sync… You can move funds when it's done.",
+  "@quantumSafeMoveInSyncing": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled."
+  },
+  "quantumSafeMoveInTitle": "Move to your quantum vault",
+  "@quantumSafeMoveInTitle": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Page title."
+  },
+  "quantumSafeStorageAdvanced": "Advanced",
+  "@quantumSafeStorageAdvanced": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the Show storage address row."
+  },
+  "quantumSafeStorageHowItWorks": "How it works",
+  "@quantumSafeStorageHowItWorks": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and page title explaining Quantum-Safe storage."
+  },
+  "quantumSafeStorageInStorage": "In vault",
+  "@quantumSafeStorageInStorage": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Caption under the Quantum-Safe total."
+  },
+  "quantumSafeStorageIntro": "An optional place to hold ZEC with keys designed to resist future quantum computers. Funds here are public. Shielded stays the private way to hold ZEC.",
+  "@quantumSafeStorageIntro": {
+    "description": "[security] Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Intro paragraph. Optional and calm; never says funds are at risk."
+  },
+  "quantumSafeStorageMoveIn": "Move funds in",
+  "@quantumSafeStorageMoveIn": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and button that start moving transparent funds into storage."
+  },
+  "quantumSafeStorageMoveOut": "Move funds out",
+  "@quantumSafeStorageMoveOut": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Disabled row: moving storage funds back to shielded (the intro paragraph names shielded). Keep short; it shares the row with the not-supported label."
+  },
+  "quantumSafeStorageNotSupported": "Not supported yet",
+  "@quantumSafeStorageNotSupported": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the disabled Move funds out row."
+  },
+  "quantumSafeStorageShowAddress": "Show vault address",
+  "@quantumSafeStorageShowAddress": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row that shows the account's Quantum-Safe address and QR."
+  },
+  "quantumSafeStorageSpendNote": "You can send from these funds. Moving them back to shielded isn't supported yet.",
+  "@quantumSafeStorageSpendNote": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Second paragraph, honest about this build's limits."
+  },
+  "quantumSafeStorageTitle": "Quantum vault",
+  "@quantumSafeStorageTitle": {
+    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only)."
+  },
+  "quantumSafeStorageUnavailable": "The quantum vault isn't available for this account.",
+  "@quantumSafeStorageUnavailable": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support."
+  },
+  "quantumVaultActivityFromTransparent": "From transparent",
+  "@quantumVaultActivityFromTransparent": {
+    "description": "Quantum vault page (Bonsai Regtest). Subtitle of a Moved in row in Vault activity: where the funds came from."
+  },
+  "quantumVaultActivityMovedIn": "Moved in",
+  "@quantumVaultActivityMovedIn": {
+    "description": "Quantum vault page (Bonsai Regtest). Title of a Vault activity row for funds moved into the vault."
+  },
+  "quantumVaultActivityTitle": "Vault activity",
+  "@quantumVaultActivityTitle": {
+    "description": "Quantum vault page (Bonsai Regtest). Heading of the list of moves into and out of the vault."
+  },
+  "quantumVaultBeforeIntro": "Moving {amount} to your quantum vault. Please read these before you continue.",
+  "@quantumVaultBeforeIntro": {
+    "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Intro line; amount is e.g. \"12 ZEC\". Privacy-masked.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "quantumVaultBeforeWalletsBody": "Many wallets and exchanges can't send to this address yet.",
+  "@quantumVaultBeforeWalletsBody": {
+    "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets."
+  },
+  "quantumVaultBeforeWalletsTitle": "Other wallets may not support it yet",
+  "@quantumVaultBeforeWalletsTitle": {
+    "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Title of the trade-off about other wallets."
+  },
+  "quantumVaultCardCaption": "Public on chain · protected by Bonsai keys",
+  "@quantumVaultCardCaption": {
+    "description": "Quantum vault page (Bonsai Regtest). Line under the amount on the dark balance card."
+  },
+  "quantumVaultCoins": "Coins",
+  "@quantumVaultCoins": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Row label: how many coins (notes) the move spends."
+  },
+  "quantumVaultConfirmMove": "Confirm & move",
+  "@quantumVaultConfirmMove": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move."
+  },
+  "quantumVaultConfirmMoveOut": "Confirm & move out",
+  "@quantumVaultConfirmMoveOut": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Primary button that sends the move out."
+  },
+  "quantumVaultDoneNotice": "Spendable after about 1 confirmation.",
+  "@quantumVaultDoneNotice": {
+    "description": "Move-in result of the quantum vault (Bonsai Regtest). Note under the completed move."
+  },
+  "quantumVaultDoneTitle": "Moved to your quantum vault",
+  "@quantumVaultDoneTitle": {
+    "description": "Move-in result of the quantum vault (Bonsai Regtest). Page title when the move succeeded."
+  },
+  "quantumVaultEmptyBody": "A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.",
+  "@quantumVaultEmptyBody": {
+    "description": "Quantum vault first visit (Bonsai Regtest). First paragraph explaining what the vault is."
+  },
+  "quantumVaultEmptyProtected": "ZEC you move here stays protected even if future quantum computers can break today's keys.",
+  "@quantumVaultEmptyProtected": {
+    "description": "Quantum vault first visit (Bonsai Regtest). Second paragraph: the benefit."
+  },
+  "quantumVaultEmptyPublic": "Funds here are public. To spend them, move them back to shielded.",
+  "@quantumVaultEmptyPublic": {
+    "description": "[security] Quantum vault first visit (Bonsai Regtest). Note that vault funds are public."
+  },
+  "quantumVaultEmptyTitle": "What is a quantum vault?",
+  "@quantumVaultEmptyTitle": {
+    "description": "Quantum vault first visit (Bonsai Regtest). Heading above the explanation."
+  },
+  "quantumVaultFromShielded": "From shielded",
+  "@quantumVaultFromShielded": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label for the shielded part of a Move all."
+  },
+  "quantumVaultFromTransparent": "From transparent",
+  "@quantumVaultFromTransparent": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label for the transparent part of a Move all."
+  },
+  "quantumVaultInThisAccount": "In this account · {address}",
+  "@quantumVaultInThisAccount": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Line under the To value; address is a shortened tu1 address.",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "quantumVaultMoveAll": "Move all · {amount}",
+  "@quantumVaultMoveAll": {
+    "description": "Move-in page of the quantum vault (Bonsai Regtest). Secondary button that moves both shielded and transparent balances; amount is e.g. \"12.45 ZEC\". Privacy-masked.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "quantumVaultMoveFrom": "Move from",
+  "@quantumVaultMoveFrom": {
+    "description": "Move-in page of the quantum vault (Bonsai Regtest). Label left of the Shielded / Transparent switch."
+  },
+  "quantumVaultMoveInShort": "Move in",
+  "@quantumVaultMoveInShort": {
+    "description": "Quantum vault page (Bonsai Regtest). Primary button under the balance card that starts moving funds in. Keep short."
+  },
+  "quantumVaultMoveOutShort": "Move out",
+  "@quantumVaultMoveOutShort": {
+    "description": "Quantum vault page (Bonsai Regtest). Secondary button beside Move in that starts moving funds back to the shielded balance. Keep short."
+  },
+  "quantumVaultMoveOutTitle": "Move out to shielded",
+  "@quantumVaultMoveOutTitle": {
+    "description": "Quantum vault (Bonsai Regtest). Secondary button on the vault page and title of the move-out review."
+  },
+  "quantumVaultProgressTitle": "Moving your funds",
+  "@quantumVaultProgressTitle": {
+    "description": "Move-in progress of the quantum vault (Bonsai Regtest). Page title while the move is being sent."
+  },
+  "quantumVaultReceiveNote": "ZEC sent to this tu1 address lands in your quantum vault, not your shielded balance.",
+  "@quantumVaultReceiveNote": {
+    "description": "Receive page, Transparent tab, Quantum-Safe option (Bonsai Regtest). Note under the address."
+  },
+  "quantumVaultReviewNote": "This can't be undone. Moving back to shielded later costs a higher fee.",
+  "@quantumVaultReviewNote": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Note above the buttons."
+  },
+  "quantumVaultReviewTitle": "Review move",
+  "@quantumVaultReviewTitle": {
+    "description": "Move-in and move-out review of the quantum vault (Bonsai Regtest). Page title."
+  },
+  "quantumVaultTransactions": "Transactions",
+  "@quantumVaultTransactions": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label: how many transactions the move sends."
+  },
+  "quantumVaultYouReceive": "You'll receive",
+  "@quantumVaultYouReceive": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Row label for the amount that arrives in the shielded balance after the fee."
   },
   "receiveAboutAddressType": "About this address type",
   "@receiveAboutAddressType": {

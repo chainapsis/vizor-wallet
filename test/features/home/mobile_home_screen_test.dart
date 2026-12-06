@@ -333,6 +333,10 @@ Widget _app(
         builder: (_, state) => Text('backup route ${state.extra}'),
       ),
       GoRoute(path: '/send', builder: (_, _) => const Text('send route')),
+      GoRoute(
+        path: '/settings/quantum-safe-storage',
+        builder: (_, _) => const Text('storage route'),
+      ),
       GoRoute(path: '/receive', builder: (_, _) => const Text('receive route')),
       GoRoute(
         path: '/payment-links',
@@ -816,8 +820,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _expandMobileBreakdown(tester);
       expect(
-        find.byKey(const ValueKey('home_quantum_safe_card')),
+        find.byKey(const ValueKey('home_quantum_safe_row')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -843,18 +848,32 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('home_quantum_safe_card')),
-      findsOneWidget,
-    );
     expect(find.byKey(const ValueKey('mobile_home_send')), findsOneWidget);
-    expect(find.text('4.80 ZEC'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('mobile_home_shielded_balance')),
+          )
+          .textSpan!
+          .toPlainText(),
+      contains('4.8'),
+    );
+    await _expandMobileBreakdown(tester);
+    expect(_inMobileBreakdown('4.80 ZEC'), findsOneWidget);
+    // Option A keeps the address behind Storage: the row opens it.
+    await tester.tap(
+      find.byKey(const ValueKey('home_quantum_safe_open_storage')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('storage route'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'Quantum-Safe is a separate vertical Home card with private amounts',
+    'Total balance adds every pool and its breakdown follows privacy mode',
     (tester) async {
+      final semantics = tester.ensureSemantics();
+      final feedback = recordHaptics(tester);
       await tester.pumpWidget(
         _app(
           SyncState(
@@ -864,7 +883,9 @@ void main() {
             scannedHeight: 100,
             chainTipHeight: 100,
             orchardBalance: BigInt.from(1245000000),
-            totalBalance: BigInt.from(1245000000),
+            transparentBalance: BigInt.from(242000000),
+            canShieldTransparentBalance: true,
+            totalBalance: BigInt.from(1487000000),
             quantumSafeTotalBalance: BigInt.from(480000000),
             quantumSafeBalance: BigInt.from(425000000),
           ),
@@ -873,58 +894,85 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final card = find.byKey(const ValueKey('home_quantum_safe_card'));
-      expect(card, findsOneWidget);
+      final hero = find.byKey(const ValueKey('mobile_home_shielded_balance'));
+      expect(find.text('Total balance'), findsOneWidget);
       expect(
-        find.descendant(of: card, matching: find.text('4.80 ZEC')),
-        findsOneWidget,
+        tester.widget<Text>(hero).textSpan!.toPlainText(),
+        contains('19.67'),
       );
-      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
-      expect(
-        tester
-                .widget<Text>(
-                  find.byKey(const ValueKey('mobile_home_shielded_balance')),
-                )
-                .data ??
-            tester
-                .widget<Text>(
-                  find.byKey(const ValueKey('mobile_home_shielded_balance')),
-                )
-                .textSpan!
-                .toPlainText(),
-        contains('12.45'),
+
+      final toggle = find.byKey(
+        const ValueKey('home_balance_breakdown_toggle'),
       );
       expect(
-        tester.getTopLeft(card).dy,
-        greaterThan(
-          tester
-              .getBottomLeft(
-                find.byKey(const ValueKey('mobile_home_shielded_balance')),
-              )
-              .dy,
+        find.byKey(const ValueKey('home_balance_breakdown_rows')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
+        findsNothing,
+      );
+      expect(
+        tester.getSemantics(toggle),
+        isSemantics(
+          label: 'Breakdown',
+          isButton: true,
+          hasExpandedState: true,
+          isExpanded: false,
         ),
       );
+      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
+      final collapsedCardBottom = tester.getBottomLeft(toggle).dy;
+
+      await _expandMobileBreakdown(tester);
+      expect(feedback, ['HapticFeedbackType.selectionClick']);
+      expect(
+        tester.getSemantics(toggle),
+        isSemantics(isButton: true, isExpanded: true),
+      );
+      expect(_inMobileBreakdown('12.45 ZEC'), findsOneWidget);
+      expect(_inMobileBreakdown('4.80 ZEC'), findsOneWidget);
+      expect(find.text('Available: 4.25 ZEC'), findsOneWidget);
+      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
+      expect(_inMobileBreakdown('2.42 ZEC'), findsOneWidget);
+      expect(find.text('Shield'), findsOneWidget);
+      // The breakdown grows the card above the actions instead of clipping.
+      final rowsBottom = tester
+          .getBottomLeft(
+            find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
+          )
+          .dy;
+      expect(rowsBottom, greaterThan(collapsedCardBottom));
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('mobile_home_send'))).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(card).dy),
+        greaterThan(rowsBottom),
       );
-      await tester.tap(find.byKey(const ValueKey('home_quantum_safe_details')));
-      await tester.pumpAndSettle();
-      expect(find.text('Not spendable: 0.55 ZEC'), findsOneWidget);
-      final context = tester.element(card);
+
       await ProviderScope.containerOf(
-        context,
+        tester.element(toggle),
       ).read(privacyModeProvider.notifier).set(true);
       await tester.pumpAndSettle();
-      expect(find.text('4.80 ZEC'), findsNothing);
-      expect(find.text('Available: 4.25 ZEC'), findsNothing);
-      expect(find.text('Not spendable: 0.55 ZEC'), findsNothing);
+      for (final visible in [
+        '12.45 ZEC',
+        '4.80 ZEC',
+        'Available: 4.25 ZEC',
+        'Not spendable: 0.55 ZEC',
+        '2.42 ZEC',
+      ]) {
+        expect(find.text(visible), findsNothing, reason: visible);
+      }
       expect(
-        find.bySemanticsLabel(RegExp(r'4\.80 ZEC|4\.25 ZEC|0\.55 ZEC')),
+        tester.widget<Text>(hero).textSpan!.toPlainText(),
+        isNot(contains('19.67')),
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'19\.67|12\.45|4\.80|4\.25|0\.55|2\.42')),
         findsNothing,
       );
       expect(find.text('Available: •••••• ZEC'), findsOneWidget);
+      expect(_inMobileBreakdown('•••••• ZEC'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
+      semantics.dispose();
     },
   );
 
@@ -3298,10 +3346,13 @@ void main() {
           )
           .textSpan
           ?.toPlainText(),
-      '0.44291 ZEC',
+      // Shielded 0.44291641 plus transparent 0.12345678.
+      '0.56637 ZEC',
     );
-    expect(find.textContaining('0.44291641', findRichText: true), findsNothing);
-    expect(find.text('Transparent: 0.12345 ZEC'), findsOneWidget);
+    expect(find.textContaining('0.56637319', findRichText: true), findsNothing);
+    await _expandMobileBreakdown(tester);
+    expect(find.text('0.44291 ZEC'), findsOneWidget);
+    expect(find.text('0.12345 ZEC'), findsOneWidget);
   });
 
   testWidgets('shows transparent balance tray with shield action', (
@@ -3318,12 +3369,13 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    await _expandMobileBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
+    expect(find.text('2.42 ZEC'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('mobile_home_shield_balance_button')),
       findsOneWidget,
@@ -3343,12 +3395,13 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    await _expandMobileBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
+    expect(find.text('2.42 ZEC'), findsOneWidget);
   });
 
   testWidgets('shows a stopped recovery with its reason on tap', (
@@ -3370,9 +3423,10 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+    await _expandMobileBreakdown(tester);
 
     expect(
-      find.text('Transparent: 2.42 (last known, recovery stopped) ZEC'),
+      find.text('2.42 (last known, recovery stopped) ZEC'),
       findsOneWidget,
     );
     expect(
@@ -3420,8 +3474,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    // The transparent tray enters when the asynchronous balance arrives.
-    await tester.pump(const Duration(milliseconds: 500));
+    await _expandMobileBreakdown(tester);
 
     await tester.tap(
       find.byKey(const ValueKey('mobile_home_shield_balance_button')),
@@ -3442,20 +3495,17 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(
-      find.text('29.04 ZEC', findRichText: true, skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(_mobileHeroText(tester), '29.04 ZEC');
     await tester.pumpAndSettle();
 
     syncNotifier.setSyncState(
       _syncedState(orchardBalance: BigInt.from(3004000000)),
     );
     await tester.pump();
-    expect(find.text('30.04 ZEC', findRichText: true), findsOneWidget);
+    expect(_mobileHeroText(tester), '30.04 ZEC');
   });
 
-  testWidgets('animates transparent balance tray away before removal', (
+  testWidgets('drops the transparent row once its funds are gone', (
     tester,
   ) async {
     final syncNotifier = FakeSyncNotifier(
@@ -3470,27 +3520,22 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    // The transparent tray enters when the asynchronous balance arrives.
-    await tester.pump(const Duration(milliseconds: 500));
+    await _expandMobileBreakdown(tester);
 
-    final stripFinder = find.byKey(
+    final rowFinder = find.byKey(
       const ValueKey('mobile_home_transparent_balance_strip'),
     );
-    expect(stripFinder, findsOneWidget);
-    final expandedHeight = tester.getSize(stripFinder).height;
-    expect(expandedHeight, moreOrLessEquals(57));
+    expect(rowFinder, findsOneWidget);
 
     syncNotifier.setSyncState(
       _syncedState(orchardBalance: BigInt.from(14312000000)),
     );
-    await tester.pump();
-    expect(stripFinder, findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 70));
-    expect(tester.getSize(stripFinder).height, lessThan(expandedHeight));
-
     await tester.pumpAndSettle();
-    expect(stripFinder, findsNothing);
+    expect(rowFinder, findsNothing);
+    expect(
+      find.byKey(const ValueKey('mobile_home_shielded_breakdown_row')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('matches the Figma balance card controls and action labels', (
@@ -3528,7 +3573,7 @@ void main() {
     );
     final sendLabelStyle = _effectiveTextStyle(tester, find.text('Send'));
     final receiveLabelStyle = _effectiveTextStyle(tester, find.text('Receive'));
-    final shieldedLabel = tester.widget<Text>(find.text('Shielded balance'));
+    final shieldedLabel = tester.widget<Text>(find.text('Total balance'));
     final fiatLabel = tester.widget<Text>(
       find.byKey(const ValueKey('mobile_home_balance_fiat_text')),
     );
@@ -4374,3 +4419,24 @@ void main() {
     expect(tester.widget(activityFinder), same(activityBeforeTicks));
   });
 }
+
+Future<void> _expandMobileBreakdown(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('home_balance_breakdown_toggle')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+Finder _inMobileBreakdown(String text) => find.descendant(
+  of: find.byKey(const ValueKey('home_balance_breakdown_rows')),
+  matching: find.text(text),
+);
+
+String _mobileHeroText(WidgetTester tester) => tester
+    .widget<Text>(
+      find.byKey(
+        const ValueKey('mobile_home_shielded_balance'),
+        skipOffstage: false,
+      ),
+    )
+    .textSpan!
+    .toPlainText();
