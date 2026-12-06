@@ -139,7 +139,7 @@ fn self_shield_review_uses_only_pq_coins_and_has_no_change_key() {
         matches!(zcash_keys::address::Address::decode(&WalletNetwork::Regtest,&to),Some(zcash_keys::address::Address::Unified(a)) if a.has_orchard())
     );
     super::super::super::pczt::discard_proposal(p.proposal_id, "self-shield").unwrap();
-    assert_eq!(balance(f.path(), &f.uuid).unwrap().1, 1_000_000);
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -155,7 +155,10 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
         )
         .unwrap();
     let server =
-        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_at_tip(height, hash).await;
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_rejecting_at_tip(
+            height, hash,
+        )
+        .await;
     // This endpoint does not support submission; the signed transaction must remain recoverable.
     let result = execute(
         f.path(),
@@ -295,7 +298,7 @@ fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() 
     assert!(request.pq_keys.is_empty());
     assert_eq!(request.legacy.len(), 1);
     assert!(request.change_index.is_none());
-    assert_eq!(balance(f.path(), &f.uuid).unwrap().1, 1_000_000);
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
     assert!(conversion::propose(f.path(), &f.uuid, "cannot-double-spend", "transparent").is_err());
     super::super::super::pczt::discard_proposal(p.proposal_id, "convert-legacy").unwrap();
     let (retry, _, _) =
@@ -357,7 +360,7 @@ fn unavailable_source_never_borrows_or_issues_a_conversion_receiver() {
         })
         .unwrap();
     assert_eq!(before, after);
-    assert_eq!(balance(f.path(), &f.uuid).unwrap().1, 1_000_000);
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
 }
 
 #[tokio::test(flavor = "multi_thread")]

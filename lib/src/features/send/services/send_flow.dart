@@ -29,6 +29,7 @@ import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
     show stripUnsupportedZip321MemoText;
 import '../../../providers/account_provider.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -1282,64 +1283,10 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }
 
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
-Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) {
-  if (!bonsaiRegtestConfigured) return Future.value();
-  return ref
-      .read(quantumSafeOperationLifecycleProvider)
-      .run(() => _prepareQuantumSafeSend(ref, accountUuid));
-}
-
-Future<void> _prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
+Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
-  final endpoint = await ref
-      .read(rpcEndpointFailoverProvider.notifier)
-      .ensureReady();
-  final path = await getWalletDbPath();
-  final ready = await rust_sync.refreshBonsaiAccount(
-    dbPath: path,
-    network: endpoint.networkName,
-    lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-    accountUuid: accountUuid,
-  );
-  if (!ready) {
-    final guard = LinuxSecretOperationGuard(
-      store: ref.read(linuxSecretOperationStoreProvider),
-      coordinator: ref.read(linuxKeyringCoordinatorProvider),
-      isRequestCurrent: () => ref.context.mounted,
-      readAccounts: () => ref.read(accountProvider).value,
-      accountUuid: accountUuid,
-    );
-    if (Platform.isMacOS && !guard.enabled) {
-      final password = ref
-          .read(appSecurityProvider.notifier)
-          .requireSessionPasswordForNativeSecretUse();
-      await rust_sync.refreshBonsaiAccount(
-        dbPath: path,
-        network: endpoint.networkName,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        accountUuid: accountUuid,
-        password: password,
-      );
-    } else {
-      final bytes = await ref
-          .read(accountProvider.notifier)
-          .getMnemonicBytesForAccount(accountUuid);
-      try {
-        guard.check();
-        if (bytes == null || bytes.isEmpty) {
-          throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
-        }
-        await rust_sync.refreshBonsaiAccount(
-          dbPath: path,
-          network: endpoint.networkName,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          accountUuid: accountUuid,
-          mnemonicBytes: bytes,
-        );
-      } finally {
-        bytes?.fillRange(0, bytes.length, 0);
-      }
-    }
+  await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+  if (ref.context.mounted) {
+    await ref.read(syncProvider.notifier).refreshAfterSend();
   }
-  await ref.read(syncProvider.notifier).refreshAfterSend();
 }

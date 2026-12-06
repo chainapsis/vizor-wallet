@@ -686,3 +686,114 @@ fn pq_receipt_admission_queues_parents_once_without_inventing_ownership() {
     assert_eq!(received[0].tx_kind, "received");
     assert_eq!(received[0].account_balance_delta, 1_000_000);
 }
+
+#[test]
+fn incomplete_pq_balance_is_unknown_even_when_partial_receipts_exist() {
+    let f = Fixture::new();
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().0, 1_000_000);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [vec![9u8; 32]],
+    )
+    .unwrap();
+    assert_eq!(balance(f.path(), &f.uuid).unwrap(), None);
+    let api =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    assert_eq!(api.quantum_safe_total, None);
+    assert_eq!(api.quantum_safe_spendable, None);
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=zeroblob(32)",
+        [],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM pq_transparent_receipts", [])
+        .unwrap();
+    assert_eq!(balance(f.path(), &f.uuid).unwrap(), Some((0, 0)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changed_pq_inputs_stop_before_signing_or_submission() {
+    for spent in [false, true] {
+        let f = Fixture::new();
+        let p = propose(f.path(), &f.uuid, &f.address, 100_000, "changed").unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        if spent {
+            conn.execute(
+                "UPDATE pq_transparent_receipts SET spent_by=?1",
+                [vec![8u8; 32]],
+            )
+            .unwrap();
+        } else {
+            assert_eq!(
+                conn.execute("DELETE FROM transparent_outpoint_reservations", [])
+                    .unwrap(),
+                1
+            );
+        }
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let failure = execute(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "changed",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(failure.contains("coins changed"), "{failure}");
+        let unsigned: bool = conn
+            .query_row(
+                "SELECT signed_tx IS NULL FROM pq_transparent_proposals",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(unsigned);
+        assert_eq!(server.count("/SendTransaction"), 0);
+        super::super::pczt::discard_proposal(p.proposal_id, "changed").unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn change_key_mismatch_stops_before_signing_or_submission() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "wrong-change").unwrap();
+    let original = {
+        let mut requests = REQUESTS.lock().unwrap();
+        let r = requests.get_mut(&p.proposal_id).unwrap();
+        let original = r.change_index.unwrap();
+        r.change_index = Some(original + 1);
+        original
+    };
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let failure = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "wrong-change",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(failure.contains("Change does not belong"), "{failure}");
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let unsigned: bool = conn
+        .query_row(
+            "SELECT signed_tx IS NULL FROM pq_transparent_proposals",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(unsigned);
+    assert_eq!(server.count("/SendTransaction"), 0);
+    REQUESTS
+        .lock()
+        .unwrap()
+        .get_mut(&p.proposal_id)
+        .unwrap()
+        .change_index = Some(original);
+    super::super::pczt::discard_proposal(p.proposal_id, "wrong-change").unwrap();
+}

@@ -62,9 +62,12 @@ Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exac
 canceling an unsigned review releases its inputs and returns an unexposed change key when
 no later issuance has advanced the key pool. Signed requests and their input reservations
 survive broadcast timeouts and are retried with identical bytes during indexed discovery.
-Discovery runs after foreground scan completion for provisioned accounts; entering a
-Quantum-Safe recipient also completes discovery and requests missing public keys through
-the unlocked software signer. Funds require six confirmations before spending.
+Discovery runs after foreground scan completion for provisioned accounts. An unlocked
+active software account with unknown PQ holdings also provisions and discovers its
+recoverable window automatically; restoring a seed does not require opening Receive
+or Send first. Receive, Send and completion share concurrent discovery requests.
+Incomplete coverage returns unknown holdings, including when some receipts are
+already indexed; an authenticated complete zero balance remains distinct. Funds require six confirmations before spending.
 
 The SDK uses a fixed ten-key recoverable window for receive and change.
 After its paid window is exhausted, the library waits for the 1,000-block settlement
@@ -181,3 +184,10 @@ Keep node state, wallet data and the mode-600 define JSON under ignored QA
 storage. Keep only non-secret screenshots and reports after the run; remove the
 flavor override, QA keychain entries and chain/index state. Do not use the ordinary
 Regtest reset scripts or a production wallet for this lane.
+
+Before software signing, the adapter rechecks each reviewed PQ input's account,
+reservation and unspent state, and independently re-derives any PQ change key
+from the signing seed. An invalid request remains unsigned. Existing SDK checks
+at signed storage and broadcast remain in force. The SDK/Common revisions in the
+table are retained for Ironwood conversions; this change does not switch to the
+separate ZIP 233 dependency branch used by Vizor commit `1912e7aee`.

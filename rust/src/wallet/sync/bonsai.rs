@@ -42,6 +42,7 @@ pub(crate) mod conversion;
 pub(crate) mod history;
 mod legacy_recovery;
 pub(crate) mod shielded;
+mod signing_checks;
 
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -53,22 +54,31 @@ fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
         [id.expose_uuid()],|r|r.get(0)).map_err(error)
 }
 
-pub(crate) fn balance(path: &str, uuid: &str) -> Result<(u64, u64), String> {
+pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
+    use zcash_client_sqlite::wallet::pq_transparent::PqTransparentBalanceStatus;
     let id = keys::parse_account_uuid(uuid)?;
-    let db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
-    let total = indexed_value(path, id)?;
+    let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
+        path,
+        WalletNetwork::Regtest,
+        READ_DB_BUSY_TIMEOUT,
+    )?;
     let Some(tip) = db.chain_height().map_err(error)? else {
-        return Ok((total, 0));
+        return Ok(None);
     };
     let height = tip + 1;
     if require_index(path, id, height).is_err() {
-        return Ok((total, 0));
+        return Ok(None);
     }
+    let PqTransparentBalanceStatus::Complete(confirmed) =
+        db.pq_transparent_balance(id).map_err(error)?
+    else {
+        return Ok(None);
+    };
     let spendable = spendable_coins(path, id, height)?
         .iter()
         .try_fold(0u64, |sum, c| sum.checked_add(c.output.value().into_u64()))
         .ok_or("Quantum-Safe balance overflow")?;
-    Ok((total, spendable))
+    Ok(Some((confirmed.value.into_u64(), spendable)))
 }
 
 // Use the SDK's verified coin reader and shared reservation namespace.
@@ -336,9 +346,8 @@ async fn refresh_inner(
             }
             BonsaiSync::Provision(range) => {
                 let Some(seed) = seed.as_ref() else {
-                    // A signed outbox entry is self-contained. A new public-key window
-                    // must not keep its identical-byte retry waiting for an unlock.
-                    rebroadcast_pending(path, &mut client, &mut db, id).await?;
+                    // Partial coverage cannot establish that the inputs remain unspent.
+                    // Retain signed bytes until the signer completes discovery.
                     return Ok(false);
                 };
                 verify_seed(&db, id, seed)?;
@@ -936,6 +945,9 @@ pub(crate) async fn execute(
     let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
         .await
         .map_err(error)?;
+    zcash_client_backend::pq_transparent::history::check_index(&mut client, NetworkType::Regtest)
+        .await
+        .map_err(error)?;
     let live = crate::wallet::sync_engine::get_latest_block(&mut client)
         .await
         .map_err(error)?;
@@ -960,6 +972,10 @@ pub(crate) async fn execute(
             }
             let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            signing_checks::inputs(path, r, &pczt)?;
+            let mut signer =
+                SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
+            signing_checks::change(r, &pczt, &mut signer, index, height)?;
             let usk =
                 UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), index)
                     .map_err(error)?;
@@ -978,8 +994,6 @@ pub(crate) async fn execute(
                 pczt.sign_legacy(i, &sk, &r.funding)
                     .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
             }
-            let mut signer =
-                SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
             pczt.sign_bonsai(&r.funding, |request| {
                 let key = r
                     .pq_keys

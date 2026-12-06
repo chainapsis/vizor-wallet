@@ -193,6 +193,23 @@ impl CapturingLwd {
         .await
     }
 
+    pub(crate) async fn start_for_bonsai_rejecting_at_tip(
+        tip_height: u64,
+        tip_hash: [u8; 32],
+    ) -> Self {
+        Self::start_inner_config(
+            Vec::new(),
+            tip_height,
+            |_| {},
+            false,
+            None,
+            Served::default(),
+            tip_hash.to_vec(),
+            true,
+        )
+        .await
+    }
+
     pub(crate) async fn start_for_bonsai_serving(
         tip_height: u64,
         served: Vec<([u8; 32], Vec<u8>, u64)>,

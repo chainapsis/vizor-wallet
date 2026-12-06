@@ -777,7 +777,16 @@ void main() {
           description: 'restored wallet full compact scan',
           timeout: const Duration(minutes: 3),
         );
-        await _receive(tester);
+        await pumpUntil(
+          tester,
+          () {
+            final sync = container.read(syncProvider).value;
+            return sync?.accountUuid == restored[i] &&
+                sync!.hasQuantumSafeBalanceData;
+          },
+          description: 'restore discovers PQ holdings without Receive or Send',
+          timeout: const Duration(minutes: 3),
+        );
       }
       await _balance(
         tester,

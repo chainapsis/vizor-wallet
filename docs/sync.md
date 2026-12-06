@@ -173,6 +173,13 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- On Bonsai Regtest, a completed foreground scan also discovers the unlocked
+  active software account's PQ key window when its PQ balance is unknown.
+  `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
+  requests for the same account/session/endpoint. It checks session, account and
+  endpoint ownership after waits and before requesting signer credentials.
+  Receive keeps the mutation-drain lease through address issuance. Discovery
+  does not recursively refresh sync; its caller re-reads balances afterward.
 - Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
   `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
   from an unknown zero; cached ordinary balances never set it. Home's companion
