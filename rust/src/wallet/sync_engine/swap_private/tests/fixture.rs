@@ -69,7 +69,7 @@ fn local_network() -> LocalNetwork {
         nu6_2: height(NetworkUpgrade::Nu6_2),
         nu6_3: Some(activation().into()),
         nu7: None,
-        nu7_1: None,
+        nu8: None,
     }
 }
 

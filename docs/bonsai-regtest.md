@@ -1,38 +1,28 @@
-# Bonsai payments on Regtest
+# PQ transparent payments on Regtest
 
-Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU7.1 at height 103 and accepts Bonsai outputs starting at 104. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
+Use a disposable seed and a fresh wallet database on the NU8 development chain.
+Older demo databases use an incompatible receiver schema. Keep them separate.
+Indexed discovery reveals the queried receivers to the service. Use a trusted
+Regtest endpoint with both PQ transparent and block-pinned receiver history support.
 
-Build the Flutter app with its native Bonsai feature and matching activation heights:
+For the shared chain with activation at height 2, use a local tunnel to the
+operator's gRPC endpoint or set `BONSAI_ZTREAMER_URL` to its HTTPS URL.
+Confirm the server reports Regtest and the expected chain tip before importing.
 
 ```sh
 VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
   --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="${BONSAI_ZTREAMER_URL:-http://127.0.0.1:9067}" \
-  --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=103 \
-  --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=103 \
-  --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT=103 \
-  --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT=104
+  --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=2 \
+  --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=2 \
+  --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT=2
 ```
 
-The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
-
-After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions four public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
-
-The wallet-library Regtest test exercises legacy funding, spending with fresh Bonsai change, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
-
-## Tested revisions
-
-| Component | Revision |
-| --- | --- |
-| Common | `b1904be7e9933d69cbb2a5744f5190d16bbb7fe7` |
-| Zakura node | `44146b2965afe718e58d069330e9fd7036ffbef8` |
-| ztreamer | `da51847c774d380bed77e8c77599a92be12b6b8e` |
-| Wallet libraries used by Vizor and voting | `90bb7359cf0433d4fb0afb698b2dfab39527ce01` |
-| Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
-| Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
-| Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
-
-The wallet-library signing test with automatic input selection runs at `a4bfe1c293e888c52770d28c0dd43618da51f27e`. Vizor keeps the revisions above unified with voting and ports the verified coin-reader into its Regtest Send adapter. A shared development network must identify as Regtest and serve the Bonsai address index for the same protocol and activation schedule.
+The last height configures both NU8 and PQ transparent payments. For a restore,
+choose a birthday at or before the first receipt and within the current chain.
+Wait for the unlocked software account to finish sync and receiver discovery.
+Open **Receive → Transparent → Quantum-Safe** to copy or scan the same single-receiver
+`turegtest` address. Hardware accounts cannot issue or sign with these keys.
 
 ## Quantum-Safe Send
 
@@ -59,23 +49,14 @@ Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exac
 canceling an unsigned review releases its inputs and returns an unexposed change key when
 no later issuance has advanced the key pool. Signed requests and their input reservations
 survive broadcast timeouts and are retried with identical bytes during indexed discovery.
-Discovery runs after foreground scan completion for provisioned accounts; entering a
-Quantum-Safe recipient also completes discovery and requests missing public keys through
-the unlocked software signer. Funds require six confirmations before spending.
+After a foreground scan, the unlocked software account can supply missing public
+keys. Receive and Send also complete discovery before using the account. A pending
+payment stays queued until the complete receiver window has been checked against
+the current block. Funds require six confirmations before spending.
 
-The prototype uses the existing four-key recoverable window for receive and change.
-After its paid window is exhausted, the library waits for the 1,000-block settlement
-threshold before advancing it. This is an address-window rule, not a requirement to wait
-1,000 confirmations before spending a received coin. Do not lower it to accelerate a
-shared-chain test.
-
-For `pqnet`, all four activation-height defines in the launch command are `2`, rather
-than the local demo's `103`/`104`. Obtain its current endpoint, deployed SHAs and block-2
-chain ID from the operator status output. Verify `GetLightdInfo.chainName == regtest`,
-`pqTransparentSupport == true`, and the matching `fffffffe` branch before connecting.
-Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
-identity fix rather than weakening the wallet's Testnet/Regtest separation. Use a fresh
-disposable Regtest seed/database for each chain generation.
+The wallet library manages the recoverable window for receive and change. When
+that window fills, further issuance can require settlement even if a received
+coin is already spendable.
 
 ## SHA-2 acceleration
 
@@ -84,7 +65,7 @@ This branch includes the target-gated SHA-2 assembly change from Vizor PR #1148
 feature on little-endian Apple AArch64 and non-Windows x86-64, retaining runtime
 CPU detection and software fallback. Other targets keep their existing selection.
 
-With `bonsai-regtest`, the pinned `zakura-pq-keys` uses `zpq-sha2-160` at
+In the original benchmark, the pinned `zakura-pq-keys` used `zpq-sha2-160` at
 `b8e24e25e22a3353007d755ca36e3f3e7f217eb6`, which shares SHA-2 0.10.9 with the
 wallet. Cargo feature unification therefore applies the assembly feature to the
 Bonsai implementation too. Confirm the resolved feature set with

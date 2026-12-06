@@ -9,31 +9,28 @@ use crate::wallet::{
 use ::pczt::v3::Pczt;
 use rusqlite::{params, OptionalExtension};
 use secrecy::{ExposeSecret, SecretVec};
-use std::{collections::HashMap, num::NonZeroU32, sync::LazyLock};
-use transparent::{
-    bundle::OutPoint,
-    keys::{NonHardenedChildIndex, TransparentKeyScope},
-};
+use std::{collections::HashMap, sync::LazyLock};
+use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
 use uuid::Uuid;
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
-    bonsai::{
-        payment::{self, Destination, PaymentAmount, QuotedPayment, SelectedCoin},
-        BonsaiReceiver,
-    },
     data_api::{
         wallet::input_selection::{LockFilter, LockedInputPolicy},
         Account, CoinbaseFilter, InputSource, WalletRead,
     },
-    wallet::OutputRef,
+    pq_transparent::{
+        payment::{self, Destination, PaymentAmount, QuotedPayment, SelectedCoin},
+        PqTransparentReceiver,
+    },
 };
-use zcash_client_sqlite::wallet::bonsai::{BonsaiSync, IssuedReceiver};
+use zcash_client_sqlite::wallet::pq_transparent::{
+    IssuedReceiver, PqTransparentBalanceStatus, PqTransparentSync,
+};
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkType},
     value::Zatoshis,
-    PoolType,
 };
 
 pub(crate) mod history;
@@ -41,114 +38,35 @@ pub(crate) mod history;
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn window() -> NonZeroU32 {
-    NonZeroU32::new(4).unwrap()
-}
-
 fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
     let conn = open_readonly_conn(path)?;
-    conn.query_row("SELECT COALESCE(SUM(r.value_zat),0) FROM bonsai_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by IS NULL",
+    conn.query_row("SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by IS NULL",
         [id.expose_uuid()],|r|r.get(0)).map_err(error)
 }
 
-pub(crate) fn balance(path: &str, uuid: &str) -> Result<(u64, u64), String> {
+pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
     let id = keys::parse_account_uuid(uuid)?;
-    let db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
-    let total = indexed_value(path, id)?;
+    let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
     let Some(tip) = db.chain_height().map_err(error)? else {
-        return Ok((total, 0));
+        return Ok(None);
     };
     let height = tip + 1;
     if require_index(path, id, height).is_err() {
-        return Ok((total, 0));
+        return Ok(None);
     }
-    let spendable = spendable_coins(path, id, height)?
+    let PqTransparentBalanceStatus::Complete(confirmed) =
+        db.pq_transparent_balance(id).map_err(error)?
+    else {
+        return Ok(None);
+    };
+    let total = confirmed.value.into_u64();
+    let spendable = db
+        .spendable_pq_transparent_coins(id, height)
+        .map_err(error)?
         .iter()
         .try_fold(0u64, |sum, c| sum.checked_add(c.output.value().into_u64()))
         .ok_or("Quantum-Safe balance overflow")?;
-    Ok((total, spendable))
-}
-
-struct Coin {
-    outpoint: OutPoint,
-    output: zcash_primitives::transaction::v7::PqTxOut,
-    funding: Transaction,
-    key: zakura_pq_keys::PqPublicKeyRecord,
-}
-
-// Port of the verified coin reader in wallet-libraries PR 424. Keep the deployed Common,
-// voting and wallet revisions unified; advancing only the wallet crates duplicates their types.
-fn spendable_coins(path: &str, id: AccountUuid, height: BlockHeight) -> Result<Vec<Coin>, String> {
-    let conn = open_readonly_conn(path)?;
-    let mut stmt=conn.prepare("SELECT r.txid,r.output_index,r.value_zat,k.public_key,k.commitment,k.key_index,t.raw,p.window_size,r.mined_height,a.hd_account_index
-        FROM bonsai_receipts r JOIN accounts a ON a.id=r.account_id JOIN bonsai_keys k USING(account_id,key_index)
-        JOIN bonsai_key_pools p ON p.account_id=a.id JOIN bonsai_transactions t ON (t.account_id,t.key_index,t.txid)=(r.account_id,r.key_index,r.txid)
-        WHERE a.uuid=?1 AND r.spent_by IS NULL AND r.mined_height<=?2
-        AND NOT EXISTS(SELECT 1 FROM bonsai_reserved_inputs i JOIN bonsai_proposals p ON p.id=i.proposal_id WHERE (i.txid,i.output_index)=(r.txid,r.output_index) AND (p.expiry_height=0 OR p.expiry_height>=?3))
-        ORDER BY r.value_zat DESC,r.txid,r.output_index").map_err(error)?;
-    let mut rows = stmt
-        .query(params![
-            id.expose_uuid(),
-            u32::from(height).saturating_sub(crate::wallet::UNTRUSTED_CONFIRMATIONS),
-            u32::from(height)
-        ])
-        .map_err(error)?;
-    let mut result = vec![];
-    while let Some(r) = rows.next().map_err(error)? {
-        let txid: [u8; 32] = r.get(0).map_err(error)?;
-        let index: u32 = r.get(1).map_err(error)?;
-        let value: u64 = r.get(2).map_err(error)?;
-        let pk: [u8; 40] = r.get(3).map_err(error)?;
-        let commitment: [u8; 32] = r.get(4).map_err(error)?;
-        let key_index: u32 = r.get(5).map_err(error)?;
-        let raw: Vec<u8> = r.get(6).map_err(error)?;
-        let w: u32 = r.get(7).map_err(error)?;
-        let mined: u32 = r.get(8).map_err(error)?;
-        let hd: u32 = r.get(9).map_err(error)?;
-        let mut bytes = raw.as_slice();
-        let funding = Transaction::read(&mut bytes, zcash_protocol::consensus::BranchId::Nu7_1)
-            .map_err(error)?;
-        if funding.is_coinbase()
-            && u32::from(height).saturating_sub(mined)
-                < zcash_protocol::consensus::COINBASE_MATURITY_BLOCKS
-        {
-            continue;
-        }
-        let legacy = funding.transparent_bundle().map_or(0, |b| b.vout.len());
-        let output = (index as usize)
-            .checked_sub(legacy)
-            .and_then(|i| funding.pq_parts()?.outputs().get(i))
-            .copied()
-            .ok_or("Missing Quantum-Safe funding output")?;
-        let owned =
-            transparent::pq::single_key::commitment(transparent::pq::ParameterSet::Bonsai, &pk)
-                .map_err(error)?;
-        if !bytes.is_empty()
-            || funding.txid().as_ref() != &txid
-            || output.value().into_u64() != value
-            || *output.commitment() != commitment
-            || commitment != owned
-            || output.parameters() != transparent::pq::ParameterSet::Bonsai
-        {
-            return Err("Quantum-Safe receipt differs from its funding transaction or key".into());
-        }
-        let key = zakura_pq_keys::PqPublicKeyRecord {
-            public_key: pk,
-            origin: zakura_pq_keys::PqKeyOrigin {
-                network: NetworkType::Regtest,
-                account: zip32::AccountId::try_from(hd).map_err(error)?,
-                policy: PqKeyPolicy::first_slice(NonZeroU32::new(w).ok_or("Invalid key window")?),
-                index: PqKeyIndex::new(key_index).ok_or("Invalid key index")?,
-            },
-        };
-        result.push(Coin {
-            outpoint: OutPoint::new(txid, index),
-            output,
-            funding,
-            key,
-        });
-    }
-    Ok(result)
+    Ok(Some((total, spendable)))
 }
 
 #[derive(Clone)]
@@ -187,7 +105,7 @@ impl Drop for DraftReservation<'_> {
         let cleanup = || -> Result<(), String> {
             let mut db = open_wallet_db_for_read(self.path, WalletNetwork::Regtest)?;
             if let Some(id) = self.durable {
-                db.cancel_bonsai_payment(id).map_err(error)?;
+                db.cancel_pq_transparent_payment(id).map_err(error)?;
             }
             if let Some(handle) = self.handle {
                 let lock = PROPOSAL_STORE.lock().map_err(error)?.locks.remove(&handle);
@@ -222,7 +140,7 @@ impl Drop for DraftReservation<'_> {
 }
 
 fn return_change(conn: &rusqlite::Connection, id: AccountUuid, index: u32) -> Result<(), String> {
-    conn.execute("UPDATE bonsai_key_pools SET issued_end=?2 WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1)
+    conn.execute("UPDATE pq_transparent_key_pools SET issued_end=?2 WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1)
         AND issued_end=?2+1 AND (highest_used IS NULL OR highest_used<?2)",params![id.expose_uuid(),index]).map_err(error)?;
     Ok(())
 }
@@ -255,6 +173,14 @@ fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, Str
 }
 
 fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
+    use zcash_client_backend::data_api::transparent_ledger::{
+        TransparentLedgerMode, TransparentLedgerRead,
+    };
+    if db.applied_transparent_policy().map_err(error)?.mode
+        == TransparentLedgerMode::PrivateRequired
+    {
+        return Err("Public transparent discovery is disabled for this wallet".into());
+    }
     let height = db
         .chain_height()
         .map_err(error)?
@@ -269,7 +195,7 @@ pub(crate) fn is_receiver(encoded: &str, network: WalletNetwork) -> bool {
     use zcash_address::unified::PqScheme;
     use zcash_keys::address::Address;
     matches!(Address::decode(&network, encoded), Some(Address::Unified(ref a))
-        if !a.has_orchard() && !a.has_sapling() && a.pq_transparent_receivers().iter().any(|(s,_)| *s == PqScheme::Bonsai))
+        if !a.has_orchard() && !a.has_sapling() && matches!(a.pq_transparent(),Some((PqScheme::Bonsai,_))))
 }
 
 pub(crate) fn should_route(
@@ -325,7 +251,7 @@ async fn refresh_inner(
     schema(path)?;
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
-    let index = account(&db, id)?;
+    account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
     let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
         .await
@@ -334,28 +260,26 @@ async fn refresh_inner(
     loop {
         proposal_locks::require_active_session()?;
         match db
-            .sync_bonsai_account(&mut client, id, window(), bonsai_activation())
+            .sync_pq_transparent_account(&mut client, id)
             .await
             .map_err(error)?
         {
-            BonsaiSync::Complete(_) => {
+            PqTransparentSync::Complete(_) => {
                 rebroadcast_pending(path, &mut client, &mut db, id).await?;
                 return Ok(true);
             }
-            BonsaiSync::Provision(range) => {
+            PqTransparentSync::Provision(range) => {
                 let Some(seed) = seed.as_ref() else {
-                    // A signed outbox entry is self-contained. A new public-key window
-                    // must not keep its identical-byte retry waiting for an unlock.
-                    rebroadcast_pending(path, &mut client, &mut db, id).await?;
+                    // A partial window cannot establish that the inputs remain unspent.
+                    // Keep signed bytes queued until the signer completes discovery.
                     return Ok(false);
                 };
                 verify_seed(&db, id, seed)?;
-                let keys = SeedPqSigner::new(seed, NetworkType::Regtest)
-                    .keygen_public(index, PqKeyPolicy::first_slice(window()), range)
+                let mut signer = SeedPqSigner::new(seed, &WalletNetwork::Regtest, target(&db)?)
                     .map_err(error)?;
                 with_wallet_db_write_lock("bonsai.provision", || {
                     proposal_locks::require_active_session()?;
-                    db.provision_bonsai_keys(id, bonsai_activation(), &keys)
+                    db.provision_pq_transparent_keys(id, &mut signer, range)
                         .map_err(error)
                 })?;
             }
@@ -372,7 +296,7 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
             .map(|r| r.durable_id)
             .collect::<std::collections::HashSet<_>>();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-        let mut stmt=conn.prepare("SELECT m.proposal_id,m.change_index,p.id IS NOT NULL FROM ext_vizor_bonsai_payments m LEFT JOIN bonsai_proposals p ON p.id=m.proposal_id
+        let mut stmt=conn.prepare("SELECT m.proposal_id,m.change_index,p.id IS NOT NULL FROM ext_vizor_bonsai_payments m LEFT JOIN pq_transparent_proposals p ON p.id=m.proposal_id
             WHERE m.account_uuid=?1 AND m.txid IS NULL AND p.signed_tx IS NULL ORDER BY m.change_index DESC").map_err(error)?;
         let drafts = stmt
             .query_map([id.expose_uuid()], |r| {
@@ -389,7 +313,7 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
             if active.contains(&proposal) {
                 continue;
             }
-            if !exists || db.cancel_bonsai_payment(proposal).map_err(error)? {
+            if !exists || db.cancel_pq_transparent_payment(proposal).map_err(error)? {
                 if let Some(index) = index {
                     return_change(&conn, id, index)?;
                 }
@@ -400,7 +324,7 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
                 .map_err(error)?;
             }
         }
-        let mut stmt=conn.prepare("SELECT p.id FROM bonsai_proposals p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1 AND p.signed_tx IS NULL
+        let mut stmt=conn.prepare("SELECT p.id FROM pq_transparent_proposals p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1 AND p.signed_tx IS NULL
             AND NOT EXISTS(SELECT 1 FROM ext_vizor_bonsai_payments m WHERE m.proposal_id=p.id)").map_err(error)?;
         let orphaned = stmt
             .query_map([id.expose_uuid()], |r| r.get::<_, Uuid>(0))
@@ -409,7 +333,7 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
             .map_err(error)?;
         for proposal in orphaned {
             if !active.contains(&proposal) {
-                db.cancel_bonsai_payment(proposal).map_err(error)?;
+                db.cancel_pq_transparent_payment(proposal).map_err(error)?;
             }
         }
         Ok(())
@@ -423,8 +347,8 @@ async fn rebroadcast_pending(
     id: AccountUuid,
 ) -> Result<(), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-    let mut stmt=conn.prepare("SELECT m.proposal_id FROM ext_vizor_bonsai_payments m JOIN bonsai_proposals p ON p.id=m.proposal_id
-        WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND m.last_attempt<unixepoch()-20 AND NOT EXISTS(SELECT 1 FROM bonsai_transactions t WHERE lower(hex(t.txid))=m.txid)").map_err(error)?;
+    let mut stmt=conn.prepare("SELECT m.proposal_id FROM ext_vizor_bonsai_payments m JOIN pq_transparent_proposals p ON p.id=m.proposal_id
+        WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND m.last_attempt<unixepoch()-20 AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)").map_err(error)?;
     let pending = stmt
         .query_map([id.expose_uuid()], |r| r.get::<_, Uuid>(0))
         .map_err(error)?
@@ -440,15 +364,14 @@ async fn rebroadcast_pending(
         if require_live_index(path, id, &live).is_err() {
             continue;
         }
-        let raw = match db.bonsai_payment_for_broadcast(
-            proposal,
-            bonsai_activation(),
-            BlockHeight::from_u32(u32::try_from(live.height).map_err(error)?),
-        ) {
+        let raw = match db
+            .pq_transparent_payment_for_broadcast(proposal, client)
+            .await
+        {
             Ok(raw) => raw,
             Err(_) => continue,
         };
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu7_1)
+        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
         conn.execute(
             "UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",
@@ -490,7 +413,6 @@ struct Inputs {
     funding: Vec<Transaction>,
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
     pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
-    locks: Vec<OutputRef>,
 }
 
 impl Inputs {
@@ -500,7 +422,6 @@ impl Inputs {
         self.funding.truncate(count);
         self.pq_keys.truncate(count.min(pq));
         self.legacy.truncate(count.saturating_sub(pq));
-        self.locks.truncate(count.saturating_sub(pq));
     }
 }
 
@@ -525,6 +446,32 @@ fn select_quote(
     Err("Not enough Quantum-Safe or transparent funds".into())
 }
 
+fn key_origin(
+    db: &WalletDatabase,
+    id: AccountUuid,
+) -> Result<impl Fn(u32) -> zcash_primitives::transaction::pq::pczt::KeyOrigin, String> {
+    let owner = db
+        .get_account(id)
+        .map_err(error)?
+        .ok_or("Missing account")?;
+    let hd = owner
+        .source()
+        .key_derivation()
+        .ok_or("Missing signing account")?;
+    let fingerprint = hd.seed_fingerprint().to_bytes();
+    let account = u32::from(hd.account_index());
+    let policy = PqKeyPolicy::first_slice();
+    Ok(move |index| {
+        zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+            fingerprint,
+            account,
+            index,
+            policy.profile.code(),
+            policy.derivation_version,
+        )
+    })
+}
+
 fn inputs(
     path: &str,
     db: &WalletDatabase,
@@ -536,13 +483,17 @@ fn inputs(
         funding: vec![],
         legacy: vec![],
         pq_keys: vec![],
-        locks: vec![],
     };
     // This API verifies the outpoint, raw funding transaction, key and commitment together.
-    for coin in spendable_coins(path, id, height)? {
+    let origin = key_origin(db, id)?;
+    for coin in db
+        .spendable_pq_transparent_coins(id, height)
+        .map_err(error)?
+    {
         result.pq_keys.push(coin.key);
         result.funding.push(coin.funding);
-        result.selected.push(SelectedCoin::Bonsai {
+        result.selected.push(SelectedCoin::PqTransparent {
+            origin: origin(coin.key.origin.index.index()),
             outpoint: coin.outpoint,
             coin: coin.output,
             public_key: coin.key.public_key,
@@ -587,11 +538,6 @@ fn inputs(
         let Some(funding) = db.get_transaction(*point.txid()).map_err(error)? else {
             continue;
         };
-        result.locks.push(OutputRef::new(
-            *point.txid(),
-            PoolType::Transparent,
-            point.n(),
-        ));
         result.legacy.push((scope, index));
         result.funding.push(funding);
         result.selected.push(SelectedCoin::Legacy {
@@ -605,8 +551,8 @@ fn inputs(
 
 fn require_index(path: &str, id: AccountUuid, height: BlockHeight) -> Result<(), String> {
     let conn = open_readonly_conn(path)?;
-    let stale: bool = conn.query_row("SELECT NOT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)
-        OR EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND (k.scanned_height IS NOT ?2
+    let stale: bool = conn.query_row("SELECT NOT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)
+        OR EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND (k.scanned_height IS NOT ?2
         OR k.scanned_hash IS NOT (SELECT hash FROM blocks WHERE height=?2)))", params![id.expose_uuid(),u32::from(height)-1], |r|r.get(0)).map_err(error)?;
     if stale {
         return Err("Sync Quantum-Safe funds before sending".into());
@@ -652,20 +598,13 @@ fn plan(
     account(&db, id)?;
     let height = target(&db)?;
     require_index(path, id, height)?;
-    let recipient =
-        Destination::from_payment_address(&WalletNetwork::Regtest, bonsai_activation(), height, to)
-            .map_err(|e| format!("Unsupported Quantum-Safe recipient: {e:?}"))?
-            .ok_or("Shielded recipients are not supported for Quantum-Safe funds yet")?;
+    let recipient = Destination::from_payment_address(&WalletNetwork::Regtest, height, to)
+        .map_err(|e| format!("Unsupported Quantum-Safe recipient: {e:?}"))?
+        .ok_or("Shielded recipients are not supported for Quantum-Safe funds yet")?;
     let mut source = inputs(path, &db, id, height)?;
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
     }
-    let payment_amount = || -> Result<PaymentAmount, String> {
-        Ok(match amount {
-            Some(a) => PaymentAmount::Exact(Zatoshis::from_u64(a).map_err(error)?),
-            None => PaymentAmount::Max,
-        })
-    };
     let rule = FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
             &WalletNetwork::Regtest,
@@ -679,25 +618,20 @@ fn plan(
     .ok_or("Invalid fee rule")?;
     // Same encoded output size, with no key issuance or reservation during fee and Max reads.
     let conn = open_readonly_conn(path)?;
-    let pk:[u8;40] = conn.query_row("SELECT k.public_key FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 ORDER BY k.key_index LIMIT 1",[id.expose_uuid()],|r|r.get(0)).map_err(error)?;
-    let key = zakura_pq_keys::PqPublicKeyRecord {
-        public_key: pk,
-        origin: zakura_pq_keys::PqKeyOrigin {
-            network: NetworkType::Regtest,
-            account: account(&db, id)?,
-            policy: PqKeyPolicy::first_slice(window()),
-            index: PqKeyIndex::ZERO,
-        },
+    let origin = key_origin(&db, id)?;
+    let commitment:[u8;32]=conn.query_row("SELECT k.commitment FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.key_index=0",[id.expose_uuid()],|r|r.get(0)).map_err(error)?;
+    let change = payment::Change::PqTransparent {
+        receiver: PqTransparentReceiver::from_commitment(
+            NetworkType::Regtest,
+            zcash_address::unified::PqScheme::Bonsai,
+            commitment,
+        ),
+        origin: origin(0),
     };
-    let mut change = Destination::Bonsai(
-        BonsaiReceiver::from_provisioned_key(&key, bonsai_activation(), height)
-            .map_err(|e| format!("Invalid change key: {e:?}"))?,
-    );
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
     let mut quote = select_quote(&mut source, amount.is_some(), |selected| {
         payment::propose(
             &WalletNetwork::Regtest,
-            bonsai_activation(),
             height,
             selected,
             &recipient,
@@ -718,8 +652,9 @@ fn plan(
         _ => "mixed",
     };
     let recipient_owned=match &recipient {
-        Destination::Bonsai(receiver)=>conn.query_row("SELECT EXISTS(SELECT 1 FROM bonsai_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),receiver.commitment().as_slice()],|r|r.get::<_,bool>(0)).map_err(error)?,
-        Destination::Legacy(address)=>db.get_transparent_receivers(id,true,true).map_err(error)?.contains_key(address),
+        Destination::PqTransparent(receiver)=>conn.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),receiver.commitment().as_slice()],|r|r.get::<_,bool>(0)).map_err(error)?,
+        Destination::Ironwood{..}=>return Err("Shielded recipients are not supported for Quantum-Safe funds yet".into()),
+        Destination::Legacy{address,..}=>db.get_transparent_receivers(id,true,true).map_err(error)?.contains_key(address),
     };
     let stage = Uuid::new_v4();
     let mut draft = DraftReservation {
@@ -736,7 +671,7 @@ fn plan(
         params![stage,id.expose_uuid(),to,quote.recipient_value.into_u64(),quote.fee.into_u64(),PROCESS.as_str(),source_pool,recipient_owned,u32::from(quote.pczt.expiry_height())]).map_err(error)?;
     let mut change_index = None;
     if quote.change_value.is_positive() {
-        change_index=Some(conn.query_row("SELECT p.issued_end FROM bonsai_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",[id.expose_uuid()],|r|r.get::<_,u32>(0)).map_err(error)?);
+        change_index=Some(conn.query_row("SELECT p.issued_end FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",[id.expose_uuid()],|r|r.get::<_,u32>(0)).map_err(error)?);
         draft.change = change_index;
         write_conn
             .execute(
@@ -744,52 +679,48 @@ fn plan(
                 params![stage, change_index],
             )
             .map_err(error)?;
-        change = match db
-            .issue_bonsai_receiver(id, bonsai_activation())
-            .map_err(error)?
-        {
-            IssuedReceiver::Fresh(address) => Destination::from_payment_address(
-                &WalletNetwork::Regtest,
-                bonsai_activation(),
-                height,
-                &address,
-            )
-            .map_err(|e| format!("Invalid change: {e:?}"))?
-            .ok_or("Missing change receiver")?,
-            _ => {
-                return Err(
-                    "A fresh Quantum-Safe change key is required; wait for settlement and sync"
-                        .into(),
-                )
-            }
+        let IssuedReceiver::Fresh(address) = db.issue_pq_transparent_receiver(id).map_err(error)?
+        else {
+            return Err("Sync before requesting a fresh Quantum-Safe change address".into());
+        };
+        let Some(Destination::PqTransparent(receiver)) =
+            Destination::from_payment_address(&WalletNetwork::Regtest, height, &address)
+                .map_err(|e| format!("Invalid change: {e:?}"))?
+        else {
+            return Err("Missing change receiver".into());
+        };
+        let change = payment::Change::PqTransparent {
+            receiver,
+            origin: origin(change_index.ok_or("Missing change index")?),
         };
         quote = payment::propose(
             &WalletNetwork::Regtest,
-            bonsai_activation(),
             height,
             &source.selected,
             &recipient,
-            payment_amount()?,
+            value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
             Some(&change),
             &rule,
         )
         .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?;
     }
     let durable_id = db
-        .reserve_bonsai_payment(id, bonsai_activation(), &quote.pczt)
+        .reserve_pq_transparent_payment(id, &quote.pczt)
         .map_err(error)?;
     draft.durable = Some(durable_id);
     let (handle, _) = match super::reserve_proposal_inputs(
         &mut db,
         path,
         WalletNetwork::Regtest,
-        source.locks.clone(),
+        // The wallet library reserves both legacy and PQ outpoints atomically.
+        Vec::new(),
         quote.pczt.expiry_height(),
         flow,
     ) {
         Ok(v) => v,
         Err(e) => {
-            db.cancel_bonsai_payment(durable_id).map_err(error)?;
+            db.cancel_pq_transparent_payment(durable_id)
+                .map_err(error)?;
             return Err(e);
         }
     };
@@ -860,7 +791,9 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
         }
         let cancelled = with_wallet_db_write_lock("bonsai.cancel", || {
             let mut db = open_wallet_db_for_read(&r.path, WalletNetwork::Regtest)?;
-            let cancelled = db.cancel_bonsai_payment(r.durable_id).map_err(error)?;
+            let cancelled = db
+                .cancel_pq_transparent_payment(r.durable_id)
+                .map_err(error)?;
             if cancelled {
                 let conn = open_wallet_raw_conn_with_timeout(&r.path, READ_DB_BUSY_TIMEOUT)?;
                 if let Some(index) = r.change_index {
@@ -902,6 +835,9 @@ pub(crate) async fn execute(
     let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
         .await
         .map_err(error)?;
+    zcash_client_backend::pq_transparent::history::check_index(&mut client, NetworkType::Regtest)
+        .await
+        .map_err(error)?;
     let live = crate::wallet::sync_engine::get_latest_block(&mut client)
         .await
         .map_err(error)?;
@@ -915,13 +851,36 @@ pub(crate) async fn execute(
         if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
             return Err("Sync Quantum-Safe funds before sending".into());
         }
-        let mut pczt = Pczt::parse(
-            &r.envelope,
-            &WalletNetwork::Regtest,
-            bonsai_activation(),
-            height,
-        )
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        // Review and authentication may span a sync. Check the exact reserved
+        // outpoints again before asking the software signer for any signatures.
+        let conn = open_readonly_conn(path)?;
+        for input in pczt.pq_transparent().inputs() {
+            let txid: &[u8] = input.prevout_txid().as_ref();
+            let unspent: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM transparent_outpoint_reservations i
+                 JOIN pq_transparent_receipts r USING(txid,output_index)
+                 JOIN accounts a ON a.id=r.account_id
+                 WHERE i.proposal_id=?1 AND a.uuid=?2 AND i.txid=?3
+                 AND i.output_index=?4 AND r.spent_by IS NULL)",
+                    params![
+                        r.durable_id,
+                        r.account.expose_uuid(),
+                        txid,
+                        input.prevout_index()
+                    ],
+                    |row| row.get(0),
+                )
+                .map_err(error)?;
+            if !unspent {
+                return Err(
+                    "The selected PQ transparent coins changed. Review the payment again.".into(),
+                );
+            }
+        }
+        drop(conn);
         let usk =
             UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), index)
                 .map_err(error)?;
@@ -933,7 +892,30 @@ pub(crate) async fn execute(
             pczt.sign_legacy(i, &sk, &r.funding)
                 .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
         }
-        let mut signer = SeedPqSigner::new(&seed, NetworkType::Regtest);
+        let mut signer =
+            SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
+        if let Some(index) = r.change_index {
+            let start = PqKeyIndex::new(index).ok_or("Invalid change key index")?;
+            let keys = signer
+                .keygen_public(
+                    account(&db, r.account)?,
+                    PqKeyPolicy::first_slice(),
+                    start..start.saturating_add(1),
+                )
+                .map_err(error)?;
+            let expected = PqTransparentReceiver::from_provisioned_key(
+                &WalletNetwork::Regtest,
+                keys.first().ok_or("Missing change key")?,
+                height,
+            )
+            .map_err(|_| "Invalid change key")?;
+            if !pczt.pq_transparent().outputs().iter().any(|o| {
+                o.key_origin().is_some_and(|k| k.key_index() == index)
+                    && o.txout().commitment() == expected.commitment()
+            }) {
+                return Err("Change does not belong to the signing account".into());
+            }
+        }
         pczt.sign_bonsai(&r.funding, |request| {
             let key = r
                 .pq_keys
@@ -952,47 +934,33 @@ pub(crate) async fn execute(
         if !lock.inputs.is_empty() {
             proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
         }
-        db.store_signed_bonsai_payment(
-            r.durable_id,
-            bonsai_activation(),
-            &pczt.serialize(),
-            &r.funding,
-        )
-        .map_err(error)?;
-        let signed = Pczt::parse(
-            &pczt.serialize(),
-            &WalletNetwork::Regtest,
-            bonsai_activation(),
-            height,
-        )
-        .and_then(Pczt::finalize)
-        .and_then(|p| p.extract(&r.funding))
-        .map_err(|e| format!("Invalid signed payment: {e:?}"))?;
-        let mut bytes = vec![];
-        signed.write(&mut bytes).map_err(error)?;
-        durable = Some((signed.txid().to_string(), bytes));
-        let raw = db
-            .bonsai_payment_for_broadcast(
-                r.durable_id,
-                bonsai_activation(),
-                BlockHeight::from_u32(live.height as u32),
-            )
+        db.store_signed_pq_transparent_payment(r.durable_id, &pczt.serialize(), &r.funding)
             .map_err(error)?;
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu7_1)
-            .map_err(error)?;
+        let signed = Pczt::parse(&pczt.serialize(), &WalletNetwork::Regtest, height)
+            .and_then(Pczt::finalize)
+            .and_then(|p| p.extract(&r.funding))
+            .map_err(|e| format!("Invalid signed payment: {e:?}"))?;
+        durable = Some(signed.txid().to_string());
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
         conn.execute(
             "UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",
-            params![r.durable_id, hex::encode(tx.txid().as_ref())],
+            params![r.durable_id, hex::encode(signed.txid().as_ref())],
         )
         .map_err(error)?;
-        Ok::<_, String>(raw)
+        Ok::<_, String>(())
     });
     drop(seed);
-    let raw = match signed {
+    let checked = match signed {
+        Ok(()) => open_wallet_db_for_read(path, WalletNetwork::Regtest)?
+            .pq_transparent_payment_for_broadcast(r.durable_id, &mut client)
+            .await
+            .map_err(error),
+        Err(e) => Err(e),
+    };
+    let raw = match checked {
         Ok(raw) => raw,
         Err(e) => {
-            if let Some((txid, _)) = durable {
+            if let Some(txid) = durable {
                 REQUESTS.lock().map_err(error)?.remove(&handle);
                 return Ok(send::ExecuteProposalResult {
                     txids: txid,
@@ -1019,7 +987,7 @@ pub(crate) async fn execute(
         Ok(resp) => super::broadcast::send_response_rejection_error(&resp),
         Err(e) => Some(e.to_string()),
     };
-    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu7_1)
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;
     REQUESTS.lock().map_err(error)?.remove(&handle);
     Ok(send::ExecuteProposalResult {

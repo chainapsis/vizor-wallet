@@ -244,7 +244,8 @@ Future<void> initializeZcashWalletRuntime() async {
     }
     if (bonsaiRegtestConfigured) {
       await rust_simple.configureBonsaiRegtest(
-        nu71Height: kBonsaiNu71Height,
+        // The first bridge argument retains its historical name. PQ activates at NU8.
+        nu71Height: kBonsaiActivationHeight,
         pqHeight: kBonsaiActivationHeight,
       );
     }

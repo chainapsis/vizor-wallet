@@ -82,12 +82,12 @@ fn with_bonsai_activation<T>(
 }
 
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
+pub(crate) fn configure_bonsai(nu8: u32, pq: u32) -> Result<(), String> {
     let nu7 = regtest_nu7_activation_height().ok_or("Configure Regtest NU7 first")?;
-    if nu7_1 < u32::from(nu7) || pq < nu7_1 {
-        return Err("Regtest NU7.1 must activate between NU7 and Bonsai".into());
+    if nu8 < u32::from(nu7) || pq != nu8 {
+        return Err("Regtest PQ transparent activation must match NU8 at or after NU7".into());
     }
-    let activation = (nu7_1.into(), pq.into());
+    let activation = (nu8.into(), pq.into());
     if with_bonsai_activation(|state| *state.get_or_init(|| activation)) != activation {
         return Err("Regtest activation already configured for another chain".into());
     }
@@ -151,22 +151,20 @@ impl Parameters for WalletNetwork {
                 | NetworkUpgrade::Heartwood
                 | NetworkUpgrade::Canopy
                 | NetworkUpgrade::Nu5 => Some(BlockHeight::from_u32(1)),
-                NetworkUpgrade::Nu6
-                | NetworkUpgrade::Nu6_1
-                | NetworkUpgrade::Nu6_2 => {
+                NetworkUpgrade::Nu6 | NetworkUpgrade::Nu6_1 | NetworkUpgrade::Nu6_2 => {
                     // The Bonsai demo chain activates NU6 through NU6.3 together.
                     #[cfg(feature = "bonsai-regtest")]
                     if bonsai_activation().is_some() {
                         return Some(regtest_nu6_3_activation_height());
                     }
                     Some(BlockHeight::from_u32(1))
-                },
+                }
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
                 #[cfg(feature = "bonsai-regtest")]
-                NetworkUpgrade::Nu7_1 => with_bonsai_activation(|state| state.get().map(|(height, _)| *height)),
+                NetworkUpgrade::Nu8 => bonsai_activation(),
                 #[cfg(not(feature = "bonsai-regtest"))]
-                NetworkUpgrade::Nu7_1 => None,
+                NetworkUpgrade::Nu8 => None,
             },
         }
     }

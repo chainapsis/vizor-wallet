@@ -174,6 +174,21 @@ impl CapturingLwd {
         .await
     }
 
+    #[cfg(feature = "bonsai-regtest")]
+    pub(crate) async fn start_for_pq_funding(tip: u64, hash: [u8; 32], raw: Vec<u8>) -> Self {
+        Self::start_inner_config(
+            Vec::new(),
+            tip,
+            |_| {},
+            true,
+            None,
+            Arc::new([(hash, (raw, 10))].into()),
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
     pub(crate) async fn start_for_bonsai(tip_height: u64) -> Self {
         Self::start_inner_config(
             Vec::new(),
@@ -288,9 +303,24 @@ impl CapturingLwd {
                                             chain_name: if pq { "regtest" } else { "main" }
                                                 .to_string(),
                                             pq_transparent_support: pq,
+                                            pq_receiver_history_support: pq,
                                             ..Default::default()
                                         },
                                     )))
+                                } else if path.ends_with("/GetAddressUtxosStream")
+                                    && pq
+                                    && !served.is_empty()
+                                {
+                                    let (txid, (raw, height)) = served.iter().next().unwrap();
+                                    let tx = zcash_primitives::transaction::Transaction::read(
+                                        raw.as_slice(),
+                                        zcash_protocol::consensus::BranchId::Nu8,
+                                    )
+                                    .unwrap();
+                                    let output = &tx.transparent_bundle().unwrap().vout[0];
+                                    let row=zcash_client_backend::proto::service::GetAddressUtxosReply{txid:txid.to_vec(),index:0,script:output.script_pubkey().0.0.clone(),value_zat:output.value().into_u64() as i64,height:*height,..Default::default()};
+                                    grpc.header("grpc-status", "0")
+                                        .body(Full::new(grpc_frame(&row)))
                                 } else if path.ends_with("/GetAddressUtxos") && pq {
                                     grpc.header("grpc-status","0").body(Full::new(grpc_frame(&zcash_client_backend::proto::service::GetAddressUtxosReplyList::default())))
                                 } else if path.ends_with("/GetLatestBlock") {

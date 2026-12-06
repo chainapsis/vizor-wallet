@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
+import '../core/config/bonsai_regtest.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/layout/app_process_work_policy.dart';
 import '../core/lifecycle/app_shutdown_signal.dart';
@@ -19,6 +20,7 @@ import '../core/zcash/spendable_wait.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/one_time_ivk.dart' as rust_swap;
 import 'account_provider.dart';
+import 'quantum_safe_discovery_provider.dart';
 import 'public_details_loads_provider.dart';
 import 'pending_activity_evidence_provider.dart';
 import 'enhance_pir_provider.dart';
@@ -4153,11 +4155,36 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       balanceReadVersion = _balanceReadVersion;
       balanceReadSequence = ++_balanceReadSequence;
       try {
-        final balance = await readWalletBalance(
+        var balance = await readWalletBalance(
           dbPath: dbPath,
           network: network,
           accountUuid: accountUuid,
         );
+        // A restored account has no public keys for the seedless scan yet.
+        if (bonsaiRegtestConfigured &&
+            event.isComplete &&
+            balance.quantumSafeTotal == null &&
+            ref.mounted &&
+            !_requiresUnlock &&
+            _getActiveAccountUuid() == accountUuid &&
+            ref.read(accountProvider).value?.activeAccount?.isHardware == false) {
+          try {
+            await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+            if (!ref.mounted ||
+                _requiresUnlock ||
+                epoch != _sensitiveStateEpoch ||
+                _getActiveAccountUuid() != accountUuid) {
+              return;
+            }
+            balance = await readWalletBalance(
+              dbPath: dbPath,
+              network: network,
+              accountUuid: accountUuid,
+            );
+          } catch (_) {
+            log('SyncNotifier: Quantum-Safe discovery pending');
+          }
+        }
         if (balance.availability ==
             rust_sync.WalletBalanceAvailability.available) {
           fetchedBalance = balance;

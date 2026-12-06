@@ -98,6 +98,8 @@ impl<'a, F: Fn() -> bool + Sync> PrivateStatusSource<'a, F> {
 fn status_error(error: LookupError) -> StatusError {
     match error {
         LookupError::Unsupported => StatusError::Unsupported,
+        LookupError::UnsupportedTransaction => StatusError::UnsupportedTransaction,
+        LookupError::UnverifiedTransactionId => StatusError::UnverifiedTransactionId,
         LookupError::Unavailable => StatusError::Unavailable,
         LookupError::CoverageIncomplete => StatusError::CoverageIncomplete,
         LookupError::Stale => StatusError::Stale,

@@ -377,7 +377,7 @@ fn quantum_rows(
     if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
         let enabled: bool = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='bonsai_receipts')",
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='pq_transparent_receipts')",
                 [],
                 |r| r.get(0),
             )

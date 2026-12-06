@@ -1228,7 +1228,7 @@ pub fn get_balance(
         if network == WalletNetwork::Regtest
             && crate::wallet::network::bonsai_activation().is_some()
         {
-            quantum = Some(wallet_sync::bonsai::balance(&db_path, &account_uuid)?);
+            quantum = wallet_sync::bonsai::balance(&db_path, &account_uuid)?;
         }
         Ok(WalletBalance {
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),

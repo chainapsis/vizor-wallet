@@ -26,7 +26,7 @@ pub(crate) fn rows_on(
 ) -> Result<Vec<TransactionInfo>, String> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut values: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
-    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,r.mined_height,r.spent_by FROM bonsai_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
+    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,r.mined_height,r.spent_by FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
     let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
     while let Some(r) = query.next().map_err(error)? {
         let txid: Vec<u8> = r.get(0).map_err(error)?;
@@ -36,7 +36,7 @@ pub(crate) fn rows_on(
         entry.0 = height;
         entry.1 = entry.1.checked_add(value).ok_or("Receipt overflow")?;
         if let Some(spent) = r.get::<_, Option<Vec<u8>>>(3).map_err(error)? {
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(mined_height),0) FROM bonsai_transactions WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND txid=?2",params![id.expose_uuid(),&spent],|r|r.get(0)).map_err(error)?;
+            let height:u64=conn.query_row("SELECT COALESCE(MAX(mined_height),0) FROM pq_transparent_transactions WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND txid=?2",params![id.expose_uuid(),&spent],|r|r.get(0)).map_err(error)?;
             let entry = values.entry(hex::encode(spent)).or_default();
             entry.0 = height;
             entry.2 = entry.2.checked_add(value).ok_or("Receipt overflow")?;
@@ -57,7 +57,7 @@ pub(crate) fn rows_on(
             let fee: u64 = r.get(2).map_err(error)?;
             let created: u64 = r.get(3).map_err(error)?;
             let bytes = hex::decode(&txid).map_err(error)?;
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(height),0) FROM (SELECT mined_height AS height FROM bonsai_transactions WHERE txid=?1 UNION ALL SELECT mined_height FROM transactions WHERE txid=?1)",[bytes],|r|r.get(0)).map_err(error)?;
+            let height:u64=conn.query_row("SELECT COALESCE(MAX(height),0) FROM (SELECT mined_height AS height FROM pq_transparent_transactions WHERE txid=?1 UNION ALL SELECT mined_height FROM transactions WHERE txid=?1)",[bytes],|r|r.get(0)).map_err(error)?;
             let entry = values.entry(txid.clone()).or_default();
             entry.0 = height;
             entry.3 = created;
@@ -232,20 +232,18 @@ pub(crate) fn detail(
         });
     } else if info.tx_kind == "received" {
         let bytes = hex::decode(txid).map_err(error)?;
-        let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM bonsai_receipts r JOIN bonsai_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
+        let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM pq_transparent_receipts r JOIN pq_transparent_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
         let mut query = stmt
             .query(params![id.expose_uuid(), bytes])
             .map_err(error)?;
         while let Some(r) = query.next().map_err(error)? {
             let commitment: [u8; 32] = r.get(0).map_err(error)?;
-            let address = zcash_keys::address::UnifiedAddress::from_pq_transparent_receiver(
+            let address = PqTransparentReceiver::from_commitment(
+                NetworkType::Regtest,
                 zcash_address::unified::PqScheme::Bonsai,
                 commitment,
-                None,
-                None,
             )
-            .to_zcash_address(NetworkType::Regtest)
-            .to_string();
+            .address();
             outputs.push(TransactionDetailOutput {
                 address: Some(address),
                 amount_zatoshi: r.get(1).map_err(error)?,
