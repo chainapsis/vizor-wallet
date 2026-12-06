@@ -119,7 +119,11 @@ def run_chain(props: List[dict], profile: str, out: Path, results: Results, fund
 # --- wallet layer -----------------------------------------------------------------
 
 
-def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> None:
+def run_wallet(
+    props: List[dict], profile: str, out: Path, results: Results, funder: Optional[Path]
+) -> List[str]:
+    """Runs each scenario the properties need and returns the scenarios that exited nonzero."""
+    failed = []
     scenarios: Dict[str, List[dict]] = {}
     for prop in props:
         scenarios.setdefault(prop["test"]["scenario"], []).append(prop)
@@ -138,8 +142,12 @@ def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> 
             "BONSAI_LOG_DIR": str(log_dir),
             "BONSAI_RESULTS": str(results.path),
         }
+        if funder:
+            env["BONSAI_FUNDER"] = str(funder)
         print(f"== wallet scenario {scenario} on {profile}", flush=True)
         status = subprocess.run([str(script)], env=env, cwd=ROOT).returncode
+        if status:
+            failed.append(scenario)
         recorded = {
             r["property"] for r in results.read() if r["scenario"] == scenario
         } - before
@@ -153,6 +161,7 @@ def run_wallet(props: List[dict], profile: str, out: Path, results: Results) -> 
                 else "no record although the scenario passed: the test does not check it"
             )
             results.add(prop, "skip" if status else "fail", {"reason": reason}, log, scenario)
+    return failed
 
 
 # --- report -----------------------------------------------------------------------
@@ -576,11 +585,15 @@ def main() -> None:
         if args.profile == "local":
             subprocess.run([str(ROOT / "scripts" / "bonsai-regtest" / "up.sh")], check=True)
         run_chain(chain_props, args.profile, out, results, Path(args.funder))
-    if wallet_props:
-        run_wallet(wallet_props, args.profile, out, results)
+    failed_scenarios = run_wallet(
+        wallet_props, args.profile, out, results, Path(args.funder) if args.funder else None
+    ) if wallet_props else []
     write_report([out], out / "report.md", out / "report.html")
     failed = [r for r in results.read() if r["status"] == "fail"]
-    sys.exit(1 if failed else 0)
+    # A scenario can fail before it records any property, for example in setup.
+    if failed_scenarios:
+        print(f"wallet scenarios exited nonzero: {', '.join(failed_scenarios)}", flush=True)
+    sys.exit(1 if failed or failed_scenarios else 0)
 
 
 if __name__ == "__main__":
