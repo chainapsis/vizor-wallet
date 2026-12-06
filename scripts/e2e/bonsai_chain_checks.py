@@ -276,6 +276,10 @@ def check_chained_spend(ctx: ChainContext, run: Run) -> None:
     check_expectation(run.prop, submitted)
     # The rejection was about the unmined funding, not the spend: the same bytes now pass.
     retried = ctx.submit(tx["raw"])
+    # The node resends every sent transaction on each new tip for a few blocks, so it may
+    # have admitted the identical spend before this resend. The mined bytes are checked later.
+    if not retried["accepted"] and tx["txid"] in ctx.rpc("getrawmempool"):
+        retried = {**retried, "accepted": True, "txid": tx["txid"], "admittedByNodeResend": True}
     run.evidence["retriedAfterFunding"] = retried
     if not retried["accepted"]:
         raise CheckError(f"the identical spend was rejected after its funding was mined: {retried['error']}")
