@@ -817,10 +817,14 @@ a sync's large block download (below).
   `rust/src/wallet/voting/network_clients.rs`. Chain, helper, PIR, and
   vote-tree are separate transport roles; injecting a chain transport does
   not configure the tree. Both tree pre-sync and the round executor must use
-  the same shared routed transport. When upgrading the SDK, audit new
-  network-capable entry points and extend the routing table and service tests
-  in `rust/src/wallet/voting/README.md`. The Rust suite includes a supplemental
-  constructor guard; it does not replace checking actual network behavior.
+  the same shared routed transport. Any other request that carries
+  voter-specific data (the participation check, for one) goes through it
+  too, never `dart:io`: it is HTTPS only with hybrid post-quantum TLS on
+  both routes, and refuses servers without it. When upgrading the SDK,
+  audit new network-capable entry points and extend the routing table and
+  service tests in `rust/src/wallet/voting/README.md`. The Rust suite
+  includes a supplemental constructor guard; it does not replace checking
+  actual network behavior.
 - **A Tor connection that could not open is a `SocketException` in Dart.**
   The Rust Tor HTTP bridge retries an exit's DNS failure or Arti's
   `RemoteNetworkTimeout` once on a fresh circuit (`tor_stream_open_recovery`),

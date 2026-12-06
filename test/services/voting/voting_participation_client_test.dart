@@ -4,8 +4,11 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as wire;
 import 'dart:convert';
 import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_participation_provider.dart';
 import 'package:zcash_wallet/src/rust/api/voting.dart' as rust;
+import 'package:zcash_wallet/src/services/voting/voting_http.dart';
 import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
 import 'fake_voting_http.dart';
 
@@ -446,6 +449,57 @@ void main() {
       }
     },
   );
+
+  test('participation reads go through the Rust voting route', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(
+      container.read(votingParticipationClientProvider).http,
+      isA<RoutedVotingHttpClient>(),
+    );
+    final sent = <(String, Duration)>[];
+    final response =
+        await RoutedVotingHttpClient(
+          send: (url, timeout) async {
+            sent.add((url, timeout));
+            return rust.ApiVotingRouteResponse(
+              status: 200,
+              body: utf8.encode('{}'),
+            );
+          },
+        ).get(
+          Uri.parse('https://vote-rpc-primary.valargroup.org/commit'),
+          timeout: const Duration(seconds: 10),
+        );
+    expect(sent, [
+      (
+        'https://vote-rpc-primary.valargroup.org/commit',
+        const Duration(seconds: 10),
+      ),
+    ]);
+    expect(response.statusCode, 200);
+    expect(response.bodyText, '{}');
+  });
+
+  test('a failed routed read is retried once as a socket failure', () async {
+    var calls = 0;
+    final routed = RoutedVotingHttpClient(
+      send: (_, _) async {
+        calls++;
+        // The bridge throws a Rust `Err(String)` as the string itself.
+        throw 'unavailable';
+      },
+    );
+    await expectLater(
+      VotingParticipationClient(
+        routed,
+        _Bridge(),
+        delay: (_) async {},
+      ).check(_Context('main'), () => now, () => true),
+      throwsA(isA<SocketException>()),
+    );
+    expect(calls, 2);
+  });
 
   test('unsupported network never reaches transport', () async {
     final transport = http();

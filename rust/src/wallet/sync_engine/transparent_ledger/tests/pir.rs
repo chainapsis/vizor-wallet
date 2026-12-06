@@ -41,7 +41,7 @@ pub(super) struct MainWallet {
 /// [`BIRTHDAY`] through [`TOP`].
 pub(super) fn main_wallet(accounts: usize) -> MainWallet {
     // The app installs the TLS provider at startup; transports need it.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
     let mut created = Vec::new();

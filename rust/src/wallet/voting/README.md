@@ -28,7 +28,7 @@ This document focuses on what Vizor's integration is responsible for.
 | `signer.rs` | The wallet seed boundary. Implements the crate's `SpendAuthSigner` over the account mnemonic: verifies the seed fingerprint, derives and randomizes the SpendAuth key, and returns only the detached signature. |
 | `delegation.rs` | Opens the crate's `DelegationPipeline` for an account and round (wallet DB opener, lightwalletd inputs, hotkey, bundle policy) and wraps the stage calls the FRB boundary still exposes: bundle setup, eligibility, snapshot PIR precompute, background proof, Keystone requests, and PIR cache warm-up. |
 | `network_clients.rs` | The only construction boundary for voting SDK network clients. Injects one shared routed transport into chain, helper, PIR, pre-sync tree, and the round executor's separate tree slot. |
-| `route.rs` | `VizorRoute`, the request executor behind every routed SDK transport. Tor requests go through the wallet's Tor client and fail closed while Tor is selected but unusable; direct requests use the crate's `DirectRoute`. Chain, helper, PIR, and vote-tree traffic use it through `network_clients.rs`. |
+| `route.rs` | `VizorRoute`, the request executor behind every routed SDK transport. Tor requests go through the wallet's Tor client and fail closed while Tor is selected but unusable; direct requests use the crate's `DirectRoute`. Both routes enforce the vote TLS policy stated in its module docs. Chain, helper, PIR, vote-tree and participation traffic use it through `network_clients.rs`. |
 | `transport.rs` | Fetches the voting snapshot anchor over the process route policy (`open_lwd_channel` + `anchor_tree_state_with_retry_on`) so delegation inputs never dial lightwalletd directly. This module owns the route decision and *dial* retry; the crate owns the *RPC* retry. |
 | `../../api/voting_session.rs` | `VotingRoundSession`, the opaque FRB handle over `zcash_voting::RoundExecutor`. One session binds the sidecar, account, round, proposal roster, routed transports, and hotkey; Dart records ballot intents, reads the plan, and advances steps. |
 | `../../api/voting.rs` | The remaining stage-level FRB boundary: hotkey generation, delegation preparation, Keystone signature storage, vote-tree warm-up, share tracking passes, recovery reads, resets, and config resolution. |
@@ -321,7 +321,8 @@ changes; an unavailable selected Tor route must never fall back to direct.
 
 | Entry | Construction / transport |
 | --- | --- |
-| Discovery, config, round status, participation | Dart `NetworkHttpClient` |
+| Discovery, config, round status | Dart `NetworkHttpClient` |
+| Participation check | `api::voting::voting_route_get`, `network_clients::routed_transport` |
 | Snapshot anchor | `transport::fetch_snapshot_tree_state`, routed lightwalletd |
 | PIR endpoint resolution | `network_clients::routed_transport` |
 | PIR warm-up and delegation proofs | `network_clients::pir_fleet` |

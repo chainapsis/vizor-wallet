@@ -881,7 +881,7 @@ mod tests {
         database.conn().execute("UPDATE bundles SET delegation_tx_hash = 'dtx', van_leaf_position = 7 WHERE round_id = ?1 AND wallet_id = ?2", rusqlite::params![ROUND_ID, database.wallet_id()]).unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("https://{}", listener.local_addr().unwrap());
         let session = open_voting_round_session(
             ApiVotingRoundContext {
                 db_path: path.to_str().unwrap().to_string(),

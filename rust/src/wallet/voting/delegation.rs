@@ -383,6 +383,7 @@ mod tests {
     #[test]
     fn pir_fleet_rechecks_route_and_never_falls_back_when_tor_fails() {
         let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        crate::wallet::voting::route::allow_cleartext_dev_route().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let fleet = pir_fleet(
