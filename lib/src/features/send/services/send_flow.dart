@@ -1095,8 +1095,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final String? receiptTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
+    // arrives here without a hardware payload and runs like a software send.
+    final ledgerBonsai =
+        isHardware && !hasHardwarePayload && isLedgerBonsaiProposal(ref, args);
 
-    if (isHardware) {
+    if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
       }
@@ -1273,6 +1277,18 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     } else {
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (ledgerBonsai) {
+          return rust_ledger.ledgerBonsaiExecuteProposal(
+            dbPath: dbPath,
+            network: endpoint.networkName,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            proposalId: args.proposalId,
+            sendFlowId: args.sendFlowId,
+            appVersion: await ledgerBonsaiAppVersion(
+              ref.read(ledgerAppReadinessStateProvider).version,
+            ),
+          );
+        }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)

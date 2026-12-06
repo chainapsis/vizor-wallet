@@ -592,7 +592,7 @@ async fn refresh_inner(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     uuid: &str,
-    seed: Option<SecretVec<u8>>,
+    source: Option<KeySource>,
 ) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
     proposal_locks::require_active_session()?;
     schema(path)?;
@@ -621,14 +621,18 @@ async fn refresh_inner(
                 return Ok(None);
             }
             BonsaiSync::Provision(range) => {
-                let Some(seed) = seed.as_ref() else {
+                let seed = match source.as_ref() {
                     // Partial coverage cannot establish that the inputs remain unspent.
                     // Retain signed bytes until the signer completes discovery.
-                    #[cfg(feature = "bonsai-hardware")]
-                    if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                    None => return Ok(false),
+                    Some(KeySource::Seed(seed)) => seed,
+                    #[cfg(feature = "ledger-bonsai")]
+                    Some(KeySource::Ledger(app_version)) => {
+                        tokio::task::block_in_place(|| {
+                            ledger::provision(path, &mut db, id, range, app_version)
+                        })?;
                         continue;
                     }
-                    return Ok(Some(range));
                 };
                 verify_seed(&db, id, seed)?;
                 let mut signer =
@@ -1698,6 +1702,19 @@ async fn execute(
         .ok_or("Proposal not found")?
         .execute(url, |_, _| Ok(seed))
         .await
+}
+
+/// Signs a Ledger account's reviewed payment on the device, then stores and
+/// broadcasts it like [`execute`].
+#[cfg(feature = "ledger-bonsai")]
+pub(crate) async fn execute_ledger(
+    path: &str,
+    url: &str,
+    handle: u64,
+    flow: &str,
+    app_version: String,
+) -> Result<send::ExecuteProposalResult, String> {
+    execute_with(path, url, handle, flow, Authority::Ledger(app_version)).await
 }
 
 async fn execute_in_context(

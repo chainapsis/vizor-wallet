@@ -2,6 +2,7 @@ import 'dart:async';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 
 import 'account_initialization_provider.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, protected;

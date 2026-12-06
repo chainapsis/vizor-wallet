@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/ledger/ledger_bonsai.dart';
+import '../features/ledger/services/ledger_app_readiness_service.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import 'account_provider.dart';
@@ -103,6 +105,24 @@ class QuantumSafeDiscovery {
 
     final path = await ref.read(quantumSafeWalletDbPathProvider)();
     checkEndpoint();
+    if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      // The Ledger sets up any keys discovery needs, so this never asks for
+      // the wallet's secrets.
+      final appVersion = await ledgerBonsaiAppVersion(
+        ref.read(ledgerAppReadinessStateProvider).version,
+      );
+      checkEndpoint();
+      final completed = await rust_ledger.ledgerBonsaiRefresh(
+        dbPath: path,
+        network: endpoint.networkName,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+        accountUuid: accountUuid,
+        appVersion: appVersion,
+      );
+      checkEndpoint();
+      if (!completed) throw StateError('Bonsai key refill is incomplete.');
+      return;
+    }
     final ready = await rust_sync.refreshBonsaiAccount(
       dbPath: path,
       network: endpoint.networkName,

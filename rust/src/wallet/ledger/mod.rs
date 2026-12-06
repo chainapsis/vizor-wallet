@@ -6,6 +6,8 @@
 
 pub(crate) mod account_identity;
 pub(crate) mod apdu;
+#[cfg(feature = "ledger-bonsai")]
+pub(crate) mod bonsai;
 pub(crate) mod device_account;
 pub(crate) mod limits;
 mod operations;
@@ -81,6 +83,9 @@ impl LedgerAppSupport {
 }
 
 const ZCASH_APP_NAME: &str = "Zcash";
+/// The Regtest build of the Zcash app, which Ledger Bonsai testing runs.
+#[cfg(feature = "ledger-bonsai")]
+const ZCASH_REGTEST_APP_NAME: &str = "Zcash Test";
 const DASHBOARD_APP_NAMES: [&str; 3] = ["BOLOS", "OLOS", "OLOS\0"];
 /// Leads errors where the device's signatures verify against keys other than
 /// this account's, so the UI can ask for the Ledger that holds the account.
@@ -572,7 +577,7 @@ pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     let operation = lock_operation()?;
     let context = operation.context();
     let current = read_device_app(context)?;
-    if current.name == ZCASH_APP_NAME {
+    if is_zcash_app(&current.name) {
         return Ok(current);
     }
 
@@ -602,7 +607,7 @@ fn require_readiness_app(
     app: &transport::RunningDeviceApp,
     expected_version: &str,
 ) -> Result<(), String> {
-    if app.name == ZCASH_APP_NAME && app.version == expected_version {
+    if is_zcash_app(&app.name) && app.version == expected_version {
         Ok(())
     } else {
         Err(LEDGER_APP_CHANGED.into())
@@ -644,6 +649,16 @@ fn wait_for_device_app(
     }
 }
 
+/// Whether `name` is the Zcash app, or with `ledger-bonsai` its Regtest build.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn is_zcash_app(name: &str) -> bool {
+    #[cfg(feature = "ledger-bonsai")]
+    if name == ZCASH_REGTEST_APP_NAME {
+        return true;
+    }
+    name == ZCASH_APP_NAME
+}
+
 fn is_dashboard_app(name: &str) -> bool {
     DASHBOARD_APP_NAMES.contains(&name)
 }
@@ -662,18 +677,23 @@ fn is_terminal_app_transition_error(error: &str) -> bool {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-pub fn get_ufvk(account_index: u32, expected_app_version: Option<&str>) -> Result<String, String> {
+pub fn get_ufvk(
+    account_index: u32,
+    coin_type: u32,
+    expected_app_version: Option<&str>,
+) -> Result<String, String> {
     let operation = lock_operation()?;
     let transport = transport::LedgerTransport::connect_ufvk(operation.context())?;
     if let Some(version) = expected_app_version {
         require_readiness_app(&transport.current_app()?, version)?;
     }
-    transport.ufvk(account_index)
+    transport.ufvk(account_index, coin_type)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn get_ufvk(
     _account_index: u32,
+    _coin_type: u32,
     _expected_app_version: Option<&str>,
 ) -> Result<String, String> {
     Err(unsupported_platform())

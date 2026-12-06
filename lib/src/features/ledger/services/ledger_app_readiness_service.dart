@@ -353,6 +353,9 @@ class _RustLedgerAppReadinessDevice implements LedgerAppReadinessDevice {
   LedgerDeviceAppSnapshot _snapshotFromRust(rust_ledger.LedgerDeviceApp app) {
     final status = switch (app.appName) {
       'Zcash' => LedgerDeviceAppStatus.open,
+      // The Regtest build of the app, which only a Ledger Bonsai build pairs.
+      'Zcash Test' when rust_ledger.ledgerBonsaiEnabled() =>
+        LedgerDeviceAppStatus.open,
       'BOLOS' || 'OLOS' || 'OLOS\u0000' => LedgerDeviceAppStatus.dashboard,
       _ => LedgerDeviceAppStatus.other,
     };

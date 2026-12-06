@@ -17,14 +17,18 @@ pub(crate) struct ApduCommand {
     pub data: Vec<u8>,
 }
 
-pub(crate) fn ufvk_commands(account_index: u32) -> Result<(ApduCommand, ApduCommand), String> {
-    if account_index >= 0x8000_0000 {
-        return Err("Ledger account index must be below 2^31".into());
+pub(crate) fn ufvk_commands(
+    account_index: u32,
+    coin_type: u32,
+) -> Result<(ApduCommand, ApduCommand), String> {
+    if account_index >= 0x8000_0000 || coin_type >= 0x8000_0000 {
+        return Err("Ledger account index and coin type must be below 2^31".into());
     }
 
     let account = 0x8000_0000 | account_index;
-    let mut request = pack_derivation_path(&[0x8000_0020, 0x8000_0085, account])?;
-    request.extend_from_slice(&pack_derivation_path(&[0x8000_002c, 0x8000_0085, account])?);
+    let coin = 0x8000_0000 | coin_type;
+    let mut request = pack_derivation_path(&[0x8000_0020, coin, account])?;
+    request.extend_from_slice(&pack_derivation_path(&[0x8000_002c, coin, account])?);
     Ok((
         ApduCommand {
             cla: ZCASH_CLA,
@@ -160,7 +164,7 @@ mod tests {
 
     #[test]
     fn ufvk_plan_matches_the_zcash_app_protocol() {
-        let (first, continuation) = ufvk_commands(7).unwrap();
+        let (first, continuation) = ufvk_commands(7, 133).unwrap();
         assert_eq!(
             (first.cla, first.ins, first.p1, first.p2),
             (0xe0, 0x50, 0, 0)
