@@ -1096,48 +1096,18 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         broadcastMessageForFallback = result.message;
       }
     } else {
-      late final rust_sync.ExecuteProposalResult result;
-      if (Platform.isMacOS && !secretGuard.enabled) {
-        final password = ref
-            .read(appSecurityProvider.notifier)
-            .requireSessionPasswordForNativeSecretUse();
-        result = await rust_sync.executeProposalWithMacosStoredMnemonic(
-          dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          proposalId: args.proposalId,
-          sendFlowId: args.sendFlowId,
-          password: password,
-          spendParamsPath: args.needsSaplingParams
-              ? saplingParams.spendPath
-              : null,
-          outputParamsPath: args.needsSaplingParams
-              ? saplingParams.outputPath
-              : null,
-        );
-      } else {
-        final mnemonicBytes = await accountNotifier.getMnemonicBytesForAccount(
-          args.proposalAccountUuid,
-        );
-        late final Future<rust_sync.ExecuteProposalResult> resultFuture;
-        try {
-          if (secretGuard.enabled) {
-            if (await abortRequested()) return aborted();
-            secretGuard.check();
-          }
-          if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
-            if (await abortRequested()) return aborted();
-            return SendBroadcastOutcome(
-              phase: SendBroadcastPhase.failed,
-              proposalConsumed: proposalConsumed,
-              error: l10n.sendBroadcastMnemonicMissing,
-            );
-          }
-          resultFuture = rust_sync.executeProposal(
+      final guard = secretGuard;
+      Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (Platform.isMacOS && !guard.enabled) {
+          final password = ref
+              .read(appSecurityProvider.notifier)
+              .requireSessionPasswordForNativeSecretUse();
+          return rust_sync.executeProposalWithMacosStoredMnemonic(
             dbPath: dbPath,
             lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             proposalId: args.proposalId,
             sendFlowId: args.sendFlowId,
-            mnemonicBytes: mnemonicBytes,
+            password: password,
             spendParamsPath: args.needsSaplingParams
                 ? saplingParams.spendPath
                 : null,
@@ -1145,10 +1115,53 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 ? saplingParams.outputPath
                 : null,
           );
-        } finally {
-          mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
+        } else {
+          final mnemonicBytes = await accountNotifier
+              .getMnemonicBytesForAccount(args.proposalAccountUuid);
+          late final Future<rust_sync.ExecuteProposalResult> resultFuture;
+          try {
+            if (guard.enabled) {
+              if (await abortRequested()) throw const _SendAborted();
+              guard.check();
+            }
+            if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
+              if (await abortRequested()) throw const _SendAborted();
+              throw const _MnemonicMissing();
+            }
+            resultFuture = rust_sync.executeProposal(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              mnemonicBytes: mnemonicBytes,
+              spendParamsPath: args.needsSaplingParams
+                  ? saplingParams.spendPath
+                  : null,
+              outputParamsPath: args.needsSaplingParams
+                  ? saplingParams.outputPath
+                  : null,
+            );
+          } finally {
+            mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
+          }
+          return resultFuture;
         }
-        result = await resultFuture;
+      }
+
+      late final rust_sync.ExecuteProposalResult result;
+      try {
+        result = await retryAfterQuantumSafeTipRace(
+          executeOnce,
+          catchUp: syncNotifier.catchUpToTip,
+        );
+      } on _SendAborted {
+        return aborted();
+      } on _MnemonicMissing {
+        return SendBroadcastOutcome(
+          phase: SendBroadcastPhase.failed,
+          proposalConsumed: proposalConsumed,
+          error: l10n.sendBroadcastMnemonicMissing,
+        );
       }
       proposalConsumed = true;
       txids = result.txids;
@@ -1285,8 +1298,53 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
-  await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+  await retryAfterQuantumSafeTipRace(
+    () => ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid),
+    catchUp: ref.read(syncProvider.notifier).catchUpToTip,
+  );
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
   }
+}
+
+/// Whether [error] says a block landed between the wallet's last sync and a
+/// Quantum-Safe step, so the step can succeed once sync reaches the new tip.
+bool isQuantumSafeTipRace(Object error) {
+  final text = error.toString();
+  return text.contains('wallet and address index are at different tips') ||
+      text.contains('Sync Quantum-Safe funds before sending') ||
+      text.contains('Quantum-Safe node and indexed wallet tips differ') ||
+      text.contains('chain changed during discovery');
+}
+
+/// Runs [step]. When it fails with a Quantum-Safe tip race, awaits [catchUp]
+/// (a sync to the new tip) and runs it again, up to [attempts] times in all.
+/// Quantum-Safe steps require the wallet and its address index at the node's
+/// tip, so on a chain with short block times a block mid-flow is routine.
+Future<T> retryAfterQuantumSafeTipRace<T>(
+  Future<T> Function() step, {
+  required Future<void> Function() catchUp,
+  int attempts = 3,
+}) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (e) {
+      if (attempt >= attempts || !isQuantumSafeTipRace(e)) rethrow;
+      log(
+        'Quantum-Safe: tip moved ($e); syncing before attempt ${attempt + 1}',
+      );
+      await catchUp();
+    }
+  }
+}
+
+/// Ends a software execute attempt because the send was abandoned.
+class _SendAborted implements Exception {
+  const _SendAborted();
+}
+
+/// Ends a software execute attempt because the account has no mnemonic.
+class _MnemonicMissing implements Exception {
+  const _MnemonicMissing();
 }

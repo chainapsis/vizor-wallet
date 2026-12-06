@@ -4597,6 +4597,22 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     );
   }
 
+  /// Starts a sync to the node's current tip and waits, up to [timeout], until
+  /// no sync is running. Steps that need the wallet exactly at the tip call this
+  /// after a block lands mid-flow; they report any error that remains.
+  Future<void> catchUpToTip({
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    startSync();
+    // A start queued behind a finishing stream begins on that stream's end.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    while ((_isSyncing || _syncSub != null || rust_sync.isSyncRunning()) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
   // ======================== Balance Refresh ========================
 
   /// Public: refresh balance and recent transactions (e.g. after send).
