@@ -77,7 +77,12 @@ class BonsaiReceiveButton extends ConsumerWidget {
                                 type: ReceiveAddressType.transparent,
                                 scanOptimized: true,
                               ),
-                              SelectableText(receiver),
+                              SelectableText(
+                                receiver,
+                                key: const ValueKey(
+                                  'bonsai_receive_address_text',
+                                ),
+                              ),
                               TextButton(
                                 onPressed: () => Clipboard.setData(
                                   ClipboardData(text: receiver),
@@ -91,6 +96,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
                     ),
                     actions: [
                       TextButton(
+                        key: const ValueKey('bonsai_receive_close_button'),
                         onPressed: () => Navigator.pop(context),
                         child: Text(context.l10n.commonClose),
                       ),
@@ -102,6 +108,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
           };
     return compact
         ? AppButton(
+            key: const ValueKey('home_quantum_safe_receive_button'),
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.medium,
             growWithContent: true,
@@ -109,6 +116,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
             child: Text(context.l10n.homeReceive),
           )
         : TextButton(
+            key: const ValueKey('receive_quantum_safe_button'),
             onPressed: onPressed,
             child: Text(context.l10n.receiveBonsaiTransparent),
           );
