@@ -20,6 +20,12 @@ const _lightwalletdUrl = String.fromEnvironment(
   'ZCASH_E2E_LIGHTWALLETD_URL',
   defaultValue: 'http://127.0.0.1:19067',
 );
+// The funded Orchard balance as Home shows it; the proxy delegation harness
+// funds more, so the delegator has ballots to split.
+const _fundedBalanceText = String.fromEnvironment(
+  'ZCASH_E2E_ORCHARD_FUNDING_TEXT',
+  defaultValue: '0.13',
+);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +47,7 @@ void main() {
               tester,
               const ValueKey('home_desktop_balance_amount_text'),
             ) ==
-            '0.13',
+            _fundedBalanceText,
         description: 'funded Orchard balance',
         timeout: const Duration(minutes: 5),
       );
