@@ -63,3 +63,6 @@ cc "$@" -Wall -Wextra -Werror -I"$rust_firmware/rust/rust_c/bindings/simulator-c
   -lresolv -o "$scratch/export-account"
 KEYSTONE_FIXTURE_SEED="$seed" "$here/gui/build.sh" "$out" "$firmware" "$rust_firmware/rust" "$patch"
 "$scratch/export-account" ${seed:+"$seed"} > "$out/account.ur"
+# Names the firmware in Bonsai property reports.
+repo="${remote#https://github.com/}"
+echo "${repo%.git} ${revision:0:7}" > "$out/firmware"
