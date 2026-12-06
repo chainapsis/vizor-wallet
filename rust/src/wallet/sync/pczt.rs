@@ -2476,12 +2476,14 @@ fn pczt_broadcast_branch_and_expiry_error<P: Parameters>(
     let next_height = u32::try_from(current_height.saturating_add(1)).unwrap_or(u32::MAX);
     let expected_branch = BranchId::for_height(network, BlockHeight::from_u32(next_height));
     let tx_branch = tx.consensus_branch_id();
+    let expiry_height = u32::from(tx.expiry_height());
     if crate::wallet::network::branch_precedes(tx_branch, expected_branch) {
-        return Some(BroadcastNotice::text(
-            "The network upgrade activated after this transaction was signed. Create a new transaction.",
+        return Some(BroadcastNotice::expired(
+            tx.txid().to_string(),
+            expiry_height,
+            current_height,
         ));
     }
-    let expiry_height = u32::from(tx.expiry_height());
     // Only cap at expected_branch's end when the tx belongs to expected_branch;
     // a newer-branch tx observed against a slightly stale cached tip (e.g. A-2)
     // must not be falsely expired before the fresh pre-send check runs.
@@ -2629,7 +2631,7 @@ mod tests {
         .freeze()
         .unwrap();
 
-        // Active runtime NU7 rejects a tx signed on NU6.3.
+        // Active runtime NU7 rejects a tx signed on NU6.3 with the localized expired notice.
         let active_nu7 = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
             WalletNetwork::Main,
             zcash_protocol::consensus::NetworkUpgrade::Nu7,
@@ -2637,11 +2639,7 @@ mod tests {
         );
         let notice =
             pczt_broadcast_branch_and_expiry_error(&active_nu7, &tx, u64::from(tip)).unwrap();
-        assert!(
-            notice.sentence().contains("network upgrade activated"),
-            "{}",
-            notice.sentence()
-        );
+        assert_eq!(notice.kind, "expired");
 
         // Pending runtime NU7 two blocks ahead holds an uncapped NU6.3 tx.
         let pending_nu7 = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
