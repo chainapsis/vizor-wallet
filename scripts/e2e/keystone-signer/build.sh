@@ -12,7 +12,7 @@ case "$mode" in
     # The firmware fork that shares Bonsai Regtest keys and signs Bonsai payments.
     firmware="${KEYSTONE_BONSAI_FIRMWARE_DIR:-$HOME/keplr-workspace/refs/keystone3-bonsai}"
     remote=https://github.com/valargroup/keystone3-firmware.git
-    revision=a8cdbfdcbc82344c92abf0e3526b82a9c566ad2b ;;
+    revision=9dcf2ffe71ecd2a6d3e6be79616ea6bdac480711 ;;
   *) echo "usage: $0 simulator-directory stock|regtest|bonsai" >&2; exit 2 ;;
 esac
 if [[ ! -e "$firmware" ]]; then
