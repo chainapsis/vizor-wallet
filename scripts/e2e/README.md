@@ -278,7 +278,7 @@ stable: add endpoints rather than change these.
 
 `/fund` accepts a Quantum-Safe `turegtest1…` address or a legacy transparent
 address. Errors return HTTP 500 with `{error}`. The wallet spends a received
-Quantum-Safe coin once it has one confirmation (`bonsaiSpendableConfirmations`).
+Quantum-Safe coin once it has six confirmations (`bonsaiSpendableConfirmations`).
 
 ### Adding a scenario
 

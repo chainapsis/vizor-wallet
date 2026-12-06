@@ -55,11 +55,13 @@ void main() {
 
     await sendFromHome(tester, address: recipientAddress, amount: _paymentText);
     // The node's address index lists only mined coins, so mine the payment first.
-    await driver.mine(bonsaiSpendableConfirmations);
+    await driver.mine(1);
     final coin = await driver.waitForCoin(recipientAddress);
     expect(coin['satoshis'], _payment.toInt());
     final sendTxid = coin['txid']! as String;
     e2eLog('payment $sendTxid');
+    // The sender's change and the recipient's coin both become spendable at this depth.
+    await driver.confirm(sendTxid, bonsaiSpendableConfirmations);
 
     await openBonsaiHome(tester);
     // The sender keeps the funding minus the payment and fee as Quantum-Safe change.

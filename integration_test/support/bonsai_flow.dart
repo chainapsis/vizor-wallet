@@ -21,8 +21,9 @@ const bonsaiE2ePassword = 'Vizor123!';
 const _driverUrl = String.fromEnvironment('ZCASH_E2E_DRIVER_URL');
 
 /// Confirmations after which the wallet spends a received Quantum-Safe coin.
-/// It applies no extra depth rule to PQ coins (`spendable_pq_transparent_coins`).
-const bonsaiSpendableConfirmations = 1;
+/// It uses the untrusted depth, `UNTRUSTED_CONFIRMATIONS` in `rust/src/wallet/mod.rs`,
+/// applied by `spendable_coins` in `rust/src/wallet/sync/bonsai.rs`.
+const bonsaiSpendableConfirmations = 6;
 
 /// Client for the Bonsai driver's HTTP API, which works the same on every profile.
 class BonsaiDriver {
