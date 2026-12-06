@@ -623,8 +623,10 @@ def main() -> None:
     out = args.out or ROOT / ".bonsai-e2e-logs" / f"props-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{args.profile}"
     out.mkdir(parents=True, exist_ok=True)
     snapshot = out / SNAPSHOT
-    if snapshot.exists() and json.loads(snapshot.read_text()) != definitions(props):
-        raise SystemExit(f"{out} holds results from an older catalog; choose a new --out")
+    saved = json.loads(snapshot.read_text()) if snapshot.exists() else None
+    # Results already here ran against `saved`, so a new snapshot must not relabel them.
+    if (out / "results.jsonl").exists() and saved != definitions(props):
+        raise SystemExit(f"{out} holds results from another catalog; choose a new --out")
     snapshot.write_text(json.dumps(definitions(props), indent=1, sort_keys=True) + "\n")
     results = Results(out, args.profile)
     print(f"running {len(chosen)} properties on {args.profile}; output in {out}", flush=True)
