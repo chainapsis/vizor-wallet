@@ -169,7 +169,8 @@ def run_wallet(
 
 NETWORKS = ("local", "devnet", "testnet")
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
-ROLES = ("old", "new", "fork")
+# A device record's `role`, in column order, and the label each column shows.
+ROLES = {"release": "latest release", "nu8": "NU8"}
 
 
 def signer_of(record: dict) -> str:
@@ -243,21 +244,19 @@ class Column:
     def title(self) -> str:
         if self.signer == "software":
             return "Software"
-        return f"{DEVICES[self.signer]} {self.role or self.firmware}"
+        return f"{DEVICES[self.signer]} {ROLES.get(self.role, self.firmware)}"
 
     @property
     def subtitle(self) -> str:
-        """The firmware under the role label, with what the run recorded about it."""
-        if self.signer == "software":
-            return ""
-        return f"{self.firmware}: {self.note}" if self.note else self.firmware
+        """The firmware version under the role label."""
+        return "" if self.signer == "software" else self.firmware
 
 
 def wallet_columns(latest: Dict[tuple, dict]) -> List[Column]:
-    """Software, then each device's firmwares: old, new, then a fork build.
+    """Software, then each device's latest release and NU8 build.
 
-    A record's `role` names old, new or fork. Without one, a device's first firmware run is old
-    and its last is new."""
+    A record's `role` is a `ROLES` key. Without one, a device's first firmware run is its release
+    and its second is NU8."""
     columns = [Column("software")]
     for signer in DEVICES:
         seen: Dict[str, dict] = {}
@@ -330,6 +329,13 @@ def markdown_report(props, latest, dirs) -> str:
     chain = [p for p in props if p["layer"] == "chain"]
     evidence = []
     for network in report_networks(props, latest):
+        lines += ["", f"## Chain rules on {network}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        for prop in chain:
+            lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
+            record = latest.get((prop["id"], "software", "", network))
+            if record:
+                evidence.append(f"- **{prop['id']}** on {network}: {record['status']}. " + evidence_text(record)
+                                + (f" (log `{record['log']}`)" if record.get("log") else ""))
         lines += ["", f"## Wallet on {network}", ""]
         for column in columns:
             label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
@@ -347,17 +353,6 @@ def markdown_report(props, latest, dirs) -> str:
                     if record:
                         evidence.append(f"- **{prop['id']}**, {c.title} on {network}: {wallet_status(prop, c, network, latest)}. "
                                         + evidence_text(record) + (f" (log `{record['log']}`)" if record.get("log") else ""))
-    networks = report_networks(props, latest)
-    lines += ["", "## Chain rules", "", "| ID | Property | Expected | " + " | ".join(networks) + " |"]
-    lines.append("|" + " --- |" * (3 + len(networks)))
-    for prop in chain:
-        lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | "
-                     + " | ".join(chain_status(prop, n, latest) for n in networks) + " |")
-        for n in networks:
-            record = latest.get((prop["id"], "software", "", n))
-            if record:
-                evidence.append(f"- **{prop['id']}** on {n}: {record['status']}. " + evidence_text(record)
-                                + (f" (log `{record['log']}`)" if record.get("log") else ""))
     lines += ["", "## Evidence", ""] + evidence
     return "\n".join(lines) + "\n"
 
@@ -397,7 +392,8 @@ def html_prop(prop: dict) -> str:
 
 def html_wallet(props, network, columns, latest) -> str:
     heads = "".join(
-        f"<th>{html.escape(c.title)}" + (f"<div class=note>{html.escape(c.subtitle)}</div>" if c.subtitle else "") + "</th>"
+        f"<th title=\"{html.escape(c.note)}\">{html.escape(c.title)}"
+        + (f"<div class=note>{html.escape(c.subtitle)}</div>" if c.subtitle else "") + "</th>"
         for c in columns
     )
     rows = []
@@ -409,14 +405,7 @@ def html_wallet(props, network, columns, latest) -> str:
                 for c in columns
             )
             rows.append(f"<tr>{html_prop(prop)}{cells}</tr>")
-    cards = "".join(
-        f"<div class=card><h3>{html.escape(c.title)}</h3>"
-        + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(tally(props, c, network, latest).items()))
-        + "</div>"
-        for c in columns
-    )
     return (
-        f"<div class=cards>{cards}{chain_card(props, network, latest)}</div>"
         f"<h2>Wallet</h2><div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th>{heads}</tr>"
         f"{''.join(rows)}</table></div>"
     )
@@ -429,6 +418,17 @@ def tally(props, column, network, latest) -> Dict[str, int]:
             s = wallet_status(prop, column, network, latest)
             counts[s] = counts.get(s, 0) + 1
     return counts
+
+
+def html_cards(props, network, columns, latest) -> str:
+    """One network's summary cards: its chain rules, then each wallet column."""
+    cards = "".join(
+        f"<div class=card><h3>{html.escape(c.title)}</h3>"
+        + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(tally(props, c, network, latest).items()))
+        + "</div>"
+        for c in columns
+    )
+    return f"<div class=cards>{chain_card(props, network, latest)}{cards}</div>"
 
 
 def chain_card(props, network, latest) -> str:
@@ -463,7 +463,7 @@ def html_tabs(props, networks, columns, latest) -> str:
     )
     labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
     panels = "".join(
-        f'<section class=panel id="p-{n}">{html_wallet(props, n, columns, latest)}{html_chain(props, n, latest)}</section>'
+        f'<section class=panel id="p-{n}">{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
         for n in networks
     )
     return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
