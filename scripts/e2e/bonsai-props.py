@@ -168,6 +168,9 @@ def run_wallet(
 
 
 NETWORKS = ("local", "devnet", "testnet")
+# Networks that cannot run the properties yet, and why. A property no run tested there is
+# pending rather than not run.
+PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
 # A device record's `role`, in column order, and the label each column shows.
 ROLES = {"release": "latest release", "nu8": "NU8"}
@@ -292,7 +295,7 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
         return "n/a"
     if prop["test"]["kind"] == "none":
         return "untested"
-    return "not run"
+    return "pending" if network in PENDING_NETWORKS else "not run"
 
 
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
@@ -301,7 +304,14 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
         return record["status"]
     if network not in prop["profiles"]:
         return "n/a"
-    return "untested" if prop["test"]["kind"] == "none" else "not run"
+    if prop["test"]["kind"] == "none":
+        return "unit test" if prop["test"].get("unit_tests") else "untested"
+    return "pending" if network in PENDING_NETWORKS else "not run"
+
+
+def network_title(network: str) -> str:
+    """The network's name, with why it is pending when it is."""
+    return f"{network} (pending: {PENDING_NETWORKS[network]})" if network in PENDING_NETWORKS else network
 
 
 def report_networks(props: List[dict], latest: Dict[tuple, dict]) -> List[str]:
@@ -329,16 +339,20 @@ def markdown_report(props, latest, dirs) -> str:
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
-    evidence = []
+    evidence = [
+        f"- **{p['id']}**: unit tests " + ", ".join(f"`{t}`" for t in p["test"]["unit_tests"])
+        for p in chain
+        if p["test"].get("unit_tests")
+    ]
     for network in report_networks(props, latest):
-        lines += ["", f"## Chain rules on {network}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        lines += ["", f"## Chain rules on {network_title(network)}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
         for prop in chain:
             lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
             record = latest.get((prop["id"], "software", "", network))
             if record:
                 evidence.append(f"- **{prop['id']}** on {network}: {record['status']}. " + evidence_text(record)
                                 + (f" (log `{record['log']}`)" if record.get("log") else ""))
-        lines += ["", f"## Wallet on {network}", ""]
+        lines += ["", f"## Wallet on {network_title(network)}", ""]
         for column in columns:
             label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
             rows = [wallet_status(p, column, network, latest) for _, group in wallet_groups(props) for p in group]
@@ -366,6 +380,8 @@ COLORS = {
     "flaky": "#bc4c00",
     "skip": "#9a6700",
     "not run": "#6e7781",
+    "pending": "#0969da",
+    "unit test": "#1b7c83",
     "untested": "#6e7781",
     "n/a": "#afb8c1",
 }
@@ -384,10 +400,12 @@ def html_cell(status: str, record: Optional[dict]) -> str:
 
 def html_prop(prop: dict) -> str:
     how = prop["test"].get("check") or prop["test"].get("scenario") or prop["test"].get("reason", "")
+    tests = prop["test"].get("unit_tests", [])
     return (
         f"<td class=id>{prop['id']}</td>"
         f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
-        f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
+        + (f"<div class=how>unit tests: {html.escape('; '.join(tests))}</div>" if tests else "")
+        + f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
         f"<td>{html.escape(expected_text(prop))}</td>"
     )
 
@@ -465,7 +483,9 @@ def html_tabs(props, networks, columns, latest) -> str:
     )
     labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
     panels = "".join(
-        f'<section class=panel id="p-{n}">{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
+        f'<section class=panel id="p-{n}">'
+        + (f"<p>Pending: {html.escape(PENDING_NETWORKS[n])}.</p>" if n in PENDING_NETWORKS else "")
+        + f'{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
         for n in networks
     )
     return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
@@ -492,6 +512,7 @@ def html_report(props, latest, dirs) -> str:
                 expected = f", {t['expected fail']} expected fail" if t.get("expected fail") else ""
                 headline.append(f"{c.title} on {n}: {t.get('pass', 0)} pass, {t.get('fail', 0)} fail{expected}")
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
+    unit = sum(1 for p in props if p["test"]["kind"] == "none" and p["test"].get("unit_tests"))
     return f"""<title>Bonsai property report</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -515,7 +536,7 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
 {html_tabs(props, networks, columns, latest)}
 """
 
