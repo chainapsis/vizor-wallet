@@ -278,21 +278,30 @@ def html_report(props, profiles, latest, dirs) -> str:
         + "</div>"
         for p, c in summary.items()
     )
+    tested = sum(1 for p in props if p["test"]["kind"] != "none")
+    headline = "; ".join(
+        f"{p}: {c.get('pass', 0)} pass, {c.get('fail', 0)} fail" for p, c in summary.items()
+    )
     return f"""<title>Bonsai property report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <style>
-body{{font:14px/1.45 -apple-system,system-ui,sans-serif;margin:24px;color:#1f2328}}
-@media (prefers-color-scheme:dark){{body{{background:#0d1117;color:#e6edf3}} td,th{{border-color:#30363d!important}}}}
-table{{border-collapse:collapse;width:100%}} td,th{{border-bottom:1px solid #d0d7de;padding:6px 8px;vertical-align:top;text-align:left}}
+:root{{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#1f2328,#e6edf3);--rule:light-dark(#d0d7de,#30363d)}}
+:root[data-theme=light]{{color-scheme:light}} :root[data-theme=dark]{{color-scheme:dark}}
+*{{box-sizing:border-box;min-width:0}}
+body{{background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:24px max(5vw,16px)}}
+h1{{font-size:32px;line-height:1.1;margin:0 0 8px}}
+.scroll{{overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;min-width:760px}} td,th{{border-bottom:1px solid var(--rule);padding:6px 8px;vertical-align:top;text-align:left}}
 .s{{display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;background:var(--c);font-size:12px;white-space:nowrap}}
-.ev,.log,.how,.src{{font-size:12px;opacity:.75;word-break:break-all}} .log{{font-family:ui-monospace,monospace}}
-.id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;gap:16px;margin:16px 0}}
-.card{{border:1px solid #d0d7de;border-radius:8px;padding:8px 16px}} .card h3{{margin:4px 0}}
+.ev,.log,.how,.src{{font-size:13px;opacity:.75;overflow-wrap:anywhere}} .log{{font-family:ui-monospace,monospace}}
+.id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:16px 0}}
+.card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>Generated {now()}. Every catalog property is listed, including ones no run tested yet.</p>
+<p>{html.escape(headline)}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. Generated {now()}.</p>
 <div class=cards>{cards}</div>
-<table><tr><th>ID</th><th>Layer</th><th>Property</th><th>Expected</th>{''.join(f'<th>{p}</th>' for p in profiles)}</tr>
-{''.join(rows)}</table>
+<div class=scroll><table><tr><th>ID</th><th>Layer</th><th>Property</th><th>Expected</th>{''.join(f'<th>{p}</th>' for p in profiles)}</tr>
+{''.join(rows)}</table></div>
 """
 
 
