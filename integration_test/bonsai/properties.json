@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns.",
+ "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns. A chain test's `tx` pins the built transaction's size, PQ input script sizes or PQ output values, and `unit_tests` names the Zakura or Common tests that cover a property no chain check runs. The testnet profile is pending until NU8 activates on public Testnet.",
  "properties": [
   {
    "id": "C-SIG-01",
@@ -174,10 +174,10 @@
    "id": "C-SIG-08",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A spend that pushes a body the coin does not commit to is rejected (commitment mismatch; the mempool screens it as non-standard).",
+   "statement": "A spend that pushes a body the coin does not commit to is rejected with a commitment mismatch, in the mempool as in a block.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "non-standard transparent inputs"
+    "error_contains": "PQ output commitment mismatch"
    },
    "profiles": [
     "local",
@@ -191,8 +191,9 @@
    },
    "sources": [
     "PQ transparent ZIP draft §Input script 6",
-    "common:zcash_transparent/src/pq/output.rs:158",
-    "zakura:crates/zakura-script/src/standard.rs:205"
+    "common:crates/zcash_transparent/src/pq/output.rs (CommitmentMismatch)",
+    "zakura:crates/zakura-script/src/standard.rs (are_pq_inputs_standard)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (mempool_consensus_invalid_pq_input_reports_script_error_not_non_standard)"
    ]
   },
   {
@@ -398,10 +399,38 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs submitblock: the mempool rejects more than 15 checks as non-standard first."
+    "reason": "Needs submitblock: the mempool rejects more than 15 checks as non-standard first.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_block_enforces_twenty_checks_per_pq_input",
+     "common:crates/zcash_script/src/pq/check_tests.rs::no_input_runs_more_than_twenty_checks_however_large"
+    ]
    },
    "sources": [
     "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)"
+   ]
+  },
+  {
+   "id": "C-MS-10",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-21 coin, more keys than the 20 checks an input may run and the 15 the mempool relays, spent with two signatures is accepted and mined: empty signatures run no checks, so only the two signatures are charged.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of21-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:crates/zcash_script/src/pq/check_tests.rs (a_k_of_n_runs_exactly_k_checks_up_to_the_input_cap, empty_signatures_are_free)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_threshold_is_charged_for_its_signatures_not_its_keys)"
    ]
   },
   {
@@ -420,7 +449,12 @@
    "test": {
     "kind": "chain",
     "case": "input-script-standard-max",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_input_script_bytes": [
+      127243
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
@@ -444,7 +478,12 @@
    "test": {
     "kind": "chain",
     "case": "input-script-standard-over",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_input_script_bytes": [
+      127244
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
@@ -468,7 +507,11 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs submitblock: over RPC both sides of the boundary are already non-standard."
+    "reason": "Needs submitblock: over RPC both sides of the boundary are already non-standard.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_block_bounds_a_signed_pq_input_script_at_the_decided_limit",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::block_input_script_size_boundary_at_pinned_common_limit"
+    ]
    },
    "sources": [
     "PQ transparent ZIP draft §Input script 1",
@@ -492,7 +535,10 @@
    "test": {
     "kind": "chain",
     "case": "tx-mempool-max",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "bytes": 250000
+    }
    },
    "sources": [
     "zakura:crates/zakurad/src/components/mempool/config.rs:152"
@@ -515,7 +561,10 @@
    "test": {
     "kind": "chain",
     "case": "tx-mempool-over",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "bytes": 250001
+    }
    },
    "sources": [
     "zakura:crates/zakurad/src/components/mempool/core/verifier.rs:85"
@@ -573,7 +622,7 @@
    "id": "C-FEE-01",
    "layer": "chain",
    "area": "fees",
-   "statement": "A PQ spend paying one zatoshi under its ZIP 317 conventional fee is rejected by the mempool.",
+   "statement": "A PQ spend paying one zatoshi under Zakura's conventional fee is rejected by the mempool. Zakura charges 400 zatoshis per logical action, at least two actions, rather than ZIP 317's 5,000.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "Unpaid actions is higher than the limit"
@@ -590,7 +639,7 @@
    },
    "sources": [
     "PQ transparent ZIP draft §Fees",
-    "zakura:crates/zakura-chain/src/transaction/unmined/zip317.rs:127",
+    "zakura:crates/zakura-chain/src/transaction/unmined/zip317.rs (MARGINAL_FEE, conventional_actions)",
     "zakura:crates/zakura-consensus/src/transaction.rs:677"
    ]
   },
@@ -623,10 +672,10 @@
    "id": "C-VAL-01",
    "layer": "chain",
    "area": "values",
-   "statement": "A 56-zatoshi PQ output is dust, so the mempool rejects it as non-standard.",
+   "statement": "A transaction whose one PQ output is 56 zatoshis, one under the dust threshold, is rejected by the mempool as non-standard. The RPC error does not name dust, so the check also pins the output value.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "non-standard"
+    "error_contains": "transaction is non-standard"
    },
    "profiles": [
     "local",
@@ -636,12 +685,18 @@
    "test": {
     "kind": "chain",
     "case": "pq-output-dust",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_output_values": [
+      56
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
     "zakura:crates/zakura-chain/src/transparent/pq.rs:151",
-    "zakura:crates/zakura-mempool/src/storage.rs:1013"
+    "zakura:crates/zakura-mempool/src/storage.rs:1013",
+    "zakura:crates/zakura-mempool/src/storage/tests/standardness.rs (0 and 56 zatoshis are IsDust)"
    ]
   },
   {
@@ -660,7 +715,12 @@
    "test": {
     "kind": "chain",
     "case": "pq-output-min",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_output_values": [
+      57
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
@@ -718,7 +778,7 @@
    "id": "C-CHAIN-01",
    "layer": "chain",
    "area": "double spends",
-   "statement": "A PQ spend of a coin whose funding is still unmined is not accepted; the node holds it up to 60 s, then rejects it.",
+   "statement": "A PQ spend of a coin whose funding is still unmined is not accepted; the node holds it up to 60 s, then rejects it. Once the funding is mined, the identical spend is accepted and mined.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "could not find transparent input UTXO"
@@ -796,7 +856,10 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs submitblock with a hand-built block: the node's miner never builds one."
+    "reason": "Needs submitblock with a hand-built block: the node's miner never builds one.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_can_pay_a_pq_output_from_the_first_nu8_block"
+    ]
    },
    "sources": [
     "PQ transparent ZIP draft §Consensus rules",
@@ -842,7 +905,10 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a chain whose NU8 height is above the tip; both profiles activate NU8 at height 2."
+    "reason": "Needs a chain whose NU8 height is above the tip; both profiles activate NU8 at height 2.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::verifier_rejects_v7_before_nu8"
+    ]
    },
    "sources": [
     "ZIP 248 bundle availability",
@@ -853,10 +919,10 @@
    "id": "C-V7-03",
    "layer": "chain",
    "area": "versions",
-   "statement": "PQ inputs and outputs are rejected below the PQ activation height.",
+   "statement": "PQ inputs and outputs activate with NU8 and have no activation height of their own: below NU8 a block rejects them.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "post-quantum transparent inputs and outputs are not active"
+    "error_contains": "is not active in the network upgrade of the block"
    },
    "profiles": [
     "local",
@@ -865,11 +931,16 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a chain whose PQ activation is above the tip."
+    "reason": "Needs a chain whose NU8 height is above the tip; every profile activates NU8 at height 2.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::pq_entries_activate_at_the_nu8_height",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::pq_activation_boundaries_exercise_h_minus_1_h_and_h_plus_1"
+    ]
    },
    "sources": [
     "PQ transparent ZIP draft §Deployment",
-    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:130"
+    "ZIP 248 bundle availability",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs"
    ]
   },
   {
