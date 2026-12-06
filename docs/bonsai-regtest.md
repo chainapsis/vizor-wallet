@@ -20,6 +20,41 @@ After sync reaches height 103, open **Receive → Transparent → Quantum-Safe**
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
+## Desktop preview releases
+
+The signed desktop tag `release/vX.Y.Z-bonsai.N` selects only the `bonsai`
+flavor in the deployment repository's existing Release workflow. No Bonsai-specific
+GitHub variable or secret is required. Ordinary stable, RC and internal releases
+retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
+
+The temporary chain settings are versioned in
+`scripts/release-config/bonsai.json`: Regtest, the shared plaintext endpoint
+`http://68.183.126.12:9067`, and activation heights of 2. This is a release-capable
+configuration; the debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override is not used.
+Only this compiled endpoint is exempt from the remote HTTPS requirement in a
+Bonsai build. Normal builds keep the existing endpoint validation.
+
+Vizor Bonsai has a green-background desktop icon and separate package, data,
+keychain and process identities. macOS uses `com.keplr.vizor.bonsai`; Windows
+uses the same package ID with the `VizorBonsai` storage prefix; Linux uses
+`app.keplr.vizor.bonsai` and `vizor-bonsai`. The preview does not register the
+production app's `zcash:` scheme, and automatic updates are disabled.
+
+The deployment creates a draft in `chainapsis/vizor-wallet`, requires the exact
+Bonsai-only desktop asset set, then publishes a prerelease with `make_latest=false`.
+macOS retains Developer ID signing and notarization. Its initial Bonsai profile
+is prepared automatically with the existing Match/App Store Connect credentials;
+normal releases remain read-only. Linux retains existing AppImage GPG signing.
+Windows retains the existing unsigned prerelease policy and x64-only publishing.
+
+The shared development chain may reset. Use disposable seeds and a fresh wallet
+database for each chain generation. No seed or prefunded wallet is bundled.
+`Quantum vault` Activity remains a fixture; use general Activity for live records.
+
+The icon is derived from the existing native Icon Composer artwork with only its
+background changed. Regenerate native PNG/ICO outputs on macOS with
+`scripts/generate-bonsai-desktop-icons.sh` (Xcode Icon Composer and ImageMagick).
+
 ## Tested revisions
 
 | Component | Revision |

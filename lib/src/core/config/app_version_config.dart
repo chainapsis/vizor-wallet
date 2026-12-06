@@ -25,6 +25,6 @@ const kVizorReleaseRepository = String.fromEnvironment(
 );
 
 const kVizorUpdateCheckEnabledEnvKey = 'VIZOR_UPDATE_CHECK_ENABLED';
-const kVizorUpdateCheckEnabled = bool.fromEnvironment(
-  kVizorUpdateCheckEnabledEnvKey,
-);
+const kVizorUpdateCheckEnabled =
+    kVizorReleaseFlavor != 'bonsai' &&
+    bool.fromEnvironment(kVizorUpdateCheckEnabledEnvKey);

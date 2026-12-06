@@ -38,6 +38,14 @@ MACOS_RELEASE_FLAVOR_CONFIGS = {
     zcash_default_network: "main",
     volume_name: "Install Vizor Wallet"
   },
+  "bonsai" => {
+    app_name: "Vizor Bonsai", artifact_name: "Vizor-Bonsai",
+    bundle_id: "com.keplr.vizor.bonsai", bundle_id_name: "Vizor Bonsai",
+    app_icon_file: "BonsaiAppIcon", zcash_default_network: "regtest",
+    sparkle_feed_asset_name: "appcast-bonsai.xml",
+    sparkle_public_key_env: "", sparkle_private_key_env: "",
+    volume_name: "Install Vizor Bonsai Wallet"
+  },
   "testnet" => {
     app_name: "Vizor Testnet",
     artifact_name: "Vizor-Testnet",
@@ -67,14 +75,14 @@ def macos_release_flavors
   raw = ENV["VIZOR_MACOS_FLAVORS"].to_s.strip
   if raw.empty?
     single_flavor = ENV["VIZOR_MACOS_FLAVOR"].to_s.strip
-    return [normalize_macos_release_flavor(single_flavor)] unless single_flavor.empty?
+    return VizorRelease.desktop_flavors([normalize_macos_release_flavor(single_flavor)]) unless single_flavor.empty?
 
-    return DEFAULT_MACOS_RELEASE_FLAVORS
+    return VizorRelease.desktop_flavors(DEFAULT_MACOS_RELEASE_FLAVORS)
   end
 
   flavors = raw.split(",").map(&:strip).reject(&:empty?)
   UI.user_error!("VIZOR_MACOS_FLAVORS must include at least one flavor") if flavors.empty?
-  flavors.map { |flavor| normalize_macos_release_flavor(flavor) }.uniq
+  VizorRelease.desktop_flavors(flavors.map { |flavor| normalize_macos_release_flavor(flavor) }.uniq)
 end
 
 def single_macos_release_flavor(options = {})
@@ -103,6 +111,7 @@ def release_metadata(flavor: "mainnet")
   end
 
   tag_info = release_tag_info(tag)
+  UI.user_error!("Release tag and Bonsai flavor do not match") unless tag_info.fetch(:is_bonsai) == (flavor == "bonsai")
   version = tag_info.fetch(:base_version)
   asset_version = tag_info.fetch(:asset_version)
   build_number = release_build_number
@@ -1033,8 +1042,14 @@ platform :mac do
             "VIZOR_WALLET_LINK_BACKEND_URL=#{wallet_link_backend_url}",
             *metadata[:dart_defines].map { |key, value| "#{key}=#{value}" }
           ]
+          if metadata[:flavor] == "bonsai"
+            dart_defines.concat(JSON.parse(File.read(VizorRelease.bonsai_defines_path)).map { |key, value| "#{key}=#{value}" })
+            # Do not register the public product's payment-link scheme.
+            sh("/usr/bin/plutil -remove CFBundleURLTypes #{shell_escape(restored_plist_path)}")
+          end
           rustflags = metadata[:rustflags].to_s.strip
           build_environment = rustflags.empty? ? "" : "RUSTFLAGS=#{shell_escape(rustflags)} "
+          build_environment += "VIZOR_BONSAI_REGTEST=1 " if metadata[:flavor] == "bonsai"
           sh(
             [
               "cd #{shell_escape(workspace_root)} &&",

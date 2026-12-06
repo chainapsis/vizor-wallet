@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'network_config.dart';
+import 'app_version_config.dart';
 import '../l10n/l10n.dart';
 export 'network_config.dart';
 
@@ -566,7 +567,15 @@ String normalizeRpcEndpointUrl(
   if (uri.scheme != 'https' && uri.scheme != 'http') {
     throw RpcEndpointFormatException(RpcEndpointIssue.https);
   }
-  if (uri.scheme == 'http' && !(allowLocalHttp && _isLocalhost(uri.host))) {
+  // The temporary preview has exactly one pinned plaintext Regtest service.
+  // Normal builds and arbitrary remote HTTP addresses retain the HTTPS rule.
+  final isBonsaiPreviewEndpoint =
+      kVizorReleaseFlavor == 'bonsai' &&
+      kZcashDefaultNetworkName == 'regtest' &&
+      candidate == kBonsaiReleaseEndpoint;
+  if (uri.scheme == 'http' &&
+      !(allowLocalHttp && _isLocalhost(uri.host)) &&
+      !isBonsaiPreviewEndpoint) {
     throw RpcEndpointFormatException(RpcEndpointIssue.https);
   }
   final hasExplicitPort = _hasExplicitPort(candidate);

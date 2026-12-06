@@ -226,6 +226,7 @@ void _startVotingObservabilityLogging() {
 
 Future<void> initializeZcashWalletRuntime() async {
   WidgetsFlutterBinding.ensureInitialized();
+  validateBonsaiReleaseConfiguration();
   await SecureStorageDiagnostics.instance.initialize();
   log('runtime: initializing RustLib');
   await RustLib.init();

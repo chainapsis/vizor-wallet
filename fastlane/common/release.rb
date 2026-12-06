@@ -22,8 +22,10 @@ module VizorRelease
   end
 
   def release_tag_info(tag)
-    match = /\A(?:release|mobile)\/v(?<base_version>\d+\.\d+\.\d+)(?<prerelease_suffix>-(?:rc|internal)\.\d+)?\z/.match(tag.to_s)
+    match = /\A(?:release|mobile)\/v(?<base_version>\d+\.\d+\.\d+)(?<prerelease_suffix>-(?:rc|internal|bonsai)\.\d+)?\z/.match(tag.to_s)
     UI.user_error!("Unsupported release tag format: #{tag}") unless match
+
+    UI.user_error!("Bonsai is a desktop-only release channel") if tag.start_with?("mobile/") && match[:prerelease_suffix].to_s.start_with?("-bonsai.")
 
     prerelease_suffix = match[:prerelease_suffix].to_s
     prerelease_channel = prerelease_suffix[/\A-(\D+)\./, 1].to_s
@@ -32,8 +34,21 @@ module VizorRelease
       asset_version: "#{match[:base_version]}#{prerelease_suffix}",
       prerelease_channel: prerelease_channel,
       is_prerelease: !prerelease_suffix.empty?,
+      is_bonsai: prerelease_channel == "bonsai",
       is_internal: prerelease_channel == "internal"
     }
+  end
+
+  # A Bonsai tag cannot accidentally build normal-network applications.
+  def desktop_flavors(requested)
+    bonsai = release_tag_info(release_tag).fetch(:is_bonsai)
+    return ["bonsai"] if bonsai
+    UI.user_error!("Bonsai flavor requires a -bonsai.N tag") if requested.include?("bonsai")
+    requested
+  end
+
+  def bonsai_defines_path
+    File.join(workspace_root, "scripts", "release-config", "bonsai.json")
   end
 
   def release_build_number
