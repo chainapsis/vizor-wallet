@@ -1,6 +1,6 @@
 # Bonsai payments on Regtest
 
-Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU8 at height 103 and accepts Bonsai outputs starting at 104. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
+Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU8 at height 103, and Bonsai outputs activate with NU8. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
 
 Build the Flutter app with its native Bonsai feature and matching activation heights:
 
@@ -11,7 +11,7 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
   --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=103 \
   --dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=103 \
   --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT=103 \
-  --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT=104
+  --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT=103
 ```
 
 The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
@@ -76,7 +76,7 @@ threshold before advancing it. This is an address-window rule, not a requirement
 shared-chain test.
 
 For `pqnet`, all four activation-height defines in the launch command are `2`, rather
-than the local demo's `103`/`104`. Obtain its current endpoint, deployed SHAs and block-2
+than the local demo's `103`. Obtain its current endpoint, deployed SHAs and block-2
 chain ID from the operator status output. Verify `GetLightdInfo.chainName == regtest`,
 `pqTransparentSupport == true`, and the matching `42e13092` branch before connecting.
 Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
