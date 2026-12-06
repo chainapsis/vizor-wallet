@@ -19,7 +19,7 @@ use zcash_keys::{
 };
 use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, NetworkConstants, NetworkUpgrade, Parameters};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 use zip32::fingerprint::SeedFingerprint;
 
 use crate::wallet::{
@@ -146,7 +146,7 @@ pub fn mnemonic_to_entropy(phrase: &str) -> Result<Vec<u8>, String> {
 
 /// Reconstruct an English BIP-39 phrase from 16, 20, 24, 28, or 32 entropy bytes.
 /// Call the normal mnemonic-to-seed path afterwards to derive wallet keys.
-pub fn mnemonic_from_entropy(entropy: Vec<u8>) -> Result<String, String> {
+pub fn mnemonic_from_entropy(entropy: &[u8]) -> Result<String, String> {
     if !matches!(entropy.len(), 16 | 20 | 24 | 28 | 32) {
         return Err("Invalid gift entropy length".to_string());
     }
@@ -209,24 +209,19 @@ pub fn mnemonic_bytes_to_seed(phrase: &[u8]) -> Result<SecretVec<u8>, String> {
         #[serde(rename_all = "camelCase")]
         struct StoredSoftwareWalletSecret {
             version: u8,
-            mnemonic: String,
-            bip39_passphrase: String,
+            mnemonic: Zeroizing<String>,
+            bip39_passphrase: Zeroizing<String>,
         }
 
-        let mut secret = serde_json::from_str::<StoredSoftwareWalletSecret>(envelope)
+        let secret = serde_json::from_str::<StoredSoftwareWalletSecret>(envelope)
             .map_err(|_| "Stored software wallet secret is malformed".to_string())?;
         if secret.version != 1 {
-            secret.mnemonic.zeroize();
-            secret.bip39_passphrase.zeroize();
             return Err(format!(
                 "Unsupported software wallet secret version: {}",
                 secret.version
             ));
         }
-        let seed = mnemonic_to_seed_with_passphrase(&secret.mnemonic, &secret.bip39_passphrase);
-        secret.mnemonic.zeroize();
-        secret.bip39_passphrase.zeroize();
-        return seed;
+        return mnemonic_to_seed_with_passphrase(&secret.mnemonic, &secret.bip39_passphrase);
     }
     mnemonic_to_seed(phrase)
 }
@@ -1705,7 +1700,12 @@ mod tests {
 
     #[test]
     fn test_mnemonic_bytes_to_seed_rejects_malformed_secret_envelopes() {
-        for stored in [r#"{"version":1"#, r#"{"version":1,"mnemonic":"abandon"}"#] {
+        for stored in [
+            r#"{"version":1"#,
+            r#"{"version":1,"mnemonic":"abandon"}"#,
+            r#"{"version":1,"mnemonic":"abandon","bip39Passphrase":"fixture"} trailing"#,
+            r#"{"version":1,"mnemonic":"abandon","bip39Passphrase":false}"#,
+        ] {
             let error = match mnemonic_bytes_to_seed(stored.as_bytes()) {
                 Ok(_) => panic!("malformed software wallet secret was accepted"),
                 Err(error) => error,

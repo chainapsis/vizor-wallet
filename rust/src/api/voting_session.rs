@@ -251,10 +251,11 @@ pub fn open_voting_round_session(
     stored_hotkey_secret: Option<Vec<u8>>,
     operation_epoch: u64,
 ) -> Result<VotingRoundSession, VotingErrorView> {
+    let stored_hotkey_secret = stored_hotkey_secret.map(Zeroizing::new);
     let inputs = delegation_static_inputs_for(&ctx).map_err(VotingErrorView::from)?;
     if let Some(secret) = stored_hotkey_secret.as_ref() {
         // Validate early so a bad secret fails at open, not mid-step.
-        hotkey::voting_hotkey_from_stored_secret(secret.clone(), inputs.network)
+        hotkey::voting_hotkey_from_stored_secret(secret.as_slice(), inputs.network)
             .map_err(VotingErrorView::from)?;
     }
     let database =
@@ -281,7 +282,7 @@ pub fn open_voting_round_session(
                 num_options: entry.num_options,
             })
             .collect(),
-        hotkey_secret: stored_hotkey_secret.clone().map(Zeroizing::new),
+        hotkey_secret: stored_hotkey_secret.clone(),
     })
     .map_err(VotingErrorView::from)?;
     Ok(VotingRoundSession {
@@ -289,7 +290,7 @@ pub fn open_voting_round_session(
         inputs,
         binding,
         pir_layout: ctx.pir_layout,
-        hotkey_secret: stored_hotkey_secret.map(Zeroizing::new),
+        hotkey_secret: stored_hotkey_secret,
         pipeline: tokio::sync::OnceCell::new(),
         control: ChainSubmissionControl::new(operation_epoch),
         health,
@@ -645,7 +646,7 @@ impl VotingRoundSession {
                 let hotkey = match self.hotkey_secret.as_ref() {
                     Some(secret) => Some(
                         hotkey::voting_hotkey_from_stored_secret(
-                            secret.to_vec(),
+                            secret.as_slice(),
                             self.inputs.network,
                         )
                         .map_err(VotingErrorView::from)?,
