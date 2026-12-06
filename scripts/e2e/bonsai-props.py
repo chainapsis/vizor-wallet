@@ -586,7 +586,8 @@ def main() -> None:
     props = load_catalog()
     if args.command == "list":
         for p in props:
-            how = p["test"].get("check") or p["test"].get("scenario") or "untested"
+            how = p["test"].get("check") or p["test"].get("scenario")
+            how = how or ("unit test" if p["test"].get("unit_tests") else "untested")
             print(f"{p['id']:<12} {p['layer']:<6} {','.join(p['profiles']):<20} {how:<28} {p['statement']}")
         return
     if args.command == "report":

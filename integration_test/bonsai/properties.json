@@ -339,7 +339,7 @@
    "id": "C-MS-07",
    "layer": "chain",
    "area": "multisig",
-   "statement": "A 15-of-15 spend, the most checks the mempool relays, is accepted and mined.",
+   "statement": "A 15-of-15 spend is accepted and mined.",
    "expect": {
     "outcome": "accepted"
    },
@@ -355,17 +355,16 @@
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
-    "zakura:crates/zakura-script/src/standard.rs:18"
+    "zakura:crates/zakura-script/src/standard.rs (MAX_STANDARD_PQ_SCRIPTSIG_SIZE, are_pq_inputs_standard)"
    ]
   },
   {
    "id": "C-MS-08",
    "layer": "chain",
    "area": "multisig",
-   "statement": "A 16-of-16 spend is consensus-valid but non-standard (more than 15 counted checks), so the mempool rejects it.",
+   "statement": "A 16-of-16 spend, over the 15 checks relay used to allow, is accepted and mined: relay now allows every check consensus does.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "non-standard transparent inputs"
+    "outcome": "accepted"
    },
    "profiles": [
     "local",
@@ -379,15 +378,15 @@
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
-    "zakura:crates/zakura-script/src/standard.rs:18",
-    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:711"
+    "zakura:crates/zakura-script/src/standard.rs (MAX_STANDARD_PQ_SCRIPTSIG_SIZE, are_pq_inputs_standard)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_block_and_the_mempool_accept_sixteen_checks)"
    ]
   },
   {
    "id": "C-MS-09",
    "layer": "chain",
    "area": "multisig",
-   "statement": "An input running more than 20 signature checks is invalid by consensus.",
+   "statement": "An input running more than 20 signature checks is invalid by consensus: a 21-of-21 spent with all 21 signatures is rejected.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "PQ signature checks exceed"
@@ -398,22 +397,22 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Needs submitblock: the mempool rejects more than 15 checks as non-standard first.",
-    "unit_tests": [
-     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_block_enforces_twenty_checks_per_pq_input",
-     "common:crates/zcash_script/src/pq/check_tests.rs::no_input_runs_more_than_twenty_checks_however_large"
-    ]
+    "kind": "chain",
+    "case": "multi-21of21-too-many-checks",
+    "check": "submit"
    },
    "sources": [
-    "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)"
+    "PQ transparent ZIP draft §Signature checks",
+    "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_block_enforces_twenty_checks_per_pq_input)",
+    "common:crates/zcash_script/src/pq/check_tests.rs (no_input_runs_more_than_twenty_checks_however_large)"
    ]
   },
   {
    "id": "C-MS-10",
    "layer": "chain",
    "area": "multisig",
-   "statement": "A 2-of-21 coin, more keys than the 20 checks an input may run and the 15 the mempool relays, spent with two signatures is accepted and mined: empty signatures run no checks, so only the two signatures are charged.",
+   "statement": "A 2-of-21 coin, more keys than the 20 checks an input may run, spent with two signatures is accepted and mined: empty signatures run no checks, so only the two signatures are charged.",
    "expect": {
     "outcome": "accepted"
    },
@@ -434,10 +433,34 @@
    ]
   },
   {
+   "id": "C-MS-11",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 20-of-20 spend, every check an input may run, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-20of20-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (the_mempool_accepts_a_twenty_of_twenty_pq_spend)"
+   ]
+  },
+  {
    "id": "C-SIZE-01",
    "layer": "chain",
    "area": "sizes",
-   "statement": "A 127,243-byte PQ input script, the mempool's largest, is accepted and mined.",
+   "statement": "A 166,323-byte PQ input script, the mempool's largest (20 signatures and the largest body), is accepted and mined.",
    "expect": {
     "outcome": "accepted"
    },
@@ -452,20 +475,20 @@
     "check": "submit",
     "tx": {
      "pq_input_script_bytes": [
-      127243
+      166323
      ]
     }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
-    "zakura:crates/zakura-script/src/standard.rs:40"
+    "zakura:crates/zakura-script/src/standard.rs (MAX_STANDARD_PQ_SCRIPTSIG_SIZE, are_pq_inputs_standard)"
    ]
   },
   {
    "id": "C-SIZE-02",
    "layer": "chain",
    "area": "sizes",
-   "statement": "A 127,244-byte PQ input script is rejected by the mempool as non-standard.",
+   "statement": "A 166,324-byte PQ input script is rejected by the mempool as non-standard.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "non-standard transparent inputs"
@@ -481,14 +504,14 @@
     "check": "submit",
     "tx": {
      "pq_input_script_bytes": [
-      127244
+      166324
      ]
     }
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
-    "zakura:crates/zakura-script/src/standard.rs:40",
-    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:697"
+    "zakura:crates/zakura-script/src/standard.rs (MAX_STANDARD_PQ_SCRIPTSIG_SIZE, are_pq_inputs_standard)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (the_mempool_bounds_a_pq_input_script_before_verifying_it)"
    ]
   },
   {
@@ -622,7 +645,7 @@
    "id": "C-FEE-01",
    "layer": "chain",
    "area": "fees",
-   "statement": "A PQ spend paying one zatoshi under Zakura's conventional fee is rejected by the mempool. Zakura charges 400 zatoshis per logical action, at least two actions, rather than ZIP 317's 5,000.",
+   "statement": "A PQ spend paying one zatoshi under Zakura's conventional fee is rejected by the mempool. Zakura charges 400 zatoshis per logical action, at least two actions, rather than ZIP 317's 5,000 (1,000 from its Revision 2).",
    "expect": {
     "outcome": "rejected",
     "error_contains": "Unpaid actions is higher than the limit"
@@ -883,7 +906,10 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Holds by encoding: no older transaction format can carry a PQ entry."
+    "reason": "Holds by encoding: no older transaction format can carry a PQ entry.",
+    "unit_tests": [
+     "common:crates/zcash_primitives/src/transaction/v7/tests/transaction.rs::pre_v7_transactions_reject_mapped_pq_inputs_and_outputs"
+    ]
    },
    "sources": [
     "PQ transparent ZIP draft §Changes to the v7 transparent bundle",
@@ -922,8 +948,7 @@
    "area": "versions",
    "statement": "PQ inputs and outputs activate with NU8 and have no activation height of their own: below NU8 a block rejects them.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "is not active in the network upgrade of the block"
+    "outcome": "rejected"
    },
    "profiles": [
     "local",
@@ -932,7 +957,7 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a chain whose NU8 height is above the tip; every profile activates NU8 at height 2.",
+    "reason": "Needs a chain whose NU8 height is above the tip. Local and devnet activate NU8 at height 2, and public Testnet has not activated it. On a real schedule the v7 transaction fails its branch ID before its PQ entries are checked.",
     "unit_tests": [
      "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::pq_entries_activate_at_the_nu8_height",
      "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::pq_activation_boundaries_exercise_h_minus_1_h_and_h_plus_1"
