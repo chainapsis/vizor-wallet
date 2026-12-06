@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import bonsai_chain_checks as chain_checks  # sibling module; the script's directory is on sys.path
 
@@ -41,6 +41,16 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "integration_test" / "bonsai" / "properties.json"
 DRIVER = ROOT / "scripts" / "e2e" / "bonsai-devnet-driver.py"
 STATUSES = ("pass", "fail", "skip")
+
+
+# Each run directory keeps the catalog it ran against, so a report credits a result only
+# while its property still expects and tests the same thing.
+SNAPSHOT = "catalog.json"
+
+
+def definitions(props: List[dict]) -> Dict[str, dict]:
+    """What each property's results attest to: its expectation and test, not its wording."""
+    return {p["id"]: {"expect": p["expect"], "test": p["test"]} for p in props}
 
 
 def load_catalog() -> List[dict]:
@@ -190,20 +200,28 @@ def record_key(record: dict) -> tuple:
     return (record["property"], signer, record["profile"], record.get("network", "local"))
 
 
-def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
-    """Returns one record per `record_key` across runs.
+def latest_records(dirs: List[Path], props: List[dict]) -> Tuple[Dict[tuple, dict], List[str]]:
+    """Returns one record per `record_key` across runs, and the results it skipped because
+    their property changed since they ran, or their run kept no catalog.
 
     A property that passed in one run and failed in another reports `flaky`, with the
     latest failure as its evidence. Otherwise the latest non-skip record wins. Each kept record
     carries `first_time`, when its key first ran, so later reruns don't reorder firmwares."""
     runs: Dict[tuple, List[dict]] = {}
+    current = definitions(props)
+    skipped: List[str] = []
     for d in dirs:
         path = d / "results.jsonl"
         if not path.exists():
             continue
+        snapshot = d / SNAPSHOT
+        ran_against = json.loads(snapshot.read_text()) if snapshot.exists() else {}
         for line in path.read_text().splitlines():
             if line:
                 record = json.loads(line)
+                if ran_against.get(record["property"]) != current.get(record["property"]):
+                    skipped.append(f"{record['property']} in {d}")
+                    continue
                 runs.setdefault(record_key(record), []).append(record)
     latest: Dict[tuple, dict] = {}
     for key, records in runs.items():
@@ -216,7 +234,7 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
         else:
             latest[key] = ran[-1]
         latest[key]["first_time"] = records[0]["time"]
-    return latest
+    return latest, skipped
 
 
 def expected_text(prop: dict) -> str:
@@ -334,9 +352,11 @@ def count(statuses: List[str]) -> str:
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
 
 
-def markdown_report(props, latest, dirs) -> str:
+def markdown_report(props, latest, dirs, skipped) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
+    if skipped:
+        lines.append(f"Skipped {len(skipped)} results recorded against an older catalog: {', '.join(skipped)}.")
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
     evidence = [
@@ -501,7 +521,7 @@ def tab_css(networks) -> str:
     )
 
 
-def html_report(props, latest, dirs) -> str:
+def html_report(props, latest, dirs, skipped) -> str:
     columns = wallet_columns(latest)
     networks = report_networks(props, latest)
     headline = []
@@ -537,17 +557,20 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 </style>
 <h1>Bonsai property report</h1>
 <p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+{f"<p class=note>Skipped {len(skipped)} results recorded against an older catalog: {html.escape(', '.join(skipped))}.</p>" if skipped else ""}
 {html_tabs(props, networks, columns, latest)}
 """
 
 
 def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> None:
     props = load_catalog()
-    latest = latest_records(dirs)
-    md_path.write_text(markdown_report(props, latest, dirs))
+    latest, skipped = latest_records(dirs, props)
+    if skipped:
+        print(f"skipped {len(skipped)} results recorded against an older catalog", flush=True)
+    md_path.write_text(markdown_report(props, latest, dirs, skipped))
     print(f"wrote {md_path}")
     if html_path:
-        html_path.write_text(html_report(props, latest, dirs))
+        html_path.write_text(html_report(props, latest, dirs, skipped))
         print(f"wrote {html_path}")
 
 
@@ -599,6 +622,10 @@ def main() -> None:
         raise SystemExit("no implemented properties match the selection")
     out = args.out or ROOT / ".bonsai-e2e-logs" / f"props-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{args.profile}"
     out.mkdir(parents=True, exist_ok=True)
+    snapshot = out / SNAPSHOT
+    if snapshot.exists() and json.loads(snapshot.read_text()) != definitions(props):
+        raise SystemExit(f"{out} holds results from an older catalog; choose a new --out")
+    snapshot.write_text(json.dumps(definitions(props), indent=1, sort_keys=True) + "\n")
     results = Results(out, args.profile)
     print(f"running {len(chosen)} properties on {args.profile}; output in {out}", flush=True)
     chain_props = [p for p in chosen if p["layer"] == "chain"]

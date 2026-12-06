@@ -235,8 +235,10 @@ scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET --md report.md --html re
 ```
 
 Each run writes `results.jsonl` (one record per property: ID, status, profile,
-evidence such as txids, heights and error text, and the log path), `chain.log`, and a
-log directory per wallet scenario. The report lists every catalog property with its
+evidence such as txids, heights and error text, and the log path), `chain.log`, a
+log directory per wallet scenario, and `catalog.json`, each property's expectation and
+test as the run saw them. A report skips, and lists, results whose property has changed
+since, or whose run has no `catalog.json`, so an old pass never stands for a new check. The report lists every catalog property with its
 status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and failed
 in another), `skip`, `not run` (has a test, not run here), `pending` (has a test, but
 its network can't run it yet), `unit test` (no chain check, but covered by the Zakura or
