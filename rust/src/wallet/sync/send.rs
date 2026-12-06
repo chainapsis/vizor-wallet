@@ -1366,9 +1366,9 @@ pub(crate) fn estimate_send_max_for_purpose(
     // librustzcash's max-spend proposal path no longer takes a proposed tx
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
-    let spend_pools = ordinary_send_spend_pools(
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?,
-    );
+    let orchard_reserved_for_migration =
+        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
         network,
@@ -1378,7 +1378,75 @@ pub(crate) fn estimate_send_max_for_purpose(
         &spend_pools,
         purpose.confirmations_policy(),
     )?;
-    summarize_send_max_proposal(&proposal)
+    let quote = summarize_send_max_proposal(&proposal)?;
+
+    // `propose_send` adds a change output that the quote does not count, so
+    // hold the quote to the pass-1 proposal that `propose_send` makes for it.
+    let proposed_tx_version =
+        proposed_tx_version_for_wallet_db(&db, network, "estimating send-max")?;
+    let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
+    let spend_policy = ordinary_send_spend_policy(orchard_reserved_for_migration);
+    realizable_send_max(quote, |amount_zatoshi| {
+        send_max_attempt(select_send_proposal(
+            &db,
+            network,
+            account_id,
+            build_send_request(to_address, amount_zatoshi, memo_str)?,
+            &BTreeSet::new(),
+            &migration_locks,
+            &spend_policy,
+            proposed_tx_version,
+            purpose.confirmations_policy(),
+            None,
+        )?)
+    })
+}
+
+/// The selector's answer to a send-max amount: the estimate of the proposal,
+/// or the zatoshis that the selected notes fall short by.
+fn send_max_attempt<DbErrT, SelectorErrT, FeeErrT, NoteRef>(
+    proposed: Result<
+        Proposal<WalletFeeRule, NoteRef>,
+        InputSelectorError<DbErrT, SelectorErrT, FeeErrT, NoteRef>,
+    >,
+) -> Result<Result<SendMaxEstimateResult, u64>, String>
+where
+    InputSelectorError<DbErrT, SelectorErrT, FeeErrT, NoteRef>: std::fmt::Display,
+{
+    match proposed {
+        Ok(proposal) => Ok(Ok(summarize_send_max_proposal(&proposal)?)),
+        Err(InputSelectorError::InsufficientFunds {
+            available,
+            required,
+        }) => Ok(Err(u64::from(required).saturating_sub(u64::from(available)))),
+        Err(e) => Err(format!("Propose max failed: {e}")),
+    }
+}
+
+/// How many amounts [`realizable_send_max`] tries.
+const SEND_MAX_QUOTE_ATTEMPTS: usize = 4;
+
+/// Lowers a send-max `quote` until the send flow's selector accepts it, as
+/// `CardInput::estimate_max` does for Gift Cards.
+///
+/// The quote counts no change output, but the change strategy always adds a
+/// zero-valued one. From NU6.3 the Orchard builder gives it an action of its
+/// own, so a quote that spends two or more legacy Orchard notes is one action
+/// short. A quote that the selector accepts is returned unchanged.
+fn realizable_send_max(
+    quote: SendMaxEstimateResult,
+    mut propose: impl FnMut(u64) -> Result<Result<SendMaxEstimateResult, u64>, String>,
+) -> Result<SendMaxEstimateResult, String> {
+    let mut amount_zatoshi = quote.amount_zatoshi;
+    for _ in 0..SEND_MAX_QUOTE_ATTEMPTS {
+        match propose(amount_zatoshi)? {
+            Ok(_) if amount_zatoshi == quote.amount_zatoshi => return Ok(quote),
+            Ok(estimate) => return Ok(estimate),
+            Err(shortfall) if shortfall == 0 || shortfall >= amount_zatoshi => break,
+            Err(shortfall) => amount_zatoshi -= shortfall,
+        }
+    }
+    Err("Insufficient shielded balance to cover fee".to_string())
 }
 
 /// Dry-run the transparent shielding proposal path without creating or
@@ -4526,6 +4594,52 @@ fn propose_send_with_reserved_notes(
     confirmations_policy: ConfirmationsPolicy,
     change_memo: Option<MemoBytes>,
 ) -> Result<Proposal<WalletFeeRule, ReceivedNoteId>, String> {
+    // Only swap funding sets a change memo (see `zip317_helper`).
+    let swap_funding = change_memo.is_some();
+    select_send_proposal(
+        db,
+        network,
+        account_id,
+        request,
+        reserved,
+        migration_locks,
+        spend_policy,
+        proposed_tx_version,
+        confirmations_policy,
+        change_memo,
+    )?
+    .map_err(|e| match e {
+        InputSelectorError::InsufficientFunds { .. } if swap_funding => {
+            format!("{SWAP_FUNDING_NEEDS_IRONWOOD}: {e}")
+        }
+        e => format!("Propose failed: {e}"),
+    })
+}
+
+/// The selector's error for a send proposal over the wallet's notes.
+type SendProposalError = InputSelectorError<
+    <WalletDatabase as InputSource>::Error,
+    zcash_client_backend::data_api::wallet::input_selection::GreedyInputSelectorError,
+    <WalletFeeRule as FeeRule>::Error,
+    ReceivedNoteId,
+>;
+
+/// [`propose_send_with_reserved_notes`] with the selector's own error, so a
+/// caller can read an `InsufficientFunds` shortfall. The outer error is a
+/// wallet read failure.
+#[allow(clippy::too_many_arguments)]
+fn select_send_proposal(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    request: TransactionRequest,
+    reserved: &BTreeSet<ReceivedNoteId>,
+    migration_locks: &BTreeSet<(String, u32)>,
+    spend_policy: &SpendPolicy,
+    proposed_tx_version: Option<TxVersion>,
+    confirmations_policy: ConfirmationsPolicy,
+    change_memo: Option<MemoBytes>,
+) -> Result<Result<Proposal<WalletFeeRule, ReceivedNoteId>, SendProposalError>, String> {
     let (target_height, anchor_height) = db
         .get_target_and_anchor_heights(confirmations_policy.trusted())
         .map_err(|e| format!("Read chain state for proposal: {e}"))?
@@ -4542,35 +4656,26 @@ fn propose_send_with_reserved_notes(
         .ok_or("Account not found")?;
     let is_ledger = crate::wallet::keys::hardware_signer_kind(account.source())
         == Some(crate::wallet::keys::HardwareSignerKind::Ledger);
-    // Only swap funding sets a change memo (see `zip317_helper`).
-    let swap_funding = change_memo.is_some();
     let (change_strategy, input_selector) = zip317_helper::<ReservedInputSource<'_, WalletDatabase>>(
         ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height)),
         change_memo,
         is_ledger,
     );
 
-    input_selector
-        .propose_transaction(
-            &network,
-            &reserved_db,
-            target_height,
-            anchor_height,
-            confirmations_policy,
-            account_id,
-            request,
-            &change_strategy,
-            // Reserved-note sends never fall back to transparent UTXOs
-            // (the default policy permits shielded pools only).
-            spend_policy,
-            proposed_tx_version,
-        )
-        .map_err(|e| match e {
-            InputSelectorError::InsufficientFunds { .. } if swap_funding => {
-                format!("{SWAP_FUNDING_NEEDS_IRONWOOD}: {e}")
-            }
-            e => format!("Propose failed: {e}"),
-        })
+    Ok(input_selector.propose_transaction(
+        &network,
+        &reserved_db,
+        target_height,
+        anchor_height,
+        confirmations_policy,
+        account_id,
+        request,
+        &change_strategy,
+        // Reserved-note sends never fall back to transparent UTXOs
+        // (the default policy permits shielded pools only).
+        spend_policy,
+        proposed_tx_version,
+    ))
 }
 
 fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
