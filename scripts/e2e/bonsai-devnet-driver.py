@@ -147,7 +147,7 @@ class Chain:
     state_dir: Path
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
-    def rpc(self, method: str, params: Optional[list] = None, timeout: int = 60) -> object:
+    def rpc(self, method: str, params: Optional[list] = None, timeout: int = 120) -> object:
         body = json.dumps(
             {"jsonrpc": "1.0", "id": "bonsai-e2e", "method": method, "params": params or []}
         ).encode()
@@ -291,6 +291,12 @@ class Chain:
             "known": True,
             "height": height if confirmations else None,
             "confirmations": confirmations,
+            "version": raw.get("version"),
+            # Legacy and PQ inputs and outputs, so a scenario can tell which pools paid.
+            "legacyInputs": len(raw.get("vin") or []),
+            "pqInputs": len(raw.get("pqvin") or []),
+            "legacyOutputs": len(raw.get("vout") or []),
+            "pqOutputs": len(raw.get("pqvout") or []),
         }
 
     def confirm(self, txid: str, confirmations: int) -> dict:
@@ -324,9 +330,12 @@ class Chain:
 
     # --- funding --------------------------------------------------------------
 
-    def fund(self, address: str, zatoshi: int) -> dict:
+    def fund(self, address: str, zatoshi: int, count: int = 1) -> dict:
+        """Pays `count` coins of `zatoshi` to `address` in one unmined transaction."""
         if type(zatoshi) is not int or zatoshi < 1:
             raise DriverError("zatoshi must be a positive integer")
+        if type(count) is not int or not 1 <= count <= 50:
+            raise DriverError("count must be an integer from 1 to 50")
         if self.profile.funding != "op-true":
             raise DriverError(
                 f"{self.profile.name} funds from a funded key, which this driver does not "
@@ -337,7 +346,7 @@ class Chain:
         with CoinLedger(self.state_dir, self.chain_key()) as ledger:
             last_error = None
             for _ in range(8):
-                coin = self.pick_coin(ledger, zatoshi)
+                coin = self.pick_coin(ledger, zatoshi * count)
                 ledger.claim(coin, self.run_id, address)
                 try:
                     output = run_command(
@@ -351,6 +360,7 @@ class Chain:
                             str(zatoshi),
                             "--outpoint",
                             coin,
+                            *(["--count", str(count)] if count > 1 else []),
                         ],
                         timeout=180,
                     )
@@ -366,11 +376,17 @@ class Chain:
                 return {
                     "txid": result["txid"],
                     "outpoint": result["outpoint"],
+                    "outpoints": result.get("outpoints", [result["outpoint"]]),
                     "fundedOutpoint": result["funded_outpoint"],
                     "zatoshi": result["value"],
                     "fee": result["fee"],
                 }
         raise DriverError(f"no coin could be claimed after 8 tries: {last_error}")
+
+    def claimed_coins(self) -> set:
+        """The outpoints runs on this machine have claimed on this chain."""
+        with CoinLedger(self.state_dir, self.chain_key()) as ledger:
+            return set(ledger.claims)
 
     def chain_key(self) -> str:
         # Block 1 changes when the chain is reset, which retires the old claims.
@@ -484,12 +500,56 @@ def start_lightwalletd_relay(target: str) -> str:
     return f"http://127.0.0.1:{listener.getsockname()[1]}"
 
 
+class ResultLog:
+    """Appends property result records (README "Properties and report") as JSON
+    lines, one writer at a time."""
+
+    STATUSES = ("pass", "fail", "skip")
+
+    def __init__(
+        self, path: Optional[Path], profile: str, run_id: str, scenario: str, log: str
+    ):
+        self.path = path
+        self.profile = profile
+        self.run_id = run_id
+        self.scenario = scenario
+        self.log = log
+        self.lock = threading.Lock()
+
+    def record(self, payload: dict) -> dict:
+        if self.path is None:
+            raise DriverError("this driver was started without --results")
+        prop = payload.get("property")
+        status = payload.get("status")
+        if not isinstance(prop, str) or not prop:
+            raise DriverError("a record needs a property ID")
+        if status not in self.STATUSES:
+            raise DriverError(f"status must be one of {self.STATUSES}, got {status!r}")
+        record = {
+            "property": prop,
+            "status": status,
+            "profile": self.profile,
+            "layer": "wallet",
+            "scenario": self.scenario,
+            "evidence": payload.get("evidence") or {},
+            "log": self.log,
+            "run": self.run_id,
+            "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        with self.lock, open(self.path, "a") as out:
+            out.write(json.dumps(record, sort_keys=True) + "\n")
+        return record
+
+
 class DriverHandler(BaseHTTPRequestHandler):
     chain: Chain
+    results: ResultLog
     # The lightwalletd URL the app should use: the profile's own, or a relay to it.
     app_lightwalletd_url: str
     # One chain mutation at a time, so each waits for the indexer's own tip.
     chain_operation_lock = threading.Lock()
+    # Values one test file leaves for the next in a multi-file scenario.
+    stash: Dict[str, object] = {}
 
     def do_GET(self) -> None:
         url = urlparse(self.path)
@@ -513,6 +573,11 @@ class DriverHandler(BaseHTTPRequestHandler):
                 self.respond(200, self.chain.address(query["address"]))
             elif url.path == "/tx":
                 self.respond(200, self.chain.tx(query["txid"]))
+            elif url.path == "/stash":
+                key = query["key"]
+                if key not in self.stash:
+                    raise DriverError(f"nothing stashed under {key!r}")
+                self.respond(200, {"key": key, "value": self.stash[key]})
             else:
                 self.respond(404, {"error": "not found"})
         except Exception as exc:
@@ -521,6 +586,13 @@ class DriverHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             payload = self.read_json()
+            if self.path == "/record":
+                self.respond(200, self.results.record(payload))
+                return
+            if self.path == "/stash":
+                self.stash[payload["key"]] = payload["value"]
+                self.respond(200, {"key": payload["key"]})
+                return
             if self.path == "/fund":
                 result = self.chain.fund(payload["address"], payload["zatoshi"])
                 self.respond(200, result)
@@ -572,6 +644,11 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--port-file", type=Path)
+    parser.add_argument(
+        "--results", type=Path, help="serve: append POST /record result records here"
+    )
+    parser.add_argument("--scenario", default="", help="serve: scenario name for records")
+    parser.add_argument("--log", default="", help="serve: the run's log path for records")
     parser.add_argument("--to", help="fund: the address to pay")
     parser.add_argument("--zatoshi", type=int, help="fund: the amount")
     parser.add_argument("--blocks", type=int, default=1, help="mine: the block count")
@@ -595,6 +672,9 @@ def main() -> None:
     # A run must not start against the wrong chain.
     print(f"[bonsai-driver] identity: {json.dumps(chain.check_identity())}", flush=True)
     DriverHandler.chain = chain
+    DriverHandler.results = ResultLog(
+        args.results, profile.name, chain.run_id, args.scenario, args.log
+    )
     lwd_host = profile.lightwalletd.rsplit(":", 1)[0]
     DriverHandler.app_lightwalletd_url = (
         profile.lightwalletd_url
