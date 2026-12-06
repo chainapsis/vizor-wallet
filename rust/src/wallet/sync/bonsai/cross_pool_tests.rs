@@ -160,7 +160,7 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
         )
         .await;
     // The node rejects the submission. The signed transaction must remain recoverable, and the
-    // result says it was rejected rather than that it will be retried.
+    // result reports the node's rejection rather than a transport failure.
     let result = execute(
         f.path(),
         &server.url,

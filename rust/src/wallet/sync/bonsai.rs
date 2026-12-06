@@ -1134,7 +1134,8 @@ pub(crate) async fn execute(
     )?;
     let response =
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
-    // As for legacy sends, a rejection from the server is final and anything else may be retried.
+    // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
+    // transit. Either way the payment stays pending and is rebroadcast until it expires.
     let (message, failure_kind) = match response {
         Ok(resp) => match super::broadcast::send_response_rejection_error(&resp) {
             Some(rejection) => (Some(rejection), Some("rejected")),
