@@ -202,7 +202,16 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
 
 # A fresh install restores a seed and rediscovers its Quantum-Safe funds.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
+
+# A Ledger account sets up Bonsai keys, receives, and signs a Quantum-Safe payment.
+LEDGER_BONSAI_ELF=<zcash-nanosplus.elf> BONSAI_PROFILE=local \
+  scripts/e2e/flutter-macos-bonsai-ledger.sh
 ```
+
+The Ledger lane runs `LEDGER_BONSAI_ELF`, a Nano S Plus Regtest build of the Zcash
+app with Bonsai support (`variant_regtest`), in Speculos with its default seed,
+and builds the app with `ledger-bonsai` ([Ledger Bonsai](../../docs/ledger/bonsai.md)).
+It needs Docker. `LEDGER_BONSAI_FIRMWARE` names the build in the property records.
 
 Each run saves `driver.log` and `flutter.log` under
 `.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the

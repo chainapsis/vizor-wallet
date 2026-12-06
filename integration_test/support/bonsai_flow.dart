@@ -28,16 +28,21 @@ const bonsaiSpendableConfirmations = 6;
 
 /// Client for the Bonsai driver's HTTP API, which works the same on every profile.
 class BonsaiDriver {
-  const BonsaiDriver(this.url);
+  const BonsaiDriver(this.url, {this.device = const {}});
 
-  factory BonsaiDriver.fromEnvironment() {
+  factory BonsaiDriver.fromEnvironment({
+    Map<String, Object?> device = const {},
+  }) {
     if (_driverUrl.isEmpty) {
       throw StateError('ZCASH_E2E_DRIVER_URL is not set; use a bonsai runner.');
     }
-    return const BonsaiDriver(_driverUrl);
+    return BonsaiDriver(_driverUrl, device: device);
   }
 
   final String url;
+
+  /// The `signer`, `firmware` and `role` a device run adds to each [record].
+  final Map<String, Object?> device;
 
   Future<Map<String, Object?>> profile() => ironwoodDriverGet(url, '/profile');
 
@@ -90,7 +95,12 @@ class BonsaiDriver {
   }) => ironwoodDriverPost(
     url,
     '/record',
-    payload: {'property': property, 'status': status, 'evidence': evidence},
+    payload: {
+      ...device,
+      'property': property,
+      'status': status,
+      'evidence': evidence,
+    },
   );
 
   /// Keeps [value] in the driver for a later test file of the same scenario.
