@@ -1,9 +1,10 @@
 // Bonsai scenario: a Keystone account shares its Quantum-Safe keys with Vizor
-// over QR, receives a Quantum-Safe payment, and pays a software account with a
-// payment the Keystone simulator signs. Run with
+// over QR, pays a software account's Quantum-Safe address from legacy
+// transparent funds, receives a Quantum-Safe payment, and pays the software
+// account again from it, each payment signed by the Keystone simulator. Run with
 // scripts/e2e/flutter-macos-bonsai-keystone.sh. Records catalog properties
-// W-RECV-01, W-RECV-02, W-SEND-01, H-PQ-01, W-CHANGE-01 and H-E2E-01 for the
-// Keystone signer.
+// W-RECV-01, W-SEND-03, W-RECV-02, W-SEND-01, H-PQ-01, W-CHANGE-01 and H-E2E-01
+// for the Keystone signer.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,9 @@ import 'support/keystone_signing_fixture.dart';
 
 const _accountUr = String.fromEnvironment('KEYSTONE_ACCOUNT_UR');
 const _firmware = String.fromEnvironment('KEYSTONE_FIRMWARE');
+final _legacyFunding = BigInt.from(30_000_000);
+final _fromLegacy = BigInt.from(10_000_000);
+const _fromLegacyText = '0.1';
 final _funding = BigInt.from(50_000_000);
 final _payment = BigInt.from(20_000_000);
 const _paymentText = '0.2';
@@ -56,7 +60,7 @@ void main() {
     await createBonsaiWallet(tester);
     final software = (await bonsaiAccounts()).single.uuid;
     final softwareAddress = await readQuantumSafeAddress(tester);
-    await _importKeystone(tester, driver);
+    final keystone = await _importKeystone(tester, driver);
     var keyRequests = 0;
 
     final keystoneAddress = await checkProperty(driver, 'W-RECV-01', (
@@ -74,6 +78,55 @@ void main() {
       return address;
     });
 
+    // Before any Quantum-Safe funds, so the payment can only spend the legacy coin.
+    final legacyTxid = await checkProperty(driver, 'W-SEND-03', (
+      evidence,
+    ) async {
+      final legacy = await driver.fund(
+        await readLegacyAddress(keystone),
+        _legacyFunding,
+      );
+      await driver.confirm(
+        legacy['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      await waitForLegacyBalance(tester, _legacyFunding);
+      final labelled = await openSendReview(
+        tester,
+        address: softwareAddress,
+        amount: _fromLegacyText,
+      );
+      expect(labelled, isTrue, reason: 'Review label');
+      await _signOnKeystone(tester);
+      await driver.mine(1);
+      final coin = await driver.waitForCoinOf(softwareAddress, _fromLegacy);
+      final txid = coin['txid']! as String;
+      await driver.confirm(txid, bonsaiSpendableConfirmations);
+      final tx = await driver.tx(txid);
+      evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
+      expect(tx['legacyInputs'], greaterThan(0), reason: 'spends legacy coins');
+      expect(tx['pqInputs'], 0, reason: 'spends no PQ coins');
+      expect(tx['version'], 7);
+      return txid;
+    });
+
+    // The legacy payment's Quantum-Safe change is the balance the rest builds on.
+    await openBonsaiHome(tester);
+    keyRequests += (await _keystoneReceive(tester)).$2;
+    await pumpUntil(
+      tester,
+      () {
+        final balance = quantumSafeBalance(tester);
+        if (balance == null) return false;
+        final fee = _legacyFunding - _fromLegacy - balance.total;
+        return fee > BigInt.zero && fee <= _maxFee;
+      },
+      description: 'Keystone Quantum-Safe change from the legacy payment',
+      timeout: const Duration(minutes: 5),
+    );
+    final start = quantumSafeBalance(tester)!.total;
+    await waitForQuantumSafeBalance(tester, total: start, available: start);
+
     final fundingTxid = await checkProperty(driver, 'W-RECV-02', (
       evidence,
     ) async {
@@ -85,8 +138,8 @@ void main() {
       keyRequests += rounds;
       await waitForQuantumSafeBalance(
         tester,
-        total: _funding,
-        available: _funding,
+        total: start + _funding,
+        available: start + _funding,
       );
       final indexed = await driver.address(keystoneAddress);
       expect((indexed['balance']! as Map)['balance'], _funding.toInt());
@@ -136,7 +189,7 @@ void main() {
         () {
           final balance = quantumSafeBalance(tester);
           if (balance == null) return false;
-          final fee = _funding - _payment - balance.total;
+          final fee = start + _funding - _payment - balance.total;
           return fee > BigInt.zero && fee <= _maxFee;
         },
         description: 'Keystone Quantum-Safe change',
@@ -151,7 +204,7 @@ void main() {
       evidence.addAll({
         'txid': sendTxid,
         'change': change.toInt(),
-        'fee': (_funding - _payment - change).toInt(),
+        'fee': (start + _funding - _payment - change).toInt(),
         'keyRequests': rounds,
       });
     });
@@ -160,11 +213,11 @@ void main() {
       await switchBonsaiAccount(tester, software);
       await waitForQuantumSafeBalance(
         tester,
-        total: _payment,
-        available: _payment,
+        total: _fromLegacy + _payment,
+        available: _fromLegacy + _payment,
       );
       evidence.addAll({
-        'txids': [fundingTxid, sendTxid],
+        'txids': [legacyTxid, fundingTxid, sendTxid],
         'keyRequests': keyRequests,
       });
     });
