@@ -376,6 +376,14 @@ impl CapturingLwd {
                                             error_message: String::new(),
                                         },
                                     )))
+                                } else if path.ends_with("/SendTransaction") && pq {
+                                    // The Bonsai index refuses the way a node rejects a transaction.
+                                    grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
+                                        &SendResponse {
+                                            error_code: -26,
+                                            error_message: "bad-txns-inputs-spent".into(),
+                                        },
+                                    )))
                                 } else if path.ends_with("/GetTransaction") {
                                     grpc.header("grpc-status", "5")
                                         .header("grpc-message", "not found")
