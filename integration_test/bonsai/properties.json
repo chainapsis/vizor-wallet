@@ -1223,17 +1223,17 @@
   },
   {
    "id": "W-HW-01",
-   "layer": "wallet",
+   "layer": "hardware",
    "area": "errors",
    "statement": "Hardware accounts refuse Quantum-Safe payments.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "Quantum-Safe payments are not supported for hardware accounts"
    },
-   "profiles": [
-    "local",
-    "devnet",
-    "testnet"
+   "profiles": [],
+   "signers": [
+    "ledger",
+    "keystone"
    ],
    "test": {
     "kind": "none",
