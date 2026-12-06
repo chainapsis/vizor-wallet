@@ -1153,6 +1153,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         result = await retryAfterQuantumSafeTipRace(
           executeOnce,
           catchUp: syncNotifier.catchUpToTip,
+          // Without this, a send left during the catch-up would still sign and
+          // broadcast when the Linux secret guard is off.
+          beforeRetry: () async {
+            if (await abortRequested()) throw const _SendAborted();
+          },
         );
       } on _SendAborted {
         return aborted();
@@ -1321,9 +1326,12 @@ bool isQuantumSafeTipRace(Object error) {
 /// (a sync to the new tip) and runs it again, up to [attempts] times in all.
 /// Quantum-Safe steps require the wallet and its address index at the node's
 /// tip, so on a chain with short block times a block mid-flow is routine.
+/// [beforeRetry] runs after each catch-up and can throw to stop the retry,
+/// for example when the user left while the sync ran.
 Future<T> retryAfterQuantumSafeTipRace<T>(
   Future<T> Function() step, {
   required Future<void> Function() catchUp,
+  Future<void> Function()? beforeRetry,
   int attempts = 3,
 }) async {
   for (var attempt = 1; ; attempt++) {
@@ -1335,6 +1343,7 @@ Future<T> retryAfterQuantumSafeTipRace<T>(
         'Quantum-Safe: tip moved ($e); syncing before attempt ${attempt + 1}',
       );
       await catchUp();
+      await beforeRetry?.call();
     }
   }
 }

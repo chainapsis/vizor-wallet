@@ -38,4 +38,20 @@ void main() {
     );
     expect(calls, 3);
   });
+
+  test('a throwing beforeRetry stops the retry', () async {
+    var calls = 0;
+    await expectLater(
+      retryAfterQuantumSafeTipRace<void>(
+        () async {
+          calls++;
+          throw Exception('wallet and address index are at different tips');
+        },
+        catchUp: () async {},
+        beforeRetry: () async => throw StateError('send abandoned'),
+      ),
+      throwsStateError,
+    );
+    expect(calls, 1);
+  });
 }
