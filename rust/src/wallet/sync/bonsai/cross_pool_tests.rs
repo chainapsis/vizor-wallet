@@ -277,3 +277,148 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         assert!(history::rows(f.path(), &f.uuid).unwrap().is_empty());
     }
 }
+
+#[test]
+fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "convert-legacy", "transparent").unwrap();
+    assert_eq!(amount + p.fee_zatoshi, 2_000_000);
+    assert!(to.starts_with("turegtest1"));
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .unwrap()
+        .clone();
+    assert!(request.pq_keys.is_empty());
+    assert_eq!(request.legacy.len(), 1);
+    assert!(request.change_index.is_none());
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().1, 1_000_000);
+    assert!(conversion::propose(f.path(), &f.uuid, "cannot-double-spend", "transparent").is_err());
+    super::super::super::pczt::discard_proposal(p.proposal_id, "convert-legacy").unwrap();
+    let (retry, _, _) =
+        conversion::propose(f.path(), &f.uuid, "legacy-retry", "transparent").unwrap();
+    super::super::super::pczt::discard_proposal(retry.proposal_id, "legacy-retry").unwrap();
+}
+
+#[test]
+fn ironwood_conversion_excludes_legacy_and_uses_an_owned_pq_receiver() {
+    let f = ironwood_fixture();
+    f.add_legacy(2_000_000);
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "convert-ironwood", "ironwood").unwrap();
+    assert_eq!(amount + p.fee_zatoshi, 1_000_000);
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .unwrap()
+        .clone();
+    assert!(request.pq_keys.is_empty());
+    assert!(request.legacy.is_empty());
+    let row = history::rows(f.path(), &f.uuid).unwrap();
+    // Unsigned proposals do not appear as completed Activity.
+    assert!(row.is_empty());
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let (owned, source): (bool, String) = conn
+        .query_row(
+            "SELECT recipient_owned,source_pool FROM ext_vizor_bonsai_payments",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(owned);
+    assert_eq!(source, "ironwood");
+    assert!(to.starts_with("turegtest1"));
+    super::super::super::pczt::discard_proposal(p.proposal_id, "convert-ironwood").unwrap();
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &to, None).unwrap().0 + p.fee_zatoshi,
+        1_000_000
+    );
+}
+
+#[test]
+fn unavailable_source_never_borrows_or_issues_a_conversion_receiver() {
+    let f = Fixture::new();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let before: u32 = conn
+        .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    for source in ["transparent", "ironwood", "mixed", "invalid"] {
+        assert!(conversion::propose(f.path(), &f.uuid, "no-source", source).is_err());
+    }
+    let after: u32 = conn
+        .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().1, 1_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
+    let f = Fixture::new();
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "restore-shield-output", "quantum_safe").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "restore-shield-output",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+        &WalletNetwork::Regtest,
+        &mut db,
+        &tx,
+        Some(20.into()),
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_receipts SET spent_by=?1",
+        [tx.txid().as_ref()],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO pq_transparent_transactions(account_id,key_index,txid,mined_height,raw) SELECT id,0,?2,20,?3 FROM accounts WHERE uuid=?1",params![keys::parse_account_uuid(&f.uuid).unwrap().expose_uuid(),tx.txid().as_ref(),raw]).unwrap();
+    conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
+        .unwrap();
+    let detail = history::detail(f.path(), &f.uuid, &hex::encode(tx.txid().as_ref()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.source_pool.as_deref(), Some("quantum_safe"));
+    assert_eq!(detail.outputs.len(), 1);
+    assert_eq!(detail.outputs[0].amount_zatoshi, amount);
+    assert_eq!(detail.outputs[0].address.as_deref(), Some(to.as_str()));
+    assert_eq!(detail.account_balance_delta, -(p.fee_zatoshi as i64));
+    assert_eq!(detail.network_fee, Some(p.fee_zatoshi));
+    assert!(detail.details_complete);
+    assert!(!detail.provisional);
+    let rows = history::rows(f.path(), &f.uuid).unwrap();
+    let row = rows.iter().find(|r| r.txid_hex == detail.txid_hex).unwrap();
+    assert_eq!(row.tx_kind, "shielded");
+    assert!(row.details_complete);
+    assert!(!row.provisional);
+    assert_eq!(row.display_amount, amount);
+    // Missing ownership evidence must never promote an unexplained movement.
+    conn.execute("UPDATE pq_transparent_receipts SET spent_by=NULL", [])
+        .unwrap();
+    assert!(history::detail(f.path(), &f.uuid, &detail.txid_hex)
+        .unwrap()
+        .is_none());
+}

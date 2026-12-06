@@ -631,3 +631,58 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
 
 #[path = "cross_pool_tests.rs"]
 mod cross_pool_tests;
+
+#[test]
+fn pq_receipt_admission_queues_parents_once_without_inventing_ownership() {
+    use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let before: u32 = conn
+        .query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0))
+        .unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    db.set_transparent_ledger_mode(TransparentLedgerMode::PrivateRequired);
+    legacy_recovery::enqueue(f.path(), &mut db, id).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        before
+    );
+    db.set_transparent_ledger_mode(TransparentLedgerMode::Public);
+    legacy_recovery::enqueue(f.path(), &mut db, id).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        before + 1
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM tx_retrieval_queue", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM transparent_received_output_spends",
+            [],
+            |r| r.get::<_, u32>(0)
+        )
+        .unwrap(),
+        0
+    );
+    legacy_recovery::enqueue(f.path(), &mut db, id).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM tx_retrieval_queue", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    let received = history::rows(f.path(), &f.uuid).unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].tx_kind, "received");
+    assert_eq!(received[0].account_balance_delta, 1_000_000);
+}

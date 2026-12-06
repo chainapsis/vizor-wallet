@@ -3,7 +3,7 @@ use super::super::transactions::{
     TransactionDetail, TransactionDetailOutput, TransactionFeeState, TransactionInfo,
 };
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod recovered;
 
@@ -77,7 +77,7 @@ pub(crate) fn rows_on(
         }
     }
     // Seed restoration loses local review metadata. Recover only transactions
-    // whose public effects are fully explained by this account's Ironwood spend.
+    // whose public effects are fully explained by this account's owned inputs.
     for payment in recovered::payments(conn, id)? {
         let entry = values.entry(payment.txid.clone()).or_default();
         entry.0 = payment.height;
@@ -88,6 +88,20 @@ pub(crate) fn rows_on(
             payment.outputs[0].address.clone().unwrap(),
             payment.expiry,
             "quantum_safe".into(),
+        ));
+    }
+    for shield in recovered::shields(conn, id)? {
+        let entry = values.entry(shield.txid.clone()).or_default();
+        entry.0 = shield.height;
+        // No public recipient address exists; detail derives the exact owned
+        // Ironwood receiver from the authenticated note and its key scope.
+        local.entry(shield.txid).or_insert((
+            shield.amount,
+            shield.fee,
+            true,
+            String::new(),
+            shield.expiry,
+            "ironwood".into(),
         ));
     }
     values
@@ -225,6 +239,105 @@ pub(crate) fn combine(
     Ok(ordinary)
 }
 
+// Ordinary receipt source attribution describes who funded a receive, not the
+// inputs of a sent record. Recover the latter from account-owned spend facts.
+fn spent_source_pool(
+    conn: &rusqlite::Connection,
+    id: AccountUuid,
+    txid: &str,
+) -> Result<Option<String>, String> {
+    let bytes = hex::decode(txid).map_err(error)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT CASE s.pool WHEN 0 THEN 'transparent' WHEN 2 THEN 'sapling'
+             WHEN 3 THEN 'orchard' WHEN 4 THEN 'ironwood' ELSE 'unknown' END
+         FROM v_received_output_spends s JOIN transactions t ON t.id_tx=s.transaction_id
+         JOIN accounts a ON a.id=s.account_id WHERE a.uuid=?1 AND t.txid=?2
+         UNION SELECT 'quantum_safe' FROM pq_transparent_receipts r
+         JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by=?2",
+        )
+        .map_err(error)?;
+    let pools = stmt
+        .query_map(params![id.expose_uuid(), bytes], |r| r.get::<_, String>(0))
+        .map_err(error)?
+        .collect::<Result<BTreeSet<_>, _>>()
+        .map_err(error)?;
+    Ok(if pools.is_empty() || pools.contains("unknown") {
+        None
+    } else if pools.len() == 1 {
+        pools.into_iter().next()
+    } else {
+        Some("mixed".into())
+    })
+}
+
+fn shielded_receipt_outputs(
+    path: &str,
+    conn: &rusqlite::Connection,
+    id: AccountUuid,
+    txid: &str,
+    expected: u64,
+) -> Result<Vec<TransactionDetailOutput>, String> {
+    use orchard::keys::{Diversifier, Scope};
+    let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
+        path,
+        WalletNetwork::Regtest,
+        READ_DB_BUSY_TIMEOUT,
+    )?;
+    let fvk = shielded::fvk(&db, id)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT n.diversifier,n.value,n.recipient_key_scope,n.one_time_key_id
+        FROM ironwood_received_notes n JOIN transactions t ON t.id_tx=n.transaction_id
+        JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND t.txid=?2 AND n.value>0
+        ORDER BY n.action_index",
+        )
+        .map_err(error)?;
+    let bytes = hex::decode(txid).map_err(error)?;
+    let mut rows = stmt
+        .query(params![id.expose_uuid(), bytes])
+        .map_err(error)?;
+    let mut outputs = vec![];
+    let mut total = 0u64;
+    while let Some(row) = rows.next().map_err(error)? {
+        let diversifier: [u8; 11] = row.get(0).map_err(error)?;
+        let amount: u64 = row.get(1).map_err(error)?;
+        total = total
+            .checked_add(amount)
+            .ok_or("Shielded receipt overflow")?;
+        let scope = match row.get::<_, Option<i64>>(2).map_err(error)? {
+            Some(0) => Some(Scope::External),
+            Some(1) => Some(Scope::Internal),
+            _ => None,
+        };
+        let ordinary_key = row.get::<_, Option<i64>>(3).map_err(error)?.is_none();
+        let address = scope
+            .filter(|_| ordinary_key)
+            .and_then(|scope| {
+                zcash_keys::address::UnifiedAddress::from_receivers(
+                    Some(fvk.address(Diversifier::from_bytes(diversifier), scope)),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            })
+            .map(|a| a.to_zcash_address(NetworkType::Regtest).to_string());
+        outputs.push(TransactionDetailOutput {
+            address,
+            amount_zatoshi: amount,
+            pool: "ironwood".into(),
+            activity_pool: Some("ironwood".into()),
+            uses_orchard_receiver: true,
+        });
+    }
+    // Do not substitute unrelated change or partial effects for a transfer.
+    if total != expected {
+        return Err("Shielded receipt does not match the reconciled transfer".into());
+    }
+    Ok(outputs)
+}
+
 pub(crate) fn detail(
     path: &str,
     uuid: &str,
@@ -283,7 +396,7 @@ pub(crate) fn detail(
         .into_iter()
         .find(|payment| payment.txid == txid)
     {
-        source_pool = Some("ironwood".into());
+        source_pool = Some(recovered.source);
         outputs = recovered.outputs;
     } else if info.tx_kind == "received" || ordinary.is_some() {
         let bytes = hex::decode(txid).map_err(error)?;
@@ -313,10 +426,13 @@ pub(crate) fn detail(
     if source_pool.is_none() {
         if let Some(old) = ordinary {
             if info.tx_kind == "shielded" {
-                source_pool = Some("quantum_safe".into());
+                source_pool = spent_source_pool(&conn, id, txid)?;
                 outputs = old.outputs;
+                if outputs.is_empty() {
+                    outputs = shielded_receipt_outputs(path, &conn, id, txid, info.display_amount)?;
+                }
             } else if old.account_balance_delta < 0 && !outputs.is_empty() {
-                source_pool = Some("ironwood".into());
+                source_pool = spent_source_pool(&conn, id, txid)?;
             }
         }
     }
@@ -345,4 +461,49 @@ pub(crate) fn detail(
             None
         },
     }))
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn restored_source_uses_owned_spends_and_preserves_mixed_or_unknown_sources() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        // Columns of the SDK spend view. Real-wallet coverage lives in the
+        // native seed-restore acceptance test; this covers attribution boundaries.
+        conn.execute_batch("CREATE TABLE accounts(id INTEGER,uuid BLOB);
+            CREATE TABLE transactions(id_tx INTEGER,txid BLOB);
+            CREATE TABLE v_received_output_spends(pool INTEGER,transaction_id INTEGER,account_id INTEGER);
+            CREATE TABLE pq_transparent_receipts(account_id INTEGER,spent_by BLOB);").unwrap();
+        let id = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+        let txid = "ab".repeat(32);
+        let bytes = hex::decode(&txid).unwrap();
+        conn.execute("INSERT INTO accounts VALUES(1,?1)", [id.expose_uuid()])
+            .unwrap();
+        conn.execute("INSERT INTO transactions VALUES(1,?1)", [&bytes])
+            .unwrap();
+        assert_eq!(spent_source_pool(&conn, id, &txid).unwrap(), None);
+        conn.execute_batch("INSERT INTO v_received_output_spends VALUES(4,1,99),(0,1,1)")
+            .unwrap();
+        assert_eq!(
+            spent_source_pool(&conn, id, &txid).unwrap().as_deref(),
+            Some("transparent")
+        );
+        conn.execute("INSERT INTO pq_transparent_receipts VALUES(1,?1)", [&bytes])
+            .unwrap();
+        assert_eq!(
+            spent_source_pool(&conn, id, &txid).unwrap().as_deref(),
+            Some("mixed")
+        );
+        conn.execute_batch("DELETE FROM v_received_output_spends")
+            .unwrap();
+        assert_eq!(
+            spent_source_pool(&conn, id, &txid).unwrap().as_deref(),
+            Some("quantum_safe")
+        );
+        conn.execute_batch("INSERT INTO v_received_output_spends VALUES(99,1,1)")
+            .unwrap();
+        assert_eq!(spent_source_pool(&conn, id, &txid).unwrap(), None);
+    }
 }

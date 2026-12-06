@@ -2259,6 +2259,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeQuantumSafeChecking => '동‍기‍화 후 사‍용 가‍능 잔‍액‍을 확‍인‍하‍세‍요';
 
   @override
+  String get homeQuantumSafeConversionFailed => '자‍금‍을 전‍환‍하‍지 못‍했‍어‍요';
+
+  @override
   String get homeQuantumSafeDetails => '상‍세 정‍보';
 
   @override
@@ -2266,6 +2269,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeQuantumSafePublic => '주‍소‍와 금‍액‍은 공‍개‍됩‍니‍다';
+
+  @override
+  String get homeQuantumSafeToShielded => 'Quantum-Safe->비‍공‍개';
 
   @override
   String homeQuantumSafeUnspendable(String amount) {
@@ -2442,6 +2448,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '비‍공‍개 복‍구‍가 최‍신 블‍록‍을 따‍라‍잡‍는 중‍이‍에‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요. Keystone 서‍명‍은 그‍대‍로 보‍관‍돼‍요.';
 
   @override
+  String get homeShieldedToQuantumSafe => '비‍공‍개->Quantum-Safe';
+
+  @override
   String get homeShieldingBalance => '잔‍액‍을 비‍공‍개‍로 전‍환‍하‍는 중…';
 
   @override
@@ -2481,6 +2490,9 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get homeTransparentStopWithdrawn =>
       '비‍공‍개 복‍구 서‍비‍스‍가 이 계‍정‍의 데‍이‍터‍를 철‍회‍했‍어‍요. Vizor‍가 나‍중‍에 다‍시 시‍도‍해‍요.';
+
+  @override
+  String get homeTransparentToQuantumSafe => '공‍개->Quantum-Safe';
 
   @override
   String get homeTransparentUnavailable => '확‍인‍할 수 없‍음';
@@ -8867,6 +8879,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendFinishingSync => '지‍갑 동‍기‍화‍를 마‍무‍리‍하‍는 중‍이‍에‍요.';
 
   @override
+  String get sendFundingPublic => 'Quantum-Safe / 공‍개';
+
+  @override
+  String sendFundingReview(String source) {
+    return '출‍금 잔‍액: $source';
+  }
+
+  @override
+  String get sendFundingSource => '출‍금 잔‍액';
+
+  @override
   String get sendInsufficientBalanceIncludingFeeShielded =>
       '수‍수‍료‍를 포‍함‍하‍면 비‍공‍개 잔‍액‍이 부‍족‍해‍요';
 
@@ -9228,6 +9251,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get sendQuantumSafeInsufficient =>
       'Quantum-Safe 또‍는 공‍개 잔‍액‍이 부‍족‍합‍니‍다.';
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      '이 Quantum-Safe 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 비‍공‍개 잔‍액‍을 선‍택‍하‍세‍요.';
 
   @override
   String get sendRecentsSection => '최‍근 보‍낸 곳';
@@ -13021,22 +13048,4 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '소‍프‍트‍웨‍어 업‍데‍이‍터‍가 Tor‍에 연‍결‍되‍어 있‍지 않‍아‍요. 설‍정‍에‍서 업‍데‍이‍트‍를 다‍시 시‍도‍하‍거‍나 Tor‍를 끄‍고 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String get homeQuantumSafeToShield => 'Quantum-Safe->Shield';
-
-  @override
-  String get sendFundingSource => '출‍금 잔‍액';
-
-  @override
-  String get sendFundingPublic => 'Quantum-Safe / 투‍명';
-
-  @override
-  String sendFundingReview(String source) {
-    return '출‍금 잔‍액: $source';
-  }
-
-  @override
-  String get sendQuantumSafeMemoUnsupported =>
-      '이 Quantum-Safe 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 차‍폐 잔‍액‍을 선‍택‍하‍세‍요.';
 }

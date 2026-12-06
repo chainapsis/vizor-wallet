@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
@@ -18,23 +21,30 @@ import '../../send/services/send_flow.dart';
 import '../../send/widgets/send_review_content_view.dart';
 import '../../send/widgets/send_review_layout.dart';
 
-/// Review a reserved, fee-adjusted transfer to this account's Ironwood receiver.
+/// Review a fee-adjusted conversion between this account's exclusive pools.
 /// Every dismissal releases the proposal; broadcast uses the ordinary Send receipt.
-class QuantumSafeShieldButton extends ConsumerStatefulWidget {
-  const QuantumSafeShieldButton({required this.enabled, super.key});
-  final bool enabled;
+class QuantumSafeConversionActions extends ConsumerStatefulWidget {
+  const QuantumSafeConversionActions({
+    required this.quantumSafeEnabled,
+    required this.ironwoodEnabled,
+    required this.transparentEnabled,
+    super.key,
+  });
+  final bool quantumSafeEnabled;
+  final bool ironwoodEnabled;
+  final bool transparentEnabled;
 
   @override
-  ConsumerState<QuantumSafeShieldButton> createState() =>
-      _QuantumSafeShieldButtonState();
+  ConsumerState<QuantumSafeConversionActions> createState() =>
+      _QuantumSafeConversionActionsState();
 }
 
-class _QuantumSafeShieldButtonState
-    extends ConsumerState<QuantumSafeShieldButton> {
+class _QuantumSafeConversionActionsState
+    extends ConsumerState<QuantumSafeConversionActions> {
   bool _busy = false;
   SendReviewArgs? _pendingRelease;
 
-  Future<void> _review() async {
+  Future<void> _review(String source) async {
     if (_busy) return;
     final uuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (uuid == null) return;
@@ -45,7 +55,7 @@ class _QuantumSafeShieldButtonState
       final released = await discardSendProposal(
         proposalId: pendingRelease.proposalId,
         sendFlowId: pendingRelease.sendFlowId,
-        logContext: 'QuantumSafeShield(retry release)',
+        logContext: 'QuantumSafeConversion(retry release)',
         syncNotifier: syncNotifier,
         accountUuid: pendingRelease.proposalAccountUuid,
       );
@@ -70,7 +80,8 @@ class _QuantumSafeShieldButtonState
               accountUuid: uuid,
               operation: () async {
                 final path = await getWalletDbPath();
-                return rust_sync.proposeQuantumSafeShield(
+                return rust_sync.proposeQuantumSafeConversion(
+                  sourcePool: source,
                   dbPath: path,
                   network: ref.read(rpcEndpointProvider).networkName,
                   accountUuid: uuid,
@@ -84,11 +95,11 @@ class _QuantumSafeShieldButtonState
         sendFlowId: flow,
         proposalAccountUuid: uuid,
         address: proposal.toAddress,
-        addressType: 'unified',
+        addressType: source == 'quantum_safe' ? 'unified' : 'quantum_safe',
         amountZatoshi: proposal.amountZatoshi,
         feeZatoshi: proposal.feeZatoshi,
         needsSaplingParams: false,
-        fundingPool: 'quantum_safe',
+        fundingPool: source,
       );
       if (!mounted ||
           ref.read(accountProvider).value?.activeAccountUuid != uuid) {
@@ -106,22 +117,40 @@ class _QuantumSafeShieldButtonState
               privacyModeEnabled: hidden,
             );
             return AlertDialog(
-              title: Text(context.l10n.homeQuantumSafeToShield),
+              title: Text(_label(context, source)),
               content: SizedBox(
                 width: 420,
                 child: SingleChildScrollView(
-                  child: SendReviewContentView(
-                    amountText: amount(proposal.amountZatoshi),
-                    recipient: SendReviewAddressRecipient(
-                      address: proposal.toAddress,
-                    ),
-                    recipientAddressType: 'unified',
-                    feeText: amount(proposal.feeZatoshi),
-                    fundingSource: context.l10n.poolQuantumSafe,
-                    onConfirm: current
-                        ? () => Navigator.of(dialogContext).pop(true)
-                        : null,
-                    onCancel: () => Navigator.of(dialogContext).pop(false),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (source != 'quantum_safe') ...[
+                        Text(
+                          context.l10n.homeQuantumSafePublic,
+                          style: AppTypography.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.s),
+                      ],
+                      SendReviewContentView(
+                        amountText: amount(proposal.amountZatoshi),
+                        recipient: SendReviewAddressRecipient(
+                          address: proposal.toAddress,
+                        ),
+                        recipientAddressType: source == 'quantum_safe'
+                            ? 'unified'
+                            : 'quantum_safe',
+                        feeText: amount(proposal.feeZatoshi),
+                        fundingSource: switch (source) {
+                          'ironwood' => context.l10n.poolShielded,
+                          'transparent' => context.l10n.poolTransparent,
+                          _ => context.l10n.poolQuantumSafe,
+                        },
+                        onConfirm: current
+                            ? () => Navigator.of(dialogContext).pop(true)
+                            : null,
+                        onCancel: () => Navigator.of(dialogContext).pop(false),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -135,18 +164,20 @@ class _QuantumSafeShieldButtonState
         return;
       }
       ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
-      final navigation = context.push(
+      final navigation = context.push<void>(
         sendStatusRouteLocation(flow),
         extra: args,
       );
       handedOff = true;
-      await navigation;
+      // The status route owns signing/broadcast from here. A go(Home) return
+      // need not pop this route's future, so it must not retain the Home lock.
+      unawaited(navigation);
     } catch (error) {
       if (mounted) {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(context.l10n.homeShieldFailedTitle),
+            title: Text(context.l10n.homeQuantumSafeConversionFailed),
             content: UntranslatedDetailsButton(details: error.toString()),
             actions: [
               TextButton(
@@ -163,7 +194,7 @@ class _QuantumSafeShieldButtonState
         final released = await discardSendProposal(
           proposalId: pending.proposalId,
           sendFlowId: flow,
-          logContext: 'QuantumSafeShield',
+          logContext: 'QuantumSafeConversion',
           syncNotifier: syncNotifier,
           accountUuid: uuid,
         );
@@ -173,16 +204,43 @@ class _QuantumSafeShieldButtonState
     }
   }
 
+  String _label(BuildContext context, String source) => switch (source) {
+    'ironwood' => context.l10n.homeShieldedToQuantumSafe,
+    'transparent' => context.l10n.homeTransparentToQuantumSafe,
+    _ => context.l10n.homeQuantumSafeToShielded,
+  };
+
   @override
-  Widget build(BuildContext context) => AppButton(
-    key: const ValueKey('home_quantum_safe_shield'),
-    variant: AppButtonVariant.ghost,
-    size: AppButtonSize.medium,
-    growWithContent: true,
-    constrainContent: true,
-    onPressed: (widget.enabled || _pendingRelease != null) && !_busy
-        ? _review
-        : null,
-    child: Text(context.l10n.homeQuantumSafeToShield),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final (source, enabled, key) in [
+        ('quantum_safe', widget.quantumSafeEnabled, 'home_quantum_safe_shield'),
+        ('ironwood', widget.ironwoodEnabled, 'home_shielded_to_quantum_safe'),
+        (
+          'transparent',
+          widget.transparentEnabled,
+          'home_transparent_to_quantum_safe',
+        ),
+      ]) ...[
+        AppButton(
+          key: ValueKey(key),
+          variant: AppButtonVariant.ghost,
+          size: AppButtonSize.medium,
+          growWithContent: true,
+          constrainContent: true,
+          onPressed:
+              !_busy &&
+                  (_pendingRelease != null
+                      ? _pendingRelease!.fundingPool == source
+                      : enabled)
+              ? () => _review(source)
+              : null,
+          child: Text(_label(context, source)),
+        ),
+        if (source != 'transparent') const SizedBox(height: AppSpacing.xxs),
+      ],
+    ],
   );
 }

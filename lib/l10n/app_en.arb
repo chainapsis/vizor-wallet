@@ -3031,6 +3031,10 @@
   "@homeQuantumSafeChecking": {
     "description": "Home Quantum-Safe card when current spendability is not established."
   },
+  "homeQuantumSafeConversionFailed": "Couldn't convert funds",
+  "@homeQuantumSafeConversionFailed": {
+    "description": "Title when preparing a same-account pool conversion fails."
+  },
   "homeQuantumSafeDetails": "Details",
   "@homeQuantumSafeDetails": {
     "description": "Button expanding the separate Home Quantum-Safe balance card."
@@ -3042,6 +3046,10 @@
   "homeQuantumSafePublic": "Addresses and amounts are public",
   "@homeQuantumSafePublic": {
     "description": "[security] Home Quantum-Safe card: quantum-resistant signatures do not hide addresses or amounts."
+  },
+  "homeQuantumSafeToShielded": "Quantum-Safe->Shielded",
+  "@homeQuantumSafeToShielded": {
+    "description": "Same-account Quantum-Safe to Shielded conversion action on Home; localize pool names with the glossary."
   },
   "homeQuantumSafeUnspendable": "Not spendable: {amount}",
   "@homeQuantumSafeUnspendable": {
@@ -3258,6 +3266,10 @@
   "@homeShieldWaitingForPrivateRecovery": {
     "description": "Message when a Keystone shield must wait for private recovery; the signature is kept for the retry."
   },
+  "homeShieldedToQuantumSafe": "Shielded->Quantum-Safe",
+  "@homeShieldedToQuantumSafe": {
+    "description": "Explicit same-account Ironwood to PQ conversion on Home."
+  },
   "homeShieldingBalance": "Shielding your balance…",
   "@homeShieldingBalance": {
     "description": "Status text on the mobile shield screens while the transparent balance is being shielded."
@@ -3315,6 +3327,10 @@
   "homeTransparentStopWithdrawn": "The private recovery service withdrew data for this account. Vizor will try again later.",
   "@homeTransparentStopWithdrawn": {
     "description": "Why private transparent recovery stopped: the service withdrew data."
+  },
+  "homeTransparentToQuantumSafe": "Transparent->Quantum-Safe",
+  "@homeTransparentToQuantumSafe": {
+    "description": "Explicit same-account legacy transparent to PQ conversion on Home."
   },
   "homeTransparentUnavailable": "Unavailable",
   "@homeTransparentUnavailable": {
@@ -11439,6 +11455,23 @@
   "@sendFinishingSync": {
     "description": "Notice on the mobile review step while the wallet is finishing its sync before the fee can be shown."
   },
+  "sendFundingPublic": "Quantum-Safe / Transparent",
+  "@sendFundingPublic": {
+    "description": "Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins."
+  },
+  "sendFundingReview": "From: {source}",
+  "@sendFundingReview": {
+    "description": "Funding source shown in the Send review; source is the localized pool label.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "sendFundingSource": "From",
+  "@sendFundingSource": {
+    "description": "Label above the mutually exclusive Shielded and public input funding selector in Send."
+  },
   "sendInsufficientBalanceIncludingFeeShielded": "Insufficient shielded balance including fee",
   "@sendInsufficientBalanceIncludingFeeShielded": {
     "description": "[security] Error under the send amount field when the amount plus the network fee exceeds the spendable balance. Variant for a shielded or transparent recipient."
@@ -11904,6 +11937,10 @@
   "sendQuantumSafeInsufficient": "Not enough Quantum-Safe or transparent funds.",
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
+  },
+  "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
   "sendRecentsSection": "Recents",
   "@sendRecentsSection": {
@@ -17007,30 +17044,5 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
-  },
-  "homeQuantumSafeToShield": "Quantum-Safe->Shield",
-  "@homeQuantumSafeToShield": {
-    "description": "Provisional explicit conversion action on the Quantum-Safe Home card; keep this exact label until policy is settled."
-  },
-  "sendFundingSource": "From",
-  "@sendFundingSource": {
-    "description": "Label above the mutually exclusive Shielded and public input funding selector in Send."
-  },
-  "sendFundingPublic": "Quantum-Safe / Transparent",
-  "@sendFundingPublic": {
-    "description": "Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins."
-  },
-  "sendFundingReview": "From: {source}",
-  "@sendFundingReview": {
-    "description": "Funding source shown in the Send review; source is the localized pool label.",
-    "placeholders": {
-      "source": {
-        "type": "String"
-      }
-    }
-  },
-  "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.",
-  "@sendQuantumSafeMemoUnsupported": {
-    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   }
 }

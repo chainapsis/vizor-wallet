@@ -21,6 +21,7 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_regtest_flow.dart'
     show enterAppText, pumpUntil, tapAppButton;
@@ -127,6 +128,7 @@ Future<rust_sync.WalletBalance> _balance(
   BigInt expected, {
   BigInt? spendable,
   BigInt? ironwood,
+  BigInt? transparent,
 }) async {
   final status = await _driver('/status');
   container
@@ -146,7 +148,8 @@ Future<rust_sync.WalletBalance> _balance(
       );
       if (last.quantumSafeTotal == expected &&
           (spendable == null || last.quantumSafeSpendable == spendable) &&
-          (ironwood == null || last.ironwood == ironwood)) {
+          (ironwood == null || last.ironwood == ironwood) &&
+          (transparent == null || last.transparent == transparent)) {
         await container.read(syncProvider.notifier).refreshAfterSend();
         await tester.pump(const Duration(milliseconds: 300));
         return last;
@@ -203,6 +206,96 @@ Future<rust_sync.TransactionInfo> _sendCrossPool(
   return history.firstWhere(
     (r) => r.txKind == 'sent' && r.minedHeight == BigInt.zero,
   );
+}
+
+Future<rust_sync.TransactionInfo> _convertSelf(
+  WidgetTester tester,
+  String account,
+  String source,
+  String label,
+) async {
+  await _home(tester);
+  final path = await getWalletDbPath();
+  final before = (await rust_sync.getTransactionHistory(
+    dbPath: path,
+    network: 'regtest',
+    accountUuid: account,
+  )).map((r) => r.txidHex).toSet();
+  final key = switch (source) {
+    'ironwood' => 'home_shielded_to_quantum_safe',
+    'transparent' => 'home_transparent_to_quantum_safe',
+    _ => 'home_quantum_safe_shield',
+  };
+  await tapAppButton(tester, ValueKey(key));
+  await pumpUntil(
+    tester,
+    () =>
+        find.byKey(const ValueKey('send_confirm_button')).evaluate().isNotEmpty,
+    description: '$label actual review',
+  );
+  expect(find.text(label), findsWidgets);
+  if (source == 'transparent') {
+    // Cancel once, then review again: the same inputs must become available.
+    final cancel = find.text('Cancel').last;
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await pumpUntil(
+      tester,
+      () =>
+          find.byKey(const ValueKey('send_confirm_button')).evaluate().isEmpty,
+      description: 'conversion review cancelled',
+    );
+    final cancelledRows = await rust_sync.getTransactionHistory(
+      dbPath: path,
+      network: 'regtest',
+      accountUuid: account,
+    );
+    expect(cancelledRows.map((r) => r.txidHex).toSet(), before);
+    await tapAppButton(tester, ValueKey(key));
+    await pumpUntil(
+      tester,
+      () => find
+          .byKey(const ValueKey('send_confirm_button'))
+          .evaluate()
+          .isNotEmpty,
+      description: 'cancelled conversion inputs reusable',
+    );
+  }
+  await _screenshot(tester, 'convert-${source.replaceAll('_', '-')}-review');
+  await tapAppButton(tester, const ValueKey('send_confirm_button'));
+  await pumpUntil(
+    tester,
+    () => find
+        .byKey(const ValueKey('send_status_completed'))
+        .evaluate()
+        .isNotEmpty,
+    description: '$label broadcast',
+    timeout: const Duration(minutes: 3),
+  );
+  final rows = await rust_sync.getTransactionHistory(
+    dbPath: path,
+    network: 'regtest',
+    accountUuid: account,
+  );
+  final added = rows.where((r) => !before.contains(r.txidHex)).toList();
+  expect(added, hasLength(1));
+  final row = added.single;
+  expect(row.accountBalanceDelta, -row.fee.toInt());
+  final detail = await rust_sync.getTransactionDetail(
+    dbPath: path,
+    network: 'regtest',
+    accountUuid: account,
+    txidHex: row.txidHex,
+    txKind: row.txKind,
+  );
+  expect(detail.sourcePool, source);
+  expect(
+    detail.outputs.single.pool,
+    source == 'quantum_safe' ? 'ironwood' : 'quantum_safe',
+  );
+  expect(detail.outputs.single.amountZatoshi, row.displayAmount);
+  expect(detail.networkFee, row.fee);
+  return row;
 }
 
 Future<void> _resetQaWallet(ProviderContainer container) async {
@@ -439,9 +532,9 @@ void main() {
             .byKey(const ValueKey('send_confirm_button'))
             .evaluate()
             .isNotEmpty,
-        description: 'Quantum-Safe->Shield review',
+        description: 'Quantum-Safe->Shielded review',
       );
-      expect(find.text('Quantum-Safe->Shield'), findsWidgets);
+      expect(find.text('Quantum-Safe->Shielded'), findsWidgets);
       await _screenshot(tester, 'quantum-safe-to-shield-review');
       await tapAppButton(tester, const ValueKey('send_confirm_button'));
       await pumpUntil(
@@ -528,7 +621,7 @@ void main() {
       );
       await container.read(accountProvider.notifier).switchAccount(sender);
       await _home(tester);
-      final finalShielded = afterIronwood + BigInt.from(5000000);
+      var finalShielded = afterIronwood + BigInt.from(5000000);
       await _balance(
         tester,
         container,
@@ -536,6 +629,91 @@ void main() {
         BigInt.zero,
         ironwood: finalShielded,
       );
+      // Three explicit Home actions, with both funding families present.
+      final transparentAddress = await rust_wallet.getTransparentReceiveAddress(
+        dbPath: path,
+        network: 'regtest',
+        accountUuid: sender,
+      );
+      await _driver('/fund', {
+        'address': transparentAddress,
+        'amount': 7000000,
+      });
+      await _driver('/mine', {'blocks': 6});
+      await _balance(
+        tester,
+        container,
+        sender,
+        BigInt.zero,
+        ironwood: finalShielded,
+        transparent: BigInt.from(7000000),
+      );
+      // Quantum-Safe is zero: the inbound conversion must still be enabled.
+      final convertedTransparent = await _convertSelf(
+        tester,
+        sender,
+        'transparent',
+        'Transparent->Quantum-Safe',
+      );
+      expect(
+        convertedTransparent.displayAmount + convertedTransparent.fee,
+        BigInt.from(7000000),
+      );
+      await _driver('/mine', {'blocks': 6});
+      await _balance(
+        tester,
+        container,
+        sender,
+        convertedTransparent.displayAmount,
+        spendable: convertedTransparent.displayAmount,
+        ironwood: finalShielded,
+        transparent: BigInt.zero,
+      );
+      final convertedIronwood = await _convertSelf(
+        tester,
+        sender,
+        'ironwood',
+        'Shielded->Quantum-Safe',
+      );
+      expect(
+        convertedIronwood.displayAmount + convertedIronwood.fee,
+        finalShielded,
+      );
+      final allQuantum =
+          convertedTransparent.displayAmount + convertedIronwood.displayAmount;
+      await _driver('/mine', {'blocks': 6});
+      await _balance(
+        tester,
+        container,
+        sender,
+        allQuantum,
+        spendable: allQuantum,
+        ironwood: BigInt.zero,
+        transparent: BigInt.zero,
+      );
+      final convertedQuantum = await _convertSelf(
+        tester,
+        sender,
+        'quantum_safe',
+        'Quantum-Safe->Shielded',
+      );
+      expect(convertedQuantum.displayAmount + convertedQuantum.fee, allQuantum);
+      finalShielded = convertedQuantum.displayAmount;
+      await _driver('/mine', {'blocks': 6});
+      await _home(tester);
+      await _balance(
+        tester,
+        container,
+        sender,
+        BigInt.zero,
+        ironwood: finalShielded,
+        transparent: BigInt.zero,
+      );
+      final conversions = [
+        ('transparent', convertedTransparent),
+        ('ironwood', convertedIronwood),
+        ('quantum_safe', convertedQuantum),
+      ];
       await _screenshot(tester, 'cross-pool-final-home');
       final finalRows = await rust_sync.getTransactionHistory(
         dbPath: path,
@@ -617,11 +795,30 @@ void main() {
         BigInt.zero,
         ironwood: finalShielded,
       );
-      final restoredRows = await rust_sync.getTransactionHistory(
+      var restoredRows = await rust_sync.getTransactionHistory(
         dbPath: await getWalletDbPath(),
         network: 'regtest',
         accountUuid: restored[0],
       );
+      final restorationDeadline = DateTime.now().add(
+        const Duration(seconds: 90),
+      );
+      while (!conversions.every(
+        (item) => restoredRows.any(
+          (r) =>
+              r.txidHex == item.$2.txidHex &&
+              r.accountBalanceDelta == -item.$2.fee.toInt(),
+        ),
+      )) {
+        if (DateTime.now().isAfter(restorationDeadline)) break;
+        await tester.pump(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        restoredRows = await rust_sync.getTransactionHistory(
+          dbPath: await getWalletDbPath(),
+          network: 'regtest',
+          accountUuid: restored[0],
+        );
+      }
       final restoredShield = restoredRows
           .where((r) => r.txidHex == selfShield.txidHex)
           .toList();
@@ -655,6 +852,24 @@ void main() {
         BigInt.from(10000000),
       );
       expect(restoredOutgoing.networkFee, unshielded.fee);
+      for (final (source, conversion) in conversions) {
+        final matching = restoredRows
+            .where((r) => r.txidHex == conversion.txidHex)
+            .toList();
+        expect(matching, hasLength(1));
+        expect(matching.single.accountBalanceDelta, -conversion.fee.toInt());
+        expect(matching.single.detailsComplete, isTrue);
+        expect(matching.single.provisional, isFalse);
+        final detail = await rust_sync.getTransactionDetail(
+          dbPath: await getWalletDbPath(),
+          network: 'regtest',
+          accountUuid: restored[0],
+          txidHex: conversion.txidHex,
+          txKind: matching.single.txKind,
+        );
+        expect(detail.sourcePool, source);
+        expect(detail.outputs.single.amountZatoshi, conversion.displayAmount);
+      }
       final restoredDetail = await rust_sync.getTransactionDetail(
         dbPath: await getWalletDbPath(),
         network: 'regtest',
@@ -670,6 +885,16 @@ void main() {
         'ironwoodToQuantumTxid': unshielded.txidHex,
         'quantumToIronwoodTxid': toShielded.txidHex,
         'finalShielded': finalShielded.toString(),
+        'conversions': [
+          for (final (source, tx) in conversions)
+            {
+              'source': source,
+              'txid': tx.txidHex,
+              'amount': tx.displayAmount.toString(),
+              'fee': tx.fee.toString(),
+              'accountDelta': tx.accountBalanceDelta.toString(),
+            },
+        ],
         'receiverRemainder': receiverRemainder.toString(),
         'sender': sender,
         'receiver': receiver,

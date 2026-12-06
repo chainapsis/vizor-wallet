@@ -3938,6 +3938,12 @@ abstract class AppLocalizations {
   /// **'Sync to check available balance'**
   String get homeQuantumSafeChecking;
 
+  /// Title when preparing a same-account pool conversion fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t convert funds'**
+  String get homeQuantumSafeConversionFailed;
+
   /// Button expanding the separate Home Quantum-Safe balance card.
   ///
   /// In en, this message translates to:
@@ -3955,6 +3961,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Addresses and amounts are public'**
   String get homeQuantumSafePublic;
+
+  /// Same-account Quantum-Safe to Shielded conversion action on Home; localize pool names with the glossary.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe->Shielded'**
+  String get homeQuantumSafeToShielded;
 
   /// Expanded Home Quantum-Safe card: the confirmed holdings not currently spendable, including immature or reserved funds. Privacy-masked with other holdings.
   ///
@@ -4262,6 +4274,12 @@ abstract class AppLocalizations {
   /// **'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
   String get homeShieldWaitingForPrivateRecovery;
 
+  /// Explicit same-account Ironwood to PQ conversion on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'Shielded->Quantum-Safe'**
+  String get homeShieldedToQuantumSafe;
+
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
   ///
   /// In en, this message translates to:
@@ -4321,6 +4339,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The private recovery service withdrew data for this account. Vizor will try again later.'**
   String get homeTransparentStopWithdrawn;
+
+  /// Explicit same-account legacy transparent to PQ conversion on Home.
+  ///
+  /// In en, this message translates to:
+  /// **'Transparent->Quantum-Safe'**
+  String get homeTransparentToQuantumSafe;
 
   /// Transparent balance row when the amount is unknown.
   ///
@@ -14714,6 +14738,24 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync.'**
   String get sendFinishingSync;
 
+  /// Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe / Transparent'**
+  String get sendFundingPublic;
+
+  /// Funding source shown in the Send review; source is the localized pool label.
+  ///
+  /// In en, this message translates to:
+  /// **'From: {source}'**
+  String sendFundingReview(String source);
+
+  /// Label above the mutually exclusive Shielded and public input funding selector in Send.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get sendFundingSource;
+
   /// [security] Error under the send amount field when the amount plus the network fee exceeds the spendable balance. Variant for a shielded or transparent recipient.
   ///
   /// In en, this message translates to:
@@ -15325,6 +15367,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not enough Quantum-Safe or transparent funds.'**
   String get sendQuantumSafeInsufficient;
+
+  /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.'**
+  String get sendQuantumSafeMemoUnsupported;
 
   /// Section header above recently used recipients on the mobile recipient step.
   ///
@@ -21584,36 +21632,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
-
-  /// Provisional explicit conversion action on the Quantum-Safe Home card; keep this exact label until policy is settled.
-  ///
-  /// In en, this message translates to:
-  /// **'Quantum-Safe->Shield'**
-  String get homeQuantumSafeToShield;
-
-  /// Label above the mutually exclusive Shielded and public input funding selector in Send.
-  ///
-  /// In en, this message translates to:
-  /// **'From'**
-  String get sendFundingSource;
-
-  /// Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins.
-  ///
-  /// In en, this message translates to:
-  /// **'Quantum-Safe / Transparent'**
-  String get sendFundingPublic;
-
-  /// Funding source shown in the Send review; source is the localized pool label.
-  ///
-  /// In en, this message translates to:
-  /// **'From: {source}'**
-  String sendFundingReview(String source);
-
-  /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
-  ///
-  /// In en, this message translates to:
-  /// **'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.'**
-  String get sendQuantumSafeMemoUnsupported;
 }
 
 class _AppLocalizationsDelegate

@@ -112,13 +112,21 @@ signature primitive, not a complete wallet payment or physical hardware signer.
 
 ## Cross-pool transfers
 
-The separate Home card exposes **Quantum-Safe->Shield** as a provisional explicit
+The separate Home card exposes **Quantum-Safe->Shielded** as a provisional explicit
 label. It proposes an economical batch of confirmed PQ coins to this account's
 internal Ironwood receiver, shows the actual amount and fee, and uses the normal
 software authentication and Send receipt. It does not consume legacy coins or
 issue a PQ change address. Cancel releases the unsigned request. The main balance
 continues to exclude PQ funds and increases only when the Ironwood output is
-recognized by the wallet.
+recognized by the wallet. The same card also exposes
+**Shielded->Quantum-Safe** (Ironwood notes only) and
+**Transparent->Quantum-Safe** (legacy transparent coins only). These actions
+convert an economical maximum batch to an SDK-issued, recoverable PQ receiver
+of the same account. A zero PQ balance does not disable either inbound action.
+The three actions share one review/cancellation coordinator and never borrow
+from another funding family. Receive addresses remain issued after cancellation;
+only input reservations are released, because the address was shown in Review.
+
 
 A self-shield appears once in Activity with the transferred amount and a
 whole-account delta of only the fee. Cross-account payments use the outgoing
@@ -132,6 +140,10 @@ ordinary Ironwood effects. It recovers an external Ironwood-to-PQ recipient from
 already stored transaction bytes only when this account explains all public
 funding, and its recoverable key window has been provisioned and initially
 searched. Mixed or unexplained effects retain ordinary incomplete history.
+Restored self-shields are complete only when every PQ input is an indexed receipt
+of this account and its decrypted Ironwood receipts explain the full shielded
+value balance without account-owned Ironwood spends. The recovered fee is the
+exact difference; the output address is derived from each note's actual scope.
 
 
 Common 7 reuses an SDK migration ID while changing the earlier prototype's

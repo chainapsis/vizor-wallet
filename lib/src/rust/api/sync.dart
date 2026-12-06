@@ -372,6 +372,21 @@ Future<QuantumSafeShieldProposal> proposeQuantumSafeShield({
   sendFlowId: sendFlowId,
 );
 
+/// Review a same-account conversion with an exclusive funding pool.
+Future<QuantumSafeShieldProposal> proposeQuantumSafeConversion({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+  required String sourcePool,
+}) => RustLib.instance.api.crateApiSyncProposeQuantumSafeConversion(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+  sourcePool: sourcePool,
+);
+
 Future<ProposalResult> proposeSend({
   required String dbPath,
   required String network,

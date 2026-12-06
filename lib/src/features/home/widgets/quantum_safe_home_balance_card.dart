@@ -1,4 +1,4 @@
-import 'quantum_safe_shield_button.dart';
+import 'quantum_safe_conversion_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +15,7 @@ import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/sync.dart' show TransparentBalanceAuthority;
 import '../../receive/widgets/bonsai_receive_button.dart';
 
 /// A separate balance surface. Never feeds the Shielded hero or its fiat value.
@@ -128,10 +129,25 @@ class _QuantumSafeHomeBalanceCardState
               ),
             ),
             BonsaiReceiveButton(compact: true),
-            QuantumSafeShieldButton(
-              enabled: current && available != null && available > BigInt.zero,
-            ),
           ],
+        ),
+        QuantumSafeConversionActions(
+          quantumSafeEnabled:
+              current && available != null && available > BigInt.zero,
+          ironwoodEnabled:
+              sync?.accountUuid == account.uuid &&
+              sync!.isSyncedToTip &&
+              !sync.isSyncing &&
+              sync.failure == null &&
+              sync.ironwoodBalance > BigInt.zero,
+          transparentEnabled:
+              sync?.accountUuid == account.uuid &&
+              sync!.isSyncedToTip &&
+              !sync.isSyncing &&
+              sync.failure == null &&
+              sync.transparentAuthority ==
+                  TransparentBalanceAuthority.current &&
+              sync.transparentBalance > BigInt.zero,
         ),
         if (_expanded) ...[
           const SizedBox(height: AppSpacing.xs),

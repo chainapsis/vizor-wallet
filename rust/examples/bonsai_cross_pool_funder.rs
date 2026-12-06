@@ -125,6 +125,93 @@ mod local {
             network: zcash_protocol::consensus::NetworkType::Regtest,
             address: transparent::address::TransparentAddress::from_pubkey(&pk),
         };
+        if let Destination::Legacy { address, .. } = receiver {
+            use transparent::builder::TransparentSigningSet;
+            use zcash_primitives::transaction::builder::{BuildConfig, Builder, BundlePadding};
+            let SelectedCoin::Legacy { coin, outpoint, .. } = selected else {
+                unreachable!()
+            };
+            let input_value = coin.value().into_u64();
+            let saved_outpoint = outpoint.clone();
+            let saved_coin = coin.clone();
+            let mut builder = Builder::new(
+                network,
+                target,
+                BuildConfig::Standard {
+                    sapling_anchor: None,
+                    orchard_anchor: None,
+                    ironwood_anchor: None,
+                    orchard_padding: BundlePadding::DEFAULT,
+                    ironwood_padding: BundlePadding::DEFAULT,
+                },
+            );
+            builder
+                .add_transparent_p2pkh_input(pk, outpoint, coin)
+                .unwrap();
+            builder
+                .add_transparent_output(&address, Zatoshis::from_u64(value).unwrap())
+                .unwrap();
+            // Include a change output when computing the actual ZIP-317 fee.
+            builder
+                .add_transparent_output(
+                    &transparent::address::TransparentAddress::from_pubkey(&pk),
+                    Zatoshis::ZERO,
+                )
+                .unwrap();
+            let fee = builder.get_fee(&rule).unwrap().into_u64();
+            let mut builder = Builder::new(
+                network,
+                target,
+                BuildConfig::Standard {
+                    sapling_anchor: None,
+                    orchard_anchor: None,
+                    ironwood_anchor: None,
+                    orchard_padding: BundlePadding::DEFAULT,
+                    ironwood_padding: BundlePadding::DEFAULT,
+                },
+            );
+            builder
+                .add_transparent_p2pkh_input(pk, saved_outpoint, saved_coin)
+                .unwrap();
+            builder
+                .add_transparent_output(&address, Zatoshis::from_u64(value).unwrap())
+                .unwrap();
+            builder
+                .add_transparent_output(
+                    &transparent::address::TransparentAddress::from_pubkey(&pk),
+                    Zatoshis::from_u64(input_value - value - fee).unwrap(),
+                )
+                .unwrap();
+            let mut signing = TransparentSigningSet::new();
+            signing.add_key(key);
+            // No shielded anchors or outputs exist. These provers must remain unused;
+            // the resulting ordinary transparent transaction is validated by the node.
+            let built = builder
+                .build(
+                    &signing,
+                    &[],
+                    &[],
+                    voting_crypto_deps::rand::rngs::OsRng,
+                    &sapling_crypto::prover::mock::MockSpendProver,
+                    &sapling_crypto::prover::mock::MockOutputProver,
+                    &rule,
+                )
+                .unwrap();
+            let tx = built.transaction();
+            assert!(
+                tx.sapling_bundle().is_none()
+                    && tx.orchard_bundle().is_none()
+                    && tx.ironwood_bundle().is_none()
+            );
+            let mut raw = vec![];
+            tx.write(&mut raw).unwrap();
+            let txid = rpc("sendrawtransaction", json!([hex::encode(raw)]));
+            println!(
+                "{}",
+                json!({"txid":txid,"amount":value,"fee":fee,"targetHeight":u32::from(target)})
+            );
+            return;
+        }
         let quote = payment::propose(
             &network,
             target,

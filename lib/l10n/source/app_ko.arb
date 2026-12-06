@@ -634,9 +634,11 @@
   "homePayInUsdc": "USDC로 결제",
   "homeQuantumSafeAvailable": "사용 가능: {amount}",
   "homeQuantumSafeChecking": "동기화 후 사용 가능 잔액을 확인하세요",
+  "homeQuantumSafeConversionFailed": "자금을 전환하지 못했어요",
   "homeQuantumSafeDetails": "상세 정보",
   "homeQuantumSafeHideDetails": "상세 정보 숨기기",
   "homeQuantumSafePublic": "주소와 금액은 공개됩니다",
+  "homeQuantumSafeToShielded": "Quantum-Safe->비공개",
   "homeQuantumSafeUnspendable": "사용 불가: {amount}",
   "homeReceive": "받기",
   "homeReceiveFirstZec": "첫 ZEC 받기",
@@ -688,6 +690,7 @@
   "homeShieldSignTitle": "Keystone에서 거래 서명하기",
   "homeShieldStatusUncertain": "비공개 전환 거래의 상태가 불확실해요. 다시 시도하기 전에 활동을 확인해 주세요.",
   "homeShieldWaitingForPrivateRecovery": "비공개 복구가 최신 블록을 따라잡는 중이에요. 잠시 후 다시 시도해 주세요. Keystone 서명은 그대로 보관돼요.",
+  "homeShieldedToQuantumSafe": "비공개->Quantum-Safe",
   "homeShieldingBalance": "잔액을 비공개로 전환하는 중…",
   "homeTransparentBalance": "공개: {balance}",
   "homeTransparentLastKnown": "{amount} (마지막 확인)",
@@ -698,6 +701,7 @@
   "homeTransparentStopQuarantined": "비공개 복구에서 이 계정의 기록이 서로 맞지 않는 것을 발견했어요. 비공개 조회를 끄면 비공개로 복구한 기록을 버리고 공개 자금을 공개적으로 조회해요.",
   "homeTransparentStopStalled": "이 계정의 비공개 복구가 진행되지 않고 있어요. Vizor가 나중에 다시 시도해요.",
   "homeTransparentStopWithdrawn": "비공개 복구 서비스가 이 계정의 데이터를 철회했어요. Vizor가 나중에 다시 시도해요.",
+  "homeTransparentToQuantumSafe": "공개->Quantum-Safe",
   "homeTransparentUnavailable": "확인할 수 없음",
   "homeVotingSemantics": "코인 보유자 투표 열기",
   "homeVotingSubtitle": "네트워크의 방향을 함께 정해요",
@@ -2424,6 +2428,9 @@
   "sendFeeUnavailableTryAgain": "수수료를 확인할 수 없어요. 다시 시도해 주세요.",
   "sendFeeUpdatedAfterSync": "동기화 후 수수료가 바뀌었어요. 다시 검토하고 확인하세요.",
   "sendFinishingSync": "지갑 동기화를 마무리하는 중이에요.",
+  "sendFundingPublic": "Quantum-Safe / 공개",
+  "sendFundingReview": "출금 잔액: {source}",
+  "sendFundingSource": "출금 잔액",
   "sendInsufficientBalanceIncludingFeeShielded": "수수료를 포함하면 비공개 잔액이 부족해요",
   "sendInsufficientBalanceIncludingFeeTex": "수수료를 포함하면 잔액이 부족해요",
   "sendInsufficientBalanceSentenceShielded": "비공개 잔액이 부족해요.",
@@ -2526,6 +2533,10 @@
   "sendPaymentRequestYourAccount": "내 계정",
   "sendQrScannerOpenFailed": "QR 스캐너를 열지 못했어요. 다시 시도해 주세요.",
   "sendQuantumSafeInsufficient": "Quantum-Safe 또는 공개 잔액이 부족합니다.",
+  "sendQuantumSafeMemoUnsupported": "이 Quantum-Safe 송금은 메시지를 지원하지 않습니다. 메시지를 지우거나 비공개 잔액을 선택하세요.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
+  },
   "sendRecentsSection": "최근 보낸 곳",
   "sendRecipientHint": "주소 또는 요청 링크",
   "sendRecipientLabel": "받는 사람",
@@ -3566,13 +3577,5 @@
   "walletResetGiftCardInFlight": "기프트 카드를 아직 받는 중이에요. 끝날 때까지 기다려 주세요.",
   "walletResetGiftCardWarning": "기프트 카드를 아직 받는 중이에요. 초기화하면 이 기프트 카드를 잃게 돼요.",
   "windowsUpdateNotReady": "이 업데이트는 더 이상 다운로드할 수 없어요. 업데이트를 다시 확인하세요.",
-  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요.",
-  "homeQuantumSafeToShield": "Quantum-Safe->Shield",
-  "sendFundingSource": "출금 잔액",
-  "sendFundingPublic": "Quantum-Safe / 투명",
-  "sendFundingReview": "출금 잔액: {source}",
-  "sendQuantumSafeMemoUnsupported": "이 Quantum-Safe 송금은 메시지를 지원하지 않습니다. 메시지를 지우거나 차폐 잔액을 선택하세요.",
-  "@sendQuantumSafeMemoUnsupported": {
-    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
-  }
+  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요."
 }

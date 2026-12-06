@@ -38,7 +38,9 @@ use zcash_protocol::{
     PoolType,
 };
 
+pub(crate) mod conversion;
 pub(crate) mod history;
+mod legacy_recovery;
 pub(crate) mod shielded;
 
 fn error(e: impl std::fmt::Display) -> String {
@@ -75,7 +77,11 @@ fn spendable_coins(
     id: AccountUuid,
     height: BlockHeight,
 ) -> Result<Vec<zcash_client_sqlite::wallet::pq_transparent::SpendablePqTransparentCoin>, String> {
-    let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(path,WalletNetwork::Regtest,READ_DB_BUSY_TIMEOUT)?;
+    let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
+        path,
+        WalletNetwork::Regtest,
+        READ_DB_BUSY_TIMEOUT,
+    )?;
     let conn = open_readonly_conn(path)?;
     let coins = db
         .spendable_pq_transparent_coins(id, height)
@@ -324,6 +330,7 @@ async fn refresh_inner(
             .map_err(error)?
         {
             BonsaiSync::Complete(_) => {
+                legacy_recovery::enqueue(path, &mut db, id)?;
                 rebroadcast_pending(path, &mut client, &mut db, id).await?;
                 return Ok(true);
             }
@@ -515,6 +522,17 @@ fn inputs(
     id: AccountUuid,
     height: BlockHeight,
 ) -> Result<Inputs, String> {
+    inputs_with_source(path, db, id, height, true, true)
+}
+
+fn inputs_with_source(
+    path: &str,
+    db: &WalletDatabase,
+    id: AccountUuid,
+    height: BlockHeight,
+    include_pq: bool,
+    include_legacy: bool,
+) -> Result<Inputs, String> {
     let mut result = Inputs {
         selected: vec![],
         funding: vec![],
@@ -523,7 +541,11 @@ fn inputs(
         locks: vec![],
     };
     // This API verifies the outpoint, raw funding transaction, key and commitment together.
-    for coin in spendable_coins(path, id, height)? {
+    for coin in if include_pq {
+        spendable_coins(path, id, height)?
+    } else {
+        vec![]
+    } {
         result.pq_keys.push(coin.key);
         result.funding.push(coin.funding);
         result.selected.push(SelectedCoin::PqTransparent {
@@ -532,6 +554,9 @@ fn inputs(
             public_key: coin.key.public_key,
             origin: key_origin(db, id, &coin.key)?,
         });
+    }
+    if !include_legacy {
+        return Ok(result);
     }
     let receivers = db
         .get_transparent_receivers(id, true, false)

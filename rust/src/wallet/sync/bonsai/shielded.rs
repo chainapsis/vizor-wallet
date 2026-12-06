@@ -61,7 +61,7 @@ pub(super) fn pool(d: &Destination) -> &'static str {
     }
 }
 
-fn rule(height: BlockHeight) -> Result<FeeRule, String> {
+pub(super) fn rule(height: BlockHeight) -> Result<FeeRule, String> {
     FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
             &WalletNetwork::Regtest,
@@ -75,7 +75,7 @@ fn rule(height: BlockHeight) -> Result<FeeRule, String> {
     .ok_or("Invalid fee rule".into())
 }
 
-fn tip(
+pub(super) fn tip(
     path: &str,
     id: AccountUuid,
 ) -> Result<zcash_client_backend::proto::service::BlockId, String> {
@@ -232,7 +232,7 @@ pub(crate) fn propose(
     })
 }
 
-fn register(
+pub(super) fn register(
     path: &str,
     uuid: &str,
     to: &str,
@@ -262,10 +262,10 @@ fn register(
         flow,
     )?;
     draft.handle = Some(handle);
-    let pool = if source == "ironwood" {
-        "quantum_safe"
-    } else {
+    let pool = if source == "quantum_safe" {
         "ironwood"
+    } else {
+        "quantum_safe"
     };
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     conn.execute("INSERT INTO ext_vizor_bonsai_payments(proposal_id,account_uuid,address,value,fee,owner_process,source_pool,recipient_owned,expiry_height,recipient_pool) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![durable,id.expose_uuid(),to,q.recipient_value.into_u64(),q.fee.into_u64(),PROCESS.as_str(),source,owned,u32::from(q.pczt.expiry_height()),pool]).map_err(error)?;

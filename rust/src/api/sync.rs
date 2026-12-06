@@ -1801,6 +1801,43 @@ pub fn propose_quantum_safe_shield(
     })
 }
 
+/// Review a same-account conversion with an exclusive funding pool.
+pub fn propose_quantum_safe_conversion(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+    source_pool: String,
+) -> Result<QuantumSafeShieldProposal, String> {
+    catch(|| {
+        if !matches!(
+            source_pool.as_str(),
+            "quantum_safe" | "ironwood" | "transparent"
+        ) {
+            return Err("Unsupported conversion source".into());
+        }
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        require_bonsai_funding(network, "quantum_safe", None)?;
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let (proposal, amount, to) = wallet_sync::bonsai::conversion::propose(
+                &db_path,
+                &account_uuid,
+                &send_flow_id,
+                &source_pool,
+            )?;
+            return Ok(QuantumSafeShieldProposal {
+                proposal_id: proposal.proposal_id,
+                amount_zatoshi: amount,
+                fee_zatoshi: proposal.fee_zatoshi,
+                to_address: to,
+            });
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        Err("This build does not include Quantum-Safe Regtest".into())
+    })
+}
+
 pub fn propose_send(
     db_path: String,
     network: String,
