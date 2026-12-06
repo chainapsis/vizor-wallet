@@ -5,6 +5,8 @@ use super::super::transactions::{
 use super::*;
 use std::collections::BTreeMap;
 
+mod recovered;
+
 fn has_payments(conn: &rusqlite::Connection) -> Result<bool, String> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='ext_vizor_bonsai_payments')",
@@ -26,7 +28,7 @@ pub(crate) fn rows_on(
 ) -> Result<Vec<TransactionInfo>, String> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut values: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
-    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,r.mined_height,r.spent_by FROM bonsai_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
+    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,r.mined_height,r.spent_by FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
     let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
     while let Some(r) = query.next().map_err(error)? {
         let txid: Vec<u8> = r.get(0).map_err(error)?;
@@ -36,7 +38,7 @@ pub(crate) fn rows_on(
         entry.0 = height;
         entry.1 = entry.1.checked_add(value).ok_or("Receipt overflow")?;
         if let Some(spent) = r.get::<_, Option<Vec<u8>>>(3).map_err(error)? {
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(mined_height),0) FROM bonsai_transactions WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND txid=?2",params![id.expose_uuid(),&spent],|r|r.get(0)).map_err(error)?;
+            let height:u64=conn.query_row("SELECT COALESCE(MAX(mined_height),0) FROM pq_transparent_transactions WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND txid=?2",params![id.expose_uuid(),&spent],|r|r.get(0)).map_err(error)?;
             let entry = values.entry(hex::encode(spent)).or_default();
             entry.0 = height;
             entry.2 = entry.2.checked_add(value).ok_or("Receipt overflow")?;
@@ -49,7 +51,7 @@ pub(crate) fn rows_on(
         .map_err(error)?;
     let mut local = HashMap::new();
     if has_payments(&conn)? {
-        let mut stmt=conn.prepare("SELECT m.txid,m.value,m.fee,m.created,m.recipient_owned,m.address,m.expiry_height FROM ext_vizor_bonsai_payments m WHERE m.account_uuid=?1 AND m.txid IS NOT NULL").map_err(error)?;
+        let mut stmt=conn.prepare("SELECT m.txid,m.value,m.fee,m.created,m.recipient_owned,m.address,m.expiry_height,m.recipient_pool FROM ext_vizor_bonsai_payments m WHERE m.account_uuid=?1 AND m.txid IS NOT NULL").map_err(error)?;
         let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
         while let Some(r) = query.next().map_err(error)? {
             let txid: String = r.get(0).map_err(error)?;
@@ -57,7 +59,7 @@ pub(crate) fn rows_on(
             let fee: u64 = r.get(2).map_err(error)?;
             let created: u64 = r.get(3).map_err(error)?;
             let bytes = hex::decode(&txid).map_err(error)?;
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(height),0) FROM (SELECT mined_height AS height FROM bonsai_transactions WHERE txid=?1 UNION ALL SELECT mined_height FROM transactions WHERE txid=?1)",[bytes],|r|r.get(0)).map_err(error)?;
+            let height:u64=conn.query_row("SELECT COALESCE(MAX(height),0) FROM (SELECT mined_height AS height FROM pq_transparent_transactions WHERE txid=?1 UNION ALL SELECT mined_height FROM transactions WHERE txid=?1)",[bytes],|r|r.get(0)).map_err(error)?;
             let entry = values.entry(txid.clone()).or_default();
             entry.0 = height;
             entry.3 = created;
@@ -69,16 +71,31 @@ pub(crate) fn rows_on(
                     r.get::<_, bool>(4).map_err(error)?,
                     r.get::<_, String>(5).map_err(error)?,
                     r.get::<_, u64>(6).map_err(error)?,
+                    r.get::<_, String>(7).map_err(error)?,
                 ),
             );
         }
+    }
+    // Seed restoration loses local review metadata. Recover only transactions
+    // whose public effects are fully explained by this account's Ironwood spend.
+    for payment in recovered::payments(conn, id)? {
+        let entry = values.entry(payment.txid.clone()).or_default();
+        entry.0 = payment.height;
+        local.entry(payment.txid).or_insert((
+            payment.amount,
+            payment.fee,
+            payment.owned,
+            payment.outputs[0].address.clone().unwrap(),
+            payment.expiry,
+            "quantum_safe".into(),
+        ));
     }
     values
         .into_iter()
         .map(|(txid, (height, received, spent, created))| {
             let known = local.get(&txid);
             let sent = known.is_some() || spent > received;
-            let delta = if let Some((amount, fee, owned, _, _)) = known {
+            let delta = if let Some((amount, fee, owned, _, _, _)) = known {
                 -(i64::try_from(
                     (if *owned { 0 } else { *amount })
                         .checked_add(*fee)
@@ -103,9 +120,9 @@ pub(crate) fn rows_on(
                 txid_hex: txid,
                 mined_height: height,
                 expired_unmined: height == 0
-                    && known.is_some_and(|(_, _, _, _, expiry)| *expiry != 0 && *expiry <= tip),
+                    && known.is_some_and(|(_, _, _, _, expiry, _)| *expiry != 0 && *expiry <= tip),
                 account_balance_delta: delta,
-                fee: known.map_or(0, |(_, fee, _, _, _)| *fee),
+                fee: known.map_or(0, |(_, fee, _, _, _, _)| *fee),
                 fee_state: if known.is_some() {
                     TransactionFeeState::Known
                 } else if sent {
@@ -115,25 +132,24 @@ pub(crate) fn rows_on(
                 },
                 block_time,
                 is_transparent: true,
-                tx_kind: if sent { "sent" } else { "received" }.into(),
-                display_amount: known.map_or(delta.unsigned_abs(), |(v, _, _, _, _)| *v),
-                display_pool: if known.is_some_and(|(_, _, _, address, _)| {
-                    !is_receiver(address, WalletNetwork::Regtest)
-                }) {
-                    "transparent"
+                tx_kind: if known
+                    .is_some_and(|(_, _, owned, _, _, pool)| *owned && pool == "ironwood")
+                {
+                    "shielded"
+                } else if sent {
+                    "sent"
                 } else {
-                    "quantum_safe"
+                    "received"
                 }
                 .into(),
-                activity_pool: Some(
-                    if known.is_some_and(|(_, _, _, address, _)| {
-                        !is_receiver(address, WalletNetwork::Regtest)
-                    }) {
-                        "transparent"
-                    } else {
-                        "quantum_safe"
-                    }
+                display_amount: known.map_or(delta.unsigned_abs(), |(v, _, _, _, _, _)| *v),
+                display_pool: known
+                    .map_or("quantum_safe", |(_, _, _, _, _, pool)| pool.as_str())
                     .into(),
+                activity_pool: Some(
+                    known
+                        .map_or("quantum_safe", |(_, _, _, _, _, pool)| pool.as_str())
+                        .into(),
                 ),
                 funding_parent_txid: None,
                 funding_parent_mined_height: None,
@@ -166,7 +182,32 @@ pub(crate) fn combine(
                     .account_balance_delta
                     .checked_add(old.account_balance_delta)
                     .ok_or("History overflow")?;
-                pq.display_amount = pq.account_balance_delta.unsigned_abs();
+                // Recovered same-account transfers include both public and shielded effects.
+                if old.account_balance_delta > 0 && pq.account_balance_delta <= 0 {
+                    pq.tx_kind = "shielded".into();
+                    pq.display_amount = old.display_amount;
+                    pq.display_pool = "ironwood".into();
+                    pq.activity_pool = Some("ironwood".into());
+                } else {
+                    pq.tx_kind = if pq.account_balance_delta > 0 {
+                        "received"
+                    } else {
+                        "sent"
+                    }
+                    .into();
+                    pq.display_amount = if old.account_balance_delta < 0 && pq.display_amount > 0 {
+                        pq.display_amount
+                    } else {
+                        pq.account_balance_delta.unsigned_abs()
+                    };
+                }
+                if old.fee_state == TransactionFeeState::Known {
+                    pq.fee = old.fee;
+                    pq.fee_state = old.fee_state;
+                    pq.amount_includes_fee = false;
+                }
+                pq.details_complete &= old.details_complete;
+                pq.provisional |= old.provisional;
             }
         }
         ordinary.push(pq);
@@ -189,23 +230,36 @@ pub(crate) fn detail(
     uuid: &str,
     txid: &str,
 ) -> Result<Option<TransactionDetail>, String> {
-    let Some(info) = rows(path, uuid)?.into_iter().find(|r| r.txid_hex == txid) else {
+    if !rows(path, uuid)?.iter().any(|r| r.txid_hex == txid) {
         return Ok(None);
-    };
+    }
+    let info =
+        super::super::transactions::get_transaction_rows(path, WalletNetwork::Regtest, uuid, txid)?
+            .into_iter()
+            .find(|r| r.txid_hex == txid)
+            .ok_or("Quantum-Safe activity row is unavailable")?;
+    let ordinary = super::super::transactions::get_ordinary_transaction_detail(
+        path,
+        WalletNetwork::Regtest,
+        uuid,
+        txid,
+        &info.tx_kind,
+    )
+    .ok();
     let conn = open_readonly_conn(path)?;
     let id = keys::parse_account_uuid(uuid)?;
-    let local: Option<(String, u64)> = if has_payments(&conn)? {
+    let local: Option<(String, u64, String)> = if has_payments(&conn)? {
         conn.query_row(
-            "SELECT address,value FROM ext_vizor_bonsai_payments WHERE account_uuid=?1 AND txid=?2",
+            "SELECT address,value,recipient_pool FROM ext_vizor_bonsai_payments WHERE account_uuid=?1 AND txid=?2",
             params![id.expose_uuid(), txid],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(error)?
     } else {
         None
     };
-    let source_pool = if has_payments(&conn)? {
+    let mut source_pool = if has_payments(&conn)? {
         conn.query_row(
             "SELECT source_pool FROM ext_vizor_bonsai_payments WHERE account_uuid=?1 AND txid=?2",
             params![id.expose_uuid(), txid],
@@ -217,22 +271,23 @@ pub(crate) fn detail(
         None
     };
     let mut outputs = vec![];
-    if let Some((address, value)) = local {
-        let pool = if is_receiver(&address, WalletNetwork::Regtest) {
-            "quantum_safe"
-        } else {
-            "transparent"
-        };
+    if let Some((address, value, pool)) = local {
         outputs.push(TransactionDetailOutput {
             address: Some(address),
             amount_zatoshi: value,
-            pool: pool.into(),
+            pool: pool.clone(),
             activity_pool: Some(pool.into()),
             uses_orchard_receiver: false,
         });
-    } else if info.tx_kind == "received" {
+    } else if let Some(recovered) = recovered::payments(&conn, id)?
+        .into_iter()
+        .find(|payment| payment.txid == txid)
+    {
+        source_pool = Some("ironwood".into());
+        outputs = recovered.outputs;
+    } else if info.tx_kind == "received" || ordinary.is_some() {
         let bytes = hex::decode(txid).map_err(error)?;
-        let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM bonsai_receipts r JOIN bonsai_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
+        let mut stmt=conn.prepare("SELECT k.commitment,r.value_zat FROM pq_transparent_receipts r JOIN pq_transparent_keys k USING(account_id,key_index) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.txid=?2").map_err(error)?;
         let mut query = stmt
             .query(params![id.expose_uuid(), bytes])
             .map_err(error)?;
@@ -253,6 +308,16 @@ pub(crate) fn detail(
                 activity_pool: Some("quantum_safe".into()),
                 uses_orchard_receiver: false,
             });
+        }
+    }
+    if source_pool.is_none() {
+        if let Some(old) = ordinary {
+            if info.tx_kind == "shielded" {
+                source_pool = Some("quantum_safe".into());
+                outputs = old.outputs;
+            } else if old.account_balance_delta < 0 && !outputs.is_empty() {
+                source_pool = Some("ironwood".into());
+            }
         }
     }
     Ok(Some(TransactionDetail {

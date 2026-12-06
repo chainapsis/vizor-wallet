@@ -1,6 +1,6 @@
 # Bonsai payments on Regtest
 
-Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU7.1 at height 103 and accepts Bonsai outputs starting at 104. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
+Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU8 at height 103 and accepts Bonsai outputs starting at 104. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
 
 Build the Flutter app with its native Bonsai feature and matching activation heights:
 
@@ -16,7 +16,7 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
 
-After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions four public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
+After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
 
 The wallet-library Regtest test exercises legacy funding, spending with fresh Bonsai change, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
@@ -24,15 +24,15 @@ The wallet-library Regtest test exercises legacy funding, spending with fresh Bo
 
 | Component | Revision |
 | --- | --- |
-| Common | `b1904be7e9933d69cbb2a5744f5190d16bbb7fe7` |
-| Zakura node | `44146b2965afe718e58d069330e9fd7036ffbef8` |
-| ztreamer | `da51847c774d380bed77e8c77599a92be12b6b8e` |
-| Wallet libraries used by Vizor and voting | `90bb7359cf0433d4fb0afb698b2dfab39527ce01` |
+| Common | `7e8cd8abe6f29a340f36248d90f32fb1bde6b047` |
+| Zakura node | `9dc9578e048303db0cf2654b0414fe78baf2cf37` |
+| ztreamer | `23e38946b480affe4921872b8a34ad181c6ae3b6` |
+| Wallet libraries used by Vizor and voting | `f662b20c600fa79e929bff407215c2ca6478acb6` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
 
-The wallet-library signing test with automatic input selection runs at `a4bfe1c293e888c52770d28c0dd43618da51f27e`. Vizor keeps the revisions above unified with voting and ports the verified coin-reader into its Regtest Send adapter. A shared development network must identify as Regtest and serve the Bonsai address index for the same protocol and activation schedule.
+The immutable wallet revision includes the experimental Ironwood-to-PQ work from wallet-libraries PR #444. Common includes PR #817's v7 shielded PCZT support. A shared development network must identify as Regtest and serve block-pinned PQ receiver history for the same protocol and activation schedule.
 
 ## Quantum-Safe Send
 
@@ -51,9 +51,12 @@ confirmation waits and reservations. Hide balance masks all of these amounts.
 
 The adapter supports legacy transparent funds, Quantum-Safe funds, and their combination
 paying a Quantum-Safe receiver. A wallet with Quantum-Safe funds and no spendable shielded
-funds can also pay a legacy transparent receiver. Shielded inputs and shielded recipients
-are not supported by the current v3 signing envelope; the app does not automatically
-unshield funds to work around that limitation.
+funds can also pay a legacy transparent receiver. The composer also lets software accounts select Ironwood shielded notes to pay a
+Quantum-Safe receiver, or public Quantum-Safe/legacy coins to pay an Ironwood
+receiver in a Unified Address. Those two input families remain exclusive. The
+source-specific balance, fee and Max carry through Review. Cross-pool payments
+currently do not support messages. Old Orchard/Sapling notes must first follow
+the ordinary Ironwood migration; they are not automatically unshielded.
 
 Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exact payment;
 canceling an unsigned review releases its inputs and returns an unexposed change key when
@@ -63,7 +66,7 @@ Discovery runs after foreground scan completion for provisioned accounts; enteri
 Quantum-Safe recipient also completes discovery and requests missing public keys through
 the unlocked software signer. Funds require six confirmations before spending.
 
-The prototype uses the existing four-key recoverable window for receive and change.
+The SDK uses a fixed ten-key recoverable window for receive and change.
 After its paid window is exhausted, the library waits for the 1,000-block settlement
 threshold before advancing it. This is an address-window rule, not a requirement to wait
 1,000 confirmations before spending a received coin. Do not lower it to accelerate a
@@ -72,7 +75,7 @@ shared-chain test.
 For `pqnet`, all four activation-height defines in the launch command are `2`, rather
 than the local demo's `103`/`104`. Obtain its current endpoint, deployed SHAs and block-2
 chain ID from the operator status output. Verify `GetLightdInfo.chainName == regtest`,
-`pqTransparentSupport == true`, and the matching `fffffffe` branch before connecting.
+`pqTransparentSupport == true`, `pqReceiverHistorySupport == true`, and the matching `42e13092` branch before connecting.
 Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
 identity fix rather than weakening the wallet's Testnet/Regtest separation. Use a fresh
 disposable Regtest seed/database for each chain generation.
@@ -105,3 +108,64 @@ keys, signatures and verifications. Medians of the six per-process medians:
 Every signature verified, and the checksum over all generated public keys and
 signatures was identical between variants. These measure the pinned software
 signature primitive, not a complete wallet payment or physical hardware signer.
+
+
+## Cross-pool transfers
+
+The separate Home card exposes **Quantum-Safe->Shield** as a provisional explicit
+label. It proposes an economical batch of confirmed PQ coins to this account's
+internal Ironwood receiver, shows the actual amount and fee, and uses the normal
+software authentication and Send receipt. It does not consume legacy coins or
+issue a PQ change address. Cancel releases the unsigned request. The main balance
+continues to exclude PQ funds and increases only when the Ironwood output is
+recognized by the wallet.
+
+A self-shield appears once in Activity with the transferred amount and a
+whole-account delta of only the fee. Cross-account payments use the outgoing
+amount plus fee and the incoming amount, respectively. Fee and Max reads open
+read-only wallet handles; Review owns durable SDK reservations. The SDK's first
+stored signed bytes are also the first broadcast bytes. A signed request waits
+for complete indexed coverage and is retried without re-signing. A new key window
+can therefore defer a seedless retry until the wallet is unlocked and discovery
+finishes. After seed restoration, the wallet combines indexed PQ receipts with
+ordinary Ironwood effects. It recovers an external Ironwood-to-PQ recipient from
+already stored transaction bytes only when this account explains all public
+funding, and its recoverable key window has been provisioned and initially
+searched. Mixed or unexplained effects retain ordinary incomplete history.
+
+
+Common 7 reuses an SDK migration ID while changing the earlier prototype's
+`bonsai_*` schema and receiver format. Vizor refuses that incompatible prototype
+DB explicitly and preserves its bytes; it never deletes it or silently reuses its
+four-key state. Use a fresh disposable wallet and the matching new chain. The
+legacy `ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT` define now supplies the NU8 height.
+Hardware Bonsai paths remain blocked for both Keystone and Ledger.
+
+The voting compatibility snapshots and their provenance are in
+`rust/vendor/README.md`.
+
+## Disposable cross-pool acceptance lane
+
+`integration_test/bonsai_cross_pool_test.dart` requires the isolated macOS bundle
+`com.keplr.vizor.bonsai.qa08f9`, a loopback gRPC endpoint on port 19067 and an
+explicit random QA password. It creates random software accounts and uses real
+mined funds. Its `finally` block resets only that QA wallet. The matching driver
+is `scripts/e2e/bonsai-cross-pool-driver.py`; its faucet is built with:
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --features bonsai-regtest \
+  --example bonsai_cross_pool_funder
+```
+
+The node and indexer revisions above are experimental. The indexer includes
+upstream PR #411's block-pinned receiver-history RPC and needs the node and
+Common revisions in the table. For an embedded node, also apply upstream
+ztreamer commits `e798419a6ff6d33d16a3bb05c91a9c4d01e35ff3` (embedded PQ queries)
+and `08de1695bf69c4f98c4b3b2f580ef7d51c90d8e7` (solo Regtest startup).
+Run clippy before building the binary. Do not relax the history capability,
+network identity or pinned-block checks to connect an older server.
+
+Keep node state, wallet data and the mode-600 define JSON under ignored QA
+storage. Keep only non-secret screenshots and reports after the run; remove the
+flavor override, QA keychain entries and chain/index state. Do not use the ordinary
+Regtest reset scripts or a production wallet for this lane.

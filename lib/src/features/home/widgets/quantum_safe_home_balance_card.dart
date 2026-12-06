@@ -1,3 +1,4 @@
+import 'quantum_safe_shield_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -127,6 +128,9 @@ class _QuantumSafeHomeBalanceCardState
               ),
             ),
             BonsaiReceiveButton(compact: true),
+            QuantumSafeShieldButton(
+              enabled: current && available != null && available > BigInt.zero,
+            ),
           ],
         ),
         if (_expanded) ...[

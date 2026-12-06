@@ -151,22 +151,22 @@ impl Parameters for WalletNetwork {
                 | NetworkUpgrade::Heartwood
                 | NetworkUpgrade::Canopy
                 | NetworkUpgrade::Nu5 => Some(BlockHeight::from_u32(1)),
-                NetworkUpgrade::Nu6
-                | NetworkUpgrade::Nu6_1
-                | NetworkUpgrade::Nu6_2 => {
+                NetworkUpgrade::Nu6 | NetworkUpgrade::Nu6_1 | NetworkUpgrade::Nu6_2 => {
                     // The Bonsai demo chain activates NU6 through NU6.3 together.
                     #[cfg(feature = "bonsai-regtest")]
                     if bonsai_activation().is_some() {
                         return Some(regtest_nu6_3_activation_height());
                     }
                     Some(BlockHeight::from_u32(1))
-                },
+                }
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
                 #[cfg(feature = "bonsai-regtest")]
-                NetworkUpgrade::Nu7_1 => with_bonsai_activation(|state| state.get().map(|(height, _)| *height)),
+                NetworkUpgrade::Nu8 => {
+                    with_bonsai_activation(|state| state.get().map(|(height, _)| *height))
+                }
                 #[cfg(not(feature = "bonsai-regtest"))]
-                NetworkUpgrade::Nu7_1 => None,
+                NetworkUpgrade::Nu8 => None,
             },
         }
     }

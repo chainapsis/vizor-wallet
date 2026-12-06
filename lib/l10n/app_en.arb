@@ -15435,7 +15435,6 @@
   "@votingConfigCustomSource": {
     "description": "Name of the active voting config source when it is a URL the user added but did not save."
   },
-
   "votingConfigDeleteSaved": "Delete saved source",
   "@votingConfigDeleteSaved": {
     "description": "Accessibility label of the button that deletes a saved voting config source."
@@ -15525,7 +15524,6 @@
   "@votingConfigSource": {
     "description": "Mobile Vote config: label of the row naming where voting rounds come from, and title of the sheet that picks it."
   },
-
   "votingConfigTestVisibilityFailed": "Couldn't update the test round visibility setting.",
   "@votingConfigTestVisibilityFailed": {
     "description": "Error shown when changing the Show test rounds setting failed."
@@ -16033,7 +16031,9 @@
     "description": "Fallback body of the Ledger panel when the device has a problem and no detail is known."
   },
   "votingLedgerRequestRebuilt": "Your vote request was rebuilt for compatibility with the live vote. Review it again on your Ledger.",
-  "@votingLedgerRequestRebuilt": {"description": "Shown during the new Ledger approval after an unsigned voting request was repaired."},
+  "@votingLedgerRequestRebuilt": {
+    "description": "Shown during the new Ledger approval after an unsigned voting request was repaired."
+  },
   "votingLoadFailedRetry": "Try again in a moment.",
   "@votingLoadFailedRetry": {
     "description": "Shown in place of an untranslated voting SDK error when a voting screen fails to load: alone under a load-failed title, or as {error} in votingResultsLoadFailed, votingResultsRoundLoadFailed, votingReviewLoadFailed and votingConfirmationLoadFailed. The English error stays behind commonShowDetails."
@@ -17007,5 +17007,30 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
+  },
+  "homeQuantumSafeToShield": "Quantum-Safe->Shield",
+  "@homeQuantumSafeToShield": {
+    "description": "Provisional explicit conversion action on the Quantum-Safe Home card; keep this exact label until policy is settled."
+  },
+  "sendFundingSource": "From",
+  "@sendFundingSource": {
+    "description": "Label above the mutually exclusive Shielded and public input funding selector in Send."
+  },
+  "sendFundingPublic": "Quantum-Safe / Transparent",
+  "@sendFundingPublic": {
+    "description": "Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins."
+  },
+  "sendFundingReview": "From: {source}",
+  "@sendFundingReview": {
+    "description": "Funding source shown in the Send review; source is the localized pool label.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   }
 }

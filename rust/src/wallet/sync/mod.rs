@@ -555,7 +555,7 @@ pub fn validate_address(
         .map_err(|e| format!("Invalid: {e}"))?
     {
         Address::Unified(ref a)
-            if !a.has_orchard() && !a.has_sapling() && !a.pq_transparent_receivers().is_empty() =>
+            if !a.has_orchard() && !a.has_sapling() && a.has_pq_transparent() =>
         {
             "quantum_safe"
         }

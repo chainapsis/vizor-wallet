@@ -1307,9 +1307,8 @@ mod tests {
             })
             .collect();
 
-        let counts =
-            zcash_sign_batch_round_message_counts("request-firmware-limit", &messages, 40)
-                .expect("messages should partition");
+        let counts = zcash_sign_batch_round_message_counts("request-firmware-limit", &messages, 40)
+            .expect("messages should partition");
 
         assert!(counts.len() > 1, "expected several rounds, got {counts:?}");
         assert_eq!(counts.iter().sum::<u32>(), 5);

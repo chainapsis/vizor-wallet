@@ -1,3 +1,4 @@
+import '../widgets/quantum_safe_funding_control.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -1274,6 +1275,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             : () => unawaited(_handleSend()),
                       )
                     : SendReviewContentView(
+                        fundingSource: _reviewArgs.fundingPool == null
+                            ? null
+                            : fundingPoolLabel(
+                                context,
+                                _reviewArgs.fundingPool!,
+                              ),
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null

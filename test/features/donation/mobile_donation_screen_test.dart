@@ -33,6 +33,7 @@ class _Api extends RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     recipient = toAddress;
     return BigInt.from(10000);

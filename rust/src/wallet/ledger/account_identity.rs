@@ -47,7 +47,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&MAIN_NETWORK).unwrap();
+        .encode(&MAIN_NETWORK)
+        .unwrap();
         Ufvk::decode(&key).unwrap().2.items()
     }
 

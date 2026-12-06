@@ -1,3 +1,4 @@
+import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_provider.dart';
+import 'rpc_endpoint_provider.dart';
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -91,7 +93,11 @@ class ReceiveAddressService {
     return transparentAddress;
   }
 
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) => _ref
+      .read(quantumSafeOperationLifecycleProvider)
+      .run(() => _loadBonsaiReceiveAddress(accountUuid));
+
+  Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
     final path = await getWalletDbPath();
     final network = _network;
     final ready = await rust_wallet.getBonsaiReceiveAddress(
@@ -107,6 +113,15 @@ class ReceiveAddressService {
       throw StateError('Unlock the wallet to refill its Bonsai keys.');
     }
     try {
+      await rust_sync.refreshBonsaiAccount(
+        dbPath: path,
+        network: network,
+        lightwalletdUrl: _ref
+            .read(rpcEndpointProvider)
+            .normalizedLightwalletdUrl,
+        accountUuid: accountUuid,
+        mnemonicBytes: mnemonic,
+      );
       final address = await rust_wallet.getBonsaiReceiveAddress(
         dbPath: path,
         network: network,

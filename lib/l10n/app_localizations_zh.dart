@@ -12202,4 +12202,22 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。';
+
+  @override
+  String get homeQuantumSafeToShield => 'Quantum-Safe->Shield';
+
+  @override
+  String get sendFundingSource => '支出余额';
+
+  @override
+  String get sendFundingPublic => 'Quantum-Safe / 透明';
+
+  @override
+  String sendFundingReview(String source) {
+    return '支出余额：$source';
+  }
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      '此 Quantum-Safe 转账不支持消息。请删除消息或选择屏蔽余额。';
 }

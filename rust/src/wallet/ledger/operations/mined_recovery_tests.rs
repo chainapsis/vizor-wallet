@@ -1659,7 +1659,10 @@ async fn rejection_after_full_submission_keeps_the_spend_until_expiry() {
         // The stored spend holds the input while the transaction can be
         // mined, and gives it back after its expiry height.
         assert!(!funding_spendable_at(&wallet, &address, expiry), "{kind}");
-        assert!(funding_spendable_at(&wallet, &address, expiry + 1), "{kind}");
+        assert!(
+            funding_spendable_at(&wallet, &address, expiry + 1),
+            "{kind}"
+        );
         handle.abort();
     }
 }

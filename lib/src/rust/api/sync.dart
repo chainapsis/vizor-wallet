@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
+// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
@@ -359,7 +359,19 @@ Future<ProposalResult> proposePaymentLinkBatch({
   amountZatoshi: amountZatoshi,
 );
 
-/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
+/// Propose the explicit Quantum-Safe->Shield action; signing uses the ordinary Send pipeline.
+Future<QuantumSafeShieldProposal> proposeQuantumSafeShield({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncProposeQuantumSafeShield(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+);
+
 Future<ProposalResult> proposeSend({
   required String dbPath,
   required String network,
@@ -368,6 +380,7 @@ Future<ProposalResult> proposeSend({
   required String toAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
 }) => RustLib.instance.api.crateApiSyncProposeSend(
   dbPath: dbPath,
   network: network,
@@ -376,6 +389,7 @@ Future<ProposalResult> proposeSend({
   toAddress: toAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
+  fundingPool: fundingPool,
 );
 
 Future<WalletFeePolicy> getWalletFeePolicy({
@@ -394,6 +408,7 @@ Future<BigInt> estimateFee({
   required String toAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
 }) => RustLib.instance.api.crateApiSyncEstimateFee(
   dbPath: dbPath,
   network: network,
@@ -401,6 +416,7 @@ Future<BigInt> estimateFee({
   toAddress: toAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
+  fundingPool: fundingPool,
 );
 
 /// Estimate the maximum recipient amount for the current recipient and memo.
@@ -410,12 +426,14 @@ Future<SendMaxEstimateResult> estimateSendMax({
   required String accountUuid,
   required String toAddress,
   String? memo,
+  String? fundingPool,
 }) => RustLib.instance.api.crateApiSyncEstimateSendMax(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
   toAddress: toAddress,
   memo: memo,
+  fundingPool: fundingPool,
 );
 
 /// Propose a Gift Card claim from its temporary wallet. Uses the claim
@@ -3131,6 +3149,37 @@ class ProposalResult {
           proposalId == other.proposalId &&
           needsSaplingParams == other.needsSaplingParams &&
           feeZatoshi == other.feeZatoshi;
+}
+
+class QuantumSafeShieldProposal {
+  final BigInt proposalId;
+  final BigInt amountZatoshi;
+  final BigInt feeZatoshi;
+  final String toAddress;
+
+  const QuantumSafeShieldProposal({
+    required this.proposalId,
+    required this.amountZatoshi,
+    required this.feeZatoshi,
+    required this.toAddress,
+  });
+
+  @override
+  int get hashCode =>
+      proposalId.hashCode ^
+      amountZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      toAddress.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QuantumSafeShieldProposal &&
+          runtimeType == other.runtimeType &&
+          proposalId == other.proposalId &&
+          amountZatoshi == other.amountZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          toAddress == other.toAddress;
 }
 
 class ScanRangeInfo {

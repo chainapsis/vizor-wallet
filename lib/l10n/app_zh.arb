@@ -3566,5 +3566,13 @@
   "walletResetGiftCardInFlight": "仍在领取礼品卡，请等待完成。",
   "walletResetGiftCardWarning": "仍在领取礼品卡，重置将导致其丢失。",
   "windowsUpdateNotReady": "此更新已无法下载。请重新检查更新。",
-  "windowsUpdateTorRouteUnavailable": "软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。"
+  "windowsUpdateTorRouteUnavailable": "软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。",
+  "homeQuantumSafeToShield": "Quantum-Safe->Shield",
+  "sendFundingSource": "支出余额",
+  "sendFundingPublic": "Quantum-Safe / 透明",
+  "sendFundingReview": "支出余额：{source}",
+  "sendQuantumSafeMemoUnsupported": "此 Quantum-Safe 转账不支持消息。请删除消息或选择屏蔽余额。",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
+  }
 }

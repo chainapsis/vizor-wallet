@@ -89,6 +89,7 @@ class SendReviewArgs {
     required this.feeZatoshi,
     required this.needsSaplingParams,
     this.memo,
+    this.fundingPool,
     this.isPaymentRequest = false,
     this.requestedBy,
     this.requestedAmountZatoshi,
@@ -109,6 +110,7 @@ class SendReviewArgs {
   final BigInt feeZatoshi;
   final bool needsSaplingParams;
   final String? memo;
+  final String? fundingPool;
   final SendFlowKind flowKind;
 
   /// This send answers a ZIP-321 payment request rather than being composed
@@ -402,6 +404,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -418,6 +421,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   texAddress: texAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
+  fundingPool: fundingPool,
   isPaymentRequest: isPaymentRequest,
   requestedBy: requestedBy,
   requestedAmountZatoshi: requestedAmountZatoshi,
@@ -444,6 +448,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -468,6 +473,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         accountUuid: accountUuid,
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
+        fundingPool: fundingPool,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );
@@ -485,6 +491,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
     feeZatoshi: proposal.feeZatoshi,
     memo: (memo != null && memo.isNotEmpty) ? memo : null,
     needsSaplingParams: proposal.needsSaplingParams,
+    fundingPool: fundingPool,
     isPaymentRequest: isPaymentRequest,
     requestedBy: sanitisePaymentRequestLabel(requestedBy),
     requestedAmountZatoshi: requestedAmountZatoshi,

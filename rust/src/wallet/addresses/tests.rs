@@ -236,7 +236,10 @@ fn old_default_nonzero_index_keeps_its_orchard_receiver_without_writes() {
     let mixed = zcash_keys::address::UnifiedAddress::from_receivers(
         own_address.orchard().cloned(),
         foreign_address.sapling().cloned(),
-        None, None, None)
+        None,
+        None,
+        None,
+    )
     .unwrap()
     .encode(&WalletNetwork::Main);
     assert!(super::same_orchard_receiver(

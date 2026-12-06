@@ -1609,6 +1609,16 @@ pub(crate) fn get_transaction_detail(
             return Ok(detail);
         }
     }
+    get_ordinary_transaction_detail(db_path, network, account_uuid, txid_hex, tx_kind)
+}
+
+pub(super) fn get_ordinary_transaction_detail(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    txid_hex: &str,
+    tx_kind: &str,
+) -> Result<TransactionDetail, String> {
     let account = parse_account_uuid(account_uuid)?;
     let conn = open_readonly_conn(db_path)?;
     let read_tx = conn

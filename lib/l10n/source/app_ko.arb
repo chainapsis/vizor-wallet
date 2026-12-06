@@ -3566,5 +3566,13 @@
   "walletResetGiftCardInFlight": "기프트 카드를 아직 받는 중이에요. 끝날 때까지 기다려 주세요.",
   "walletResetGiftCardWarning": "기프트 카드를 아직 받는 중이에요. 초기화하면 이 기프트 카드를 잃게 돼요.",
   "windowsUpdateNotReady": "이 업데이트는 더 이상 다운로드할 수 없어요. 업데이트를 다시 확인하세요.",
-  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요."
+  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요.",
+  "homeQuantumSafeToShield": "Quantum-Safe->Shield",
+  "sendFundingSource": "출금 잔액",
+  "sendFundingPublic": "Quantum-Safe / 투명",
+  "sendFundingReview": "출금 잔액: {source}",
+  "sendQuantumSafeMemoUnsupported": "이 Quantum-Safe 송금은 메시지를 지원하지 않습니다. 메시지를 지우거나 차폐 잔액을 선택하세요.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
+  }
 }

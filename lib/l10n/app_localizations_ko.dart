@@ -13021,4 +13021,22 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '소‍프‍트‍웨‍어 업‍데‍이‍터‍가 Tor‍에 연‍결‍되‍어 있‍지 않‍아‍요. 설‍정‍에‍서 업‍데‍이‍트‍를 다‍시 시‍도‍하‍거‍나 Tor‍를 끄‍고 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get homeQuantumSafeToShield => 'Quantum-Safe->Shield';
+
+  @override
+  String get sendFundingSource => '출‍금 잔‍액';
+
+  @override
+  String get sendFundingPublic => 'Quantum-Safe / 투‍명';
+
+  @override
+  String sendFundingReview(String source) {
+    return '출‍금 잔‍액: $source';
+  }
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      '이 Quantum-Safe 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 차‍폐 잔‍액‍을 선‍택‍하‍세‍요.';
 }

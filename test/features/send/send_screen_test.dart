@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'dart:async';
 import 'dart:ui' show CheckedState;
 
@@ -131,6 +132,91 @@ void main() {
         find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets('Quantum-Safe funding choice reaches fee, Max and proposal', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    SendReviewArgs? captured;
+    await tester.pumpWidget(
+      _sendHarness(
+        quantumSafe: true,
+        quantumSafeBalance: BigInt.from(200000000),
+        ironwoodBalance: BigInt.from(100000000),
+        onReviewArgs: (args) => captured = args,
+        prefill: const SendPrefillArgs(
+          id: 'source-choice',
+          source: 'test',
+          address: _quantumSafeAddress,
+          amountText: '0.1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFundingPool, 'quantum_safe');
+    await tester.tap(find.byKey(const ValueKey('send_funding_ironwood')));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFundingPool, 'ironwood');
+    // Editing the source invalidates the preceding quote, then resolves Max for that source.
+    await tester.tap(find.text('Use Max'));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFundingPool, 'ironwood');
+    expect(rustApi.estimateSendMaxCalls, 1);
+    await tester.enterText(_editableIn('send_amount_field'), '0.1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('send_review_button')));
+    await tester.pumpAndSettle();
+    expect(captured?.fundingPool, 'ironwood');
+    expect(rustApi.lastFundingPool, 'ironwood');
+    expect(captured?.amountZatoshi, BigInt.from(10000000));
+  });
+
+  testWidgets(
+    'ordinary Shielded send keeps memos when Quantum-Safe funds exist',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? captured;
+      await tester.pumpWidget(
+        _sendHarness(
+          quantumSafe: true,
+          quantumSafeBalance: BigInt.from(200000000),
+          ironwoodBalance: BigInt.from(100000000),
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'ordinary-shielded-source',
+            source: 'test',
+            address: _shieldedAddress,
+            amountText: '0.1',
+            memoText: 'Keep this memo',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('send_funding_ironwood')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('send_memo_field')), findsOneWidget);
+      expect(rustApi.lastFundingPool, isNull);
+      await tester.tap(find.text('Use Max'));
+      await tester.pumpAndSettle();
+      expect(rustApi.estimateSendMaxCalls, 1);
+      expect(rustApi.lastFundingPool, isNull);
+      expect(rustApi.lastEstimateSendMaxMemo, 'Keep this memo');
+      await tester.enterText(_editableIn('send_amount_field'), '0.1');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('send_review_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured, isNotNull);
+      expect(captured!.fundingPool, isNull);
+      expect(rustApi.lastProposeMemo, 'Keep this memo');
+      expect(rustApi.lastFundingPool, isNull);
     },
   );
 
@@ -2416,6 +2502,8 @@ Widget _sendHarness({
   SpendableWait? spendableWait,
   NotifierProvider<_SpendableWaitSource, SpendableWait?>? spendableWaitSource,
   bool privacyModeEnabled = false,
+  bool quantumSafe = false,
+  BigInt? quantumSafeBalance,
 }) {
   final router = GoRouter(
     initialLocation: '/send',
@@ -2439,6 +2527,7 @@ Widget _sendHarness({
 
   return ProviderScope(
     overrides: [
+      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
@@ -2471,6 +2560,7 @@ Widget _sendHarness({
               spendableBalance: spendableBalance ?? BigInt.from(500000000),
               displaySpendableBalance: displaySpendableBalance,
               ironwoodBalance: ironwoodBalance ?? BigInt.zero,
+              quantumSafeBalance: quantumSafeBalance,
               displayIronwoodBalance: displayIronwoodBalance,
               displaySpendableFreshness: displaySpendableFreshness,
               transparentBalance: transparentBalance ?? BigInt.zero,
@@ -2693,6 +2783,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required this.spendableBalance,
     required this.displaySpendableBalance,
     required this.ironwoodBalance,
+    this.quantumSafeBalance,
     this.displayIronwoodBalance,
     required this.displaySpendableFreshness,
     required this.transparentBalance,
@@ -2702,6 +2793,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   final BigInt spendableBalance;
   final BigInt? displaySpendableBalance;
   final BigInt ironwoodBalance;
+  final BigInt? quantumSafeBalance;
   final BigInt? displayIronwoodBalance;
   final SpendableBalanceFreshness displaySpendableFreshness;
   final BigInt transparentBalance;
@@ -2712,6 +2804,9 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<SyncState> build() async => SyncState(
     accountUuid: 'account-1',
     hasAccountScopedData: true,
+    quantumSafeBalance: quantumSafeBalance,
+    quantumSafeTotalBalance: quantumSafeBalance,
+    hasQuantumSafeBalanceData: quantumSafeBalance != null,
     spendableBalance: spendableBalance,
     displaySpendableBalance: displaySpendableBalance,
     ironwoodBalance: ironwoodBalance,
@@ -2741,6 +2836,7 @@ class _TestZecUsdPriceNotifier extends Notifier<double?> {
 }
 
 class _RustApiFake implements RustLibApi {
+  String? lastFundingPool;
   int discardCalls = 0;
 
   @override
@@ -2837,8 +2933,10 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     lastEstimateFeeToAddress = toAddress;
+    lastFundingPool = fundingPool;
     return BigInt.from(10000);
   }
 
@@ -2849,9 +2947,11 @@ class _RustApiFake implements RustLibApi {
     required String accountUuid,
     required String toAddress,
     String? memo,
+    String? fundingPool,
   }) async {
     estimateSendMaxCalls++;
     lastEstimateSendMaxToAddress = toAddress;
+    lastFundingPool = fundingPool;
     lastEstimateSendMaxMemo = memo;
     return SendMaxEstimateResult(
       amountZatoshi: maxAmountZatoshi,
@@ -2869,9 +2969,11 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     proposeSendCalls++;
     lastProposeToAddress = toAddress;
+    lastFundingPool = fundingPool;
     lastProposeMemo = memo;
     lastProposeAmountZatoshi = amountZatoshi;
     await proposalGate?.future;

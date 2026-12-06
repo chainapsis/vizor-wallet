@@ -13271,4 +13271,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.';
+
+  @override
+  String get homeQuantumSafeToShield => 'Quantum-Safe->Shield';
+
+  @override
+  String get sendFundingSource => 'From';
+
+  @override
+  String get sendFundingPublic => 'Quantum-Safe / Transparent';
+
+  @override
+  String sendFundingReview(String source) {
+    return 'From: $source';
+  }
+
+  @override
+  String get sendQuantumSafeMemoUnsupported =>
+      'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.';
 }

@@ -241,10 +241,32 @@ pub fn parse_network(network: &str) -> Result<WalletNetwork, String> {
     WalletNetwork::from_str(network).ok_or_else(|| format!("Unknown network: {network}"))
 }
 
+/// Common 7 changes PQ receiver encoding and fixes the recovery window at ten.
+/// The prototype used the same SDK migration UUID for incompatible tables.
+/// Preserve that database and require an explicit re-import into a fresh regtest wallet.
+fn reject_legacy_bonsai_schema(path: &str) -> Result<(), String> {
+    if !Path::new(path).exists() {
+        return Ok(());
+    }
+    let conn = open_readonly_conn_with_timeout(path, Some(READ_DB_BUSY_TIMEOUT))?;
+    let legacy: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='bonsai_keys')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if legacy {
+        return Err("This wallet uses the earlier Bonsai regtest format. Preserve its database and seed, then import into a separate wallet on the matching new regtest chain. No wallet data was deleted.".into());
+    }
+    Ok(())
+}
+
 /// Initialize the wallet database schema. Idempotent — safe to call multiple times.
 /// Called without seed to avoid SeedNotRelevant errors when only Imported accounts exist.
 pub fn ensure_db_initialized(db_path: &str, network: WalletNetwork) -> Result<(), String> {
     with_wallet_db_write_lock("keys.ensure_db_initialized", || {
+        reject_legacy_bonsai_schema(db_path)?;
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, None).map_err(|e| format!("Failed to init wallet DB: {e}"))?;
         ensure_mined_transaction_history(&open_wallet_raw_conn_with_timeout(
@@ -293,6 +315,7 @@ fn ensure_db_initialized_with_seed(
     seed: &SecretVec<u8>,
 ) -> Result<(), String> {
     with_wallet_db_write_lock("keys.ensure_db_initialized_with_seed", || {
+        reject_legacy_bonsai_schema(db_path)?;
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, Some(SecretVec::new(seed.expose_secret().to_vec())))
             .map_err(|e| format!("Failed to init wallet DB: {e}"))?;
@@ -829,7 +852,11 @@ pub fn software_account_uuid_for_seed(
             .ok_or_else(|| format!("Account not found: {}", id.expose_uuid()))?;
         if account
             .ufvk()
-            .map(|ufvk| ufvk.encode(&network)).transpose().map_err(|e| format!("Unable to encode account viewing key: {e:?}"))?.as_ref() == Some(&expected)
+            .map(|ufvk| ufvk.encode(&network))
+            .transpose()
+            .map_err(|e| format!("Unable to encode account viewing key: {e:?}"))?
+            .as_ref()
+            == Some(&expected)
         {
             return Ok(Some(id.expose_uuid().to_string()));
         }
@@ -997,7 +1024,11 @@ pub fn get_account_export_metadata(
 
     let is_hardware = hardware_signer_kind(account.source()).is_some();
     let hardware_ufvk = if is_hardware {
-        account.ufvk().map(|ufvk| ufvk.encode(&network)).transpose().map_err(|error| format!("Unable to encode account viewing key: {error:?}"))?
+        account
+            .ufvk()
+            .map(|ufvk| ufvk.encode(&network))
+            .transpose()
+            .map_err(|error| format!("Unable to encode account viewing key: {error:?}"))?
     } else {
         None
     };
@@ -1400,8 +1431,11 @@ pub fn get_account_viewing_keys(
     let ufvk = account.ufvk().ok_or("Account does not have a UFVK")?;
 
     Ok((
-        ufvk.encode(&network).map_err(|e| format!("Unable to encode full viewing key: {e:?}"))?,
-        ufvk.to_unified_incoming_viewing_key().encode(&network).map_err(|e| format!("Unable to encode incoming viewing key: {e:?}"))?,
+        ufvk.encode(&network)
+            .map_err(|e| format!("Unable to encode full viewing key: {e:?}"))?,
+        ufvk.to_unified_incoming_viewing_key()
+            .encode(&network)
+            .map_err(|e| format!("Unable to encode incoming viewing key: {e:?}"))?,
     ))
 }
 
@@ -1643,9 +1677,12 @@ mod tests {
             .serialize()
             .try_into()
             .unwrap();
-        crate::wallet::keys::test_legacy_ufvk(vec![Fvk::Orchard(orchard_fvk), Fvk::P2pkh(transparent_fvk)])
-            .unwrap()
-            .encode(&NetworkType::Main)
+        crate::wallet::keys::test_legacy_ufvk(vec![
+            Fvk::Orchard(orchard_fvk),
+            Fvk::P2pkh(transparent_fvk),
+        ])
+        .unwrap()
+        .encode(&NetworkType::Main)
     }
 
     #[test]
@@ -1842,7 +1879,10 @@ mod tests {
             assert_eq!(ufvk, expected.encode(&network).unwrap());
             assert_eq!(
                 uivk,
-                expected.to_unified_incoming_viewing_key().encode(&network).unwrap()
+                expected
+                    .to_unified_incoming_viewing_key()
+                    .encode(&network)
+                    .unwrap()
             );
             assert!(uivk.starts_with(if network == WalletNetwork::Main {
                 "uivk1"
@@ -2256,10 +2296,12 @@ mod tests {
             .serialize()
             .try_into()
             .unwrap();
-        let keystone_style_ufvk =
-            crate::wallet::keys::test_legacy_ufvk(vec![Fvk::Orchard(orchard_fvk), Fvk::P2pkh(transparent_fvk)])
-                .unwrap()
-                .encode(&NetworkType::Main);
+        let keystone_style_ufvk = crate::wallet::keys::test_legacy_ufvk(vec![
+            Fvk::Orchard(orchard_fvk),
+            Fvk::P2pkh(transparent_fvk),
+        ])
+        .unwrap()
+        .encode(&NetworkType::Main);
         let seed_fingerprint = SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -2352,7 +2394,8 @@ mod tests {
         .unwrap();
         let ufvk_string = usk
             .to_unified_full_viewing_key()
-            .encode(&WalletNetwork::Main).unwrap();
+            .encode(&WalletNetwork::Main)
+            .unwrap();
         let seed_fingerprint = SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -2443,7 +2486,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main).unwrap();
+        .encode(&WalletNetwork::Main)
+        .unwrap();
         let (invalid_uuid, _) = import_hardware_account(
             db_path_str,
             WalletNetwork::Main,
@@ -2694,7 +2738,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main).unwrap();
+        .encode(&WalletNetwork::Main)
+        .unwrap();
         let seed_fingerprint = SeedFingerprint::from_seed(ledger_seed.expose_secret())
             .unwrap()
             .to_bytes();

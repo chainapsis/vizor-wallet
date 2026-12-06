@@ -21584,6 +21584,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
+
+  /// Provisional explicit conversion action on the Quantum-Safe Home card; keep this exact label until policy is settled.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe->Shield'**
+  String get homeQuantumSafeToShield;
+
+  /// Label above the mutually exclusive Shielded and public input funding selector in Send.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get sendFundingSource;
+
+  /// Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantum-Safe / Transparent'**
+  String get sendFundingPublic;
+
+  /// Funding source shown in the Send review; source is the localized pool label.
+  ///
+  /// In en, this message translates to:
+  /// **'From: {source}'**
+  String sendFundingReview(String source);
+
+  /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.'**
+  String get sendQuantumSafeMemoUnsupported;
 }
 
 class _AppLocalizationsDelegate
