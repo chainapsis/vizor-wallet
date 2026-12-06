@@ -1035,13 +1035,28 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               );
         broadcastMessageForFallback = result.message;
       } else if (keystone!.quantumSafe) {
-        final result = await rust_sync.bonsaiKeystoneFinish(
-          dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          proposalId: args.proposalId,
-          sendFlowId: args.sendFlowId,
-          signedPczt: Uint8List.fromList(keystone.pcztWithSignatures.single),
-        );
+        final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+        // A block that lands while the device signs fails the pre-broadcast
+        // check before anything is stored, and the signature stays valid, so
+        // catch up and submit the same signed PCZT again.
+        final rust_sync.ExecuteProposalResult result;
+        try {
+          result = await retryAfterQuantumSafeTipRace(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+            ),
+            catchUp: syncNotifier.catchUpToTip,
+            beforeRetry: () async {
+              if (await abortRequested()) throw const _SendAborted();
+            },
+          );
+        } on _SendAborted {
+          return aborted();
+        }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = false;
