@@ -32,7 +32,6 @@ import os
 import subprocess
 import sys
 import time
-from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -467,33 +466,6 @@ def tally(props, column, network, latest) -> Dict[str, int]:
     return counts
 
 
-COUNTED = ("pass", "fail", "expected fail")
-
-
-def summary_cell(counts: Dict[str, int]) -> str:
-    """A summary cell such as "1 pass · 5 expected fail", or "–" when nothing ran."""
-    return " · ".join(f"{counts[k]} {k}" for k in COUNTED if counts.get(k)) or "–"
-
-
-def html_summary(props, networks, columns, latest) -> str:
-    """The intro table: chain rules and each wallet column by network, for lanes with results."""
-    chain = [p for p in props if p["layer"] == "chain"]
-    lanes = [("Chain rules", {n: Counter(chain_status(p, n, latest) for p in chain) for n in networks})]
-    lanes += [(c.title, {n: tally(props, c, n, latest) for n in networks}) for c in columns]
-
-    def ran(counts: Dict[str, int]) -> bool:
-        return any(counts.get(k) for k in COUNTED)
-
-    lanes = [(title, by_net) for title, by_net in lanes if any(ran(v) for v in by_net.values())]
-    shown = [n for n in networks if any(ran(by_net[n]) for _, by_net in lanes)]
-    head = "".join(f"<th>{html.escape(n)}</th>" for n in shown)
-    rows = "".join(
-        f"<tr><td>{html.escape(title)}</td>" + "".join(f"<td>{summary_cell(by_net[n])}</td>" for n in shown) + "</tr>"
-        for title, by_net in lanes
-    )
-    return f"<table class=sum><tr><th></th>{head}</tr>{rows}</table>"
-
-
 def html_cards(props, network, columns, latest) -> str:
     """One network's summary cards: its chain rules, then each wallet column."""
     cards = "".join(
@@ -580,12 +552,11 @@ tr.group td{{background:var(--band);font-weight:600}}
 .panel{{display:none}} {tab_css(networks)}
 details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 16px}}
-table.sum{{width:auto;min-width:0;margin:12px 0}} .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
+.card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-{html_summary(props, networks, columns, latest)}
 <p>The catalog has {len(props)} properties. {tested} have a test here and {unit} more are covered by Zakura or Common unit tests. Every property is listed below, including ones no run tested yet.</p>
-<p class=note>An expected fail is a device or firmware that is known not to support the property yet.{f" {len(skipped)} older results not shown." if skipped else ""} Generated {now()}.</p>
+<p>An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. Generated {now()}.</p>
 {html_tabs(props, networks, columns, latest)}
 """
 
