@@ -157,7 +157,7 @@ version = "=0.1.0-rc9.8"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-# The hybrid TLS branch patched below still declares 5.4.0. Move this and the
+# The branch patched below still declares 5.4.0. Move this and the
 # dev-dependency to the release that ships it.
 version = "=5.4.0"
 
@@ -282,14 +282,17 @@ assertions_on_constants = "allow"
 # Wallet and voting dependencies use their coordinated published releases.
 # Voting 5.4 is an explicit opt-in; keep the exact pins during validation.
 
-# Temporary, until both hybrid TLS changes are released: zcash_voting's
-# `sensitive_route_tls_config` with HTTPS-only direct routes, and
+# Temporary, until these changes are released: zcash_voting's suite 1
+# (P-521) rounds and `sensitive_route_tls_config` with HTTPS-only direct
+# routes, the suite 1 voting-circuits zcash_voting builds against, and
 # `tor::Client::with_tls_config` in the wallet libraries. Each crate family
 # comes whole from one revision, so a single copy of each crate is built.
 [patch.crates-io]
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
-vote-commitment-tree-client = { git = "https://github.com/valargroup/zcash_voting", rev = "2bb684a1d42a65870a712a89622b59356510c5fc" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95" }
+vote-commitment-tree-client = { git = "https://github.com/valargroup/zcash_voting", rev = "eba6f0e75a70877e5ed1e849f0d58bf8ceb91b95" }
+voting-circuits = { git = "https://github.com/valargroup/voting-circuits", rev = "07f36ad7722ba4809ab64dea49590929afcfd6c1" }
+voting-crypto-deps = { git = "https://github.com/valargroup/voting-circuits", rev = "07f36ad7722ba4809ab64dea49590929afcfd6c1" }
 zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
 zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }
 zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "cfb0c35288cacaa18c68cf1c0a7e302aa83ee8ec" }

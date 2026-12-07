@@ -2184,6 +2184,7 @@ mod tests {
             anchor_height: 77,
             r_vpk: b64(vec![5; 32]),
             vote_auth_sig: b64(vec![6; 64]),
+            ea_pk_digest: None,
         })
         .unwrap();
 
@@ -3207,6 +3208,7 @@ mod tests {
             share_blinds: vec![[12u8; 32]],
             share_comms: full_share_comms(),
             batch: None,
+            suite1: None,
         })
         .unwrap()
     }
