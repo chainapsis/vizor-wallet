@@ -262,6 +262,7 @@ pub fn execute_send(
         to_address.into(),
         amount_zatoshi,
         None,
+        None,
     )
     .expect("propose_send");
 

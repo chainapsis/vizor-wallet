@@ -245,11 +245,9 @@ pub(super) fn register(
     let id = keys::parse_account_uuid(uuid)?;
     let mut draft = DraftReservation {
         path,
-        account: id,
         stage: durable,
         durable: Some(durable),
         handle: None,
-        change: None,
         committed: false,
     };
     let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
