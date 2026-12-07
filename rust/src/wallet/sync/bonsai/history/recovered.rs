@@ -263,8 +263,9 @@ pub(super) fn shields(
 ) -> Result<Vec<Shield>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT DISTINCT p.txid,p.raw,p.mined_height FROM pq_transparent_transactions p
-         JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1 AND p.mined_height>0",
+            "SELECT DISTINCT p.txid,p.raw,p.mined_height FROM transactions p
+         JOIN pq_transparent_receipts r ON r.spent_by=p.txid
+         JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND p.mined_height>0 AND p.raw IS NOT NULL",
         )
         .map_err(error)?;
     let mut rows = stmt.query([account.expose_uuid()]).map_err(error)?;

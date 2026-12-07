@@ -69,16 +69,16 @@ pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, Stri
     if require_index(path, id, height).is_err() {
         return Ok(None);
     }
-    let PqTransparentBalanceStatus::Complete(confirmed) =
-        db.pq_transparent_balance(id).map_err(error)?
+    let PqTransparentBalanceStatus::Complete(confirmed) = db
+        .pq_transparent_balance(id, crate::wallet::confirmations_policy())
+        .map_err(error)?
     else {
         return Ok(None);
     };
-    let spendable = spendable_coins(path, id, height)?
-        .iter()
-        .try_fold(0u64, |sum, c| sum.checked_add(c.output.value().into_u64()))
-        .ok_or("Quantum-Safe balance overflow")?;
-    Ok(Some((confirmed.value.into_u64(), spendable)))
+    Ok(Some((
+        confirmed.total().into_u64(),
+        confirmed.spendable_value.into_u64(),
+    )))
 }
 
 // Use the SDK's verified coin reader and shared reservation namespace.
@@ -92,17 +92,8 @@ fn spendable_coins(
         WalletNetwork::Regtest,
         READ_DB_BUSY_TIMEOUT,
     )?;
-    let conn = open_readonly_conn(path)?;
-    let coins = db
-        .spendable_pq_transparent_coins(id, height)
-        .map_err(error)?;
-    coins.into_iter().filter_map(|coin| {
-        match conn.query_row("SELECT mined_height FROM pq_transparent_receipts WHERE txid=?1 AND output_index=?2 AND account_id=(SELECT id FROM accounts WHERE uuid=?3)", params![coin.outpoint.hash(),coin.outpoint.n(),id.expose_uuid()], |r|r.get::<_,u32>(0)) {
-            Ok(h) if h <= u32::from(height).saturating_sub(crate::wallet::UNTRUSTED_CONFIRMATIONS) => Some(Ok(coin)),
-            Ok(_) => None,
-            Err(e) => Some(Err(error(e))),
-        }
-    }).collect()
+    db.spendable_pq_transparent_coins(id, height, crate::wallet::confirmations_policy())
+        .map_err(error)
 }
 
 fn key_origin(
@@ -120,7 +111,7 @@ fn key_origin(
         u32::from(d.account_index()),
         key.origin.index.index(),
         key.origin.policy.profile.code(),
-        key.origin.policy.derivation_version,
+        1, // Wallet-libraries uses version 1 for PQ transparent signing requests.
     ))
 }
 
@@ -140,15 +131,13 @@ static PROCESS: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 static REQUESTS: LazyLock<Mutex<HashMap<u64, Request>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// A durable staging row precedes key issuance. Every fallible creation step is either
+/// A durable staging row precedes payment reservation. Every fallible creation step is either
 /// unwound here or found by recovery after process death; no caller receives a half draft.
 struct DraftReservation<'a> {
     path: &'a str,
-    account: AccountUuid,
     stage: Uuid,
     durable: Option<Uuid>,
     handle: Option<u64>,
-    change: Option<u32>,
     committed: bool,
 }
 
@@ -178,9 +167,6 @@ impl Drop for DraftReservation<'_> {
                 REQUESTS.lock().map_err(error)?.remove(&handle);
             }
             let conn = open_wallet_raw_conn_with_timeout(self.path, READ_DB_BUSY_TIMEOUT)?;
-            if let Some(index) = self.change {
-                return_change(&conn, self.account, index)?;
-            }
             conn.execute(
                 "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1 OR proposal_id=?2",
                 params![self.stage, self.durable],
@@ -194,12 +180,6 @@ impl Drop for DraftReservation<'_> {
     }
 }
 
-fn return_change(conn: &rusqlite::Connection, id: AccountUuid, index: u32) -> Result<(), String> {
-    conn.execute("UPDATE pq_transparent_key_pools SET issued_end=?2 WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1)
-        AND issued_end=?2+1 AND (highest_used IS NULL OR highest_used<?2)",params![id.expose_uuid(),index]).map_err(error)?;
-    Ok(())
-}
-
 fn schema(path: &str) -> Result<(), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_payments (
@@ -207,7 +187,7 @@ fn schema(path: &str) -> Result<(), String> {
         account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
         address TEXT NOT NULL, value INTEGER NOT NULL, fee INTEGER NOT NULL,
         txid TEXT, created INTEGER NOT NULL DEFAULT (unixepoch()), submitted INTEGER NOT NULL DEFAULT 0,
-        change_index INTEGER, owner_process TEXT NOT NULL, last_attempt INTEGER NOT NULL DEFAULT 0,
+        owner_process TEXT NOT NULL, last_attempt INTEGER NOT NULL DEFAULT 0,
         source_pool TEXT NOT NULL, recipient_owned INTEGER NOT NULL, expiry_height INTEGER NOT NULL
     );").map_err(error)?;
     let has_pool = conn
@@ -335,7 +315,7 @@ async fn refresh_inner(
     loop {
         proposal_locks::require_active_session()?;
         match db
-            .sync_pq_transparent_account(&mut client, id)
+            .sync_pq_transparent_account(&mut client, id, crate::wallet::confirmations_policy())
             .await
             .map_err(error)?
         {
@@ -372,27 +352,20 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
             .map(|r| r.durable_id)
             .collect::<std::collections::HashSet<_>>();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-        let mut stmt=conn.prepare("SELECT m.proposal_id,m.change_index,p.id IS NOT NULL FROM ext_vizor_bonsai_payments m LEFT JOIN pq_transparent_proposals p ON p.id=m.proposal_id
-            WHERE m.account_uuid=?1 AND m.txid IS NULL AND p.signed_tx IS NULL ORDER BY m.change_index DESC").map_err(error)?;
+        let mut stmt=conn.prepare("SELECT m.proposal_id,p.id IS NOT NULL FROM ext_vizor_bonsai_payments m LEFT JOIN pq_transparent_proposals p ON p.id=m.proposal_id
+            WHERE m.account_uuid=?1 AND m.txid IS NULL AND p.signed_tx IS NULL").map_err(error)?;
         let drafts = stmt
             .query_map([id.expose_uuid()], |r| {
-                Ok((
-                    r.get::<_, Uuid>(0)?,
-                    r.get::<_, Option<u32>>(1)?,
-                    r.get::<_, bool>(2)?,
-                ))
+                Ok((r.get::<_, Uuid>(0)?, r.get::<_, bool>(1)?))
             })
             .map_err(error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(error)?;
-        for (proposal, index, exists) in drafts {
+        for (proposal, exists) in drafts {
             if active.contains(&proposal) {
                 continue;
             }
             if !exists || db.cancel_pq_transparent_payment(proposal).map_err(error)? {
-                if let Some(index) = index {
-                    return_change(&conn, id, index)?;
-                }
                 conn.execute(
                     "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
                     [proposal],
@@ -427,8 +400,14 @@ async fn rebroadcast_pending(
         return Ok(());
     };
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-    let mut stmt=conn.prepare("SELECT m.proposal_id FROM ext_vizor_bonsai_payments m JOIN pq_transparent_proposals p ON p.id=m.proposal_id
-        WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20 AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)").map_err(error)?;
+    // Spending a receipt need not create another wallet-owned PQ output.
+    let mut stmt = conn.prepare(
+        "SELECT m.proposal_id FROM ext_vizor_bonsai_payments m
+         JOIN pq_transparent_proposals p ON p.id=m.proposal_id
+         WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20
+           AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)
+           AND NOT EXISTS(SELECT 1 FROM pq_transparent_receipts r WHERE lower(hex(r.spent_by))=m.txid)"
+    ).map_err(error)?;
     let pending = stmt
         .query_map(params![id.expose_uuid(), u32::from(tip)], |r| {
             r.get::<_, Uuid>(0)
@@ -635,7 +614,10 @@ fn require_index(path: &str, id: AccountUuid, height: BlockHeight) -> Result<(),
         WalletNetwork::Regtest,
         READ_DB_BUSY_TIMEOUT,
     )?;
-    match db.pq_transparent_balance(id).map_err(error)? {
+    match db
+        .pq_transparent_balance(id, crate::wallet::confirmations_policy())
+        .map_err(error)?
+    {
         PqTransparentBalanceStatus::Complete(b)
             if b.tip.height.checked_add(1) == Some(u64::from(u32::from(height))) =>
         {
@@ -740,7 +722,9 @@ fn plan(
             selected,
             &recipient,
             value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
-            Some(&change),
+            payment::spent_key_change(NetworkType::Regtest, selected)?
+                .is_none()
+                .then_some(&change),
             &rule,
         )
     })?;
@@ -759,11 +743,9 @@ fn plan(
     let stage = Uuid::new_v4();
     let mut draft = DraftReservation {
         path,
-        account: id,
         stage,
         durable: None,
         handle: None,
-        change: None,
         committed: false,
     };
     let write_conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -776,29 +758,32 @@ fn plan(
         )
         .map_err(error)?;
     let mut change_index = None;
-    if quote.change_value.is_positive() {
-        change_index=Some(conn.query_row("SELECT p.issued_end FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",[id.expose_uuid()],|r|r.get::<_,u32>(0)).map_err(error)?);
-        draft.change = change_index;
-        write_conn
-            .execute(
-                "UPDATE ext_vizor_bonsai_payments SET change_index=?2 WHERE proposal_id=?1",
-                params![stage, change_index],
+    if quote.change_value.is_positive() && !source.pq_keys.is_empty() {
+        // Verify the same input key the wallet chose for change before signing.
+        change_index = Some(
+            payment::spent_key_change(NetworkType::Regtest, &source.selected)
+                .map_err(|e| format!("Invalid PQ transparent input: {e:?}"))?
+                .ok_or("Missing PQ transparent change key")?
+                .1
+                .key_index(),
+        );
+    } else if quote.change_value.is_positive() {
+        // The SDK holds this key when saving the draft and issues it only on signing.
+        // A concurrent reservation of the same fresh key is rejected by the SDK.
+        let (index, pk): (u32, [u8; 40]) = conn
+            .query_row(
+                "SELECT k.key_index, k.public_key FROM pq_transparent_key_pools p
+             JOIN accounts a ON a.id=p.account_id
+             JOIN pq_transparent_keys k ON k.account_id=p.account_id AND k.key_index=p.issued_end
+             WHERE a.uuid=?1 AND p.initial_scan_required=0 AND p.issued_end<p.provisioned_end
+               AND p.issued_end<COALESCE(p.highest_settled+1,0)+p.window_size",
+                [id.expose_uuid()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .map_err(error)?;
-        let issued = db.issue_pq_transparent_receiver(id).map_err(error)?;
-        let address = match issued {
-            IssuedReceiver::Fresh(a) => a,
-            _ => return Err("Fresh Quantum-Safe change is unavailable".into()),
-        };
-        let receiver =
-            match Destination::from_payment_address(&WalletNetwork::Regtest, height, &address)
-                .map_err(|e| format!("Invalid change: {e:?}"))?
-            {
-                Some(Destination::PqTransparent(r)) => r,
-                _ => return Err("Invalid Quantum-Safe change".into()),
-            };
-        let index = change_index.unwrap();
-        let pk:[u8;40]=conn.query_row("SELECT public_key FROM pq_transparent_keys WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND key_index=?2",params![id.expose_uuid(),index],|r|r.get(0)).map_err(error)?;
+            .optional()
+            .map_err(error)?
+            .ok_or("Fresh Quantum-Safe change is unavailable")?;
+        change_index = Some(index);
         let issued_key = zakura_pq_keys::PqPublicKeyRecord {
             public_key: pk,
             origin: zakura_pq_keys::PqKeyOrigin {
@@ -807,7 +792,12 @@ fn plan(
             },
         };
         change = Change::PqTransparent {
-            receiver,
+            receiver: BonsaiReceiver::from_provisioned_key(
+                &WalletNetwork::Regtest,
+                &issued_key,
+                height,
+            )
+            .map_err(|e| format!("Invalid change key: {e:?}"))?,
             origin: key_origin(&db, id, &issued_key)?,
         };
         quote = payment::propose(
@@ -912,9 +902,6 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
                 .map_err(error)?;
             if cancelled {
                 let conn = open_wallet_raw_conn_with_timeout(&r.path, READ_DB_BUSY_TIMEOUT)?;
-                if let Some(index) = r.change_index {
-                    return_change(&conn, r.account, index)?;
-                }
                 conn.execute(
                     "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
                     [r.durable_id],

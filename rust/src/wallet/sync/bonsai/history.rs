@@ -16,6 +16,18 @@ fn has_payments(conn: &rusqlite::Connection) -> Result<bool, String> {
     .map_err(error)
 }
 
+fn mined_height(conn: &rusqlite::Connection, txid: &[u8]) -> Result<u64, String> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(mined_height),0) FROM (
+            SELECT mined_height FROM pq_transparent_transactions WHERE txid=?1
+            UNION ALL SELECT mined_height FROM transactions WHERE txid=?1
+        )",
+        [txid],
+        |row| row.get(0),
+    )
+    .map_err(error)
+}
+
 pub(crate) fn rows(path: &str, uuid: &str) -> Result<Vec<TransactionInfo>, String> {
     let conn = open_readonly_conn(path)?;
     let tx = conn.unchecked_transaction().map_err(error)?;
@@ -28,7 +40,7 @@ pub(crate) fn rows_on(
 ) -> Result<Vec<TransactionInfo>, String> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut values: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
-    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,r.mined_height,r.spent_by FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
+    let mut stmt=conn.prepare("SELECT r.txid,r.value_zat,t.mined_height,r.spent_by FROM pq_transparent_receipts r JOIN pq_transparent_transactions t USING(txid) JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1").map_err(error)?;
     let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
     while let Some(r) = query.next().map_err(error)? {
         let txid: Vec<u8> = r.get(0).map_err(error)?;
@@ -38,7 +50,7 @@ pub(crate) fn rows_on(
         entry.0 = height;
         entry.1 = entry.1.checked_add(value).ok_or("Receipt overflow")?;
         if let Some(spent) = r.get::<_, Option<Vec<u8>>>(3).map_err(error)? {
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(mined_height),0) FROM pq_transparent_transactions WHERE account_id=(SELECT id FROM accounts WHERE uuid=?1) AND txid=?2",params![id.expose_uuid(),&spent],|r|r.get(0)).map_err(error)?;
+            let height = mined_height(conn, &spent)?;
             let entry = values.entry(hex::encode(spent)).or_default();
             entry.0 = height;
             entry.2 = entry.2.checked_add(value).ok_or("Receipt overflow")?;
@@ -59,7 +71,7 @@ pub(crate) fn rows_on(
             let fee: u64 = r.get(2).map_err(error)?;
             let created: u64 = r.get(3).map_err(error)?;
             let bytes = hex::decode(&txid).map_err(error)?;
-            let height:u64=conn.query_row("SELECT COALESCE(MAX(height),0) FROM (SELECT mined_height AS height FROM pq_transparent_transactions WHERE txid=?1 UNION ALL SELECT mined_height FROM transactions WHERE txid=?1)",[bytes],|r|r.get(0)).map_err(error)?;
+            let height = mined_height(conn, &bytes)?;
             let entry = values.entry(txid.clone()).or_default();
             entry.0 = height;
             entry.3 = created;
