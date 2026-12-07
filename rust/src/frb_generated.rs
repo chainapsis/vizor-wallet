@@ -12886,6 +12886,18 @@ impl SseDecode for crate::api::wallet::BlockSpacingSchedule {
     }
 }
 
+impl SseDecode for crate::api::wallet::BonsaiReceiveAddress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_address = <String>::sse_decode(deserializer);
+        let mut var_reused = <bool>::sse_decode(deserializer);
+        return crate::api::wallet::BonsaiReceiveAddress {
+            address: var_address,
+            reused: var_reused,
+        };
+    }
+}
+
 impl SseDecode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -15209,6 +15221,19 @@ impl SseDecode for Option<crate::api::sync::ApiSyncCheckingProgress> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::sync::ApiSyncCheckingProgress>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::wallet::BonsaiReceiveAddress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::wallet::BonsaiReceiveAddress>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -19221,6 +19246,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::wallet::BlockSpacingSchedule>
     for crate::api::wallet::BlockSpacingSchedule
 {
     fn into_into_dart(self) -> crate::api::wallet::BlockSpacingSchedule {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::wallet::BonsaiReceiveAddress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.address.into_into_dart().into_dart(),
+            self.reused.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::wallet::BonsaiReceiveAddress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::wallet::BonsaiReceiveAddress>
+    for crate::api::wallet::BonsaiReceiveAddress
+{
+    fn into_into_dart(self) -> crate::api::wallet::BonsaiReceiveAddress {
         self
     }
 }
@@ -24115,6 +24161,14 @@ impl SseEncode for crate::api::wallet::BlockSpacingSchedule {
     }
 }
 
+impl SseEncode for crate::api::wallet::BonsaiReceiveAddress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.address, serializer);
+        <bool>::sse_encode(self.reused, serializer);
+    }
+}
+
 impl SseEncode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -25845,6 +25899,16 @@ impl SseEncode for Option<crate::api::sync::ApiSyncCheckingProgress> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::sync::ApiSyncCheckingProgress>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::wallet::BonsaiReceiveAddress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::wallet::BonsaiReceiveAddress>::sse_encode(value, serializer);
         }
     }
 }

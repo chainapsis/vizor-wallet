@@ -40,7 +40,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
                       account;
                   return AlertDialog(
                     title: Text(context.l10n.receiveBonsaiTransparent),
-                    content: FutureBuilder<String>(
+                    content: FutureBuilder<BonsaiReceiveAddress>(
                       future: address,
                       builder: (context, snapshot) {
                         if (!active) {
@@ -69,8 +69,36 @@ class BonsaiReceiveButton extends ConsumerWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (receiver.reused)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: Row(
+                                    key: const ValueKey(
+                                      'bonsai_receive_reused_warning',
+                                    ),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        Icons.warning_amber_rounded,
+                                        size: 18,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          context
+                                              .l10n
+                                              .receiveBonsaiAddressReusedWarning,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ReceiveQrSurface(
-                                address: receiver,
+                                address: receiver.address,
                                 size: 200,
                                 paddingX: 12,
                                 paddingY: 12,
@@ -78,14 +106,14 @@ class BonsaiReceiveButton extends ConsumerWidget {
                                 scanOptimized: true,
                               ),
                               SelectableText(
-                                receiver,
+                                receiver.address,
                                 key: const ValueKey(
                                   'bonsai_receive_address_text',
                                 ),
                               ),
                               TextButton(
                                 onPressed: () => Clipboard.setData(
-                                  ClipboardData(text: receiver),
+                                  ClipboardData(text: receiver.address),
                                 ),
                                 child: Text(context.l10n.commonCopyAddress),
                               ),

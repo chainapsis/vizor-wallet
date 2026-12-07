@@ -75,7 +75,9 @@ void main() {
       expect(api.calls, 1);
       api.gate!.complete(false);
       await first;
-      expect(await receive, 'turegtest-disposable');
+      final issued = await receive;
+      expect(issued.address, 'turegtest-disposable');
+      expect(issued.reused, isFalse);
       expect(api.calls, 2);
       expect(api.secretCalls, 1);
       expect(api.addressCalls, 1);
@@ -141,7 +143,7 @@ void main() {
   );
 
   test('reset drain covers Receive through the address issuance', () async {
-    api.addressGate = Completer<String?>();
+    api.addressGate = Completer<BonsaiReceiveAddress?>();
     final receive = c
         .read(receiveAddressServiceProvider)
         .loadBonsaiReceiveAddress('a');
@@ -155,7 +157,9 @@ void main() {
       c.read(quantumSafeDiscoveryProvider).refresh('a'),
       throwsStateError,
     );
-    api.addressGate!.complete('turegtest-disposable');
+    api.addressGate!.complete(
+      const BonsaiReceiveAddress(address: 'turegtest-disposable', reused: false),
+    );
     await receive;
     await drain;
     expect(drained, isTrue);
@@ -232,7 +236,7 @@ class _Failover extends RpcEndpointFailoverNotifier {
 class _Api implements RustLibApi {
   int calls = 0, secretCalls = 0, addressCalls = 0;
   Completer<bool>? gate;
-  Completer<String?>? addressGate;
+  Completer<BonsaiReceiveAddress?>? addressGate;
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
@@ -264,7 +268,7 @@ class _Api implements RustLibApi {
   }
 
   @override
-  Future<String?> crateApiWalletGetBonsaiReceiveAddress({
+  Future<BonsaiReceiveAddress?> crateApiWalletGetBonsaiReceiveAddress({
     required String dbPath,
     required String network,
     required String accountUuid,
@@ -272,7 +276,11 @@ class _Api implements RustLibApi {
   }) async {
     addressCalls++;
     if (!addressStarted.isCompleted) addressStarted.complete();
-    return addressGate?.future ?? 'turegtest-disposable';
+    return addressGate?.future ??
+        const BonsaiReceiveAddress(
+          address: 'turegtest-disposable',
+          reused: false,
+        );
   }
 
   @override

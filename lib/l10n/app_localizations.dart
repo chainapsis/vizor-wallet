@@ -14216,6 +14216,12 @@ abstract class AppLocalizations {
   /// **'We couldn\'t load your address. Try again in a moment.'**
   String get receiveAddressLoadFailed;
 
+  /// Warning shown in the Quantum-Safe receive dialog when the wallet reuses an already-issued Bonsai receiver because the unused address window is full.
+  ///
+  /// In en, this message translates to:
+  /// **'This address was already issued because your unused Quantum-Safe address window is full. Reusing a transparent address links incoming payments on chain.'**
+  String get receiveBonsaiAddressReusedWarning;
+
   /// Regtest receive option for a transparent address secured by Bonsai.
   ///
   /// In en, this message translates to:

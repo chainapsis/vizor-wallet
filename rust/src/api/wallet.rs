@@ -1565,6 +1565,13 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
+/// A Bonsai Regtest receive address issued from the account's recoverable key window.
+pub struct BonsaiReceiveAddress {
+    pub address: String,
+    /// True when the unused receiver window is full and an existing receiver is reused.
+    pub reused: bool,
+}
+
 /// Issues a Bonsai Regtest address from stored public keys. A software wallet
 /// returns None when its unlocked seed is needed to replenish the key window.
 pub fn get_bonsai_receive_address(
@@ -1572,17 +1579,21 @@ pub fn get_bonsai_receive_address(
     network: String,
     account_uuid: String,
     mnemonic_bytes: Option<Vec<u8>>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<BonsaiReceiveAddress>, String> {
     let mnemonic = mnemonic_bytes.map(zeroize::Zeroizing::new);
     #[cfg(feature = "bonsai-regtest")]
     {
         catch(|| {
-            keys::receive_bonsai_address(
+            let issued = keys::receive_bonsai_address(
                 &db_path,
                 keys::parse_network(&network)?,
                 &account_uuid,
                 mnemonic.as_ref().map(|bytes| bytes.as_slice()),
-            )
+            )?;
+            Ok(issued.map(|item| BonsaiReceiveAddress {
+                address: item.address,
+                reused: item.reused,
+            }))
         })
     }
     #[cfg(not(feature = "bonsai-regtest"))]

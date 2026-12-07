@@ -665,7 +665,7 @@ abstract class RustLibApi extends BaseApi {
 
   String crateApiSyncGetBlocksDir({required String cachePath});
 
-  Future<String?> crateApiWalletGetBonsaiReceiveAddress({
+  Future<BonsaiReceiveAddress?> crateApiWalletGetBonsaiReceiveAddress({
     required String dbPath,
     required String network,
     required String accountUuid,
@@ -5752,7 +5752,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_blocks_dir", argNames: ["cachePath"]);
 
   @override
-  Future<String?> crateApiWalletGetBonsaiReceiveAddress({
+  Future<BonsaiReceiveAddress?> crateApiWalletGetBonsaiReceiveAddress({
     required String dbPath,
     required String network,
     required String accountUuid,
@@ -5774,7 +5774,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_String,
+          decodeSuccessData: sse_decode_opt_box_autoadd_bonsai_receive_address,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiWalletGetBonsaiReceiveAddressConstMeta,
@@ -14398,6 +14398,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BonsaiReceiveAddress dco_decode_bonsai_receive_address(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BonsaiReceiveAddress(
+      address: dco_decode_String(arr[0]),
+      reused: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   bool dco_decode_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as bool;
@@ -14461,6 +14473,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_api_voting_round_context(raw);
+  }
+
+  @protected
+  BonsaiReceiveAddress dco_decode_box_autoadd_bonsai_receive_address(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bonsai_receive_address(raw);
   }
 
   @protected
@@ -16424,6 +16444,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_api_sync_checking_progress(raw);
+  }
+
+  @protected
+  BonsaiReceiveAddress? dco_decode_opt_box_autoadd_bonsai_receive_address(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bonsai_receive_address(raw);
   }
 
   @protected
@@ -19109,6 +19139,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BonsaiReceiveAddress sse_decode_bonsai_receive_address(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_address = sse_decode_String(deserializer);
+    var var_reused = sse_decode_bool(deserializer);
+    return BonsaiReceiveAddress(address: var_address, reused: var_reused);
+  }
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
@@ -19178,6 +19218,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_api_voting_round_context(deserializer));
+  }
+
+  @protected
+  BonsaiReceiveAddress sse_decode_box_autoadd_bonsai_receive_address(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bonsai_receive_address(deserializer));
   }
 
   @protected
@@ -21820,6 +21868,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_api_sync_checking_progress(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BonsaiReceiveAddress? sse_decode_opt_box_autoadd_bonsai_receive_address(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bonsai_receive_address(deserializer));
     } else {
       return null;
     }
@@ -24911,6 +24972,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_bonsai_receive_address(
+    BonsaiReceiveAddress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.address, serializer);
+    sse_encode_bool(self.reused, serializer);
+  }
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
@@ -24986,6 +25057,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_api_voting_round_context(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bonsai_receive_address(
+    BonsaiReceiveAddress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bonsai_receive_address(self, serializer);
   }
 
   @protected
@@ -27204,6 +27284,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_api_sync_checking_progress(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bonsai_receive_address(
+    BonsaiReceiveAddress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bonsai_receive_address(self, serializer);
     }
   }
 

@@ -2341,6 +2341,7 @@
   "receiveAboutAddressType": "关于此地址类型",
   "receiveAddressCouldNotLoad": "无法加载地址。请重试。",
   "receiveAddressLoadFailed": "无法加载你的地址。请稍后重试。",
+  "receiveBonsaiAddressReusedWarning": "未使用的 Quantum-Safe 地址窗口已满，当前正在重复使用已签发的地址。重复使用公开地址会将入账付款在链上关联起来。",
   "receiveBonsaiTransparent": "Quantum-Safe",
   "receiveCopyTransparentAddress": "复制公开地址",
   "receiveGenerateNewShieldedAddress": "生成新的隐私地址",

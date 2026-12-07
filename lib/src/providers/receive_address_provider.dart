@@ -11,6 +11,7 @@ import '../core/config/network_config.dart';
 import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
+export '../rust/api/wallet.dart' show BonsaiReceiveAddress;
 import 'account_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 import 'sync_provider.dart';
@@ -99,23 +100,26 @@ class ReceiveAddressService {
   /// Loads the account's Quantum-Safe receive address after discovery. A block
   /// that lands mid-discovery syncs the wallet and tries again, outside the
   /// operation lifecycle so a wallet change need not wait for the sync.
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
-      retryAfterQuantumSafeTipRace(
-        () => _ref
-            .read(quantumSafeOperationLifecycleProvider)
-            .run(() => _loadBonsaiReceiveAddress(accountUuid)),
-        catchUp: () => _ref.read(syncProvider.notifier).catchUpToTip(),
-      );
+  Future<rust_wallet.BonsaiReceiveAddress> loadBonsaiReceiveAddress(
+    String accountUuid,
+  ) => retryAfterQuantumSafeTipRace(
+    () => _ref
+        .read(quantumSafeOperationLifecycleProvider)
+        .run(() => _loadBonsaiReceiveAddress(accountUuid)),
+    catchUp: () => _ref.read(syncProvider.notifier).catchUpToTip(),
+  );
 
-  Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
+  Future<rust_wallet.BonsaiReceiveAddress> _loadBonsaiReceiveAddress(
+    String accountUuid,
+  ) async {
     await _ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
-    final address = await rust_wallet.getBonsaiReceiveAddress(
+    final issued = await rust_wallet.getBonsaiReceiveAddress(
       dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
       network: _network,
       accountUuid: accountUuid,
     );
-    if (address == null) throw StateError('Bonsai key refill is incomplete.');
-    return address;
+    if (issued == null) throw StateError('Bonsai key refill is incomplete.');
+    return issued;
   }
 
   Future<String> renewShieldedAddress({required String accountUuid}) async {

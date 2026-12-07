@@ -11087,6 +11087,10 @@
   "@receiveAddressLoadFailed": {
     "description": "Message shown in place of the QR code when the address could not be loaded."
   },
+  "receiveBonsaiAddressReusedWarning": "This address was already issued because your unused Quantum-Safe address window is full. Reusing a transparent address links incoming payments on chain.",
+  "@receiveBonsaiAddressReusedWarning": {
+    "description": "Warning shown in the Quantum-Safe receive dialog when the wallet reuses an already-issued Bonsai receiver because the unused address window is full."
+  },
   "receiveBonsaiTransparent": "Quantum-Safe",
   "@receiveBonsaiTransparent": {
     "description": "Regtest receive option for a transparent address secured by Bonsai."

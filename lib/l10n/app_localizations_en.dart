@@ -8694,6 +8694,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'We couldn\'t load your address. Try again in a moment.';
 
   @override
+  String get receiveBonsaiAddressReusedWarning =>
+      'This address was already issued because your unused Quantum-Safe address window is full. Reusing a transparent address links incoming payments on chain.';
+
+  @override
   String get receiveBonsaiTransparent => 'Quantum-Safe';
 
   @override

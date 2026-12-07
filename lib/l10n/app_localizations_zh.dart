@@ -8040,6 +8040,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveAddressLoadFailed => '无法加载你的地址。请稍后重试。';
 
   @override
+  String get receiveBonsaiAddressReusedWarning =>
+      '未使用的 Quantum-Safe 地址窗口已满，当前正在重复使用已签发的地址。重复使用公开地址会将入账付款在链上关联起来。';
+
+  @override
   String get receiveBonsaiTransparent => 'Quantum-Safe';
 
   @override

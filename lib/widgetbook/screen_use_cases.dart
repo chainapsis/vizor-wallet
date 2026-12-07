@@ -7166,7 +7166,9 @@ class _PreviewReceiveAddressService implements ReceiveAddressService {
   const _PreviewReceiveAddressService();
 
   @override
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+  Future<BonsaiReceiveAddress> loadBonsaiReceiveAddress(
+    String accountUuid,
+  ) async {
     throw UnsupportedError('Bonsai Regtest is unavailable in this fixture.');
   }
 

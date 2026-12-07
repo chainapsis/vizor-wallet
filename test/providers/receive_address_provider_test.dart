@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
+import 'package:flutter/material.dart' show MaterialApp, ThemeMode, ValueKey;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -118,6 +119,81 @@ void main() {
         signer == null ? findsOneWidget : findsNothing,
       );
     });
+
+    if (signer == null) {
+      for (final reused in [false, true]) {
+        testWidgets(
+          'Bonsai receive dialog ${reused ? "shows" : "omits"} reuse warning when reused=$reused',
+          (tester) async {
+            final container = ProviderContainer(
+              overrides: [
+                bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+                receiveAddressServiceProvider.overrideWithValue(
+                  _FixedBonsaiReceiveAddressService(
+                    BonsaiReceiveAddress(
+                      address: 'turegtest1reusedtestaddress',
+                      reused: reused,
+                    ),
+                  ),
+                ),
+                appBootstrapProvider.overrideWithValue(
+                  AppBootstrapState(
+                    initialLocation: '/home',
+                    initialAccountState: const AccountState(
+                      accounts: [
+                        AccountInfo(
+                          uuid: 'account-1',
+                          name: 'Primary',
+                          order: 0,
+                        ),
+                      ],
+                      activeAccountUuid: 'account-1',
+                      activeAddress: 'u1initial',
+                    ),
+                    initialSyncSnapshot: AppSyncSnapshot.emptyForAccount(
+                      'account-1',
+                    ),
+                    network: 'regtest',
+                    rpcEndpointConfig: defaultRpcEndpointConfig('regtest'),
+                    themeMode: ThemeMode.system,
+                    privacyModeEnabled: false,
+                    isPasswordConfigured: true,
+                    isUnlocked: true,
+                    passwordRotationRecoveryFailed: false,
+                  ),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+            await container.read(accountProvider.future);
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: MaterialApp(
+                  localizationsDelegates: appLocalizationsDelegates,
+                  supportedLocales: appSupportedLocales(),
+                  builder: (_, child) =>
+                      AppTheme(data: AppThemeData.light, child: child!),
+                  home: const BonsaiReceiveButton(),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Quantum-Safe'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(
+              find.byKey(const ValueKey('bonsai_receive_address_text')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('bonsai_receive_reused_warning')),
+              reused ? findsOneWidget : findsNothing,
+            );
+          },
+        );
+      }
+    }
 
     test(
       '${signer?.name ?? "software"} renewal updates receive state while reservation stays separate',
@@ -259,6 +335,20 @@ class _ReceiveAddressApi implements RustLibApi {
         ? orchardReceiveAddress
         : _reservedOrchardAddress;
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FixedBonsaiReceiveAddressService implements ReceiveAddressService {
+  const _FixedBonsaiReceiveAddressService(this.issued);
+
+  final BonsaiReceiveAddress issued;
+
+  @override
+  Future<BonsaiReceiveAddress> loadBonsaiReceiveAddress(
+    String accountUuid,
+  ) async => issued;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

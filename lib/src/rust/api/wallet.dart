@@ -502,7 +502,7 @@ bool validateMnemonic({required String mnemonic}) =>
 
 /// Issues a Bonsai Regtest address from stored public keys. A software wallet
 /// returns None when its unlocked seed is needed to replenish the key window.
-Future<String?> getBonsaiReceiveAddress({
+Future<BonsaiReceiveAddress?> getBonsaiReceiveAddress({
   required String dbPath,
   required String network,
   required String accountUuid,
@@ -679,6 +679,27 @@ class BlockSpacingSchedule {
           nu7ActivationHeight == other.nu7ActivationHeight &&
           preNu7BlockSeconds == other.preNu7BlockSeconds &&
           nu7BlockSeconds == other.nu7BlockSeconds;
+}
+
+/// A Bonsai Regtest receive address issued from the account's recoverable key window.
+class BonsaiReceiveAddress {
+  final String address;
+
+  /// True when the unused receiver window is full and an existing receiver is reused.
+  final bool reused;
+
+  const BonsaiReceiveAddress({required this.address, required this.reused});
+
+  @override
+  int get hashCode => address.hashCode ^ reused.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BonsaiReceiveAddress &&
+          runtimeType == other.runtimeType &&
+          address == other.address &&
+          reused == other.reused;
 }
 
 /// Chain upgrade activation state computed from a known chain tip height.
