@@ -420,7 +420,8 @@ def cmd_page(args: argparse.Namespace) -> int:
             "properties": [
                 {"id": prop["id"], "statement": prop["statement"]}
                 for prop in catalog["properties"]
-                if scenario and prop["test"].get("scenario") == scenario
+                if (scenario and prop["test"].get("scenario") == scenario)
+                or prop["id"] in case.get("properties", [])
             ],
             "issues": [issue for issue in manifest.get("issues", []) if case_id in issue["cases"]],
             "variants": {},
@@ -477,6 +478,7 @@ def cmd_page(args: argparse.Namespace) -> int:
         cases.append(entry)
 
     covered = {c["scenario"] for c in manifest["cases"] if "scenario" in c}
+    claimed = {prop for c in manifest["cases"] for prop in c.get("properties", [])}
     status = {
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "repo": args.repo,
@@ -490,6 +492,7 @@ def cmd_page(args: argparse.Namespace) -> int:
              "reason": prop["test"].get("reason", "")}
             for prop in catalog["properties"]
             if prop["layer"] == "wallet" and prop["test"].get("scenario") not in covered
+            and prop["id"] not in claimed
         ],
     }
     (out / "status.json").write_text(json.dumps(status, indent=1) + "\n")
