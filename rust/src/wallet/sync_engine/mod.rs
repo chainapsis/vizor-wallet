@@ -3837,15 +3837,24 @@ async fn run_payment_link_claim_sync_once(
 }
 
 /// Runs Quantum-Safe discovery for one account over the sync's channel and logs
-/// how long it took. A failure only logs, since the next sync retries it.
+/// how long it took. A failure only logs, since the next sync retries it, and
+/// cancelling the sync stops it.
 #[cfg(feature = "bonsai-regtest")]
 async fn refresh_bonsai_account(
     db_data_path: &str,
     client: &mut CompactTxStreamerClient<Channel>,
     account_uuid: &str,
+    should_exit: &impl Fn() -> bool,
 ) {
     let started = std::time::Instant::now();
-    let result = sync::bonsai::refresh(db_data_path, client, account_uuid, None).await;
+    let refresh = sync::bonsai::refresh(db_data_path, client, account_uuid, None);
+    let Some(result) = unless_exiting(should_exit, refresh).await else {
+        log::info!(
+            "[{}] sync: Quantum-Safe discovery stopped by cancellation",
+            elapsed()
+        );
+        return;
+    };
     let took = started.elapsed().as_millis();
     match result {
         Ok(complete) => log::info!(
@@ -5944,7 +5953,7 @@ async fn run_sync_impl(
             if should_exit() {
                 break;
             }
-            refresh_bonsai_account(db_data_path, &mut client, id).await;
+            refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
         }
         deferred
     } else {
@@ -6129,7 +6138,7 @@ async fn run_sync_impl(
         if should_exit() {
             break;
         }
-        refresh_bonsai_account(db_data_path, &mut client, id).await;
+        refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
     }
 
     if !should_exit() {
