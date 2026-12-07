@@ -92,15 +92,9 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    txid display PIR under private policy or gated `GetTransaction` otherwise).
    Background preparation syncs (mode 2) skip both. When one changes wallet
    data it reports `FollowupUpdated`, and Dart re-reads balances, history and
-   open receipts without counting a second completion. On Bonsai Regtest,
-   Quantum-Safe discovery runs over the sync's channel for every account with
-   PQ keys: the active account's before `Completed` (every account's when no
-   active account is known), the others' after the deferred UTXO refresh. A
-   cancelled sync stops it. If the user has switched to one of the deferred
-   accounts by the time their discovery ends, the sync reports
-   `FollowupUpdated`. The stream and the `SYNC_RUNNING` guard end only after
-   the follow-ups (and the deferred inactive-account UTXO and Quantum-Safe
-   refreshes) finish.
+   open receipts without counting a second completion. The stream and the
+   `SYNC_RUNNING` guard end only after the follow-ups (and the deferred
+   inactive-account UTXO refresh) finish.
 
 Single DB connection reused across entire sync (opened once, passed to all operations).
 
@@ -179,6 +173,12 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- On Bonsai Regtest, each sync runs Quantum-Safe discovery over its own channel
+  before `Completed`, for the active account only (every account with PQ keys
+  when no active account is known), so a new block costs the same however many
+  accounts the wallet holds. A cancelled sync stops it. An account switch
+  (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
+  account and re-reads its balance, without making the switch wait.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked
   active software account's PQ key window when its PQ balance is unknown.
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion

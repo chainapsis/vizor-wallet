@@ -5924,41 +5924,32 @@ async fn run_sync_impl(
         final_scanned_height,
         final_tip_height,
     );
-    // The active account's Quantum-Safe balance is part of this sync's result.
-    // Other accounts' discovery runs once completion is reported, as their
-    // transparent UTXO refresh does below.
+    // Each sync keeps only the active account's Quantum-Safe funds current, so
+    // a new block costs the same however many accounts the wallet holds. An
+    // account catches up when it is selected (`refreshAfterAccountSwitch`).
+    // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
-    let deferred_bonsai_accounts = if network == WalletNetwork::Regtest
+    if network == WalletNetwork::Regtest
         && crate::wallet::network::bonsai_activation().is_some()
         && !should_exit()
     {
-        let mut accounts = Vec::new();
+        let active = current_active_sync_account(active_account_target);
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
         {
+            let id = id.expose_uuid().to_string();
+            if active.as_ref().is_some_and(|active| *active != id) {
+                continue;
+            }
             let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
-                [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
-            if has_keys {
-                accounts.push(id.expose_uuid().to_string());
+                [&id], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
+            if has_keys && !should_exit() {
+                refresh_bonsai_account(db_data_path, &mut client, &id, &should_exit).await;
             }
         }
-        // Without a known active account, every account stays on this path.
-        let active = current_active_sync_account(active_account_target);
-        let (first, deferred): (Vec<_>, Vec<_>) = accounts
-            .into_iter()
-            .partition(|id| active.as_ref().is_none_or(|active| active == id));
-        for id in &first {
-            if should_exit() {
-                break;
-            }
-            refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
-        }
-        deferred
-    } else {
-        Vec::new()
-    };
+    }
     refresh_transparent_receive_cache(&mut reader, network, final_scanned_height);
     with_wallet_db_write_lock("sync_engine.mark_sync_completed", || {
         mark_sync_completed(db_data_path, final_tip_height)
@@ -6130,26 +6121,6 @@ async fn run_sync_impl(
                 phase: String::new(),
                 sync_job_id: job.id().to_string(),
             });
-        }
-    }
-
-    #[cfg(feature = "bonsai-regtest")]
-    if !deferred_bonsai_accounts.is_empty() {
-        for id in &deferred_bonsai_accounts {
-            if should_exit() {
-                break;
-            }
-            refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
-        }
-        // Completion was reported before these accounts refreshed, so the UI
-        // re-reads the balance if the user has since switched to one of them.
-        let active = current_active_sync_account(active_account_target);
-        if !should_exit() && active.is_some_and(|active| deferred_bonsai_accounts.contains(&active))
-        {
-            progress_fn(followup_updated_event((
-                final_scanned_height,
-                final_tip_height,
-            )));
         }
     }
 
