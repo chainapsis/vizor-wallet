@@ -6134,11 +6134,23 @@ async fn run_sync_impl(
     }
 
     #[cfg(feature = "bonsai-regtest")]
-    for id in &deferred_bonsai_accounts {
-        if should_exit() {
-            break;
+    if !deferred_bonsai_accounts.is_empty() {
+        for id in &deferred_bonsai_accounts {
+            if should_exit() {
+                break;
+            }
+            refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
         }
-        refresh_bonsai_account(db_data_path, &mut client, id, &should_exit).await;
+        // Completion was reported before these accounts refreshed, so the UI
+        // re-reads the balance if the user has since switched to one of them.
+        let active = current_active_sync_account(active_account_target);
+        if !should_exit() && active.is_some_and(|active| deferred_bonsai_accounts.contains(&active))
+        {
+            progress_fn(followup_updated_event((
+                final_scanned_height,
+                final_tip_height,
+            )));
+        }
     }
 
     if !should_exit() {
