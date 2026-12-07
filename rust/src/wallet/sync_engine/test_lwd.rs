@@ -244,27 +244,6 @@ impl CapturingLwd {
         .await
     }
 
-    /// Regtest lightwalletd with PQ support that serves `history_tx` at height
-    /// 150 in response to `GetTaddressTxids`.
-    #[cfg(feature = "bonsai-regtest")]
-    pub(crate) async fn start_for_bonsai_with_history(
-        history_tx: Vec<u8>,
-        tip_height: u64,
-    ) -> Self {
-        Self::start_inner_config(
-            WalletNetwork::Regtest,
-            history_tx,
-            tip_height,
-            |_| {},
-            true,
-            None,
-            Served::default(),
-            vec![0; 32],
-            true,
-        )
-        .await
-    }
-
     /// Like [`Self::start_for_bonsai`], but runs `on_request` with each request
     /// path before answering, as [`Self::start_with`] does.
     pub(crate) async fn start_for_bonsai_with(
