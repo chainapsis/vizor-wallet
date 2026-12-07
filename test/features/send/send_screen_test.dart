@@ -839,6 +839,50 @@ void main() {
     },
   );
 
+  testWidgets('a balance update while Review is prepared still opens it', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final gate = Completer<void>();
+    rustApi.proposalGate = gate;
+    final syncNotifier = _FakeSyncNotifier(
+      spendableBalance: BigInt.from(500000000),
+      displaySpendableBalance: null,
+      ironwoodBalance: BigInt.zero,
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    SendReviewArgs? reviewed;
+    await tester.pumpWidget(
+      _sendHarness(
+        syncNotifier: syncNotifier,
+        onReviewArgs: (args) => reviewed = args,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('send_review_button')));
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    expect(rustApi.proposeSendCalls, 1);
+
+    // A block lands while the proposal is being built.
+    syncNotifier.restoreSpendable(BigInt.from(400000000));
+    await tester.pump();
+    await tester.pump();
+    gate.complete();
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(reviewed, isNotNull);
+    expect(rustApi.discardCalls, 0);
+  });
+
   testWidgets('keeps rendering if Orchard warmup cannot start', (tester) async {
     await _setDesktopViewport(tester);
 
