@@ -1304,10 +1304,10 @@
    "id": "W-RESTART-02",
    "layer": "wallet",
    "area": "keys",
-   "statement": "After an app restart, the wallet receives and spends a coin paid to the Quantum-Safe address it showed before the restart, so it regenerates the key it first issued, and Receive doesn't issue that address again.",
+   "statement": "After an app restart, the wallet receives and spends a coin paid to the Quantum-Safe address it showed before the restart, so it regenerates the key it first issued. Receive keeps showing that address until a payment arrives at it.",
    "expect": {
     "outcome": "behaves",
-    "text": "a coin paid to the pre-restart address is found and spent; Receive shows a new address"
+    "text": "Receive still shows the unpaid pre-restart address; a coin paid to it is found and spent"
    },
    "profiles": [
     "local",

@@ -59,7 +59,7 @@
     "create a wallet and open Receive for its Quantum-Safe address",
     "quit the app",
     "start the app again and unlock the same wallet",
-    "open Receive: it shows a new address, not the one from before the restart",
+    "open Receive: it still shows that address, since nothing has paid it yet",
     "fund the pre-restart address and wait for 6 confirmations",
     "send to the wallet's own transparent address, spending that coin"
    ]

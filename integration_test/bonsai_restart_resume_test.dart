@@ -39,12 +39,15 @@ void main() {
         final before = saved['address']! as String;
         final account = saved['account']! as String;
         expect((await bonsaiAccounts()).single.uuid, account);
-        // Receive issues a fresh index each time, so the restarted wallet must not
-        // hand out the one it showed before the restart.
-        await e2eDemoStep(tester, 'open Receive: it shows a new address');
+        // Receive moves to a new address only once one pays the current one,
+        // and that choice is saved, so a restart shows the same address.
+        await e2eDemoStep(
+          tester,
+          'open Receive: it still shows the same address',
+        );
         final after = await readQuantumSafeAddress(tester);
         evidence.addAll({'before': before, 'after': after});
-        expect(after, isNot(before), reason: 'the shown index stays issued');
+        expect(after, before, reason: 'an unpaid address survives a restart');
 
         // Spending a coin paid to the pre-restart address needs the key the
         // wallet regenerates for it to match the one that address committed to.
