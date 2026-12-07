@@ -404,15 +404,21 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   void didUpdateWidget(covariant _SendComposeBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     _applyPrefill(widget.prefill);
-    if (oldWidget.spendableBalance != widget.spendableBalance ||
-        oldWidget.displaySpendableBalance != widget.displaySpendableBalance ||
-        oldWidget.isUsingCompletedSpendableSnapshot !=
-            widget.isUsingCompletedSpendableSnapshot) {
+    // Revalidating bumps `_validateSeq`, which makes an in-flight
+    // `_openReview` discard its proposal. A balance update while Review is
+    // being prepared is not an edit, and the proposal already checked the
+    // balance, so leave it alone, as the mobile screen does.
+    if (!_isSending &&
+        (oldWidget.spendableBalance != widget.spendableBalance ||
+            oldWidget.displaySpendableBalance !=
+                widget.displaySpendableBalance ||
+            oldWidget.isUsingCompletedSpendableSnapshot !=
+                widget.isUsingCompletedSpendableSnapshot)) {
       if (_isMaxMode) {
         _scheduleMaxEstimate(immediate: true);
       } else if (_amountText.trim().isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
+          if (!mounted || _isSending) return;
           _validateAmount();
         });
       }

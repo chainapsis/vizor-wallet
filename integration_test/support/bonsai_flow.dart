@@ -279,7 +279,7 @@ Future<List<rust_wallet.AccountInfo>> bonsaiAccounts() async =>
 
 Future<void> waitForBonsaiHome(WidgetTester tester) => pumpUntil(
   tester,
-  () => tester.any(find.byKey(const ValueKey('home_desktop_send_button'))),
+  () => tester.any(find.byKey(const ValueKey('home_desktop_content'))),
   description: 'Bonsai Home',
   timeout: const Duration(minutes: 4),
 );
@@ -299,7 +299,7 @@ Future<void> _waitForActiveAccount(WidgetTester tester, String accountUuid) =>
     pumpUntil(
       tester,
       () {
-        final card = find.byKey(const ValueKey('home_desktop_send_button'));
+        final card = find.byKey(const ValueKey('home_desktop_content'));
         if (!tester.any(card)) return false;
         final account = ProviderScope.containerOf(
           tester.element(card),
@@ -319,7 +319,14 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
   const closeKey = ValueKey('bonsai_receive_close_button');
   final deadline = DateTime.now().add(const Duration(minutes: 1));
   while (true) {
-    await tapAppWidget(tester, const ValueKey('home_desktop_receive_button'));
+    // An empty wallet's Home shows only a Receive your first ZEC button.
+    const receive = ValueKey('home_desktop_receive_button');
+    await tapAppWidget(
+      tester,
+      tester.any(find.byKey(receive))
+          ? receive
+          : const ValueKey('home_desktop_receive_first_button'),
+    );
     await tapAppWidget(
       tester,
       const ValueKey('receive_address_type_tab_transparent'),
@@ -375,7 +382,7 @@ Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
     final state = _syncState(tester);
     if (state == null) return false;
     final active = ProviderScope.containerOf(
-      tester.element(find.byKey(const ValueKey('home_desktop_send_button'))),
+      tester.element(find.byKey(const ValueKey('home_desktop_content'))),
     ).read(accountProvider).value?.activeAccountUuid;
     return state.accountUuid == active &&
         !state.isSyncing &&
@@ -387,7 +394,7 @@ Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
 );
 
 SyncState? _syncState(WidgetTester tester) {
-  final card = find.byKey(const ValueKey('home_desktop_send_button'));
+  final card = find.byKey(const ValueKey('home_desktop_content'));
   if (!tester.any(card)) return null;
   return ProviderScope.containerOf(
     tester.element(card),
@@ -582,7 +589,7 @@ Future<void> waitForLegacyBalance(
 
 /// Returns to Home from the send status screen.
 Future<void> openBonsaiHome(WidgetTester tester) async {
-  if (!tester.any(find.byKey(const ValueKey('home_desktop_send_button')))) {
+  if (!tester.any(find.byKey(const ValueKey('home_desktop_content')))) {
     await tapAppWidget(tester, const ValueKey('sidebar_home_button'));
   }
   await waitForBonsaiHome(tester);
