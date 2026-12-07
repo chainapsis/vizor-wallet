@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -356,7 +357,7 @@ def markdown_report(props, latest, dirs, skipped) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
     if skipped:
-        lines.append(f"Skipped {len(skipped)} results recorded against an older catalog: {', '.join(skipped)}.")
+        lines.append(f"{len(skipped)} older results not shown.")
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
     evidence = [
@@ -460,6 +461,33 @@ def tally(props, column, network, latest) -> Dict[str, int]:
     return counts
 
 
+COUNTED = ("pass", "fail", "expected fail")
+
+
+def summary_cell(counts: Dict[str, int]) -> str:
+    """A summary cell such as "1 pass · 5 expected fail", or "–" when nothing ran."""
+    return " · ".join(f"{counts[k]} {k}" for k in COUNTED if counts.get(k)) or "–"
+
+
+def html_summary(props, networks, columns, latest) -> str:
+    """The intro table: chain rules and each wallet column by network, for lanes with results."""
+    chain = [p for p in props if p["layer"] == "chain"]
+    lanes = [("Chain rules", {n: Counter(chain_status(p, n, latest) for p in chain) for n in networks})]
+    lanes += [(c.title, {n: tally(props, c, n, latest) for n in networks}) for c in columns]
+
+    def ran(counts: Dict[str, int]) -> bool:
+        return any(counts.get(k) for k in COUNTED)
+
+    lanes = [(title, by_net) for title, by_net in lanes if any(ran(v) for v in by_net.values())]
+    shown = [n for n in networks if any(ran(by_net[n]) for _, by_net in lanes)]
+    head = "".join(f"<th>{html.escape(n)}</th>" for n in shown)
+    rows = "".join(
+        f"<tr><td>{html.escape(title)}</td>" + "".join(f"<td>{summary_cell(by_net[n])}</td>" for n in shown) + "</tr>"
+        for title, by_net in lanes
+    )
+    return f"<table class=sum><tr><th></th>{head}</tr>{rows}</table>"
+
+
 def html_cards(props, network, columns, latest) -> str:
     """One network's summary cards: its chain rules, then each wallet column."""
     cards = "".join(
@@ -524,13 +552,6 @@ def tab_css(networks) -> str:
 def html_report(props, latest, dirs, skipped) -> str:
     columns = wallet_columns(latest)
     networks = report_networks(props, latest)
-    headline = []
-    for n in networks:
-        for c in columns:
-            t = tally(props, c, n, latest)
-            if t.get("pass") or t.get("fail") or t.get("expected fail"):
-                expected = f", {t['expected fail']} expected fail" if t.get("expected fail") else ""
-                headline.append(f"{c.title} on {n}: {t.get('pass', 0)} pass, {t.get('fail', 0)} fail{expected}")
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
     unit = sum(1 for p in props if p["test"]["kind"] == "none" and p["test"].get("unit_tests"))
     return f"""<title>Bonsai property report</title>
@@ -553,11 +574,12 @@ tr.group td{{background:var(--band);font-weight:600}}
 .panel{{display:none}} {tab_css(networks)}
 details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 16px}}
-.card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
+table.sum{{width:auto;min-width:0;margin:12px 0}} .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
-{f"<p class=note>Skipped {len(skipped)} results recorded against an older catalog: {html.escape(', '.join(skipped))}.</p>" if skipped else ""}
+{html_summary(props, networks, columns, latest)}
+<p>The catalog has {len(props)} properties. {tested} have a test here and {unit} more are covered by Zakura or Common unit tests. Every property is listed below, including ones no run tested yet.</p>
+<p class=note>An expected fail is a device or firmware that is known not to support the property yet.{f" {len(skipped)} older results not shown." if skipped else ""} Generated {now()}.</p>
 {html_tabs(props, networks, columns, latest)}
 """
 
@@ -566,7 +588,9 @@ def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> 
     props = load_catalog()
     latest, skipped = latest_records(dirs, props)
     if skipped:
-        print(f"skipped {len(skipped)} results recorded against an older catalog", flush=True)
+        print(f"skipped {len(skipped)} results recorded against an older catalog:", flush=True)
+        for entry in skipped:
+            print(f"  {entry}", flush=True)
     md_path.write_text(markdown_report(props, latest, dirs, skipped))
     print(f"wrote {md_path}")
     if html_path:
