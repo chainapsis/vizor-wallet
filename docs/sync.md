@@ -176,7 +176,9 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
 - On Bonsai Regtest, each sync runs Quantum-Safe discovery over its own channel
   before `Completed`, for the active account only (every account with PQ keys
   when no active account is known), so a new block costs the same however many
-  accounts the wallet holds. A cancelled sync stops it. An account switch
+  accounts the wallet holds. Another account with PQ keys also runs it while
+  one of its signed payments waits to be rebroadcast, since only that account's
+  discovery retries the payment. A cancelled sync stops it. An account switch
   (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
   account and re-reads its balance, without making the switch wait.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked

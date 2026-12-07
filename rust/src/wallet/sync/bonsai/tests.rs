@@ -171,6 +171,43 @@ fn has_pq_keys_finds_provisioned_accounts_only() {
     assert!(!has_pq_keys(&conn, unknown).unwrap());
 }
 
+/// The sync refreshes an inactive account only while this holds, so it must find
+/// an unsent payment for its own account and drop it once it expires.
+#[tokio::test(flavor = "multi_thread")]
+async fn awaiting_rebroadcast_finds_an_unsent_payment_until_it_expires() {
+    let f = Fixture::new();
+    let account = keys::parse_account_uuid(&f.uuid).unwrap();
+    let other = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let tip = db.chain_height().unwrap().unwrap();
+    assert!(!awaiting_rebroadcast(&conn, account, tip).unwrap());
+
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "unsent").unwrap();
+    // Keep the signed payment unsent, as in `rebroadcast_skips_a_payment_that_has_expired`.
+    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "unsent",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    assert!(awaiting_rebroadcast(&conn, account, tip).unwrap());
+    assert!(!awaiting_rebroadcast(&conn, other, tip).unwrap());
+
+    conn.execute(
+        "UPDATE pq_transparent_proposals SET expiry_height=?1",
+        [u32::from(tip)],
+    )
+    .unwrap();
+    assert!(!awaiting_rebroadcast(&conn, account, tip).unwrap());
+}
+
 #[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
