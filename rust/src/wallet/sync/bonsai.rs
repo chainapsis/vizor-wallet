@@ -331,13 +331,17 @@ pub(crate) fn should_route(
     Ok(b.sapling + b.orchard + b.ironwood == 0)
 }
 
+/// Runs Quantum-Safe discovery for account `uuid` over `client`, connected to
+/// `url`, then retries its pending payments. Returns false when discovery needs
+/// new keys that only `seed` can provision.
 pub(crate) async fn refresh(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    within_refresh_limit(refresh_inner(path, client, uuid, seed)).await
+    within_refresh_limit(refresh_inner(path, client, url, uuid, seed)).await
 }
 
 /// [`refresh`] over a new channel to `url`. Opening the channel counts toward the same
@@ -352,7 +356,7 @@ pub(crate) async fn refresh_at(
         let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
             .await
             .map_err(error)?;
-        refresh_inner(path, &mut client, uuid, seed).await
+        refresh_inner(path, &mut client, url, uuid, seed).await
     })
     .await
 }
@@ -370,6 +374,7 @@ async fn within_refresh_limit(
 async fn refresh_inner(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
@@ -397,7 +402,7 @@ async fn refresh_inner(
                     log::warn!("Quantum-Safe receive address preparation: {e}");
                 }
                 legacy_recovery::enqueue(path, &mut db, id)?;
-                rebroadcast_pending(path, client, &mut db, id).await?;
+                rebroadcast_pending(path, client, url, &mut db, id).await?;
                 return Ok(true);
             }
             BonsaiSync::Provision(range) => {
@@ -465,9 +470,12 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
     })
 }
 
+/// Resubmits `id`'s payments awaiting rebroadcast once their broadcast check passes
+/// over `client`. With Tor on, each one goes out over its own circuit to `url`.
 async fn rebroadcast_pending(
     path: &str,
     client:&mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    url: &str,
     db: &mut WalletDatabase,
     id: AccountUuid,
 ) -> Result<(), String> {
@@ -514,7 +522,22 @@ async fn rebroadcast_pending(
             params![proposal,hex::encode(tx.txid().as_ref())],
         )
         .map_err(error)?;
-        match crate::wallet::sync_engine::send_transaction_with_status(client, &raw).await {
+        // Like legacy resubmission, so the payment can't be linked to the sync's traffic.
+        let sent = if crate::network_privacy::is_tor_desired() {
+            match crate::wallet::sync_engine::open_isolated_lwd_channel(url).await {
+                Ok(mut isolated) => {
+                    crate::wallet::sync_engine::send_transaction_with_status(&mut isolated, &raw)
+                        .await
+                        .map_err(error)
+                }
+                Err(e) => Err(error(e)),
+            }
+        } else {
+            crate::wallet::sync_engine::send_transaction_with_status(client, &raw)
+                .await
+                .map_err(error)
+        };
+        match sent {
             Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
                 None => {
                     conn.execute(
@@ -1108,7 +1131,8 @@ pub(crate) async fn execute(
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }
-    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
+    // Like other sends, a payment's check and broadcast use their own Tor circuit.
+    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
         .await
         .map_err(error)?;
     zcash_client_backend::pq_transparent::history::check_index(&mut client, NetworkType::Regtest)

@@ -3843,11 +3843,12 @@ async fn run_payment_link_claim_sync_once(
 async fn refresh_bonsai_account(
     db_data_path: &str,
     client: &mut CompactTxStreamerClient<Channel>,
+    lightwalletd_url: &str,
     account_uuid: &str,
     should_exit: &impl Fn() -> bool,
 ) {
     let started = std::time::Instant::now();
-    let refresh = sync::bonsai::refresh(db_data_path, client, account_uuid, None);
+    let refresh = sync::bonsai::refresh(db_data_path, client, lightwalletd_url, account_uuid, None);
     let Some(result) = unless_exiting(should_exit, refresh).await else {
         log::info!(
             "[{}] sync: Quantum-Safe discovery stopped by cancellation",
@@ -5961,7 +5962,14 @@ async fn run_sync_impl(
             let has_keys =
                 sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
-                refresh_bonsai_account(db_data_path, &mut client, &uuid, &should_exit).await;
+                refresh_bonsai_account(
+                    db_data_path,
+                    &mut client,
+                    lightwalletd_url,
+                    &uuid,
+                    &should_exit,
+                )
+                .await;
             }
         }
     }

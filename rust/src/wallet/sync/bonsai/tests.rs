@@ -693,6 +693,7 @@ async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
     rebroadcast_pending(
         f.path(),
         &mut server.client.clone(),
+        &server.url,
         &mut db,
         keys::parse_account_uuid(&f.uuid).unwrap(),
     )
@@ -747,6 +748,7 @@ async fn rebroadcast_skips_a_payment_that_has_expired() {
     rebroadcast_pending(
         f.path(),
         &mut retry.client.clone(),
+        &retry.url,
         &mut db,
         keys::parse_account_uuid(&f.uuid).unwrap(),
     )
