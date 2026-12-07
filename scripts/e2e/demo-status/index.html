@@ -1,0 +1,173 @@
+<meta charset="utf-8">
+<title>Vizor Bonsai demos</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a status page devs check for the latest state
+   IDEA a test-run board: one row per case with a signal lamp, then a run sheet per case
+   PICTURE the board itself: every case, its lamp, checks, last run and open issues
+   COLOUR white ground, black ink, signal green / amber / red, one grey for not recorded
+   TYPE Archivo wide 800 for heads and numerals + Archivo text
+   LAYOUT title and finding over the full-width board; each case a band with video left, steps right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#f2f2f2);--sub:light-dark(#5b5b5b,#a3a3a3);--rule:light-dark(#0b0b0b,#f2f2f2);--line:light-dark(#e3e3e3,#2a2a2a);--panel:light-dark(#f5f5f4,#181818);--pass:light-dark(#0a7a3d,#3ccf7a);--issues:light-dark(#b86b00,#ffb02e);--fail:light-dark(#e4002b,#ff4a5f);--planned:light-dark(#9a9a9a,#6d6d6d);--link:light-dark(#0b57d0,#8ab4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;margin:0}
+a{color:var(--link)}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,52px);font-stretch:112%;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:clamp(22px,2.6vw,30px);font-stretch:110%;font-weight:800;line-height:1.1;letter-spacing:-.015em;margin:0}
+h3{font-size:16px;font-weight:700;margin:0 0 8px}
+.finding{font-size:19px;max-width:62ch;margin:0}
+.meta{color:var(--sub);font-size:14px}
+.top{border-top:6px solid var(--rule)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{font-weight:600;color:var(--sub);text-align:left;font-size:13px;padding:8px 10px;border-bottom:2px solid var(--rule)}
+td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--panel)}
+.lamp{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--c);vertical-align:-2px;margin-right:8px;flex:none}
+.pill{display:inline-flex;align-items:center;font-weight:700;font-size:14px;white-space:nowrap}
+.pill .lamp{width:12px;height:12px}
+.case-title{font-weight:700}
+.ids{color:var(--sub);font-size:13px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mix{display:flex;height:10px;margin:22px 0 6px;gap:2px}
+.mix span{background:var(--c)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--sub)}
+.case{border-top:2px solid var(--rule)}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;margin-top:18px}
+video{width:100%;aspect-ratio:3/2;background:#000;display:block}
+.steps{list-style:none;padding:0;margin:0 0 20px}
+.steps li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.steps button{all:unset;cursor:pointer;font-weight:700;font-variant-numeric:tabular-nums;color:var(--link)}
+.steps button:focus-visible{outline:2px solid var(--link)}
+.steps li.plan{grid-template-columns:1.6em minmax(0,1fr)}
+.chain{list-style:none;padding:0;margin:0;font-size:15px}
+.chain li{padding:4px 0;overflow-wrap:anywhere}
+.checks{list-style:none;padding:0;margin:14px 0 0;font-size:15px}
+.checks li{display:grid;grid-template-columns:7.5em 3.6em minmax(0,1fr);gap:8px;padding:4px 0}
+.ok{color:var(--pass);font-weight:700}.bad{color:var(--fail);font-weight:700}.none{color:var(--sub)}
+.issue{background:var(--panel);border-left:4px solid var(--issues);padding:14px 16px;margin-top:14px}
+.issue p{margin:4px 0 0;font-size:15px}
+.note{background:var(--panel);padding:14px 16px;margin-top:14px;font-size:15px}
+.history{font-size:13px;color:var(--sub);margin-top:16px}
+.history .lamp{width:9px;height:9px;margin:0 3px 0 10px}
+.uncovered li{margin-bottom:8px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.hide-sm{display:none}.checks li{grid-template-columns:6.5em 3.2em minmax(0,1fr);font-size:14px}}
+</style>
+
+<div class="band"><div class="wrap">
+  <h1>Vizor Bonsai demos</h1>
+  <p class="finding" id="finding">Loading the latest runs…</p>
+  <p class="meta" id="generated"></p>
+  <div class="mix" id="mix"></div>
+  <div class="legend" id="legend"></div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="scroll"><table>
+    <thead><tr><th>Case</th><th>Status</th><th class="hide-sm">Last recorded</th><th class="hide-sm">Length</th><th>Issues</th></tr></thead>
+    <tbody id="board"></tbody>
+  </table></div>
+</div></div>
+
+<div id="cases"></div>
+
+<div class="band top"><div class="wrap">
+  <h2>Checks with no demo yet</h2>
+  <ul class="uncovered" id="uncovered"></ul>
+  <p class="meta">Every case runs on the shared devnet as a macOS integration test that records the app window. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step.</p>
+</div></div>
+
+<script>
+{
+const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked'};
+const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)'};
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const lamp = s => `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
+const pill = s => `<span class="pill">${lamp(s)}${LABEL[s]}</span>`;
+const when = iso => {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'}) + ' UTC';
+};
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const caption = c => c.replace(/^Step \d+:\s*/, '');
+const safeUrl = u => /^https:\/\//.test(u || '') ? u : '';
+
+function commitLink(repo, run) {
+  if (!run.commit) return '';
+  const short = run.commit.slice(0, 9);
+  return `<a href="https://github.com/${esc(repo)}/commit/${esc(run.commit)}">${esc(short)}</a>${run.dirty ? ' (with local changes)' : ''}`;
+}
+
+function caseCard(c, repo) {
+  const r = c.run;
+  const head = `<div class="head"><h2>${esc(c.title)}</h2>${pill(c.status)}</div>`;
+  const meta = r
+    ? `<p class="meta">Recorded ${esc(when(r.recordedAt))} · commit ${commitLink(repo, r)}</p>`
+    : '';
+  const checks = c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
+  const note = c.note ? `<div class="note">${esc(c.note)}</div>` : '';
+  const issues = c.issues.map(i => `<div class="issue"><h3>${esc(i.title)}</h3><p>${esc(i.detail)}</p><p><b>Cause:</b> ${esc(i.cause)}</p><p class="meta">Owner: ${esc(i.owner || 'unassigned')}${safeUrl(i.link) ? ` · <a href="${esc(i.link)}">tracking</a>` : ''}</p></div>`).join('');
+  let body;
+  if (r) {
+    const steps = r.steps.map(s => `<li><button data-at="${Number(s.at) || 0}">${clock(Number(s.at) || 0)}</button><span>${esc(caption(s.caption))}</span></li>`).join('');
+    const chain = r.onChain.map(l => `<li>${esc(l.label)}: ${safeUrl(l.txUrl) ? `<a href="${esc(l.txUrl)}">${esc(String(l.txid || '').slice(0, 12))}…</a>` : esc(l.txid)}${l.height != null ? ` <span class="meta">block ${esc(l.height)}</span>` : ''}${l.loads === false ? ' <span class="bad">explorer did not load</span>' : ''}</li>`).join('');
+    body = `<div class="grid"><div><video controls preload="metadata" playsinline src="${esc(r.video)}"></video></div><div><h3>Steps</h3><ol class="steps">${steps}</ol>${chain ? `<h3>On chain</h3><ul class="chain">${chain}</ul>` : ''}</div></div>`;
+  } else {
+    body = c.plannedSteps.length ? `<div class="grid"><div><h3>Planned steps</h3><ol class="steps">${c.plannedSteps.map((s, i) => `<li class="plan"><span class="num">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol></div><div></div></div>` : '';
+  }
+  const history = c.history.length > 1 ? `<p class="history">Earlier runs:${c.history.slice(1).map(h => `${lamp(h.result === 'pass' ? 'pass' : 'fail')}${esc(when(h.recordedAt))}`).join('')}</p>` : '';
+  return `<section class="band case" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
+}
+
+function render(data) {
+  const cases = data.cases;
+  const count = s => cases.filter(c => c.status === s).length;
+  const recorded = cases.filter(c => c.run).length;
+  const passing = count('pass') + count('issues');
+  const openIssues = new Set(cases.flatMap(c => c.issues.map(i => i.title))).size;
+  const notRecorded = count('planned') + count('blocked');
+  document.getElementById('finding').textContent =
+    `${passing} of ${recorded} recorded cases pass every check` +
+    (count('fail') ? `, ${count('fail')} fail` : '') +
+    `. ${openIssues} open ${openIssues === 1 ? 'issue' : 'issues'} seen in the videos, and ${notRecorded} ${notRecorded === 1 ? 'case' : 'cases'} not recorded yet.`;
+  document.getElementById('generated').textContent = `Updated ${when(data.generatedAt)} · ${data.network}`;
+  const order = ['pass', 'issues', 'fail', 'planned', 'blocked'];
+  document.getElementById('mix').innerHTML = order.filter(count).map(s => `<span style="--c:${COLOR[s]};flex:${count(s)}" title="${LABEL[s]}"></span>`).join('');
+  document.getElementById('legend').innerHTML = order.filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
+  document.getElementById('board').innerHTML = cases.map(c => {
+    return `<tr class="row" data-id="${esc(c.id)}"><td><div class="case-title">${esc(c.title)}</div><div class="ids">${c.properties.map(p => `<span class="num">${esc(p.id)}</span>`).join(' · ')}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="hide-sm num">${c.run && c.run.duration ? clock(c.run.duration) : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
+  }).join('');
+  document.getElementById('cases').innerHTML = cases.map(c => caseCard(c, data.repo)).join('');
+  document.getElementById('uncovered').innerHTML = data.uncovered.map(u => `<li><b>${esc(u.id)}</b>: ${esc(u.statement)} <span class="meta">${esc(u.reason)}</span></li>`).join('') || '<li>None.</li>';
+
+  document.querySelectorAll('tr.row').forEach(tr => tr.addEventListener('click', e => {
+    if (e.target.closest('a')) return;
+    document.getElementById(tr.dataset.id)?.scrollIntoView({behavior: 'smooth'});
+  }));
+  document.querySelectorAll('.case').forEach(sec => {
+    const video = sec.querySelector('video');
+    if (!video) return;
+    sec.querySelectorAll('.steps button').forEach(b => b.addEventListener('click', () => {
+      video.currentTime = Number(b.dataset.at);
+      video.play().catch(() => {});
+    }));
+  });
+}
+
+// Cards render after the fetch, so jump to a linked case once they exist.
+const jump = () => { const id = location.hash.slice(1); if (/^[a-z0-9-]+$/.test(id)) document.getElementById(id)?.scrollIntoView(); };
+window.addEventListener('hashchange', jump);
+fetch('status.json').then(r => r.json()).then(data => { render(data); jump(); }).catch(err => {
+  document.getElementById('finding').textContent = `Couldn't load status.json: ${err}`;
+});
+}
+</script>

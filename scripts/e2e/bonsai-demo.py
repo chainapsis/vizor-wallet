@@ -10,6 +10,9 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
           front, checks and screenshots each transaction on the block
           explorer, adds those screenshots to the end of the video, and writes
           summary.md and summary.json.
+  page    builds the demo status page from integration_test/bonsai/demos.json,
+          properties.json and the latest demo run of each case: copies the page
+          from scripts/e2e/demo-status/ and writes its status.json and videos.
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
 lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
@@ -371,6 +374,100 @@ def cmd_finish(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_time(summary: dict, log_dir: Path) -> str:
+    """When a demo run was recorded: its summary's time, else the log's mtime."""
+    return summary.get("recordedAt") or time.strftime(
+        "%Y-%m-%dT%H:%M:%SZ", time.gmtime((log_dir / "summary.json").stat().st_mtime))
+
+
+def cmd_page(args: argparse.Namespace) -> int:
+    manifest = json.loads((ROOT / "integration_test/bonsai/demos.json").read_text())
+    catalog = json.loads((ROOT / "integration_test/bonsai/properties.json").read_text())
+    logs = Path(args.logs)
+    out = Path(args.out)
+    (out / "videos").mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "scripts/e2e/demo-status/index.html", out / "index.html")
+
+    runs: dict = {}
+    for path in logs.glob("*/summary.json"):
+        summary = json.loads(path.read_text())
+        # Runs from before summaries named their commit can't be traced to code.
+        if summary.get("video") and summary.get("commit"):
+            runs.setdefault(summary["scenario"], []).append((run_time(summary, path.parent), path.parent, summary))
+    for found in runs.values():
+        found.sort(key=lambda run: run[0], reverse=True)
+
+    cases = []
+    for case in manifest["cases"]:
+        scenario = case.get("scenario")
+        entry = {
+            "id": case.get("id") or scenario,
+            "title": case["title"],
+            "note": case.get("note"),
+            "plannedSteps": case.get("steps", []),
+            "properties": [
+                {"id": prop["id"], "statement": prop["statement"]}
+                for prop in catalog["properties"]
+                if scenario and prop["test"].get("scenario") == scenario
+            ],
+            "issues": [issue for issue in manifest.get("issues", [])
+                       if (scenario or case.get("id")) in issue["cases"]],
+            "run": None,
+            "history": [],
+        }
+        latest = runs.get(scenario, [])
+        if latest:
+            recorded, log_dir, summary = latest[0]
+            stamp = recorded.replace(":", "").replace("-", "")
+            video = f"videos/{scenario}-{stamp}.mp4"
+            shutil.copy(log_dir / summary["video"], out / video)
+            results = {p["id"]: p["status"] for p in summary.get("properties", [])}
+            for prop in entry["properties"]:
+                prop["result"] = results.get(prop["id"])
+            entry["run"] = {
+                "recordedAt": recorded,
+                "commit": summary.get("commit"),
+                "dirty": summary.get("dirty", False),
+                "result": summary["result"],
+                "video": video,
+                "duration": float(subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                     str(out / video)], capture_output=True, text=True, check=True).stdout),
+                "steps": summary["steps"],
+                "onChain": [
+                    {k: link.get(k) for k in ("label", "txid", "txUrl", "height", "blockUrl", "loads")}
+                    for link in summary.get("onChain", [])
+                ],
+            }
+            entry["history"] = [
+                {"recordedAt": when, "result": s["result"], "commit": s.get("commit")}
+                for when, _, s in latest
+            ]
+        entry["status"] = case.get("status") or (
+            "planned" if not latest
+            else "fail" if entry["run"]["result"] != "pass"
+            else "issues" if entry["issues"] else "pass")
+        cases.append(entry)
+
+    covered = {c["scenario"] for c in manifest["cases"] if "scenario" in c}
+    status = {
+        "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "repo": args.repo,
+        "network": "devnet",
+        "explorer": EXPLORERS["devnet"],
+        "cases": cases,
+        "uncovered": [
+            {"id": prop["id"], "statement": prop["statement"],
+             "reason": prop["test"].get("reason", "")}
+            for prop in catalog["properties"]
+            if prop["layer"] == "wallet" and prop["test"].get("scenario") not in covered
+        ],
+    }
+    (out / "status.json").write_text(json.dumps(status, indent=1) + "\n")
+    log(f"page in {out}: {len(cases)} cases")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -388,8 +485,12 @@ def main() -> int:
     finish.add_argument("--exit-status", type=int, required=True)
     finish.add_argument("--explorer-timeout", type=float, default=180)
     finish.add_argument("--keep-raw", action="store_true")
+    page = sub.add_parser("page")
+    page.add_argument("--out", required=True)
+    page.add_argument("--logs", default=str(ROOT / ".bonsai-e2e-logs"))
+    page.add_argument("--repo", default="chainapsis/vizor-wallet")
     args = parser.parse_args()
-    return cmd_record(args) if args.command == "record" else cmd_finish(args)
+    return {"record": cmd_record, "finish": cmd_finish, "page": cmd_page}[args.command](args)
 
 
 if __name__ == "__main__":
