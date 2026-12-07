@@ -244,9 +244,13 @@ has captions.
 
 `scripts/e2e/bonsai-demo.py page --out DIR` builds the demo status page: the static
 page in `scripts/e2e/demo-status/`, plus `status.json`, the videos from each case's
-latest demo run under `.bonsai-e2e-logs/`, and a thumbnail of each video's title card. `integration_test/bonsai/demos.json` lists
-the cases, the steps of the ones not recorded yet, and issues seen in the videos.
-Each run's `summary.json` records its commit, and runs without one are left out.
+latest demo run on each platform and account type under `.bonsai-e2e-logs/`, and a
+thumbnail of each video's title card. The page shows one platform (Mac, iPhone) and
+account type (software, Ledger, Keystone) at a time. `integration_test/bonsai/demos.json`
+lists those, the cases, the platforms or account types a case doesn't apply to or can't
+be recorded on yet, the steps of the ones not recorded yet, and issues seen in the
+videos. Each run's `summary.json` records its commit, and runs without one are left out.
+A summary that names no `platform` or `account` counts as a Mac software run.
 
 ### Properties and report
 

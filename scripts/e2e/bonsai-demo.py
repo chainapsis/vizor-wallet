@@ -11,8 +11,9 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
           explorer, adds those screenshots to the end of the video, and writes
           summary.md and summary.json.
   page    builds the demo status page from integration_test/bonsai/demos.json,
-          properties.json and the latest demo run of each case: copies the page
-          from scripts/e2e/demo-status/ and writes its status.json, videos and thumbnails.
+          properties.json and the latest demo run of each case on each platform
+          and account type: copies the page from scripts/e2e/demo-status/ and
+          writes its status.json, videos and thumbnails.
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
 lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
@@ -380,6 +381,11 @@ def run_time(summary: dict, log_dir: Path) -> str:
         "%Y-%m-%dT%H:%M:%SZ", time.gmtime((log_dir / "summary.json").stat().st_mtime))
 
 
+def reason_for(reasons: dict, platform: str, account: str):
+    """Returns the reason a demos.json map gives for a platform or an account type, if any."""
+    return reasons.get(platform) or reasons.get(account)
+
+
 def cmd_page(args: argparse.Namespace) -> int:
     manifest = json.loads((ROOT / "integration_test/bonsai/demos.json").read_text())
     catalog = json.loads((ROOT / "integration_test/bonsai/properties.json").read_text())
@@ -394,15 +400,20 @@ def cmd_page(args: argparse.Namespace) -> int:
         summary = json.loads(path.read_text())
         # Runs from before summaries named their commit can't be traced to code.
         if summary.get("video") and summary.get("commit"):
-            runs.setdefault(summary["scenario"], []).append((run_time(summary, path.parent), path.parent, summary))
+            # Summaries that name no platform or account came from Mac software runs.
+            view = f'{summary.get("platform", "mac")}/{summary.get("account", "software")}'
+            runs.setdefault((summary["scenario"], view), []).append(
+                (run_time(summary, path.parent), path.parent, summary))
     for found in runs.values():
         found.sort(key=lambda run: run[0], reverse=True)
 
+    views = [(p["id"], a["id"]) for p in manifest["platforms"] for a in manifest["accounts"]]
     cases = []
     for case in manifest["cases"]:
         scenario = case.get("scenario")
+        case_id = case.get("id") or scenario
         entry = {
-            "id": case.get("id") or scenario,
+            "id": case_id,
             "title": case["title"],
             "note": case.get("note"),
             "plannedSteps": case.get("steps", []),
@@ -411,13 +422,21 @@ def cmd_page(args: argparse.Namespace) -> int:
                 for prop in catalog["properties"]
                 if scenario and prop["test"].get("scenario") == scenario
             ],
-            "issues": [issue for issue in manifest.get("issues", [])
-                       if (scenario or case.get("id")) in issue["cases"]],
-            "run": None,
-            "history": [],
+            "issues": [issue for issue in manifest.get("issues", []) if case_id in issue["cases"]],
+            "variants": {},
         }
-        latest = runs.get(scenario, [])
-        if latest:
+        for platform, account in views:
+            view = f"{platform}/{account}"
+            not_for = reason_for(case.get("notFor", {}), platform, account)
+            latest = runs.get((scenario, view), [])
+            if not_for:
+                entry["variants"][view] = {"status": "na", "reason": not_for}
+                continue
+            if not latest:
+                blocked = reason_for(manifest.get("blocked", {}), platform, account)
+                entry["variants"][view] = (
+                    {"status": "blocked", "reason": blocked} if blocked else {"status": "planned"})
+                continue
             recorded, log_dir, summary = latest[0]
             stamp = recorded.replace(":", "").replace("-", "")
             video = f"videos/{scenario}-{stamp}.mp4"
@@ -428,10 +447,7 @@ def cmd_page(args: argparse.Namespace) -> int:
                 ["ffmpeg", "-v", "error", "-y", "-i", str(out / video), "-frames:v", "1",
                  "-vf", "scale=640:-2", "-q:v", "4", str(out / thumb)],
                 check=True)
-            results = {p["id"]: p["status"] for p in summary.get("properties", [])}
-            for prop in entry["properties"]:
-                prop["result"] = results.get(prop["id"])
-            entry["run"] = {
+            run = {
                 "recordedAt": recorded,
                 "commit": summary.get("commit"),
                 "dirty": summary.get("dirty", False),
@@ -446,15 +462,18 @@ def cmd_page(args: argparse.Namespace) -> int:
                     {k: link.get(k) for k in ("label", "txid", "txUrl", "height", "blockUrl", "loads")}
                     for link in summary.get("onChain", [])
                 ],
+                "results": {p["id"]: p["status"] for p in summary.get("properties", [])},
             }
-            entry["history"] = [
-                {"recordedAt": when, "result": s["result"], "commit": s.get("commit")}
-                for when, _, s in latest
-            ]
-        entry["status"] = case.get("status") or (
-            "planned" if not latest
-            else "fail" if entry["run"]["result"] != "pass"
-            else "issues" if entry["issues"] else "pass")
+            # An issue without views was seen in every view of its cases.
+            seen = any(view in issue.get("variants", [view]) for issue in entry["issues"])
+            entry["variants"][view] = {
+                "status": "fail" if summary["result"] != "pass" else "issues" if seen else "pass",
+                "run": run,
+                "history": [
+                    {"recordedAt": when, "result": s["result"], "commit": s.get("commit")}
+                    for when, _, s in latest
+                ],
+            }
         cases.append(entry)
 
     covered = {c["scenario"] for c in manifest["cases"] if "scenario" in c}
@@ -463,6 +482,8 @@ def cmd_page(args: argparse.Namespace) -> int:
         "repo": args.repo,
         "network": "devnet",
         "explorer": EXPLORERS["devnet"],
+        "platforms": manifest["platforms"],
+        "accounts": manifest["accounts"],
         "cases": cases,
         "uncovered": [
             {"id": prop["id"], "statement": prop["statement"],

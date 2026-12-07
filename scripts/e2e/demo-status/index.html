@@ -40,6 +40,17 @@ td.vid{width:1%;padding-right:16px}
 .thumb:hover .play,tr.row:hover .play{transform:scale(1.15)}
 .dur{position:absolute;right:5px;bottom:5px;background:rgb(0 0 0/.75);color:#fff;font-size:12px;font-weight:700;line-height:1;padding:3px 5px;border-radius:3px;font-variant-numeric:tabular-nums}
 .thumb.empty{display:grid;place-items:center;background:var(--panel);border:1px dashed var(--planned);color:var(--sub);font-size:12px;cursor:default}
+.filters{display:flex;flex-wrap:wrap;gap:12px 28px;margin:8px 0 22px}
+.seg{display:flex;align-items:center;gap:10px}
+.seg-label{font-size:13px;font-weight:600;color:var(--sub)}
+.seg-buttons{display:inline-flex;border:2px solid var(--rule);border-radius:6px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:6px 14px;font-weight:700;font-size:15px;display:inline-flex;gap:8px;align-items:baseline}
+.seg button+button{border-left:2px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg .count{font-weight:500;font-size:13px;opacity:.7;font-variant-numeric:tabular-nums}
+.seg button:focus-visible{outline:2px solid var(--link);outline-offset:-5px}
+.lamp.hollow{background:transparent;box-shadow:inset 0 0 0 2px var(--planned)}
+tr.row.na td,.case.na h2{color:var(--sub)}
 .lamp{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--c);vertical-align:-2px;margin-right:8px;flex:none}
 .pill{display:inline-flex;align-items:center;font-weight:700;font-size:14px;white-space:nowrap}
 .pill .lamp{width:12px;height:12px}
@@ -75,6 +86,7 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 
 <div class="band"><div class="wrap">
   <h1>Vizor Bonsai demos</h1>
+  <div class="filters" id="filters"></div>
   <p class="finding" id="finding">Loading the latest runs…</p>
   <p class="meta" id="generated"></p>
   <div class="mix" id="mix"></div>
@@ -93,15 +105,15 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 <div class="band top"><div class="wrap">
   <h2>Checks with no demo yet</h2>
   <ul class="uncovered" id="uncovered"></ul>
-  <p class="meta">Every case runs on the shared devnet as a macOS integration test that records the app window. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step.</p>
+  <p class="meta">Every case runs on the shared devnet as an integration test that records the app window, once for each platform and account type it applies to. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step.</p>
 </div></div>
 
 <script>
 {
-const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked'};
-const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)'};
+const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked', na: 'Not applicable'};
+const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)', na: 'var(--planned)'};
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const lamp = s => `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
+const lamp = s => s === 'na' ? '<span class="lamp hollow"></span>' : `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
 const pill = s => `<span class="pill">${lamp(s)}${LABEL[s]}</span>`;
 const when = iso => {
   const d = new Date(iso);
@@ -110,6 +122,21 @@ const when = iso => {
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const caption = c => c.replace(/^Step \d+:\s*/, '');
 const safeUrl = u => /^https:\/\//.test(u || '') ? u : '';
+
+let data;
+const sel = {platform: 'mac', account: 'software'};
+const variantKey = (p = sel.platform, a = sel.account) => `${p}/${a}`;
+const nameOf = (list, id) => list.find(o => o.id === id)?.label ?? id;
+const variantOf = (c, k) => c.variants[k] || {status: 'planned'};
+
+// One case as the selected platform and account see it.
+function view(c) {
+  const k = variantKey();
+  const v = variantOf(c, k);
+  return {...c, status: v.status, run: v.run || null, history: v.history || [], reason: v.reason,
+    issues: c.issues.filter(i => !i.variants || i.variants.includes(k)),
+    properties: c.properties.map(p => ({...p, result: v.run?.results?.[p.id]}))};
+}
 
 function commitLink(repo, run) {
   if (!run.commit) return '';
@@ -123,44 +150,72 @@ function caseCard(c, repo) {
   const meta = r
     ? `<p class="meta">Recorded ${esc(when(r.recordedAt))} · commit ${commitLink(repo, r)}</p>`
     : '';
-  const checks = c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
-  const note = c.note ? `<div class="note">${esc(c.note)}</div>` : '';
+  const checks = c.status !== 'na' && c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
+  const note = [c.reason, c.note].filter(Boolean).map(n => `<div class="note">${esc(n)}</div>`).join('');
   const issues = c.issues.map(i => `<div class="issue"><h3>${esc(i.title)}</h3><p>${esc(i.detail)}</p><p><b>Cause:</b> ${esc(i.cause)}</p><p class="meta">Owner: ${esc(i.owner || 'unassigned')}${safeUrl(i.link) ? ` · <a href="${esc(i.link)}">tracking</a>` : ''}</p></div>`).join('');
-  let body;
+  let body = '';
   if (r) {
     const steps = r.steps.map(s => `<li><button data-at="${Number(s.at) || 0}">${clock(Number(s.at) || 0)}</button><span>${esc(caption(s.caption))}</span></li>`).join('');
     const chain = r.onChain.map(l => `<li>${esc(l.label)}: ${safeUrl(l.txUrl) ? `<a href="${esc(l.txUrl)}">${esc(String(l.txid || '').slice(0, 12))}…</a>` : esc(l.txid)}${l.height != null ? ` <span class="meta">block ${esc(l.height)}</span>` : ''}${l.loads === false ? ' <span class="bad">explorer did not load</span>' : ''}</li>`).join('');
     body = `<div class="grid"><div><video controls preload="metadata" playsinline src="${esc(r.video)}"${r.thumb ? ` poster="${esc(r.thumb)}"` : ''}></video></div><div><h3>Steps</h3><ol class="steps">${steps}</ol>${chain ? `<h3>On chain</h3><ul class="chain">${chain}</ul>` : ''}</div></div>`;
-  } else {
-    body = c.plannedSteps.length ? `<div class="grid"><div><h3>Planned steps</h3><ol class="steps">${c.plannedSteps.map((s, i) => `<li class="plan"><span class="num">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol></div><div></div></div>` : '';
+  } else if (c.status !== 'na' && c.plannedSteps.length) {
+    body = `<div class="grid"><div><h3>Planned steps</h3><ol class="steps">${c.plannedSteps.map((s, i) => `<li class="plan"><span class="num">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol></div><div></div></div>`;
   }
   const history = c.history.length > 1 ? `<p class="history">Earlier runs:${c.history.slice(1).map(h => `${lamp(h.result === 'pass' ? 'pass' : 'fail')}${esc(when(h.recordedAt))}`).join('')}</p>` : '';
-  return `<section class="band case" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
+  return `<section class="band case${c.status === 'na' ? ' na' : ''}" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
 }
 
-function render(data) {
-  const cases = data.cases;
+// Each option counts recorded cases out of those that apply, given the other choice.
+function renderFilters() {
+  const tally = (p, a) => {
+    const vs = data.cases.map(c => variantOf(c, variantKey(p, a)));
+    return {recorded: vs.filter(v => v.run).length, applies: vs.filter(v => v.status !== 'na').length};
+  };
+  const seg = (label, kind, options, at) => `<div class="seg"><span class="seg-label">${label}</span><div class="seg-buttons" role="group" aria-label="${label}">${options.map(o => {
+    const t = at(o.id);
+    return `<button data-kind="${kind}" data-id="${esc(o.id)}" aria-pressed="${sel[kind] === o.id}" title="${t.recorded} of ${t.applies} cases recorded">${esc(o.label)}<span class="count">${t.recorded}/${t.applies}</span></button>`;
+  }).join('')}</div></div>`;
+  document.getElementById('filters').innerHTML =
+    seg('Platform', 'platform', data.platforms, id => tally(id, sel.account)) +
+    seg('Account', 'account', data.accounts, id => tally(sel.platform, id));
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+    sel[b.dataset.kind] = b.dataset.id;
+    history.replaceState(null, '', `#${variantKey()}`);
+    render();
+  }));
+}
+
+function render() {
+  const cases = data.cases.map(view);
   const count = s => cases.filter(c => c.status === s).length;
   const recorded = cases.filter(c => c.run).length;
   const passing = count('pass') + count('issues');
   const openIssues = new Set(cases.flatMap(c => c.issues.map(i => i.title))).size;
   const notRecorded = count('planned') + count('blocked');
-  document.getElementById('finding').textContent =
-    `${passing} of ${recorded} recorded cases pass every check` +
-    (count('fail') ? `, ${count('fail')} fail` : '') +
-    `. ${openIssues} open ${openIssues === 1 ? 'issue' : 'issues'} seen in the videos, and ${notRecorded} ${notRecorded === 1 ? 'case' : 'cases'} not recorded yet.`;
+  const account = sel.account === 'software' ? 'a software account' : `a ${nameOf(data.accounts, sel.account)} account`;
+  const where = `${nameOf(data.platforms, sel.platform)} with ${account}`;
+  const blockedBy = cases.find(c => c.status === 'blocked' && c.reason)?.reason;
+  document.getElementById('finding').textContent = recorded
+    ? `On ${where}, ${passing} of ${recorded} recorded cases pass every check` +
+      (count('fail') ? `, ${count('fail')} fail` : '') +
+      `. ${openIssues} open ${openIssues === 1 ? 'issue' : 'issues'} seen in the videos, and ${notRecorded} ${notRecorded === 1 ? 'case' : 'cases'} not recorded yet.`
+    : `Nothing recorded on ${where} yet.` +
+      (count('blocked') ? ` ${count('blocked')} ${count('blocked') === 1 ? 'case is' : 'cases are'} blocked: ${blockedBy}` : '') +
+      (count('planned') ? ` ${count('planned')} planned.` : '');
   document.getElementById('generated').textContent = `Updated ${when(data.generatedAt)} · ${data.network}`;
   const order = ['pass', 'issues', 'fail', 'planned', 'blocked'];
   document.getElementById('mix').innerHTML = order.filter(count).map(s => `<span style="--c:${COLOR[s]};flex:${count(s)}" title="${LABEL[s]}"></span>`).join('');
-  document.getElementById('legend').innerHTML = order.filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
+  document.getElementById('legend').innerHTML = [...order, 'na'].filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
   const thumb = c => c.run
     ? `<button class="thumb" aria-label="Play the video: ${esc(c.title)}">${c.run.thumb ? `<img src="${esc(c.run.thumb)}" alt="" loading="lazy">` : ''}<span class="play"></span>${c.run.duration ? `<span class="dur">${clock(c.run.duration)}</span>` : ''}</button>`
-    : `<span class="thumb empty">${c.status === 'blocked' ? 'Blocked' : 'Not recorded'}</span>`;
+    : `<span class="thumb empty">${LABEL[c.status] || 'Not recorded'}</span>`;
   document.getElementById('board').innerHTML = cases.map(c => {
-    return `<tr class="row" data-id="${esc(c.id)}"><td class="vid">${thumb(c)}</td><td><div class="case-title">${esc(c.title)}</div><div class="ids">${c.properties.map(p => `<span class="num">${esc(p.id)}</span>`).join(' · ')}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
+    const sub = c.status === 'na' ? esc(c.reason) : c.properties.map(p => `<span class="num">${esc(p.id)}</span>`).join(' · ');
+    return `<tr class="row${c.status === 'na' ? ' na' : ''}" data-id="${esc(c.id)}"><td class="vid">${thumb(c)}</td><td><div class="case-title">${esc(c.title)}</div><div class="ids">${sub}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
   }).join('');
   document.getElementById('cases').innerHTML = cases.map(c => caseCard(c, data.repo)).join('');
   document.getElementById('uncovered').innerHTML = data.uncovered.map(u => `<li><b>${esc(u.id)}</b>: ${esc(u.statement)} <span class="meta">${esc(u.reason)}</span></li>`).join('') || '<li>None.</li>';
+  renderFilters();
 
   document.querySelectorAll('tr.row').forEach(tr => tr.addEventListener('click', e => {
     if (e.target.closest('a')) return;
@@ -180,10 +235,18 @@ function render(data) {
   });
 }
 
-// Cards render after the fetch, so jump to a linked case once they exist.
-const jump = () => { const id = location.hash.slice(1); if (/^[a-z0-9-]+$/.test(id)) document.getElementById(id)?.scrollIntoView(); };
-window.addEventListener('hashchange', jump);
-fetch('status.json').then(r => r.json()).then(data => { render(data); jump(); }).catch(err => {
+// A link may name a platform and account, a case, or both: #iphone/ledger/receive.
+function follow() {
+  const parts = location.hash.slice(1).split('/');
+  if (data.platforms.some(p => p.id === parts[0]) && data.accounts.some(a => a.id === parts[1])) {
+    [sel.platform, sel.account] = parts.splice(0, 2);
+  }
+  render();
+  const id = parts[0] || '';
+  if (/^[a-z0-9-]+$/.test(id)) document.getElementById(id)?.scrollIntoView();
+}
+window.addEventListener('hashchange', () => data && follow());
+fetch('status.json').then(r => r.json()).then(d => { data = d; follow(); }).catch(err => {
   document.getElementById('finding').textContent = `Couldn't load status.json: ${err}`;
 });
 }

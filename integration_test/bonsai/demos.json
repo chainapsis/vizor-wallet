@@ -1,17 +1,49 @@
 {
- "version": 1,
- "description": "Cases on the Bonsai demo status page (scripts/e2e/bonsai-demo.py page). A case with a scenario takes its steps, video and on-chain links from that scenario's latest demo run, and its properties from properties.json. Planned and blocked cases list the steps we mean to record. Issues are what a reviewer saw in a passing video that is not normal UX; each names the cases it shows up in.",
+ "version": 2,
+ "description": "Cases on the Bonsai demo status page (scripts/e2e/bonsai-demo.py page). The page shows each case for one platform and account type at a time. A case with a scenario takes its steps, video and on-chain links from that scenario's latest demo run on that platform and account, and its properties from properties.json. A case not recorded there lists the steps we mean to record. notFor names the platforms or account types a case doesn't apply to, with the reason. blocked names the ones nothing can be recorded on yet. Issues are what a reviewer saw in a passing video that is not normal UX; each names the cases and the platform/account views it showed up in.",
+ "platforms": [
+  {"id": "mac", "label": "Mac"},
+  {"id": "iphone", "label": "iPhone"}
+ ],
+ "accounts": [
+  {"id": "software", "label": "Software"},
+  {"id": "ledger", "label": "Ledger"},
+  {"id": "keystone", "label": "Keystone"}
+ ],
+ "blocked": {
+  "ledger": "Bonsai hardware signing isn't supported yet, and the e2e has no hardware signer. Today hardware accounts refuse Quantum-Safe payments (W-HW-01).",
+  "keystone": "Bonsai hardware signing isn't supported yet, and the e2e has no hardware signer. Today hardware accounts refuse Quantum-Safe payments (W-HW-01)."
+ },
  "cases": [
   {"scenario": "receive", "title": "Receive Quantum-Safe funds"},
   {"scenario": "pq-send", "title": "Send between Quantum-Safe wallets"},
   {"scenario": "cancel", "title": "Refuse an overspend, cancel at Review"},
   {"scenario": "legacy", "title": "Pay across Quantum-Safe and transparent"},
-  {"scenario": "restore", "title": "Restore a seed with Quantum-Safe funds"},
+  {
+   "scenario": "restore",
+   "title": "Restore a seed with Quantum-Safe funds",
+   "notFor": {
+    "ledger": "The seed stays on the device, so there's no seed phrase to restore. Re-add a hardware account covers this.",
+    "keystone": "The seed stays on the device, so there's no seed phrase to restore. Re-add a hardware account covers this."
+   }
+  },
+  {
+   "id": "readd-device",
+   "title": "Re-add a hardware account on a fresh install",
+   "notFor": {
+    "software": "Software accounts come back from the seed phrase. Restore covers this."
+   },
+   "steps": [
+    "install the app fresh and connect the device",
+    "add the device's account",
+    "discovery finds the account's Quantum-Safe funds",
+    "Receive shows a Quantum-Safe address not used before"
+   ]
+  },
   {
    "scenario": "restart",
    "title": "Spend from an address shown before a restart",
-   "status": "planned",
-   "note": "Two app launches on one install. Not recorded yet.",
+   "note": "Two app launches on one install.",
    "steps": [
     "create a wallet and open Receive for its Quantum-Safe address",
     "quit the app",
@@ -27,41 +59,18 @@
   {
    "id": "cross-pool",
    "title": "Cross-pool sends and Activity",
-   "status": "planned",
    "note": "The test exists (integration_test/bonsai_cross_pool_test.dart) but runs only against a local chain, so it can't be recorded on the shared devnet yet.",
    "steps": [
     "receive Quantum-Safe funds on a local chain",
     "send with a software account",
     "check balances and Activity rows for each pool"
    ]
-  },
-  {
-   "id": "mobile",
-   "title": "Quantum-Safe on iPhone",
-   "status": "planned",
-   "note": "The desktop scenarios above, run on the iOS app.",
-   "steps": [
-    "create a wallet and open Receive for the Quantum-Safe address",
-    "fund it and wait for 6 confirmations",
-    "send to another Quantum-Safe address",
-    "move funds into the vault and back out"
-   ]
-  },
-  {
-   "id": "hardware",
-   "title": "Hardware accounts (Ledger, Keystone)",
-   "status": "blocked",
-   "note": "Bonsai hardware signing isn't supported yet, and the e2e has no hardware signer. W-HW-01 covers the current behavior: hardware accounts refuse Quantum-Safe payments.",
-   "steps": [
-    "pair a Ledger or Keystone account",
-    "check Home hides the Quantum-Safe balance and the vault",
-    "check Send refuses a Quantum-Safe payment"
-   ]
   }
  ],
  "issues": [
   {
    "cases": ["vault-out", "vault-in-shielded"],
+   "variants": ["mac/software"],
    "title": "Home's total double counts for a few seconds after a move out",
    "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 7 seconds before it settled at 0.29945.",
    "cause": "The Shielded balance updates as soon as the block is scanned. The vault balance read returns nothing until the PQ index reaches the new tip, and sync_provider.dart keeps showing the cached 0.3 TAZ meanwhile.",
@@ -69,6 +78,7 @@
   },
   {
    "cases": ["vault-in-transparent", "vault-in-shielded"],
+   "variants": ["mac/software"],
    "title": "Activity shows a move into the vault as \"Sent\"",
    "detail": "Moving 0.3 TAZ into the vault shows \"Sent -0.2999 TAZ\", though the balance only dropped by the 0.00002 TAZ fee.",
    "cause": "rust/src/wallet/sync/bonsai/history.rs gives an owned recipient the shielding kind only when its pool is Ironwood. A move in pays the account's own Quantum-Safe address, so it reads as sent.",
@@ -76,6 +86,7 @@
   },
   {
    "cases": ["vault-in-transparent", "vault-out", "vault-in-shielded"],
+   "variants": ["mac/software"],
    "title": "Vault moves finish on \"Sent successfully\"",
    "detail": "The status screen after a move uses Send's titles and shows the vault address as a recipient.",
    "cause": "The design's QuantumVaultStatusView (\"Moved to your quantum vault\") exists but no route uses it yet.",
