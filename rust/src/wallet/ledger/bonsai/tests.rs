@@ -2,6 +2,17 @@ use std::{cell::RefCell, collections::VecDeque};
 
 use super::*;
 
+/// `H` is BLAKE2s-256 over the public seed padded to 64 bytes, the address and
+/// the children, cut to a node. The expected node is from Python's `hashlib`.
+#[test]
+fn tree_hash_is_bonsai_h() {
+    let seed = (0..NODE as u8).collect::<Vec<_>>();
+    assert_eq!(
+        hex::encode(TreeHash::new(&seed).node(1, 0, &[0xab; 2 * NODE])),
+        "adeed53af59de4dd73e6df8222cc48e30f1f850e"
+    );
+}
+
 /// A key whose tree is made up, with the root hashed into its public key.
 fn synthetic_key(seed: u8) -> LedgerBonsaiKey {
     let tree = (0..TREE)
