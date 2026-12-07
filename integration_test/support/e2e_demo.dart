@@ -14,8 +14,15 @@ import 'package:window_manager/window_manager.dart';
 
 const e2eDemoMode = bool.fromEnvironment('VIZOR_E2E_DEMO');
 
-final _caption = ValueNotifier<({String step, String? detail})?>(null);
+typedef _CaptionState = ({String step, String? detail, bool compact});
+
+final _caption = ValueNotifier<_CaptionState?>(null);
 var _stepCount = 0;
+var _captionGeneration = 0;
+
+/// How long a new caption stays in full before it shrinks to a corner tag, so
+/// it doesn't hide the screen during long waits.
+const _captionHold = Duration(seconds: 4);
 
 /// Returns [app] with the caption overlay on top when demo mode is on, and
 /// [app] itself otherwise. The overlay ignores pointers, so taps reach the app.
@@ -27,15 +34,21 @@ Widget withE2eDemoOverlay(Widget app) {
       fit: StackFit.expand,
       children: [
         app,
-        Positioned(
-          left: 24,
-          right: 24,
-          bottom: 20,
+        Positioned.fill(
           child: IgnorePointer(
             child: ValueListenableBuilder(
               valueListenable: _caption,
-              builder: (context, caption, _) =>
-                  caption == null ? const SizedBox.shrink() : _Caption(caption),
+              builder: (context, caption, _) => caption == null
+                  ? const SizedBox.shrink()
+                  : Align(
+                      alignment: caption.compact
+                          ? Alignment.bottomRight
+                          : Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 20, 20),
+                        child: _Caption(caption),
+                      ),
+                    ),
             ),
           ),
         ),
@@ -47,11 +60,29 @@ Widget withE2eDemoOverlay(Widget app) {
 class _Caption extends StatelessWidget {
   const _Caption(this.caption);
 
-  final ({String step, String? detail}) caption;
+  final _CaptionState caption;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
+  Widget build(BuildContext context) {
+    if (caption.compact) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xCC101418),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFF4B728)),
+        ),
+        child: Text(
+          caption.step.split(':').first,
+          style: const TextStyle(
+            color: Color(0xFFFFFFFF),
+            fontSize: 13,
+            decoration: TextDecoration.none,
+          ),
+        ),
+      );
+    }
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
         color: const Color(0xE6101418),
@@ -86,8 +117,19 @@ class _Caption extends StatelessWidget {
             ),
         ],
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// Shows [step] and [detail] in full, then shrinks them to a corner tag once
+/// they have been on screen for [_captionHold] without a newer caption.
+void _showCaption(String step, String? detail) {
+  final generation = ++_captionGeneration;
+  _caption.value = (step: step, detail: detail, compact: false);
+  Future<void>.delayed(_captionHold, () {
+    if (generation != _captionGeneration) return;
+    _caption.value = (step: step, detail: detail, compact: true);
+  });
 }
 
 /// Captions the next step as "Step N: [title]" and holds it on screen for a
@@ -103,7 +145,7 @@ Future<void> e2eDemoStep(WidgetTester tester, String title) async {
   }
   _stepCount++;
   final step = 'Step $_stepCount: $title';
-  _caption.value = (step: step, detail: null);
+  _showCaption(step, null);
   final bounds = await windowManager.getBounds();
   _demoEvent({
     'event': 'step',
@@ -119,7 +161,7 @@ Future<void> e2eDemoStep(WidgetTester tester, String title) async {
 /// Shows [detail] under the current step's caption.
 Future<void> e2eDemoDetail(WidgetTester tester, String detail) async {
   if (!e2eDemoMode || _caption.value == null) return;
-  _caption.value = (step: _caption.value!.step, detail: detail);
+  _showCaption(_caption.value!.step, detail);
   _demoEvent({'event': 'detail', 'n': _stepCount, 'detail': detail});
   await e2eDemoPause(tester);
 }
