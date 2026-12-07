@@ -1838,6 +1838,56 @@ impl TransparentAccountSelection<'_> {
     }
 }
 
+#[cfg(feature = "bonsai-regtest")]
+async fn refresh_bonsai_accounts(
+    client: &mut CompactTxStreamerClient<Channel>,
+    reader: &mut WalletDbReader<'_>,
+    db: &WalletDatabase,
+    db_data_path: &str,
+    account_selection: TransparentAccountSelection<'_>,
+    should_exit: &impl Fn() -> bool,
+) -> Result<(), SyncError> {
+    for id in db
+        .get_account_ids()
+        .map_err(|e| SyncError::db(e.to_string()))?
+    {
+        let uuid = id.expose_uuid().to_string();
+        if !account_selection.includes(&uuid) {
+            continue;
+        }
+        if should_exit() {
+            break;
+        }
+        let has_keys = reader
+            .connection()
+            .map_err(SyncError::db)?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+                [id.expose_uuid()],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(|e| SyncError::db(e.to_string()))?;
+        if !has_keys {
+            continue;
+        }
+        let mut account_client = client.clone();
+        let result = tokio::select! {
+            biased;
+            _ = watch_for_exit(should_exit) => break,
+            result = sync::bonsai::refresh(
+                db_data_path,
+                &mut account_client,
+                &uuid,
+                None,
+            ) => result,
+        };
+        if let Err(error) = result {
+            log::warn!("Quantum-Safe discovery incomplete: {error}");
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct TransparentRefreshSummary {
     matched_accounts: usize,
@@ -5896,30 +5946,27 @@ async fn run_sync_impl(
         final_tip_height,
     );
     #[cfg(feature = "bonsai-regtest")]
+    let defer_inactive_bonsai_refresh = network == WalletNetwork::Regtest
+        && crate::wallet::network::bonsai_activation().is_some()
+        && active_account_uuid.is_some();
+    #[cfg(feature = "bonsai-regtest")]
     if network == WalletNetwork::Regtest
         && crate::wallet::network::bonsai_activation().is_some()
         && !should_exit()
     {
-        for id in db
-            .get_account_ids()
-            .map_err(|e| SyncError::db(e.to_string()))?
-        {
-            let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
-                [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
-            if has_keys && !should_exit() {
-                if let Err(error) = sync::bonsai::refresh(
-                    db_data_path,
-                    lightwalletd_url,
-                    &id.expose_uuid().to_string(),
-                    None,
-                )
-                .await
-                {
-                    log::warn!("Quantum-Safe discovery incomplete: {error}");
-                }
-            }
-        }
+        let selection = match active_account_uuid.as_deref() {
+            Some(active) => TransparentAccountSelection::Only(active),
+            None => TransparentAccountSelection::All,
+        };
+        refresh_bonsai_accounts(
+            &mut client,
+            &mut reader,
+            &db,
+            db_data_path,
+            selection,
+            &should_exit,
+        )
+        .await?;
     }
     refresh_transparent_receive_cache(&mut reader, network, final_scanned_height);
     with_wallet_db_write_lock("sync_engine.mark_sync_completed", || {
@@ -6092,6 +6139,29 @@ async fn run_sync_impl(
                 phase: String::new(),
                 sync_job_id: job.id().to_string(),
             });
+        }
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    if defer_inactive_bonsai_refresh && !should_exit() {
+        let active = active_account_uuid
+            .as_deref()
+            .expect("deferred bonsai refresh has active account");
+        if let Err(error) = refresh_bonsai_accounts(
+            &mut client,
+            &mut reader,
+            &db,
+            db_data_path,
+            TransparentAccountSelection::Except(active),
+            &should_exit,
+        )
+        .await
+        {
+            log::warn!(
+                "[{}] sync: deferred inactive-account Quantum-Safe discovery failed: {}",
+                elapsed(),
+                error,
+            );
         }
     }
 

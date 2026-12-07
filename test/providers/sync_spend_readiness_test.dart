@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as rust_swap;
@@ -237,6 +238,15 @@ rust_sync.ApiSyncProgressEvent _complete({
   phase: '',
   syncJobId: 'test-sync-job',
 );
+
+class _FakeQuantumSafeDiscovery extends QuantumSafeDiscovery {
+  _FakeQuantumSafeDiscovery(super.ref, this._onRefresh);
+
+  final Future<void> Function() _onRefresh;
+
+  @override
+  Future<void> refresh(String accountUuid) => _onRefresh();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -634,4 +644,69 @@ void main() {
     );
     expect(api.balanceReads, reads);
   });
+
+  test(
+    'quantum-safe discovery holds the foreground sync deferral lease',
+    () async {
+      var blockDiscovery = false;
+      final discoveryStarted = Completer<void>();
+      final discoveryRelease = Completer<void>();
+      final sync = _Sync(null);
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+          accountProvider.overrideWith(_Account.new),
+          rpcEndpointFailoverProvider.overrideWith(_Tip.new),
+          chainUpgradeStatusProvider.overrideWith(_Upgrade.new),
+          enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+          quantumSafeDiscoveryProvider.overrideWith(
+            (ref) => _FakeQuantumSafeDiscovery(ref, () async {
+              if (!blockDiscovery) return;
+              if (!discoveryStarted.isCompleted) discoveryStarted.complete();
+              await discoveryRelease.future;
+            }),
+          ),
+          syncProvider.overrideWith(() => sync),
+        ],
+      );
+      addTearDown(() async {
+        if (!discoveryRelease.isCompleted) discoveryRelease.complete();
+        if (!api.historyGate!.isCompleted) api.historyGate!.complete([]);
+        await pumpEventQueue();
+        sync.stopTipChecksForTesting();
+        container.dispose();
+      });
+      container.listen(syncProvider, (_, _) {});
+      await pumpEventQueue();
+      sync.startSync();
+      await pumpEventQueue();
+      api.historyGate!.complete([]);
+      api.syncs.single.add(_complete());
+      await api.finish(0);
+      await pumpEventQueue();
+
+      blockDiscovery = true;
+      var opCalled = false;
+      final run = sync.runWithAuthoritativeSpendable(
+        accountUuid: _accountUuid,
+        quantumSafe: true,
+        operation: () async {
+          opCalled = true;
+        },
+      );
+      await discoveryStarted.future;
+      // A polled tip during PQ discovery must be deferred, not spawn a new sync.
+      sync.startSync(latestTipHeight: 101);
+      await pumpEventQueue();
+      expect(api.syncs, hasLength(1));
+
+      discoveryRelease.complete();
+      await run;
+      expect(opCalled, isTrue);
+      // Deferred sync starts once the lease is released.
+      await pumpEventQueue();
+      expect(api.syncs, hasLength(2));
+    },
+  );
 }

@@ -284,13 +284,15 @@ pub(crate) fn should_route(
 
 pub(crate) async fn refresh(
     path: &str,
-    url: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+        tonic::transport::Channel,
+    >,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
     tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        refresh_inner(path, url, uuid, seed),
+        refresh_inner(path, client, uuid, seed),
     )
     .await
     .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
@@ -298,7 +300,9 @@ pub(crate) async fn refresh(
 
 async fn refresh_inner(
     path: &str,
-    url: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+        tonic::transport::Channel,
+    >,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
@@ -308,20 +312,17 @@ async fn refresh_inner(
     let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
     account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
-    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
-        .await
-        .map_err(error)?;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
         proposal_locks::require_active_session()?;
         match db
-            .sync_pq_transparent_account(&mut client, id, crate::wallet::confirmations_policy())
+            .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
             .await
             .map_err(error)?
         {
             BonsaiSync::Complete(_) => {
                 legacy_recovery::enqueue(path, &mut db, id)?;
-                rebroadcast_pending(path, &mut client, &mut db, id).await?;
+                rebroadcast_pending(path, client, &mut db, id).await?;
                 return Ok(true);
             }
             BonsaiSync::Provision(range) => {

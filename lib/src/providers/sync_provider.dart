@@ -5095,17 +5095,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         accountUuid: accountUuid,
         requireScanComplete: quantumSafe,
       );
-      // Discovery may need the scan to finish. It must not hold the lease
-      // which prevents that scan from starting, nor borrow a display snapshot.
-      if (quantumSafe) {
-        final scannedAt = timing.elapsedMilliseconds;
-        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
-        log(
-          'Quantum-Safe preparation: scan wait=${scannedAt}ms, discovery=${timing.elapsedMilliseconds - scannedAt}ms',
-        );
-      }
       _authoritativeSpendableOperationCount++;
       try {
+        if (quantumSafe) {
+          final scannedAt = timing.elapsedMilliseconds;
+          await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+          log(
+            'Quantum-Safe preparation: scan wait=${scannedAt}ms, discovery=${timing.elapsedMilliseconds - scannedAt}ms',
+          );
+        }
         await waitForAuthoritativeSpendable(
           accountUuid: accountUuid,
           requireScanComplete: quantumSafe,
