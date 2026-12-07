@@ -30,6 +30,38 @@ pub fn configure_regtest_voting_participation(
     crate::wallet::voting::participation::configure_regtest_trust(chain_id, validator_hash)
 }
 
+/// Lets a debug build send `http://` voting requests in the clear on the
+/// direct route, for local E2E stacks whose loopback gateway serves no TLS.
+/// Release builds refuse.
+pub fn allow_cleartext_voting_dev_route() -> Result<(), String> {
+    crate::wallet::voting::route::allow_cleartext_dev_route()
+}
+
+/// Status and body of a GET sent over the voting route.
+pub struct ApiVotingRouteResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+/// Sends a voter-specific GET, such as a participation check, over
+/// `routed_transport()` (policy in `wallet/voting/route.rs`), failing with
+/// `"unavailable"` and no URL or transport detail.
+pub async fn voting_route_get(
+    url: String,
+    timeout_milliseconds: u64,
+) -> Result<ApiVotingRouteResponse, String> {
+    use zcash_voting::HelperTransport;
+
+    let response = routed_transport()
+        .get(&url, std::time::Duration::from_millis(timeout_milliseconds))
+        .await
+        .map_err(|_| "unavailable".to_string())?;
+    Ok(ApiVotingRouteResponse {
+        status: response.status(),
+        body: response.body().to_vec(),
+    })
+}
+
 /// UFVK-only preparation for read-only participation discovery (also Keystone).
 pub fn prepare_voting_participation(ctx: ApiVotingRoundContext) -> Result<String, String> {
     crate::wallet::voting::participation::prepare(
@@ -1415,6 +1447,17 @@ mod tests {
         (diagnostic, transport)
     }
 
+    /// A refused participation read reports only its kind, so the queried
+    /// governance identifier in the URL never reaches Dart.
+    #[tokio::test]
+    async fn voting_route_get_failure_names_only_its_kind() {
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        let error = voting_route_get("http://127.0.0.1:9/abci_query?data=0x0100aa".into(), 1_000)
+            .await
+            .err();
+        assert_eq!(error.as_deref(), Some("unavailable"));
+    }
+
     #[tokio::test]
     async fn probing_classifies_a_served_height_against_the_round() {
         use zcash_voting::pir_snapshot::PirSnapshotEndpointStatus as Status;
@@ -2045,6 +2088,7 @@ mod tests {
                     spend_auth_sig: [6; 64],
                     sighash: [7; 32],
                     tx1_effects: test_tx1_effects(),
+                    proof_key_fingerprint: None,
                 },
                 pczt_bytes: vec![1, 2, 3],
                 eligible_weight_zatoshi: 20,
@@ -3280,6 +3324,7 @@ mod tests {
     }
 
     fn start_tree_server(height: u32, leaves: Vec<String>, expected_requests: usize) -> String {
+        crate::wallet::voting::route::allow_cleartext_dev_route().unwrap();
         let (latest_root, blocks) = mock_tree_blocks(&leaves);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -3307,6 +3352,7 @@ mod tests {
     }
 
     fn start_share_status_server() -> String {
+        crate::wallet::voting::route::allow_cleartext_dev_route().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         thread::spawn(move || {

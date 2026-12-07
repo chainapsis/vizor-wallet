@@ -24,6 +24,23 @@ Future<void> configureRegtestVotingParticipation({
   validatorHash: validatorHash,
 );
 
+/// Lets a debug build send `http://` voting requests in the clear on the
+/// direct route, for local E2E stacks whose loopback gateway serves no TLS.
+/// Release builds refuse.
+Future<void> allowCleartextVotingDevRoute() =>
+    RustLib.instance.api.crateApiVotingAllowCleartextVotingDevRoute();
+
+/// Sends a voter-specific GET, such as a participation check, over
+/// `routed_transport()` (policy in `wallet/voting/route.rs`), failing with
+/// `"unavailable"` and no URL or transport detail.
+Future<ApiVotingRouteResponse> votingRouteGet({
+  required String url,
+  required BigInt timeoutMilliseconds,
+}) => RustLib.instance.api.crateApiVotingVotingRouteGet(
+  url: url,
+  timeoutMilliseconds: timeoutMilliseconds,
+);
+
 /// UFVK-only preparation for read-only participation discovery (also Keystone).
 Future<String> prepareVotingParticipation({
   required ApiVotingRoundContext ctx,
@@ -960,6 +977,25 @@ class ApiVotingRoundContext {
           accountUuid == other.accountUuid &&
           maxRealNotesPerBundle == other.maxRealNotesPerBundle &&
           pirLayout == other.pirLayout;
+}
+
+/// Status and body of a GET sent over the voting route.
+class ApiVotingRouteResponse {
+  final int status;
+  final Uint8List body;
+
+  const ApiVotingRouteResponse({required this.status, required this.body});
+
+  @override
+  int get hashCode => status.hashCode ^ body.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiVotingRouteResponse &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          body == other.body;
 }
 
 class VotingConfigResolution {

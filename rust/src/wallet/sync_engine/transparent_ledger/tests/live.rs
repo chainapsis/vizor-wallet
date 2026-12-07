@@ -149,7 +149,7 @@ fn watched_hashes(db: &WalletDatabase, account: AccountUuid) -> BTreeSet<Vec<u8>
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires network: https://wallet-pir.valargroup.dev"]
 async fn a_fresh_mainnet_account_recovers_and_promotes_against_the_live_service() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _route = crate::network_privacy::test_route_policy::lock_route_policy();
     let dir = tempfile::tempdir().unwrap();
     if std::env::var(TOR).is_ok_and(|value| value == "1") {
@@ -280,7 +280,7 @@ async fn a_fresh_mainnet_account_recovers_and_promotes_against_the_live_service(
 #[ignore = "requires network: https://wallet-pir.valargroup.dev"]
 async fn a_fresh_phrase_discovers_no_accounts_against_the_live_service() {
     use super::super::import_discovery::PrivateAccountDiscovery;
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _route = crate::network_privacy::test_route_policy::lock_route_policy();
     let dir = tempfile::tempdir().unwrap();
     if std::env::var(TOR).is_ok_and(|value| value == "1") {

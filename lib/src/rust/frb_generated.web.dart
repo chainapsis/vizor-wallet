@@ -229,6 +229,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiVotingRoundContext dco_decode_api_voting_round_context(dynamic raw);
 
   @protected
+  ApiVotingRouteResponse dco_decode_api_voting_route_response(dynamic raw);
+
+  @protected
   ApiWalletError dco_decode_api_wallet_error(dynamic raw);
 
   @protected
@@ -1780,6 +1783,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiVotingRoundContext sse_decode_api_voting_round_context(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiVotingRouteResponse sse_decode_api_voting_route_response(
     SseDeserializer deserializer,
   );
 
@@ -3760,6 +3768,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_voting_round_context(
     ApiVotingRoundContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_voting_route_response(
+    ApiVotingRouteResponse self,
     SseSerializer serializer,
   );
 

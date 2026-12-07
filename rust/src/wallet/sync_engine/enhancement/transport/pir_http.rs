@@ -385,7 +385,7 @@ mod tests {
     const LIMIT: usize = 1024;
 
     fn runtime() -> Runtime {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()

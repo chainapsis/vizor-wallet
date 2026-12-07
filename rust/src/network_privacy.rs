@@ -746,6 +746,7 @@ pub(crate) mod test_route_policy {
             // this crate: a test that asks for dormancy and returns would
             // otherwise decide later assertions by execution order.
             super::TOR_DORMANT.store(false, Ordering::Release);
+            crate::wallet::voting::route::CLEARTEXT_DEV_ROUTE.store(false, Ordering::Release);
         }
     }
 

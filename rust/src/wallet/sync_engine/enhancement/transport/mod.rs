@@ -118,12 +118,12 @@ pub(in crate::wallet::sync_engine) struct RoutedTransport<'a, F: ?Sized> {
 impl<'a, F: ?Sized> RoutedTransport<'a, F> {
     pub(in crate::wallet::sync_engine) fn new(should_exit: &'a F) -> Self {
         // Both rustls providers are compiled in, so none is the default until
-        // one is installed. Lightwalletd channels install ring; a routed
+        // one is installed. Lightwalletd channels install aws-lc-rs; a routed
         // request can be the process's first TLS use (private import
         // discovery sends lightwalletd nothing), so it installs it too.
         static RUSTLS_INIT: std::sync::Once = std::sync::Once::new();
         RUSTLS_INIT.call_once(|| {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         });
         let connector = HttpsConnectorBuilder::new()
             .with_webpki_roots()
@@ -503,7 +503,7 @@ mod byte_tests {
     #[tokio::test]
     async fn unavailable_tor_never_opens_a_direct_socket_and_cancel_stops_requests() {
         let _guard = crate::network_privacy::test_route_policy::lock_route_policy();
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         crate::network_privacy::begin_tor_enable();
         crate::network_privacy::fail_tor_enable();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

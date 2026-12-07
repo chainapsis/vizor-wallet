@@ -52,7 +52,7 @@ mod tests {
         crate::network_privacy::begin_tor_enable();
         crate::network_privacy::fail_tor_enable();
         let result = helper_client(&HelperHealth::default())
-            .preflight_fleet(&[format!("http://{}", server.local_addr().unwrap())])
+            .preflight_fleet(&[format!("https://{}", server.local_addr().unwrap())])
             .await;
         assert!(result.is_err() || result.unwrap().ready_server_count() == 0);
         assert!(matches!(server.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));

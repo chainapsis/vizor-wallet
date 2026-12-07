@@ -13,10 +13,10 @@ pub fn init_app() {
     // Filter out verbose TLS/gRPC debug logs — only show our sync logs
     log::set_max_level(log::LevelFilter::Info);
 
-    // Install the `ring` CryptoProvider as the process-wide default for
+    // Install the `aws-lc-rs` CryptoProvider as the process-wide default for
     // rustls 0.23+. Without this, the first TLS handshake panics with
     // "no process-level CryptoProvider installed".
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 /// Keep wallet consensus parameters aligned with the local Ironwood regtest
