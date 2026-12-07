@@ -106,8 +106,16 @@
    "cases": ["vault-out", "vault-in-shielded"],
    "variants": ["mac/software"],
    "title": "Home's total double counts for a few seconds after a move out",
-   "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 7 seconds before it settled at 0.29945.",
+   "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 5 seconds before it settled at 0.29945.",
    "cause": "The Shielded balance updates as soon as the block is scanned. The vault balance read returns nothing until the PQ index reaches the new tip, and sync_provider.dart keeps showing the cached 0.3 TAZ meanwhile.",
+   "owner": "vault UI"
+  },
+  {
+   "cases": ["vault-in-shielded"],
+   "variants": ["mac/software"],
+   "title": "Home's total drops while a move into the vault is pending",
+   "detail": "Moving 0.1 TAZ from Shielded into the vault dropped the total from 0.29941 to 0.19941 TAZ for about 20 seconds, until the move confirmed. The account balance in the sidebar briefly read 0 TAZ as the move was sent. A move in from Transparent kept the total steady.",
+   "cause": "Probably the same split as the double count: the Shielded spend leaves the balance at once, but the vault balance only counts coins the Quantum-Safe index has seen mined.",
    "owner": "vault UI"
   },
   {
