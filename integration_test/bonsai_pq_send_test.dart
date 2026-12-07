@@ -38,18 +38,18 @@ void main() {
     final sender = (await bonsaiAccounts()).single.uuid;
     await e2eDemoStep(tester, 'open Receive to get the Quantum-Safe address');
     final senderAddress = await readQuantumSafeAddress(tester);
-    await e2eDemoStep(tester, 'fund that address with 0.5 ZEC on the devnet');
+    await e2eDemoStep(tester, 'fund that address with 0.5 TAZ on the devnet');
     final funding = await driver.fund(senderAddress, _funding);
     final funded = await driver.confirm(
       funding['txid']! as String,
       bonsaiSpendableConfirmations,
     );
     e2eDemoProof(
-      'Funding: 0.5 ZEC to the Quantum-Safe address',
+      'Funding of 0.5 TAZ to the Quantum-Safe address',
       funding['txid']! as String,
       height: funded['height'],
     );
-    await e2eDemoStep(tester, 'Home shows 0.5 ZEC of Quantum-Safe funds');
+    await e2eDemoStep(tester, 'Home shows 0.5 TAZ of Quantum-Safe funds');
     await waitForQuantumSafeBalance(
       tester,
       total: _funding,
@@ -80,7 +80,7 @@ void main() {
     final sendTxid = await checkProperty(driver, 'W-SEND-01', (evidence) async {
       await e2eDemoStep(
         tester,
-        "send 0.2 ZEC to the second account's Quantum-Safe address",
+        "send 0.2 TAZ to the second account's Quantum-Safe address",
       );
       await sendFromHome(
         tester,
@@ -98,7 +98,7 @@ void main() {
       expect(tx['pqInputs'], greaterThan(0), reason: 'spends PQ coins');
       expect(tx['legacyInputs'], 0, reason: 'spends no legacy coins');
       e2eDemoProof(
-        'Payment: 0.2 ZEC Quantum-Safe to Quantum-Safe',
+        'Payment of 0.2 TAZ, Quantum-Safe to Quantum-Safe',
         txid,
         height: tx['height'],
       );
@@ -134,7 +134,7 @@ void main() {
     });
 
     await checkProperty(driver, 'W-RECV-03', (evidence) async {
-      await e2eDemoStep(tester, 'the second account receives 0.2 ZEC');
+      await e2eDemoStep(tester, 'the second account receives 0.2 TAZ');
       await switchBonsaiAccount(tester, recipient);
       await waitForQuantumSafeBalance(
         tester,
@@ -169,7 +169,7 @@ void main() {
       );
       evidence['txids'] = [fundingTxid, sendTxid];
     });
-    await e2eDemoStep(tester, 'done: every check passed');
+    await e2eDemoStep(tester, 'all checks passed');
     await finishBonsaiScenario(tester);
   });
 }
