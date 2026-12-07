@@ -12,7 +12,7 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
           summary.md and summary.json.
   page    builds the demo status page from integration_test/bonsai/demos.json,
           properties.json and the latest demo run of each case: copies the page
-          from scripts/e2e/demo-status/ and writes its status.json and videos.
+          from scripts/e2e/demo-status/ and writes its status.json, videos and thumbnails.
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
 lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
@@ -386,6 +386,7 @@ def cmd_page(args: argparse.Namespace) -> int:
     logs = Path(args.logs)
     out = Path(args.out)
     (out / "videos").mkdir(parents=True, exist_ok=True)
+    (out / "thumbs").mkdir(exist_ok=True)
     shutil.copy(ROOT / "scripts/e2e/demo-status/index.html", out / "index.html")
 
     runs: dict = {}
@@ -421,6 +422,12 @@ def cmd_page(args: argparse.Namespace) -> int:
             stamp = recorded.replace(":", "").replace("-", "")
             video = f"videos/{scenario}-{stamp}.mp4"
             shutil.copy(log_dir / summary["video"], out / video)
+            # Every demo opens on its title card, which makes the thumbnail.
+            thumb = f"thumbs/{scenario}-{stamp}.jpg"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", str(out / video), "-frames:v", "1",
+                 "-vf", "scale=640:-2", "-q:v", "4", str(out / thumb)],
+                check=True)
             results = {p["id"]: p["status"] for p in summary.get("properties", [])}
             for prop in entry["properties"]:
                 prop["result"] = results.get(prop["id"])
@@ -430,6 +437,7 @@ def cmd_page(args: argparse.Namespace) -> int:
                 "dirty": summary.get("dirty", False),
                 "result": summary["result"],
                 "video": video,
+                "thumb": thumb,
                 "duration": float(subprocess.run(
                     ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                      str(out / video)], capture_output=True, text=True, check=True).stdout),

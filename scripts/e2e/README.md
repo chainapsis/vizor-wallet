@@ -243,8 +243,8 @@ overrides it. Scenarios mark steps with `e2eDemoStep` and transactions with
 has captions.
 
 `scripts/e2e/bonsai-demo.py page --out DIR` builds the demo status page: the static
-page in `scripts/e2e/demo-status/`, plus `status.json` and the videos from each case's
-latest demo run under `.bonsai-e2e-logs/`. `integration_test/bonsai/demos.json` lists
+page in `scripts/e2e/demo-status/`, plus `status.json`, the videos from each case's
+latest demo run under `.bonsai-e2e-logs/`, and a thumbnail of each video's title card. `integration_test/bonsai/demos.json` lists
 the cases, the steps of the ones not recorded yet, and issues seen in the videos.
 Each run's `summary.json` records its commit, and runs without one are left out.
 
