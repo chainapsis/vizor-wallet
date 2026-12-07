@@ -64,10 +64,10 @@ background changed. Regenerate native PNG/ICO outputs on macOS with
 
 | Component | Revision |
 | --- | --- |
-| Common | `f5805b7c12ed3b83f3a758103091cefb2eb5fe82` |
-| Zakura node | `9dc9578e048303db0cf2654b0414fe78baf2cf37` |
-| ztreamer | `62ad81376a88ca94e2d6517828d1b06b0e0dace1` |
-| Wallet libraries used by Vizor and voting | `874606bd9fd87b856716409b17ea969e2c62c615` |
+| Common | `93ac1cef9a1947e627eabb0785a333cd161ac1ac` |
+| Zakura node | `eac3c3749a385c65e603660f84687ae7565f856a` |
+| ztreamer | `37b2f5e95d99fe1fdf20f765cbecd23c83487c19` |
+| Wallet libraries used by Vizor and voting | `64ff74fd4355037a8eff7dc833bcbe01a6aff9a1` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
