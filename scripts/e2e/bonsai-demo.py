@@ -181,9 +181,11 @@ def make_video(raw: Path, start: float, steps: list, cards: list, out: Path,
     """Crops `raw` to the app window from the first step on and joins it with
     `cards`: (image, seconds) pairs, where None stands for the recording. With
     `trim_end` the recording stops just after the last step; a failed run keeps
-    the rest, which shows the failure.
+    the rest, which shows the failure. When a later test in the file restarts
+    the step count, the relaunch between the two tests is cut out.
 
-    Returns where the recording starts, as seconds into `raw`.
+    Returns the kept spans of `raw` as (start, end) seconds, end None meaning
+    the end of the recording.
     """
     last = steps[-1]
     x, y, w, h = last["window"]
@@ -193,23 +195,33 @@ def make_video(raw: Path, start: float, steps: list, cards: list, out: Path,
     cx, cy = max(0, int(x * scale)) // 2 * 2, max(0, int(y * scale)) // 2 * 2
     cw = min(int(w * scale), raw_w - cx) // 2 * 2
     ch = min(int(h * scale), raw_h - cy) // 2 * 2
-    offset = max(0.0, steps[0]["t"] / 1000 - start - 1.0)
-    end = steps[-1]["t"] / 1000 - start + TAIL_SECONDS if trim_end else None
+    at = [s["t"] / 1000 - start for s in steps]
+    spans = [[max(0.0, at[0] - 1.0), None]]
+    for i in range(1, len(steps)):
+        if steps[i]["n"] <= steps[i - 1]["n"]:
+            spans[-1][1] = at[i - 1] + TAIL_SECONDS
+            spans.append([max(spans[-1][1], at[i] - 1.0), None])
+    if trim_end:
+        spans[-1][1] = at[-1] + TAIL_SECONDS
     out_h = min(ch, 1080)
     out_w = int(cw * out_h / ch) // 2 * 2
     with tempfile.TemporaryDirectory() as tmp:
-        body = Path(tmp) / "body.mp4"
-        subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}",
-             "-i", str(raw), *(["-t", f"{end - offset:.2f}"] if end else []), "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
-             "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-             "-pix_fmt", "yuv420p", str(body)],
-            check=True,
-        )
+        body = []
+        for index, (begin, end) in enumerate(spans):
+            clip = Path(tmp) / f"body{index}.mp4"
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{begin:.2f}",
+                 "-i", str(raw), *(["-t", f"{end - begin:.2f}"] if end else []),
+                 "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
+                 "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                 "-pix_fmt", "yuv420p", str(clip)],
+                check=True,
+            )
+            body.append(clip)
         parts = []
         for index, (image, seconds) in enumerate(cards):
             if image is None:
-                parts.append(body)
+                parts += body
                 continue
             clip = Path(tmp) / f"card{index}.mp4"
             subprocess.run(
@@ -230,7 +242,18 @@ def make_video(raw: Path, start: float, steps: list, cards: list, out: Path,
              str(out)],
             check=True,
         )
-    return offset
+    return [tuple(span) for span in spans]
+
+
+def video_time(t: float, spans: list) -> float:
+    """Maps `t`, seconds into the raw recording, to seconds into the recording
+    part of the video made from `spans` (see `make_video`)."""
+    kept = 0.0
+    for begin, end in spans:
+        if end is None or t < end:
+            return kept + max(0.0, t - begin)
+        kept += end - begin
+    return kept
 
 
 def cmd_finish(args: argparse.Namespace) -> int:
@@ -266,7 +289,8 @@ def cmd_finish(args: argparse.Namespace) -> int:
     passed = args.exit_status == 0 and all(p.get("status") == "pass" for p in props)
     raw = Path(args.raw)
     video = None
-    start = offset = 0.0
+    start = 0.0
+    spans = []
     if raw.exists() and steps:
         start = json.loads(raw.with_suffix(".json").read_text())["start"]
         size_probe = steps[-1]
@@ -283,7 +307,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
                       log_dir / link["screenshot"], card, (cw, ch))
                 cards.append((card, SLIDE_SECONDS))
         video = log_dir / f"{args.scenario}-demo.mp4"
-        offset = make_video(raw, start, steps, cards, video, trim_end=passed)
+        spans = make_video(raw, start, steps, cards, video, trim_end=passed)
         if not args.keep_raw:
             raw.unlink()
         log(f"video {video}")
@@ -298,7 +322,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
         "video": str(video.relative_to(log_dir)) if video else None,
         "steps": [
             {"n": s["n"], "caption": s["caption"],
-             "at": TITLE_SECONDS + max(0.0, s["t"] / 1000 - start - offset) if video else None}
+             "at": TITLE_SECONDS + video_time(s["t"] / 1000 - start, spans) if video else None}
             for s in steps
         ],
         "properties": [{"id": p.get("property"), "status": p.get("status")} for p in props],
