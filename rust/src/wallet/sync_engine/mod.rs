@@ -5949,7 +5949,7 @@ async fn run_sync_impl(
             // Like a failed discovery, a failed check only defers this account.
             let awaiting = || {
                 tip.is_some_and(|tip| {
-                    sync::bonsai::may_await_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
+                    sync::bonsai::awaiting_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
                         log::warn!("Quantum-Safe rebroadcast check failed: {e}");
                         false
                     })

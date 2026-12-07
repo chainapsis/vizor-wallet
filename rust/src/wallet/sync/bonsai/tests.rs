@@ -173,16 +173,16 @@ fn has_pq_keys_finds_provisioned_accounts_only() {
 
 /// The sync refreshes an inactive account only while this holds, so it must find
 /// an unsent payment for its own account until it expires or is seen mined, and
-/// distrust discovery's view after a rewind.
+/// drop what a key saw once a rewind clears that key's checkpoint.
 #[tokio::test(flavor = "multi_thread")]
-async fn may_await_rebroadcast_tracks_an_unsent_payment() {
+async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
     let f = Fixture::new();
     let account = keys::parse_account_uuid(&f.uuid).unwrap();
     let other = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let tip = db.chain_height().unwrap().unwrap();
-    let awaiting = |id| may_await_rebroadcast(&conn, id, tip).unwrap();
+    let awaiting = |id| awaiting_rebroadcast(&conn, id, tip).unwrap();
     assert!(!awaiting(account));
 
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "unsent").unwrap();
@@ -219,17 +219,38 @@ async fn may_await_rebroadcast_tracks_an_unsent_payment() {
         [hex::encode(txid)],
     )
     .unwrap();
+    // As a rewind below the payment's block does to a key that read past it.
+    let rewind = |key: u32| {
+        conn.execute(
+            "UPDATE pq_transparent_keys SET scanned_start=NULL,scanned_height=NULL,scanned_hash=NULL WHERE key_index=?1",
+            [key],
+        )
+        .unwrap()
+    };
+    // Key 1 receives from the payment, as another account's key would from an
+    // internal transfer.
     conn.execute(
         "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES (?1,?2,x'00')",
         params![txid, u32::from(tip)],
     )
     .unwrap();
-    assert!(!awaiting(account));
-    // As a rewind below the payment's block does.
-    conn.execute_batch(
-        "UPDATE pq_transparent_keys SET scanned_start=NULL,scanned_height=NULL,scanned_hash=NULL",
+    conn.execute(
+        "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat)
+         SELECT ?2,0,id,1,1000 FROM accounts WHERE uuid=?1",
+        params![account.expose_uuid(), txid],
     )
     .unwrap();
+    assert!(!awaiting(account));
+    rewind(1);
+    assert!(awaiting(account));
+    // Key 0's checkpoint still stands, so its record of the spend counts.
+    conn.execute(
+        "UPDATE pq_transparent_receipts SET spent_by=?1 WHERE key_index=0",
+        [txid],
+    )
+    .unwrap();
+    assert!(!awaiting(account));
+    rewind(0);
     assert!(awaiting(account));
     conn.execute(
         "INSERT INTO transactions(txid,mined_height,min_observed_height) VALUES (?1,?2,?2)",
