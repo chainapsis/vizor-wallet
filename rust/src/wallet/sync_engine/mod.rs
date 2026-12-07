@@ -5927,6 +5927,8 @@ async fn run_sync_impl(
     // Each sync keeps only the active account's Quantum-Safe funds current, so
     // a new block costs the same however many accounts the wallet holds. An
     // account catches up when it is selected (`refreshAfterAccountSwitch`).
+    // Another account still refreshes while one of its signed payments waits
+    // to be rebroadcast, since only that account's discovery retries it.
     // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
     if network == WalletNetwork::Regtest
@@ -5934,17 +5936,30 @@ async fn run_sync_impl(
         && !should_exit()
     {
         let active = current_active_sync_account(active_account_target);
+        let tip = db.chain_height().unwrap_or_else(|e| {
+            log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+            None
+        });
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
         {
             let uuid = id.expose_uuid().to_string();
-            if active.as_ref().is_some_and(|active| *active != uuid) {
+            let conn = reader.connection().map_err(SyncError::db)?;
+            // Like a failed discovery, a failed check only defers this account.
+            let awaiting = || {
+                tip.is_some_and(|tip| {
+                    sync::bonsai::awaiting_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
+                        log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+                        false
+                    })
+                })
+            };
+            if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
             let has_keys =
-                sync::bonsai::has_pq_keys(reader.connection().map_err(SyncError::db)?, id)
-                    .map_err(|e| SyncError::db(e.to_string()))?;
+                sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
                 refresh_bonsai_account(db_data_path, &mut client, &uuid, &should_exit).await;
             }
