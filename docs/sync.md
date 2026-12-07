@@ -92,9 +92,15 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    txid display PIR under private policy or gated `GetTransaction` otherwise).
    Background preparation syncs (mode 2) skip both. When one changes wallet
    data it reports `FollowupUpdated`, and Dart re-reads balances, history and
-   open receipts without counting a second completion. The stream and the
-   `SYNC_RUNNING` guard end only after the follow-ups (and the deferred
-   inactive-account UTXO refresh) finish.
+   open receipts without counting a second completion. On Bonsai Regtest,
+   Quantum-Safe discovery runs over the sync's channel for every account with
+   PQ keys: the active account's before `Completed` (every account's when no
+   active account is known), the others' after the deferred UTXO refresh. A
+   cancelled sync stops it. If the user has switched to one of the deferred
+   accounts by the time their discovery ends, the sync reports
+   `FollowupUpdated`. The stream and the `SYNC_RUNNING` guard end only after
+   the follow-ups (and the deferred inactive-account UTXO and Quantum-Safe
+   refreshes) finish.
 
 Single DB connection reused across entire sync (opened once, passed to all operations).
 
