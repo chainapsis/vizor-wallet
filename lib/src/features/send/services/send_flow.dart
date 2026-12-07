@@ -35,7 +35,10 @@ import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../ledger/ledger_bonsai.dart';
+import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import 'recent_send_recipients.dart';
@@ -954,8 +957,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final String? receiptTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
+    // arrives here without a hardware payload and runs like a software send.
+    final ledgerBonsai =
+        isHardware && !hasHardwarePayload && isLedgerBonsaiProposal(ref, args);
 
-    if (isHardware) {
+    if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
       }
@@ -1098,6 +1105,18 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     } else {
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (ledgerBonsai) {
+          return rust_ledger.ledgerBonsaiExecuteProposal(
+            dbPath: dbPath,
+            network: endpoint.networkName,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            proposalId: args.proposalId,
+            sendFlowId: args.sendFlowId,
+            appVersion: await ledgerBonsaiAppVersion(
+              ref.read(ledgerAppReadinessStateProvider).version,
+            ),
+          );
+        }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)
@@ -1299,6 +1318,15 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
   }
 }
+
+/// Whether [args] is a Quantum-Safe payment a Ledger signs in Rust, which
+/// skips the PCZT signing modal.
+bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(ledgerBonsaiEnabledProvider) &&
+    rust_ledger.ledgerBonsaiOwnsProposal(
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+    );
 
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {

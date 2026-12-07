@@ -7,6 +7,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../../../providers/receive_address_provider.dart';
 import 'receive_address_widgets.dart';
 
@@ -21,7 +22,10 @@ class BonsaiReceiveButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final wallet = ref.watch(accountProvider).value;
-    if (wallet?.activeAccount?.isHardware != false) {
+    if (!quantumSafeAccountSupported(
+      wallet?.activeAccount,
+      ref.watch(ledgerBonsaiEnabledProvider),
+    )) {
       return const SizedBox.shrink();
     }
     final account = wallet?.activeAccountUuid;

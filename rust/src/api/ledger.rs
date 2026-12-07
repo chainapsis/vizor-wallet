@@ -94,6 +94,137 @@ pub fn ledger_cancel_operation() {
     ledger::cancel_operation();
 }
 
+/// Whether this build signs Bonsai (Quantum-Safe) payments with a Ledger. Only
+/// a `ledger-bonsai` desktop build does. Dart offers Ledger Bonsai receive and
+/// send only when this is true.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ledger_bonsai_enabled() -> bool {
+    cfg!(all(
+        feature = "ledger-bonsai",
+        any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        )
+    ))
+}
+
+/// Whether `proposal_id` is a Bonsai payment. A Ledger account signs one with
+/// [`ledger_bonsai_execute_proposal`] instead of the PCZT signing flow.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ledger_bonsai_owns_proposal(proposal_id: u64, send_flow_id: String) -> bool {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        matches!(
+            crate::wallet::sync::bonsai::request_context(proposal_id, &send_flow_id),
+            Ok(Some(_))
+        )
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (proposal_id, send_flow_id);
+        false
+    }
+}
+
+/// Discovers a Ledger account's Bonsai receipts, setting up keys on the device
+/// whenever discovery needs more. Each key takes the device about 11 seconds.
+/// `app_version` is the version app readiness reported.
+pub fn ledger_bonsai_refresh(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+    app_version: String,
+) -> Result<bool, String> {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        parse_ledger_bonsai_network(&db_path, &network)?;
+        tokio::runtime::Runtime::new()
+            .map_err(|e| e.to_string())?
+            .block_on(crate::wallet::sync::bonsai::ledger::refresh(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+                app_version,
+            ))
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (
+            db_path,
+            network,
+            lightwalletd_url,
+            account_uuid,
+            app_version,
+        );
+        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+    }
+}
+
+/// Has the Ledger review and sign a Bonsai payment from
+/// `propose_send`, then stores and broadcasts it.
+pub fn ledger_bonsai_execute_proposal(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    app_version: String,
+) -> Result<crate::api::sync::ExecuteProposalResult, String> {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        parse_ledger_bonsai_network(&db_path, &network)?;
+        let r = tokio::runtime::Runtime::new()
+            .map_err(|e| e.to_string())?
+            .block_on(crate::wallet::sync::bonsai::execute_ledger(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+                app_version,
+            ))?;
+        Ok(crate::api::sync::ExecuteProposalResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            notices: vec![],
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (
+            db_path,
+            network,
+            lightwalletd_url,
+            proposal_id,
+            send_flow_id,
+            app_version,
+        );
+        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+    }
+}
+
+#[cfg(not(feature = "ledger-bonsai"))]
+const LEDGER_BONSAI_UNAVAILABLE: &str =
+    "Ledger Bonsai signing is unavailable for this wallet derivation";
+
+/// Bonsai runs on Regtest only, so Ledger Bonsai does too.
+#[cfg(feature = "ledger-bonsai")]
+fn parse_ledger_bonsai_network(
+    db_path: &str,
+    network: &str,
+) -> Result<crate::wallet::network::WalletNetwork, String> {
+    let network = parse_ledger_db_network(db_path, network)?;
+    if network != crate::wallet::network::WalletNetwork::Regtest {
+        return Err("Ledger Bonsai signing requires Regtest".into());
+    }
+    Ok(network)
+}
+
 /// Reject a PCZT shape that the currently supported Ledger Zcash app cannot
 /// sign correctly. This release gate intentionally sits above the raw
 /// transport signer so a future app build can still be exercised by canaries.
@@ -101,8 +232,8 @@ pub fn ledger_cancel_operation() {
 /// Export a Unified Full Viewing Key for `m/32'/133'/account'` after the user
 /// approves the request on the Ledger device.
 pub fn ledger_export_ufvk(account_index: u32, network: String) -> Result<String, String> {
-    require_mainnet(&network)?;
-    ledger::get_ufvk(account_index, None)
+    let coin_type = ledger_coin_type(&network)?;
+    ledger::get_ufvk(account_index, coin_type, None)
 }
 
 /// Export the UFVK and the stable derivation metadata Vizor needs to import
@@ -115,8 +246,8 @@ pub fn ledger_export_account(
     network: String,
     app_version: String,
 ) -> Result<LedgerAccountExport, String> {
-    require_mainnet(&network)?;
-    let ufvk = ledger::get_ufvk(account_index, Some(&app_version))?;
+    let coin_type = ledger_coin_type(&network)?;
+    let ufvk = ledger::get_ufvk(account_index, coin_type, Some(&app_version))?;
     Ok(LedgerAccountExport {
         seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
         ufvk,
@@ -126,7 +257,7 @@ pub fn ledger_export_account(
 
 /// Build the Zcash app's UFVK request without opening a desktop transport.
 pub fn ledger_build_ufvk_apdu_plan(account_index: u32) -> Result<LedgerUfvkApduPlan, String> {
-    let (first, continuation) = ledger::apdu::ufvk_commands(account_index)?;
+    let (first, continuation) = ledger::apdu::ufvk_commands(account_index, 133)?;
     Ok(LedgerUfvkApduPlan {
         first: to_apdu_command(first),
         continuation: to_apdu_command(continuation),
@@ -159,7 +290,7 @@ pub fn ledger_account_viewing_keys_match(
     exported_ufvk: String,
     network: String,
 ) -> Result<bool, String> {
-    require_mainnet(&network)?;
+    ledger_coin_type(&network)?;
     ledger::account_identity::viewing_keys_match(&expected_ufvk, &exported_ufvk)
 }
 
@@ -466,7 +597,7 @@ fn parse_ledger_db_network(
     db_path: &str,
     network: &str,
 ) -> Result<crate::wallet::network::WalletNetwork, String> {
-    require_mainnet(network)?;
+    ledger_coin_type(network)?;
     let network = crate::wallet::keys::parse_network(network)?;
     crate::wallet::keys::ensure_db_migrated_once(db_path, network)?;
     Ok(network)
@@ -477,15 +608,27 @@ fn expected_ledger_account(
     network: &str,
     account_uuid: &str,
 ) -> Result<ledger::ExpectedAccount, String> {
+    let coin_type = ledger_coin_type(network)?;
     let network = parse_ledger_db_network(db_path, network)?;
     let metadata =
         crate::wallet::keys::get_ledger_account_signing_metadata(db_path, network, account_uuid)?;
     Ok(ledger::ExpectedAccount {
         account_index: metadata.account_index,
-        coin_type: 133,
+        coin_type,
         seed_fingerprint: metadata.seed_fingerprint,
         device_public_key: metadata.device_public_key,
     })
+}
+
+/// The coin type of Ledger accounts on `network`. Ledger is mainnet-only, except
+/// that `ledger-bonsai` builds also pair Regtest to test Bonsai signing.
+fn ledger_coin_type(network: &str) -> Result<u32, String> {
+    match network.trim() {
+        "main" => Ok(133),
+        #[cfg(feature = "ledger-bonsai")]
+        "regtest" => Ok(1),
+        _ => Err("Ledger is currently supported only for Zcash mainnet".into()),
+    }
 }
 
 fn require_mainnet(network: &str) -> Result<(), String> {
@@ -498,7 +641,10 @@ fn require_mainnet(network: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ledger_account_fingerprint, ledger_account_viewing_keys_match, require_mainnet};
+    use super::{
+        ledger_account_fingerprint, ledger_account_viewing_keys_match, ledger_coin_type,
+        require_mainnet,
+    };
 
     #[test]
     fn account_fingerprint_is_stable_and_account_scoped() {
@@ -513,15 +659,58 @@ mod tests {
         assert!(require_mainnet("main").is_ok());
         assert!(require_mainnet("test").unwrap_err().contains("mainnet"));
         assert!(require_mainnet("regtest").unwrap_err().contains("mainnet"));
-        for network in ["test", "regtest"] {
+        assert_eq!(ledger_coin_type("main"), Ok(133));
+        assert!(ledger_coin_type("test").unwrap_err().contains("mainnet"));
+        // Only a `ledger-bonsai` build pairs Regtest, for Bonsai testing.
+        assert_eq!(
+            ledger_coin_type("regtest").ok(),
+            cfg!(feature = "ledger-bonsai").then_some(1)
+        );
+        let refused: &[&str] = if cfg!(feature = "ledger-bonsai") {
+            &["test"]
+        } else {
+            &["test", "regtest"]
+        };
+        for network in refused {
             assert!(ledger_account_viewing_keys_match(
                 String::new(),
                 String::new(),
-                network.into()
+                (*network).into()
             )
             .unwrap_err()
             .contains("mainnet"));
         }
+    }
+
+    /// A default build refuses Ledger Bonsai before touching the wallet.
+    #[cfg(not(feature = "ledger-bonsai"))]
+    #[test]
+    fn default_build_refuses_ledger_bonsai() {
+        use super::*;
+        assert!(!ledger_bonsai_enabled());
+        assert!(!ledger_bonsai_owns_proposal(1, "flow".into()));
+        let missing = || "/nonexistent/wallet.db".to_string();
+        assert_eq!(
+            ledger_bonsai_refresh(
+                missing(),
+                "regtest".into(),
+                String::new(),
+                String::new(),
+                String::new()
+            ),
+            Err(LEDGER_BONSAI_UNAVAILABLE.into())
+        );
+        let Err(error) = ledger_bonsai_execute_proposal(
+            missing(),
+            "regtest".into(),
+            String::new(),
+            1,
+            "flow".into(),
+            String::new(),
+        ) else {
+            panic!("a default build must not execute a Ledger Bonsai payment");
+        };
+        assert_eq!(error, LEDGER_BONSAI_UNAVAILABLE);
     }
 }
 

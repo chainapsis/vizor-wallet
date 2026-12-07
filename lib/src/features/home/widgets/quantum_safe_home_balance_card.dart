@@ -16,6 +16,7 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' show TransparentBalanceAuthority;
+import '../../ledger/ledger_bonsai.dart';
 import '../../receive/widgets/bonsai_receive_button.dart';
 
 /// A separate balance surface. Never feeds the Shielded hero or its fiat value.
@@ -36,7 +37,10 @@ class _QuantumSafeHomeBalanceCardState
     final account = ref.watch(accountProvider).value?.activeAccount;
     if (!ref.watch(bonsaiRegtestConfiguredProvider) ||
         account == null ||
-        account.isHardware) {
+        !quantumSafeAccountSupported(
+          account,
+          ref.watch(ledgerBonsaiEnabledProvider),
+        )) {
       return const SizedBox.shrink();
     }
     final sync = ref.watch(syncProvider).value;
@@ -131,24 +135,26 @@ class _QuantumSafeHomeBalanceCardState
             BonsaiReceiveButton(compact: true),
           ],
         ),
-        QuantumSafeConversionActions(
-          quantumSafeEnabled:
-              current && available != null && available > BigInt.zero,
-          ironwoodEnabled:
-              sync?.accountUuid == account.uuid &&
-              sync!.isSyncedToTip &&
-              !sync.isSyncing &&
-              sync.failure == null &&
-              sync.ironwoodBalance > BigInt.zero,
-          transparentEnabled:
-              sync?.accountUuid == account.uuid &&
-              sync!.isSyncedToTip &&
-              !sync.isSyncing &&
-              sync.failure == null &&
-              sync.transparentAuthority ==
-                  TransparentBalanceAuthority.current &&
-              sync.transparentBalance > BigInt.zero,
-        ),
+        // A Ledger signs only Quantum-Safe coins, so it can't convert pools.
+        if (!account.isLedger)
+          QuantumSafeConversionActions(
+            quantumSafeEnabled:
+                current && available != null && available > BigInt.zero,
+            ironwoodEnabled:
+                sync?.accountUuid == account.uuid &&
+                sync!.isSyncedToTip &&
+                !sync.isSyncing &&
+                sync.failure == null &&
+                sync.ironwoodBalance > BigInt.zero,
+            transparentEnabled:
+                sync?.accountUuid == account.uuid &&
+                sync!.isSyncedToTip &&
+                !sync.isSyncing &&
+                sync.failure == null &&
+                sync.transparentAuthority ==
+                    TransparentBalanceAuthority.current &&
+                sync.transparentBalance > BigInt.zero,
+          ),
         if (_expanded) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(

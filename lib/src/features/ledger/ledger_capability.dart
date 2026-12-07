@@ -5,6 +5,7 @@ import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/rpc_endpoint_provider.dart';
 import '../../core/config/network_config.dart';
 import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
+import 'ledger_bonsai.dart';
 
 /// What Vizor may ask a connected Ledger Zcash app to do, by app version.
 /// Transaction budgets are enforced by Rust `ledger/limits.rs`;
@@ -156,16 +157,21 @@ class LedgerCapability {
   }
 }
 
+/// What this build lets a Ledger do on [networkName]. Mainnet only, except
+/// that a Ledger Bonsai build ([ledgerBonsai]) also pairs on Regtest.
 LedgerCapability ledgerStaticCapability({
   required TargetPlatform platform,
   required String networkName,
+  bool ledgerBonsai = false,
 }) {
   if (!ledgerSupportsUsb(platform) && !isLedgerMobilePlatform(platform)) {
     return const LedgerCapability.unsupported(
       'Ledger is supported on Vizor for macOS, Windows, Linux, iOS, and Android.', // l10n-ignore: exception text
     );
   }
-  if (zcashNetworkFromName(networkName) != ZcashNetwork.mainnet) {
+  final network = zcashNetworkFromName(networkName);
+  if (network != ZcashNetwork.mainnet &&
+      !(ledgerBonsai && network == ZcashNetwork.regtest)) {
     return const LedgerCapability.unsupported(
       'Ledger is currently supported only for Zcash mainnet.', // l10n-ignore: exception text
     );
@@ -202,7 +208,11 @@ final ledgerStaticCapabilityProvider = Provider<LedgerCapability>((ref) {
   final networkName = ref.watch(
     rpcEndpointProvider.select((endpoint) => endpoint.networkName),
   );
-  return ledgerStaticCapability(platform: platform, networkName: networkName);
+  return ledgerStaticCapability(
+    platform: platform,
+    networkName: networkName,
+    ledgerBonsai: ref.watch(ledgerBonsaiEnabledProvider),
+  );
 });
 
 /// The number the app at `appVersion` shows for `accountIndex` when sharing a

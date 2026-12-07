@@ -1,0 +1,613 @@
+//! Ledger signing of Bonsai (PQ transparent) payments, built only with the
+//! `ledger-bonsai` feature. The APDUs follow the Zcash app's `BONSAI_APDU.md`
+//! and `PCZT_APDU.md`; see `docs/ledger/bonsai.md` for the wallet side.
+//!
+//! The device derives a Bonsai key for `(account, index)` from its seed. Key
+//! setup streams the key's 512 top-tree leaves, which the wallet keeps: each
+//! signature later needs the path from one leaf to the root, and the device
+//! keeps only the root.
+
+use pczt::v3::Pczt;
+use sha2::{Digest, Sha512};
+use zcash_primitives::transaction::Transaction;
+
+use super::{
+    apdu::ledger_status_word,
+    parse::{convert_transparent_output, Global},
+    serializer::{
+        compact_size, packet_p1, packet_p2, serialize_header, serialize_transparent_outputs,
+        CommandPackets, MAX_PACKET_SIZE,
+    },
+};
+
+/// The most PQ inputs the device reviews in one payment.
+pub(crate) const MAX_PQ_INPUTS: usize = 8;
+const MAX_PQ_OUTPUTS: usize = 10;
+
+const INS_PCZT_HEADER: u8 = 0x52;
+const INS_PCZT_TRANSPARENT_INPUT: u8 = 0x53;
+const INS_PCZT_TRANSPARENT_OUTPUT: u8 = 0x54;
+const INS_PCZT_PQ_OUTPUT: u8 = 0x5a;
+const INS_PCZT_PQ_INPUT: u8 = 0x5b;
+const INS_PCZT_SIGN_PQ: u8 = 0x5c;
+const INS_PCZT_SIGN_PQ_PATH: u8 = 0x5d;
+const INS_PCZT_SIGN_PQ_NEXT: u8 = 0x5e;
+const INS_BONSAI_KEY_SETUP: u8 = 0x60;
+const INS_BONSAI_TOP_LEAVES: u8 = 0x61;
+const INS_BONSAI_KEY: u8 = 0x62;
+
+const NODE: usize = 20;
+const LIVE_HEIGHT: usize = 9;
+const LIVE_LEAVES: usize = 1 << LIVE_HEIGHT;
+const UPPER_SIBLINGS: usize = 7;
+const LEAF_REPLIES: usize = LIVE_LEAVES.div_ceil(12);
+const PUBLIC_KEY: usize = 2 * NODE;
+const TAG: usize = 32;
+/// The stored tree: the 512 live leaves, then the 7 siblings above them.
+pub(crate) const TREE: usize = (LIVE_LEAVES + UPPER_SIBLINGS) * NODE;
+const SIGNATURE: usize = 7812;
+
+const REVIEW_REFUSED: &str = "ledger_status_6985: Ledger refused the payment. It was either \
+rejected on the device, or the device showed \"Transaction cannot be verified\" because the \
+payment is larger than it can review.";
+
+/// One APDU round trip with the Zcash app. Status words other than success are
+/// returned as errors in `apdu::map_status_word`'s form.
+pub(crate) trait Device {
+    /// Sends one command with CLA `0xE0` and returns its response data.
+    fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String>;
+}
+
+/// A Bonsai key the device set up, with the top tree its signatures need.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct LedgerBonsaiKey {
+    pub account: u32,
+    pub index: u32,
+    pub public_key: [u8; PUBLIC_KEY],
+    /// Shows the device it set this key up, so it trusts the key without a new setup.
+    pub tag: [u8; TAG],
+    tree: Vec<u8>,
+}
+
+impl std::fmt::Debug for LedgerBonsaiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LedgerBonsaiKey")
+            .field("account", &self.account)
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LedgerBonsaiKey {
+    /// Accepts a key only when its stored tree hashes to the public key's root.
+    pub(crate) fn new(
+        account: u32,
+        index: u32,
+        public_key: [u8; PUBLIC_KEY],
+        tag: [u8; TAG],
+        tree: Vec<u8>,
+    ) -> Result<Self, String> {
+        let key = Self::stored(account, index, public_key, tag, tree)?;
+        if key.root() != key.public_key[NODE..] {
+            return Err("Ledger Bonsai key tree does not hash to its public key".into());
+        }
+        Ok(key)
+    }
+
+    /// A key read back from wallet storage. Its tree was checked when the
+    /// device set it up, and the device checks every path it is sent.
+    pub(crate) fn stored(
+        account: u32,
+        index: u32,
+        public_key: [u8; PUBLIC_KEY],
+        tag: [u8; TAG],
+        tree: Vec<u8>,
+    ) -> Result<Self, String> {
+        if tree.len() != TREE {
+            return Err(format!(
+                "Ledger Bonsai key tree has {} bytes; expected {TREE}",
+                tree.len()
+            ));
+        }
+        Ok(Self {
+            account,
+            index,
+            public_key,
+            tag,
+            tree,
+        })
+    }
+
+    /// The live leaves and upper siblings, as [`LedgerBonsaiKey::new`] takes them.
+    pub(crate) fn tree(&self) -> &[u8] {
+        &self.tree
+    }
+
+    fn upper(&self) -> impl Iterator<Item = &[u8]> {
+        self.tree[LIVE_LEAVES * NODE..].chunks(NODE)
+    }
+
+    /// The live subtree's levels, from the 512 leaves up to its one root.
+    fn live_levels(&self) -> Vec<Vec<[u8; NODE]>> {
+        let hash = TreeHash::new(&self.public_key[..NODE]);
+        let leaves = self.tree[..LIVE_LEAVES * NODE]
+            .chunks(NODE)
+            .map(|leaf| leaf.try_into().expect("node width"))
+            .collect::<Vec<_>>();
+        let mut levels = vec![leaves];
+        for height in 1..=LIVE_HEIGHT {
+            let below = levels.last().expect("leaves");
+            let level = below
+                .chunks(2)
+                .enumerate()
+                .map(|(index, pair)| hash.node(height, index, &[pair[0], pair[1]].concat::<u8>()))
+                .collect();
+            levels.push(level);
+        }
+        levels
+    }
+
+    /// Hashes the live root with each upper sibling, the live root being the left child.
+    fn root(&self) -> [u8; NODE] {
+        let hash = TreeHash::new(&self.public_key[..NODE]);
+        let mut node = self.live_levels()[LIVE_HEIGHT][0];
+        for (offset, sibling) in self.upper().enumerate() {
+            node = hash.node(LIVE_HEIGHT + 1 + offset, 0, &[&node[..], sibling].concat());
+        }
+        node
+    }
+
+    /// The 16 siblings from top-tree leaf `leaf` up to the root, lowest first.
+    fn top_path(&self, leaf: u16) -> Result<Vec<u8>, String> {
+        let leaf = usize::from(leaf);
+        if leaf >= LIVE_LEAVES {
+            return Err(format!(
+                "Ledger asked for top-tree leaf {leaf}, outside its 512"
+            ));
+        }
+        let mut path = Vec::with_capacity((LIVE_HEIGHT + UPPER_SIBLINGS) * NODE);
+        for (height, level) in self.live_levels()[..LIVE_HEIGHT].iter().enumerate() {
+            path.extend_from_slice(&level[(leaf >> height) ^ 1]);
+        }
+        self.upper()
+            .for_each(|sibling| path.extend_from_slice(sibling));
+        Ok(path)
+    }
+}
+
+/// ZPQ-SHA2-160's `H`: SHA-512 over the public seed padded to a block, a hash
+/// address and the children, truncated to a node.
+struct TreeHash(Sha512);
+
+impl TreeHash {
+    /// Starts every hash of one key's tree from its public seed.
+    fn new(public_seed: &[u8]) -> Self {
+        let mut block = [0u8; 128];
+        block[..NODE].copy_from_slice(public_seed);
+        Self(Sha512::new_with_prefix(block))
+    }
+
+    /// Hashes a top-tree node at `height` and `index` from its children.
+    fn node(&self, height: usize, index: usize, children: &[u8]) -> [u8; NODE] {
+        // Layer 2 (the top tree), tree 0, kind 2 (tree node), then 0, height, index.
+        let mut address = [0u8; 22];
+        address[0] = 2;
+        address[9] = 2;
+        address[14..18].copy_from_slice(&(height as u32).to_be_bytes());
+        address[18..22].copy_from_slice(&(index as u32).to_be_bytes());
+        let digest = self
+            .0
+            .clone()
+            .chain_update(address)
+            .chain_update(children)
+            .finalize();
+        digest[..NODE].try_into().expect("node width")
+    }
+}
+
+/// Sets up key `index` of `account` on the device and checks its tree. This
+/// takes the device about 11 s on a Nano S Plus.
+pub(super) fn set_up_key(
+    device: &impl Device,
+    account: u32,
+    index: u32,
+) -> Result<LedgerBonsaiKey, String> {
+    let request = [account.to_be_bytes(), index.to_be_bytes()].concat();
+    expect_empty(
+        "key setup",
+        device.exchange(INS_BONSAI_KEY_SETUP, 0, 0, request)?,
+    )?;
+    let mut tree = Vec::with_capacity(TREE);
+    for _ in 0..LEAF_REPLIES {
+        tree.extend(device.exchange(INS_BONSAI_TOP_LEAVES, 0, 0, Vec::new())?);
+    }
+    if tree.len() != LIVE_LEAVES * NODE {
+        return Err(format!(
+            "Ledger sent {} bytes of top-tree leaves; expected {}",
+            tree.len(),
+            LIVE_LEAVES * NODE
+        ));
+    }
+    let reply = device.exchange(INS_BONSAI_KEY, 0, 0, Vec::new())?;
+    if reply.len() != PUBLIC_KEY + UPPER_SIBLINGS * NODE + TAG {
+        return Err(format!("Ledger Bonsai key reply has {} bytes", reply.len()));
+    }
+    let (public_key, rest) = reply.split_at(PUBLIC_KEY);
+    let (upper, tag) = rest.split_at(UPPER_SIBLINGS * NODE);
+    tree.extend_from_slice(upper);
+    LedgerBonsaiKey::new(
+        account,
+        index,
+        public_key.try_into().expect("checked length"),
+        tag.try_into().expect("checked length"),
+        tree,
+    )
+}
+
+/// The v7 PCZT as the device reads it: header, the legacy parts, then the PQ
+/// inputs and outputs. The last PQ output packet runs the review.
+pub(super) fn commands(
+    pczt: &Pczt,
+    keys: &[LedgerBonsaiKey],
+) -> Result<Vec<CommandPackets>, String> {
+    if !pczt.transparent().inputs().is_empty() {
+        return Err(
+            "Ledger signs only Quantum-Safe coins. This payment also spends transparent coins."
+                .into(),
+        );
+    }
+    if pczt.spends_ironwood_notes().map_err(debug)?
+        || !pczt.ironwood_outputs().map_err(debug)?.is_empty()
+    {
+        return Err("Ledger cannot sign a Quantum-Safe payment that moves shielded funds.".into());
+    }
+    let pq = pczt.pq_transparent();
+    if pq.inputs().is_empty() {
+        return Err("The payment has no Quantum-Safe coins for Ledger to sign.".into());
+    }
+    if pq.inputs().len() > MAX_PQ_INPUTS {
+        return Err(too_many_inputs(pq.inputs().len()));
+    }
+    if pq.outputs().len() > MAX_PQ_OUTPUTS {
+        return Err(format!(
+            "Ledger reviews at most {MAX_PQ_OUTPUTS} Quantum-Safe outputs; this payment has {}",
+            pq.outputs().len()
+        ));
+    }
+
+    let inputs = pq
+        .inputs()
+        .iter()
+        .map(|input| {
+            let public_key = input_public_key(input.body())?;
+            let key = keys
+                .iter()
+                .find(|key| key.public_key == public_key)
+                .ok_or("A Quantum-Safe coin is held by a key this Ledger has not set up")?;
+            let mut entry = Vec::with_capacity(162);
+            entry.extend_from_slice(input.prevout_txid().as_ref());
+            entry.extend_from_slice(&input.prevout_index().to_le_bytes());
+            entry.extend_from_slice(&input.sequence().unwrap_or(u32::MAX).to_le_bytes());
+            entry.extend(coin_bytes(input.coin())?);
+            push_key(&mut entry, key);
+            Ok(entry)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let outputs = pq
+        .outputs()
+        .iter()
+        .map(|output| {
+            let mut entry = coin_bytes(output.txout())?;
+            match output.key_origin() {
+                None => entry.push(0),
+                Some(origin) => {
+                    let key = keys
+                        .iter()
+                        .find(|key| key.index == origin.key_index())
+                        .ok_or("The payment's change goes to a key this Ledger has not set up")?;
+                    if *output.txout().commitment() != single_key_commitment(&key.public_key) {
+                        return Err("The payment's change does not pay its Ledger key".into());
+                    }
+                    entry.push(1);
+                    push_key(&mut entry, key);
+                }
+            }
+            Ok(entry)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let transparent_outputs = pczt
+        .transparent()
+        .outputs()
+        .iter()
+        .map(convert_transparent_output)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(vec![
+        CommandPackets {
+            instruction: INS_PCZT_HEADER,
+            packets: vec![serialize_header(&global(pczt)?)],
+            finishes_pczt: false,
+        },
+        CommandPackets {
+            instruction: INS_PCZT_TRANSPARENT_INPUT,
+            packets: vec![compact_size(0)?],
+            finishes_pczt: false,
+        },
+        CommandPackets {
+            instruction: INS_PCZT_TRANSPARENT_OUTPUT,
+            packets: serialize_transparent_outputs(&transparent_outputs)?,
+            finishes_pczt: false,
+        },
+        CommandPackets {
+            instruction: INS_PCZT_PQ_INPUT,
+            packets: pack_entries(&inputs)?,
+            finishes_pczt: false,
+        },
+        CommandPackets {
+            instruction: INS_PCZT_PQ_OUTPUT,
+            packets: pack_entries(&outputs)?,
+            finishes_pczt: true,
+        },
+    ])
+}
+
+/// Sends the payment for review, then signs each PQ input on the device.
+/// Common checks every returned signature against the input's key.
+pub(crate) fn sign(
+    device: &impl Device,
+    pczt: &mut Pczt,
+    funding: &[Transaction],
+    keys: &[LedgerBonsaiKey],
+    progress: &dyn Fn(&str),
+) -> Result<(), String> {
+    let commands = commands(pczt, keys)?;
+    progress("sending");
+    for command in &commands {
+        let total = command.packets.len();
+        for (index, packet) in command.packets.iter().enumerate() {
+            let review = command.finishes_pczt && index + 1 == total;
+            if review {
+                progress("reviewing");
+            }
+            device
+                .exchange(
+                    command.instruction,
+                    packet_p1(index, total),
+                    packet_p2(index, total, command.finishes_pczt),
+                    packet.clone(),
+                )
+                .map_err(|error| {
+                    if review && ledger_status_word(&error) == Some(0x6985) {
+                        REVIEW_REFUSED.to_string()
+                    } else {
+                        format!(
+                            "Ledger PCZT APDU {:#04x} packet {}/{} failed: {error}",
+                            command.instruction,
+                            index + 1,
+                            total
+                        )
+                    }
+                })?;
+        }
+    }
+    progress("signing");
+    pczt.sign_bonsai(funding, |request| {
+        let key = keys
+            .iter()
+            .find(|key| key.public_key[..] == *request.public_key())
+            .ok_or_else(|| "Ledger has not set up this coin's key".to_string())?;
+        sign_input(device, key, request.pq_input()).map(Some)
+    })
+    .map_err(|error| format!("Ledger Quantum-Safe signing failed: {error:?}"))
+}
+
+/// Runs one input's signature: the device names a leaf, takes its path and
+/// returns the 7,812-byte signature in parts.
+fn sign_input(
+    device: &impl Device,
+    key: &LedgerBonsaiKey,
+    input: usize,
+) -> Result<Vec<u8>, String> {
+    let input = u8::try_from(input).map_err(|_| "PQ input index exceeds the APDU range")?;
+    let leaf = device.exchange(INS_PCZT_SIGN_PQ, 0, input, Vec::new())?;
+    let leaf: [u8; 2] = leaf
+        .try_into()
+        .map_err(|_| "Ledger's PQ leaf reply is not 2 bytes".to_string())?;
+    let path = key.top_path(u16::from_be_bytes(leaf))?;
+    let parts = path.chunks(MAX_PACKET_SIZE).collect::<Vec<_>>();
+    for (index, part) in parts.iter().enumerate() {
+        let p1 = if index + 1 < parts.len() { 0x80 } else { 0x00 };
+        expect_empty(
+            "PQ path",
+            device.exchange(INS_PCZT_SIGN_PQ_PATH, p1, 0, part.to_vec())?,
+        )?;
+    }
+    let mut signature = Vec::with_capacity(SIGNATURE);
+    loop {
+        let part = device.exchange(INS_PCZT_SIGN_PQ_NEXT, 0, 0, Vec::new())?;
+        if part.is_empty() {
+            break;
+        }
+        signature.extend(part);
+        if signature.len() > SIGNATURE {
+            return Err("Ledger's PQ signature is longer than 7,812 bytes".into());
+        }
+    }
+    if signature.len() != SIGNATURE {
+        return Err(format!(
+            "Ledger returned a {}-byte PQ signature; expected {SIGNATURE}",
+            signature.len()
+        ));
+    }
+    Ok(signature)
+}
+
+/// Sets up keys `indices` of the paired account on the connected Ledger, after
+/// checking the app version and that the Ledger holds this account.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+// Unit tests stand in for the device; see `sync::bonsai::ledger::tests`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn set_up_keys(
+    account_key: &super::device_account::DeviceAccountKey,
+    expected_app_version: &str,
+    indices: &[u32],
+) -> Result<Vec<LedgerBonsaiKey>, String> {
+    let operation = super::lock_operation()?;
+    let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
+    super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
+    transport.verify_account(account_key)?;
+    indices
+        .iter()
+        .map(|index| {
+            operation.context().check()?;
+            set_up_key(&transport, account_key.account_index, *index)
+        })
+        .collect()
+}
+
+/// Has the connected Ledger review and sign the payment's PQ inputs, after
+/// checking the app version and that the Ledger holds this account.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+// Unit tests stand in for the device; see `sync::bonsai::ledger::tests`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn sign_payment(
+    account_key: &super::device_account::DeviceAccountKey,
+    expected_app_version: &str,
+    pczt: &mut Pczt,
+    funding: &[Transaction],
+    keys: &[LedgerBonsaiKey],
+) -> Result<(), String> {
+    // Refuse what the device cannot sign before asking for the review.
+    commands(pczt, keys)?;
+    let operation = super::lock_operation()?;
+    let _cooldown = super::SigningStatusCooldownGuard;
+    let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
+    super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
+    transport.verify_account(account_key)?;
+    sign(&transport, pczt, funding, keys, &|stage| {
+        log::info!("Ledger Bonsai signing: {stage}");
+    })
+}
+
+/// Ledger Bonsai runs over desktop USB (or Speculos) only.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub(crate) fn set_up_keys(
+    _account_key: &super::device_account::DeviceAccountKey,
+    _expected_app_version: &str,
+    _indices: &[u32],
+) -> Result<Vec<LedgerBonsaiKey>, String> {
+    Err(super::unsupported_platform())
+}
+
+/// Ledger Bonsai runs over desktop USB (or Speculos) only.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub(crate) fn sign_payment(
+    _account_key: &super::device_account::DeviceAccountKey,
+    _expected_app_version: &str,
+    _pczt: &mut Pczt,
+    _funding: &[Transaction],
+    _keys: &[LedgerBonsaiKey],
+) -> Result<(), String> {
+    Err(super::unsupported_platform())
+}
+
+/// The error for a payment that spends more coins than the device reviews.
+pub(crate) fn too_many_inputs(count: usize) -> String {
+    format!(
+        "Ledger can sign at most {MAX_PQ_INPUTS} Quantum-Safe coins in one payment, and this \
+         one needs {count}. Send a smaller amount, or consolidate coins first."
+    )
+}
+
+/// The fixed v7 header fields. The v3 PCZT keeps them private, so this reads
+/// them from its own encoding, where they lead the body.
+fn global(pczt: &Pczt) -> Result<Global, String> {
+    #[derive(serde::Deserialize)]
+    struct Wire {
+        tx_version: u32,
+        version_group_id: u32,
+        consensus_branch_id: u32,
+        fallback_lock_time: Option<u32>,
+        expiry_height: u32,
+        coin_type: u32,
+        tx_modifiable: u8,
+    }
+    let bytes = pczt.serialize();
+    let (wire, _) = postcard::take_from_bytes::<Wire>(&bytes[8..])
+        .map_err(|e| format!("Read the PCZT header: {e}"))?;
+    Ok(Global {
+        tx_version: wire.tx_version,
+        version_group_id: wire.version_group_id,
+        consensus_branch_id: wire.consensus_branch_id,
+        fallback_lock_time: wire.fallback_lock_time,
+        expiry_height: wire.expiry_height,
+        coin_type: wire.coin_type,
+        tx_modifiable: wire.tx_modifiable,
+    })
+}
+
+/// The public key a single-key Bonsai input script carries: `0x28 || pk || 0xba`.
+fn input_public_key(body: &[u8]) -> Result<[u8; PUBLIC_KEY], String> {
+    match body {
+        [0x28, key @ .., 0xba] if key.len() == PUBLIC_KEY => {
+            Ok(key.try_into().expect("checked length"))
+        }
+        _ => Err("Ledger signs only single-key Bonsai coins".into()),
+    }
+}
+
+/// The script commitment of a single-key Bonsai coin.
+fn single_key_commitment(public_key: &[u8; PUBLIC_KEY]) -> [u8; 32] {
+    sha2::Sha256::new()
+        .chain_update([0x28])
+        .chain_update(public_key)
+        .chain_update([0xba])
+        .finalize()
+        .into()
+}
+
+/// A coin as v7 encodes it: value, format, scheme and script commitment.
+fn coin_bytes(coin: &zcash_primitives::transaction::v7::PqTxOut) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::with_capacity(42);
+    coin.write(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+/// `account || index` big-endian, the public key and its tag.
+fn push_key(entry: &mut Vec<u8>, key: &LedgerBonsaiKey) {
+    entry.extend_from_slice(&key.account.to_be_bytes());
+    entry.extend_from_slice(&key.index.to_be_bytes());
+    entry.extend_from_slice(&key.public_key);
+    entry.extend_from_slice(&key.tag);
+}
+
+/// The count, then whole entries packed into as few packets as fit.
+fn pack_entries(entries: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, String> {
+    let mut packets = vec![compact_size(entries.len())?];
+    for entry in entries {
+        let last = packets.last_mut().expect("count packet");
+        if last.len() + entry.len() <= MAX_PACKET_SIZE {
+            last.extend_from_slice(entry);
+        } else {
+            packets.push(entry.clone());
+        }
+    }
+    Ok(packets)
+}
+
+fn expect_empty(step: &str, response: Vec<u8>) -> Result<(), String> {
+    if response.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("Ledger {step} returned unexpected data"))
+    }
+}
+
+fn debug(error: impl std::fmt::Debug) -> String {
+    format!("{error:?}")
+}
+
+#[cfg(test)]
+mod tests;

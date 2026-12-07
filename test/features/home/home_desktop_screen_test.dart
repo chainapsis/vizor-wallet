@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
@@ -160,6 +161,27 @@ void main() {
       );
     });
   }
+
+  testWidgets('a Ledger Bonsai build shows Ledger accounts the Quantum-Safe '
+      'card without pool conversions', (tester) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        quantumSafe: true,
+        hardwareSignerKind: HardwareSignerKind.ledger,
+        ledgerBonsai: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home_quantum_safe_card')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_quantum_safe_shield')),
+      findsNothing,
+    );
+  });
 
   testWidgets(
     'Quantum-Safe Home does not turn an unknown or foreign balance into zero',
@@ -2525,11 +2547,13 @@ Widget _appHarness(
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
   bool quantumSafe = false,
+  bool ledgerBonsai = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
       bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      ledgerBonsaiEnabledProvider.overrideWithValue(ledgerBonsai),
       if (quantumSafe)
         privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(

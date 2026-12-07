@@ -1,4 +1,5 @@
 import '../widgets/quantum_safe_funding_control.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -234,7 +235,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final signerKind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(_reviewArgs.proposalAccountUuid);
-    if (signerKind == HardwareSignerKind.ledger) {
+    if (signerKind == HardwareSignerKind.ledger &&
+        !isLedgerBonsaiProposal(ref, _reviewArgs)) {
       _showLedgerSigningModal();
       return;
     }

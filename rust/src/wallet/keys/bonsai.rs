@@ -19,7 +19,13 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    if hardware_signer_kind(account.source()).is_some() {
+    let kind = hardware_signer_kind(account.source());
+    // A `ledger-bonsai` build issues a Ledger account's receivers from the keys
+    // its device set up; it never takes a seed for one.
+    let ledger_keys = cfg!(feature = "ledger-bonsai")
+        && kind == Some(HardwareSignerKind::Ledger)
+        && mnemonic.is_none();
+    if kind.is_some() && !ledger_keys {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
     }
     if let Some(bytes) = mnemonic {
@@ -111,17 +117,22 @@ mod tests {
             .unwrap();
             drop(db);
 
+            let ledger_keys = cfg!(feature = "ledger-bonsai") && kind == HardwareSignerKind::Ledger;
             for phrase in [None, Some(mnemonic.as_bytes())] {
-                assert_eq!(
-                    receive_bonsai_address(path, network, &uuid, phrase).unwrap_err(),
-                    "Bonsai receive addresses are not supported for hardware accounts",
-                );
+                let issued = receive_bonsai_address(path, network, &uuid, phrase);
+                if ledger_keys && phrase.is_none() {
+                    // Issued from keys already provisioned, as a Ledger's would be.
+                    assert!(matches!(issued, Ok(Some(_))));
+                } else {
+                    assert_eq!(
+                        issued.unwrap_err(),
+                        "Bonsai receive addresses are not supported for hardware accounts",
+                    );
+                }
             }
             let mut db = open_wallet_db_for_mutation(path, network).unwrap();
-            assert!(matches!(
-                db.issue_pq_transparent_receiver(account).unwrap(),
-                IssuedReceiver::Fresh(_),
-            ));
+            let issued = db.issue_pq_transparent_receiver(account).unwrap();
+            assert!(matches!(issued, IssuedReceiver::Fresh(_)));
         }
     }
 
