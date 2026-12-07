@@ -5908,15 +5908,23 @@ async fn run_sync_impl(
                 "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
                 [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
-                if let Err(error) = sync::bonsai::refresh(
+                let started = std::time::Instant::now();
+                let result = sync::bonsai::refresh(
                     db_data_path,
                     lightwalletd_url,
                     &id.expose_uuid().to_string(),
                     None,
                 )
-                .await
-                {
-                    log::warn!("Quantum-Safe discovery incomplete: {error}");
+                .await;
+                let took = started.elapsed().as_millis();
+                match result {
+                    Ok(complete) => log::info!(
+                        "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
+                        elapsed(),
+                    ),
+                    Err(error) => log::warn!(
+                        "Quantum-Safe discovery incomplete after {took} ms: {error}"
+                    ),
                 }
             }
         }
