@@ -8,6 +8,7 @@ import 'package:zcash_wallet/app.dart';
 
 import 'support/bonsai_flow.dart';
 import 'support/desktop_regtest_flow.dart';
+import 'support/e2e_demo.dart';
 
 final _amount = BigInt.from(25_000_000);
 
@@ -24,8 +25,11 @@ void main() {
     final driver = BonsaiDriver.fromEnvironment();
     e2eLog('profile ${(await driver.profile())['name']}');
     await cleanupBonsaiWallet();
-    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+    await tester.pumpWidget(
+      withE2eDemoOverlay(await buildBootstrappedZcashWalletApp()),
+    );
 
+    await e2eDemoStep(tester, 'create a new wallet with a fresh seed');
     await createBonsaiWallet(tester);
     final address = await checkProperty(driver, 'W-RECV-01', (evidence) async {
       await waitForQuantumSafeBalance(
@@ -33,12 +37,14 @@ void main() {
         total: BigInt.zero,
         available: BigInt.zero,
       );
+      await e2eDemoStep(tester, 'open Receive to get the Quantum-Safe address');
       final address = await readQuantumSafeAddress(tester);
       evidence['address'] = address;
       return address;
     });
 
     final txid = await checkProperty(driver, 'W-PENDING-01', (evidence) async {
+      await e2eDemoStep(tester, 'someone sends 0.25 TAZ to that address');
       final funding = await driver.fund(address, _amount);
       final txid = funding['txid']! as String;
       // On local the driver mines exactly this deep, one block short of
@@ -56,25 +62,34 @@ void main() {
         total: _amount,
         available: BigInt.zero,
       );
+      await e2eDemoStep(tester, 'Home shows the 0.25 TAZ, not yet spendable');
       return txid;
     });
 
     await checkProperty(driver, 'W-RECV-02', (evidence) async {
       evidence['txid'] = txid;
+      await e2eDemoStep(tester, 'wait for enough confirmations to spend it');
       final confirmed = await driver.confirm(
         txid,
         bonsaiSpendableConfirmations,
       );
       evidence['height'] = confirmed['height'];
+      e2eDemoProof(
+        'Receipt of 0.25 TAZ at the Quantum-Safe address',
+        txid,
+        height: confirmed['height'],
+      );
       await waitForQuantumSafeBalance(
         tester,
         total: _amount,
         available: _amount,
       );
+      await e2eDemoStep(tester, 'the 0.25 TAZ is now spendable');
       final index = await driver.address(address);
       expect((index['balance']! as Map)['balance'], _amount.toInt());
       evidence['zatoshi'] = _amount.toInt();
     });
+    await e2eDemoStep(tester, 'all checks passed');
     await finishBonsaiScenario(tester);
   });
 }
