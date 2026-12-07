@@ -30,6 +30,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+
 EXPLORERS = {"devnet": "https://pqnet.zecblock.com"}
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 BUILT_MARKER = re.compile(r"^✓ Built .*\.app", re.M)
@@ -319,6 +321,12 @@ def cmd_finish(args: argparse.Namespace) -> int:
         "profile": args.profile,
         "result": "pass" if passed else "fail",
         "testExitStatus": args.exit_status,
+        # The checkout the run built, so a status page can link the exact code.
+        "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                                 text=True, cwd=ROOT).stdout.strip() or None,
+        "dirty": bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                                     capture_output=True, text=True, cwd=ROOT).stdout.strip()),
+        "recordedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "video": str(video.relative_to(log_dir)) if video else None,
         "steps": [
             {"n": s["n"], "caption": s["caption"],
