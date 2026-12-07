@@ -594,34 +594,48 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                 children: [
                   Text(l10n.quantumVaultMoveFrom, style: secondary),
                   const SizedBox(height: AppSpacing.xs),
-                  SizedBox(
-                    child: AppSegmentedControl<QuantumVaultSource>(
-                      segments: [
-                        AppSegment(
-                          value: QuantumVaultSource.shielded,
-                          label:
-                              '${l10n.poolShielded} · ${widget.shieldedText}',
-                          icon: AppIcons.shieldKeyhole,
-                        ),
-                        AppSegment(
-                          value: QuantumVaultSource.transparent,
-                          label:
-                              '${l10n.poolTransparent} · ${widget.transparentText}',
-                          icon: AppIcons.transparentBalance,
-                        ),
-                      ],
-                      selected: widget.source,
-                      onChanged: widget.onSourceChanged ?? (_) {},
-                      selectedBackground:
-                          widget.source == QuantumVaultSource.shielded
-                          ? colors.background.inverse
-                          : colors.background.ground,
-                      selectedForeground:
-                          widget.source == QuantumVaultSource.shielded
-                          ? colors.text.inverse
-                          : colors.text.accent,
-                      height: 36,
+                  // Drive the indicator, colours and label mask together, as
+                  // Receive does with its pager's fractional position.
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(
+                      begin: widget.source.index.toDouble(),
+                      end: widget.source.index.toDouble(),
                     ),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    builder: (context, position, _) =>
+                        AppSegmentedControl<QuantumVaultSource>(
+                          segments: [
+                            AppSegment(
+                              value: QuantumVaultSource.shielded,
+                              label:
+                                  '${l10n.poolShielded} · ${widget.shieldedText}',
+                              icon: AppIcons.shieldKeyhole,
+                            ),
+                            AppSegment(
+                              value: QuantumVaultSource.transparent,
+                              label:
+                                  '${l10n.poolTransparent} · ${widget.transparentText}',
+                              icon: AppIcons.transparentBalance,
+                            ),
+                          ],
+                          selected: widget.source,
+                          onChanged: widget.onSourceChanged ?? (_) {},
+                          position: position,
+                          selectedBackground: Color.lerp(
+                            colors.background.inverse,
+                            colors.background.ground,
+                            position,
+                          ),
+                          selectedForeground: Color.lerp(
+                            colors.text.inverse,
+                            colors.text.accent,
+                            position,
+                          ),
+                          height: 36,
+                        ),
                   ),
                 ],
               ),
