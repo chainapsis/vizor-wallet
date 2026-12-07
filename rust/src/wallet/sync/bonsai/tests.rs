@@ -955,7 +955,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
             .is_none()
     );
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
-    assert!(refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert!(refresh_at(f.path(), &server.url, &f.uuid, None).await.unwrap());
     let first = keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
         .unwrap()
         .unwrap();
@@ -967,7 +967,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .unwrap()
     };
     let before = issued();
-    assert!(refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert!(refresh_at(f.path(), &server.url, &f.uuid, None).await.unwrap());
     assert_eq!(
         keys::cached_bonsai_receive_address(f.path(), network, &f.uuid).unwrap(),
         Some(first)
