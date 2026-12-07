@@ -231,13 +231,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "
 # The transparent PIR privacy tests match requests against the service routes
 # with the library's own expression. Already in the graph.
 regex = "1"
-# Bonsai ZIP conformance property tests & independent reference oracles
-# (all versions already locked in Cargo.lock).
+# Vizor-layer Bonsai conformance property tests (already locked in Cargo.lock).
 proptest = ">=1,<1.7"
-zpq-blake2-160 = "0.4.0-rc.1"
-blake2 = "0.10"
 bech32 = "0.11"
-blake2b_simd = "1"
 
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]

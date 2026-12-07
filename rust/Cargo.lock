@@ -3129,8 +3129,6 @@ dependencies = [
  "base64",
  "bech32",
  "bip0039",
- "blake2",
- "blake2b_simd",
  "bytes",
  "ed25519-consensus",
  "ff",
@@ -3213,7 +3211,6 @@ dependencies = [
  "zcashlabs-shardtree",
  "zeroize",
  "zip32 0.2.1",
- "zpq-blake2-160",
 ]
 
 [[package]]
