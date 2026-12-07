@@ -141,7 +141,6 @@ impl PqSigner for DeviceKeys {
             network: NetworkType::Regtest,
             schemes: vec![policy.scheme],
             profiles: vec![policy.profile],
-            derivation_versions: vec![policy.derivation_version],
             max_keygen_batch: None,
             max_sign_batch: None,
         }

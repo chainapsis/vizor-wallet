@@ -1001,52 +1001,61 @@ pub(crate) async fn execute(
     flow: &str,
     seed: SecretVec<u8>,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(path, url, handle, flow, move |path, r, db, index, height| {
-        let signed = (|| {
-            verify_seed(db, r.account, &seed)?;
-            let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-            signing_checks::inputs(path, r, &pczt)?;
-            let mut signer =
-                SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
-            signing_checks::change(r, &pczt, &mut signer, index, height)?;
-            let usk =
-                UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), index)
-                    .map_err(error)?;
-            pczt.finalize_io()
-                .map_err(|e| format!("Finalize Ironwood inputs: {e:?}"))?;
-            pczt.prove(super::pczt::ironwood_orchard_proving_key())
-                .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-            let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
-            pczt.sign_ironwood(&ask)
-                .map_err(|e| format!("Ironwood signing failed: {e:?}"))?;
-            for (i, (scope, index)) in r.legacy.iter().enumerate() {
-                let sk = usk
-                    .transparent()
-                    .derive_secret_key(*scope, *index)
-                    .map_err(error)?;
-                pczt.sign_legacy(i, &sk, &r.funding)
-                    .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
-            }
-            pczt.sign_bonsai(&r.funding, |request| {
-                let key = r
-                    .pq_keys
-                    .iter()
-                    .find(|k| k.public_key == *request.public_key())
-                    .ok_or(zakura_pq_keys::PqSignerError::InvalidRange)?;
-                let sig = signer.sign(&[PqSignRequest {
-                    origin: key.origin,
-                    message: request.digest().to_vec(),
-                    ctx: request.signing_context().into(),
-                }])?;
-                Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
-            })
-            .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
-            Ok(pczt.serialize())
-        })();
-        drop(seed);
-        signed
-    })
+    authorize(
+        path,
+        url,
+        handle,
+        flow,
+        move |path, r, db, index, height| {
+            let signed = (|| {
+                verify_seed(db, r.account, &seed)?;
+                let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
+                    .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+                signing_checks::inputs(path, r, &pczt)?;
+                let mut signer =
+                    SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
+                signing_checks::change(r, &pczt, &mut signer, index, height)?;
+                let usk = UnifiedSpendingKey::from_seed(
+                    &WalletNetwork::Regtest,
+                    seed.expose_secret(),
+                    index,
+                )
+                .map_err(error)?;
+                pczt.finalize_io()
+                    .map_err(|e| format!("Finalize Ironwood inputs: {e:?}"))?;
+                pczt.prove(super::pczt::ironwood_orchard_proving_key())
+                    .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+                let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
+                pczt.sign_ironwood(&ask)
+                    .map_err(|e| format!("Ironwood signing failed: {e:?}"))?;
+                for (i, (scope, index)) in r.legacy.iter().enumerate() {
+                    let sk = usk
+                        .transparent()
+                        .derive_secret_key(*scope, *index)
+                        .map_err(error)?;
+                    pczt.sign_legacy(i, &sk, &r.funding)
+                        .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
+                }
+                pczt.sign_bonsai(&r.funding, |request| {
+                    let key = r
+                        .pq_keys
+                        .iter()
+                        .find(|k| k.public_key == *request.public_key())
+                        .ok_or(zakura_pq_keys::PqSignerError::InvalidRange)?;
+                    let sig = signer.sign(&[PqSignRequest {
+                        origin: key.origin,
+                        message: request.digest().to_vec(),
+                        ctx: request.signing_context().into(),
+                    }])?;
+                    Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
+                })
+                .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
+                Ok(pczt.serialize())
+            })();
+            drop(seed);
+            signed
+        },
+    )
     .await
 }
 
