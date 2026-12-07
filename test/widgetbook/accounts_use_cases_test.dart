@@ -179,7 +179,7 @@ void main() {
   testWidgets('mobile home use cases render target states', (tester) async {
     await _pumpMobileHomeUseCase(tester, buildMobileHomeDefaultUseCase);
     _expectNoFlutterException(tester);
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Total balance'), findsOneWidget);
     expect(find.text('Send'), findsOneWidget);
     expect(find.text('Receive'), findsOneWidget);
 

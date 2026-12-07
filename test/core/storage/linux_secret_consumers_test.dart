@@ -435,6 +435,7 @@ class _ConsumerSyncNotifier extends SyncNotifier {
   Future<T> runWithAuthoritativeSpendable<T>({
     required String accountUuid,
     required Future<T> Function() operation,
+    bool quantumSafe = false,
   }) => operation();
   @override
   Future<void> refreshAfterSend() async {}

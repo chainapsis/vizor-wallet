@@ -1,3 +1,9 @@
+import 'app_version_config.dart';
+
+const kBonsaiReleaseEndpoint = String.fromEnvironment(
+  'VIZOR_BONSAI_LIGHTWALLETD_URL',
+);
+
 enum ZcashNetwork {
   mainnet,
   testnet,
@@ -64,7 +70,10 @@ enum ZcashNetwork {
   };
 
   String get lightwalletdUrl => switch (this) {
-    regtest => 'http://$lightwalletdHost:$lightwalletdPort',
+    regtest =>
+      kVizorReleaseFlavor == 'bonsai' && kBonsaiReleaseEndpoint.isNotEmpty
+          ? kBonsaiReleaseEndpoint
+          : 'http://$lightwalletdHost:$lightwalletdPort',
     _ => 'https://$lightwalletdHost:$lightwalletdPort',
   };
 

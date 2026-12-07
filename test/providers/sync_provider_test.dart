@@ -2510,6 +2510,7 @@ class _TestBalanceCacheStore extends WalletBalanceCacheStore {
     required String network,
     required String accountUuid,
     required rust_sync.WalletBalance balance,
+    QuantumSafeBalanceSnapshot? quantumSafe,
   }) {
     saved.add(balance);
     cached = CachedWalletBalance.decode(
