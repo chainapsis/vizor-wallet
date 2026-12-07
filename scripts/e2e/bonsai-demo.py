@@ -176,10 +176,12 @@ def ffprobe_size(video: Path) -> tuple:
     return int(width), int(height)
 
 
-def make_video(raw: Path, start: float, steps: list, cards: list, out: Path) -> float:
-    """Crops `raw` to the app window from the first step to just after the last
-    and joins it with `cards`: (image, seconds) pairs, where None stands for
-    the recording.
+def make_video(raw: Path, start: float, steps: list, cards: list, out: Path,
+               trim_end: bool) -> float:
+    """Crops `raw` to the app window from the first step on and joins it with
+    `cards`: (image, seconds) pairs, where None stands for the recording. With
+    `trim_end` the recording stops just after the last step; a failed run keeps
+    the rest, which shows the failure.
 
     Returns where the recording starts, as seconds into `raw`.
     """
@@ -192,14 +194,14 @@ def make_video(raw: Path, start: float, steps: list, cards: list, out: Path) -> 
     cw = min(int(w * scale), raw_w - cx) // 2 * 2
     ch = min(int(h * scale), raw_h - cy) // 2 * 2
     offset = max(0.0, steps[0]["t"] / 1000 - start - 1.0)
-    end = steps[-1]["t"] / 1000 - start + TAIL_SECONDS
+    end = steps[-1]["t"] / 1000 - start + TAIL_SECONDS if trim_end else None
     out_h = min(ch, 1080)
     out_w = int(cw * out_h / ch) // 2 * 2
     with tempfile.TemporaryDirectory() as tmp:
         body = Path(tmp) / "body.mp4"
         subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}",
-             "-i", str(raw), "-t", f"{end - offset:.2f}", "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
+             "-i", str(raw), *(["-t", f"{end - offset:.2f}"] if end else []), "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
              "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
              "-pix_fmt", "yuv420p", str(body)],
             check=True,
@@ -261,6 +263,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
             log(f"{link['txUrl']} loads={link['loads']}")
         links.append(link)
 
+    passed = args.exit_status == 0 and all(p.get("status") == "pass" for p in props)
     raw = Path(args.raw)
     video = None
     start = offset = 0.0
@@ -280,14 +283,13 @@ def cmd_finish(args: argparse.Namespace) -> int:
                       log_dir / link["screenshot"], card, (cw, ch))
                 cards.append((card, SLIDE_SECONDS))
         video = log_dir / f"{args.scenario}-demo.mp4"
-        offset = make_video(raw, start, steps, cards, video)
+        offset = make_video(raw, start, steps, cards, video, trim_end=passed)
         if not args.keep_raw:
             raw.unlink()
         log(f"video {video}")
     elif not steps:
         log("flutter.log has no demo steps; was the app built with VIZOR_E2E_DEMO?")
 
-    passed = args.exit_status == 0 and all(p.get("status") == "pass" for p in props)
     summary = {
         "scenario": args.scenario,
         "profile": args.profile,
