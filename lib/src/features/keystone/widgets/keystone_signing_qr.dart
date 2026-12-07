@@ -146,7 +146,8 @@ class _KeystoneSigningQrState extends State<KeystoneSigningQr> {
     _focusRoute = route;
     await Navigator.of(context).push(route);
     if (identical(_focusRoute, route)) _focusRoute = null;
-    if (mounted) _expandFocus.requestFocus();
+    // Navigator restores the previous keyboard target. A pointer-opened dialog
+    // must not manufacture focus on the Enlarge button when it closes.
   }
 
   @override
