@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A new wallet shows its Quantum-Safe address, the app exits, and the restarted
-# app shows the same address and spends a coin paid to it.
+# app receives and spends a coin paid to that address.
 # BONSAI_PROFILE=devnet|local selects the chain.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib-bonsai.sh"
 run_bonsai_macos_e2e restart \

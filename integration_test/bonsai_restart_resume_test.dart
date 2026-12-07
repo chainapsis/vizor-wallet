@@ -1,6 +1,6 @@
 // Bonsai restart, part 2: the app starts again on part 1's wallet
-// (bonsai_restart_prepare_test.dart), shows the same Quantum-Safe address, and
-// spends a coin paid to it. Checks catalog property W-RESTART-02.
+// (bonsai_restart_prepare_test.dart), then receives and spends a coin paid to
+// the address part 1 showed. Checks catalog property W-RESTART-02.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -19,52 +19,55 @@ void main() {
     await initializeZcashWalletRuntime();
   });
 
-  testWidgets('a restarted wallet keeps its Quantum-Safe address and key', (
-    tester,
-  ) async {
-    final driver = BonsaiDriver.fromEnvironment();
-    final saved = (await driver.stashGet('restart'))! as Map<String, Object?>;
-    // No cleanup: this is the same install, started again.
-    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-    await unlockDesktopRegtestWallet(tester);
+  testWidgets(
+    'a restarted wallet spends from its pre-restart Quantum-Safe address',
+    (tester) async {
+      final driver = BonsaiDriver.fromEnvironment();
+      final saved = (await driver.stashGet('restart'))! as Map<String, Object?>;
+      // No cleanup: this is the same install, started again.
+      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+      await unlockDesktopRegtestWallet(tester);
 
-    await checkProperty(driver, 'W-RESTART-02', (evidence) async {
-      final before = saved['address']! as String;
-      final account = saved['account']! as String;
-      expect((await bonsaiAccounts()).single.uuid, account);
-      final after = await readQuantumSafeAddress(tester);
-      evidence.addAll({'before': before, 'after': after});
-      expect(after, before, reason: 'the unpaid receiver survives the restart');
+      await checkProperty(driver, 'W-RESTART-02', (evidence) async {
+        final before = saved['address']! as String;
+        final account = saved['account']! as String;
+        expect((await bonsaiAccounts()).single.uuid, account);
+        // Receive issues a fresh index each time, so the restarted wallet must not
+        // hand out the one it showed before the restart.
+        final after = await readQuantumSafeAddress(tester);
+        evidence.addAll({'before': before, 'after': after});
+        expect(after, isNot(before), reason: 'the shown index stays issued');
 
-      // Spending the coin needs the key regenerated after the restart to match
-      // the one the address committed to before it.
-      final funding = await driver.fund(after, _funding);
-      await driver.confirm(
-        funding['txid']! as String,
-        bonsaiSpendableConfirmations,
-      );
-      await waitForQuantumSafeBalance(
-        tester,
-        total: _funding,
-        available: _funding,
-      );
-      final legacy = await readLegacyAddress(account);
-      await sendFromHome(
-        tester,
-        address: legacy,
-        amount: _paymentText,
-        quantumSafeLabel: false,
-      );
-      await driver.mine(1);
-      final coin = await driver.waitForCoinOf(legacy, _payment);
-      final tx = await driver.tx(coin['txid']! as String);
-      evidence.addAll({
-        'fundingTxid': funding['txid'],
-        'txid': coin['txid'],
-        'tx': tx,
+        // Spending a coin paid to the pre-restart address needs the key the
+        // wallet regenerates for it to match the one that address committed to.
+        final funding = await driver.fund(before, _funding);
+        await driver.confirm(
+          funding['txid']! as String,
+          bonsaiSpendableConfirmations,
+        );
+        await waitForQuantumSafeBalance(
+          tester,
+          total: _funding,
+          available: _funding,
+        );
+        final legacy = await readLegacyAddress(account);
+        await sendFromHome(
+          tester,
+          address: legacy,
+          amount: _paymentText,
+          quantumSafeLabel: false,
+        );
+        await driver.mine(1);
+        final coin = await driver.waitForCoinOf(legacy, _payment);
+        final tx = await driver.tx(coin['txid']! as String);
+        evidence.addAll({
+          'fundingTxid': funding['txid'],
+          'txid': coin['txid'],
+          'tx': tx,
+        });
+        expect(tx['pqInputs'], greaterThan(0), reason: 'spends the PQ coin');
       });
-      expect(tx['pqInputs'], greaterThan(0), reason: 'spends the PQ coin');
-    });
-    await finishBonsaiScenario(tester);
-  });
+      await finishBonsaiScenario(tester);
+    },
+  );
 }
