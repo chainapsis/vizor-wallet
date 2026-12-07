@@ -1299,11 +1299,11 @@
   {
    "id": "W-SHIELD-01",
    "layer": "wallet",
-   "area": "send",
-   "statement": "Shielding Quantum-Safe funds into Ironwood.",
+   "area": "vault",
+   "statement": "The Quantum vault's Move out moves everything in the vault to the account's own Shielded (Ironwood) balance, spending only PQ coins.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "Shielded recipients are not supported for Quantum-Safe funds yet"
+    "outcome": "behaves",
+    "text": "move completes; only PQ inputs; no transparent or PQ outputs; the vault is empty and Shielded holds the funds less the fee"
    },
    "profiles": [
     "local",
@@ -1311,11 +1311,56 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Not supported by the NU8 Regtest build: bonsai.rs refuses shielded recipients. Test once a shielding path lands."
+    "kind": "wallet",
+    "scenario": "vault-out"
    },
    "sources": [
-    "vizor:rust/src/wallet/sync/bonsai.rs (plan)"
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveOutRoute)",
+    "vizor:rust/src/wallet/sync/bonsai/conversion.rs"
+   ]
+  },
+  {
+   "id": "W-VAULT-01",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "The Quantum vault's Move in from Transparent moves all confirmed legacy transparent funds into the account's own vault in a v7 transaction spending only legacy coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "move completes; only legacy inputs; v7; the vault holds the moved amount and Transparent is empty"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-transparent"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveInRoute)"
+   ]
+  },
+  {
+   "id": "W-VAULT-02",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "The Quantum vault's Move in from Shielded moves a chosen amount of Shielded (Ironwood) funds into the account's own vault, spending no transparent or PQ coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "move completes; no legacy or PQ inputs; one PQ output of the chosen amount; the vault holds it"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-shielded"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveInRoute)"
    ]
   },
   {
