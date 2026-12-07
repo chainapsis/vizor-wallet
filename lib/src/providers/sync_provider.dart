@@ -4685,8 +4685,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   /// Sync keeps only the active account's Quantum-Safe funds current, so an
   /// account just selected starts discovery here rather than at the next
-  /// block, then re-reads its balance. Discovery that is already current makes
-  /// no requests. The caller does not wait for it.
+  /// block, then re-reads its balance. Discovery that is already current only
+  /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiRegtestConfiguredProvider) ||

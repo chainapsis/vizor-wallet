@@ -3837,8 +3837,8 @@ async fn run_payment_link_claim_sync_once(
 }
 
 /// Runs Quantum-Safe discovery for one account over the sync's channel and logs
-/// how long it took. A failure only logs, since the next sync retries it, and
-/// cancelling the sync stops it.
+/// how long it took. Cancelling the sync stops it. A failure is returned for the
+/// sync hook to handle like a failed transparent UTXO refresh.
 #[cfg(feature = "bonsai-regtest")]
 async fn refresh_bonsai_account(
     db_data_path: &str,
@@ -3846,7 +3846,7 @@ async fn refresh_bonsai_account(
     lightwalletd_url: &str,
     account_uuid: &str,
     should_exit: &impl Fn() -> bool,
-) {
+) -> Result<(), SyncError> {
     let started = std::time::Instant::now();
     let refresh = sync::bonsai::refresh(db_data_path, client, lightwalletd_url, account_uuid, None);
     let Some(result) = unless_exiting(should_exit, refresh).await else {
@@ -3854,16 +3854,19 @@ async fn refresh_bonsai_account(
             "[{}] sync: Quantum-Safe discovery stopped by cancellation",
             elapsed()
         );
-        return;
+        return Ok(());
     };
     let took = started.elapsed().as_millis();
-    match result {
-        Ok(complete) => log::info!(
-            "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
-            elapsed(),
-        ),
-        Err(error) => log::warn!("Quantum-Safe discovery incomplete after {took} ms: {error}"),
-    }
+    let complete = result.map_err(|error| {
+        SyncError::other(format!(
+            "Quantum-Safe discovery failed after {took} ms: {error}"
+        ))
+    })?;
+    log::info!(
+        "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
+        elapsed(),
+    );
+    Ok(())
 }
 
 /// Inner sync implementation, called by [`run_sync_inner`] with retries.
@@ -5947,7 +5950,7 @@ async fn run_sync_impl(
         {
             let uuid = id.expose_uuid().to_string();
             let conn = reader.connection().map_err(SyncError::db)?;
-            // Like a failed discovery, a failed check only defers this account.
+            // Like that account's failed discovery, a failed check only defers it.
             let awaiting = || {
                 tip.is_some_and(|tip| {
                     sync::bonsai::awaiting_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
@@ -5962,7 +5965,7 @@ async fn run_sync_impl(
             let has_keys =
                 sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
-                refresh_bonsai_account(
+                let refreshed = refresh_bonsai_account(
                     db_data_path,
                     &mut client,
                     lightwalletd_url,
@@ -5970,6 +5973,17 @@ async fn run_sync_impl(
                     &should_exit,
                 )
                 .await;
+                // As with transparent UTXOs, the active account's failure (any
+                // account's, when none is known) fails the sync. Another account
+                // waits for a later sync, like the deferred inactive refresh.
+                match refreshed {
+                    Err(error) if active.as_ref().is_some_and(|active| *active != uuid) => {
+                        log::warn!(
+                            "Quantum-Safe discovery for {uuid} will retry on a later sync: {error}"
+                        );
+                    }
+                    refreshed => refreshed?,
+                }
             }
         }
     }
@@ -6497,6 +6511,26 @@ mod tests {
     /// `SANDBLASTING_RANGE`), where the mobile byte budget comes from.
     const SANDBLASTING_START: u32 = 1_710_000;
     const SANDBLASTING_END: u32 = 2_050_000;
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[tokio::test]
+    async fn a_failed_quantum_safe_discovery_is_returned_to_the_sync() {
+        let url = "http://127.0.0.1:9";
+        let mut client = CompactTxStreamerClient::new(
+            tonic::transport::Endpoint::from_static(url).connect_lazy(),
+        );
+        let refreshed =
+            refresh_bonsai_account("/nonexistent/wallet.db", &mut client, url, "x", &|| false)
+                .await;
+        assert!(
+            matches!(&refreshed, Err(SyncError::Other(message)) if message.contains("Quantum-Safe discovery failed")),
+            "{refreshed:?}"
+        );
+        // Cancellation is not a failure.
+        let cancelled =
+            refresh_bonsai_account("/nonexistent/wallet.db", &mut client, url, "x", &|| true).await;
+        assert!(cancelled.is_ok());
+    }
 
     #[test]
     fn only_a_large_download_over_tor_fetches_blocks_directly() {
