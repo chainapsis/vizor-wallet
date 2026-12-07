@@ -99,7 +99,10 @@ void showBonsaiReceiveDialog(
                       type: ReceiveAddressType.transparent,
                       scanOptimized: true,
                     ),
-                    SelectableText(receiver, key: const ValueKey('bonsai_receive_address_text')),
+                    SelectableText(
+                      receiver,
+                      key: const ValueKey('bonsai_receive_address_text'),
+                    ),
                     TextButton(
                       onPressed: () =>
                           Clipboard.setData(ClipboardData(text: receiver)),
