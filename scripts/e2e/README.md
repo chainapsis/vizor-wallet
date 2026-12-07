@@ -236,8 +236,14 @@ Recording needs `ffmpeg` and macOS Screen Recording permission for the app that 
 the script, such as Terminal. A shell over SSH can't record the screen. Explorer links
 exist only on `devnet` (`https://pqnet.zecblock.com`), and `BONSAI_EXPLORER_URL`
 overrides it. Scenarios mark steps with `e2eDemoStep` and transactions with
-`e2eDemoProof` from `integration_test/support/e2e_demo.dart`. Only the Quantum-Safe
-send scenario has captions so far.
+`e2eDemoProof` from `integration_test/support/e2e_demo.dart`. Every devnet scenario
+has captions.
+
+`scripts/e2e/bonsai-demo.py page --out DIR` builds the demo status page: the static
+page in `scripts/e2e/demo-status/`, plus `status.json` and the videos from each case's
+latest demo run under `.bonsai-e2e-logs/`. `integration_test/bonsai/demos.json` lists
+the cases, the steps of the ones not recorded yet, and issues seen in the videos.
+Each run's `summary.json` records its commit, and runs without one are left out.
 
 ### Properties and report
 
