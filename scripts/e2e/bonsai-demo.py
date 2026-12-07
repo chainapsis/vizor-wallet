@@ -303,6 +303,8 @@ def cmd_finish(args: argparse.Namespace) -> int:
     lines += ["", "## On chain", ""]
     if not links:
         lines.append("No transactions recorded.")
+    elif not explorer:
+        lines.append(f"{args.profile} run, no explorer: txids only.")
     for link in links:
         where = link.get("txUrl", link["txid"])
         state = "" if "loads" not in link else (
