@@ -6,6 +6,10 @@ project(runner LANGUAGES CXX)
 # work.
 #
 # Any new source files that you add to the application should be added here.
+if("$ENV{VIZOR_WINDOWS_BONSAI}" STREQUAL "1")
+  add_compile_definitions(VIZOR_BONSAI_BUILD=1)
+endif()
+
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"

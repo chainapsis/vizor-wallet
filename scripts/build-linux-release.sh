@@ -15,7 +15,7 @@ Usage: scripts/build-linux-release.sh [options]
 Build Linux flavor artifacts with separate application identities.
 
 Options:
-  --flavor <mainnet|testnet>     Build one flavor. Can be repeated.
+  --flavor <mainnet|testnet|bonsai>     Build one flavor. Can be repeated.
   --flavors <a,b>                Build comma-separated flavors.
   --build-mode <release|profile|debug>
                                  Flutter build mode. Default: release.
@@ -115,6 +115,7 @@ normalize_flavor() {
   case "$1" in
     main|mainnet) echo "mainnet" ;;
     test|testnet) echo "testnet" ;;
+    bonsai) echo "bonsai" ;;
     *)
       echo "Unsupported Linux flavor: $1" >&2
       exit 2
@@ -132,6 +133,14 @@ load_flavor_metadata() {
       APPLICATION_ID="app.keplr.vizor"
       ZCASH_DEFAULT_NETWORK="main"
       ARTIFACT_NAME="Vizor-linux"
+      ;;
+    bonsai)
+      APP_IDENTIFIER="vizor-bonsai"
+      APP_DISPLAY_NAME="Vizor Bonsai"
+      BINARY_NAME="vizor-bonsai"
+      APPLICATION_ID="app.keplr.vizor.bonsai"
+      ZCASH_DEFAULT_NETWORK="regtest"
+      ARTIFACT_NAME="Vizor-Bonsai-linux"
       ;;
     testnet)
       APP_IDENTIFIER="vizor-testnet"
@@ -199,6 +208,12 @@ build_flavor() {
       --dart-define="VIZOR_COINGECKO_PRICE_BASE_URL=${VIZOR_COINGECKO_PRICE_BASE_URL:-https://api.coingecko.com/api/v3}"
       --dart-define="VIZOR_WALLET_LINK_BACKEND_URL=${VIZOR_WALLET_LINK_BACKEND_URL:-https://functions.vizor.cash}"
     )
+    if [[ "$flavor" == bonsai ]]; then
+      export VIZOR_BONSAI_REGTEST=1
+      flutter_args+=(--dart-define-from-file="$ROOT_DIR/scripts/release-config/bonsai.json")
+    else
+      unset VIZOR_BONSAI_REGTEST
+    fi
     if [[ -n "${VIZOR_RELEASE_VERSION:-}" ]]; then
       release_build_name="${VIZOR_RELEASE_BUILD_NAME:-$VIZOR_RELEASE_VERSION}"
       flutter_args+=(

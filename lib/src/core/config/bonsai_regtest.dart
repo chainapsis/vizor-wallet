@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'network_config.dart' show kZcashDefaultNetworkName;
+import 'network_config.dart';
+import 'app_version_config.dart';
 
 const kBonsaiNu71Height = int.fromEnvironment(
   'ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT',
@@ -19,3 +20,19 @@ bool get bonsaiRegtestConfigured =>
 final bonsaiRegtestConfiguredProvider = Provider<bool>(
   (_) => bonsaiRegtestConfigured,
 );
+
+/// Reject a mispackaged preview before any wallet storage or network is opened.
+void validateBonsaiReleaseConfiguration() {
+  if (kVizorReleaseFlavor != 'bonsai') return;
+  final uri = Uri.tryParse(kBonsaiReleaseEndpoint);
+  if (!bonsaiRegtestConfigured ||
+      kZcashRegtestIronwoodActivationHeight != 2 ||
+      kZcashRegtestNu7ActivationHeight != 2 ||
+      kBonsaiNu71Height != 2 ||
+      kBonsaiActivationHeight != 2 ||
+      uri == null ||
+      !uri.hasAuthority ||
+      uri.scheme != 'https') {
+    throw StateError('Invalid Bonsai preview network configuration');
+  }
+}

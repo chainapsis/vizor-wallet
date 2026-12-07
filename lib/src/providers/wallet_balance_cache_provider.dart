@@ -35,6 +35,7 @@ class WalletBalanceCacheStore {
     required String network,
     required String accountUuid,
     required rust_sync.WalletBalance balance,
+    QuantumSafeBalanceSnapshot? quantumSafe,
   }) {
     if (_suspensions > 0 ||
         balance.availability != rust_sync.WalletBalanceAvailability.available) {
@@ -43,6 +44,7 @@ class WalletBalanceCacheStore {
     _pending[(dbPath, network, accountUuid)] = CachedWalletBalance(
       balance,
       DateTime.now().toUtc(),
+      quantumSafe: quantumSafe,
     );
     _writing ??= _flush();
   }

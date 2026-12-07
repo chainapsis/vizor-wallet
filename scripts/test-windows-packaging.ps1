@@ -105,6 +105,7 @@ $global:LASTEXITCODE = 0
 '@
 
   $cases = @(
+    @{ Name = "Bonsai x64 isolated preview"; Sdk = "x64"; Arch = "x64"; Network = "bonsai"; NativeSigning = $true },
     @{ Name = "ARM64 native signing template"; Sdk = "arm64"; Arch = "arm64"; Network = "mainnet"; NativeSigning = $true },
     @{ Name = "testnet ignores signing override"; Sdk = "arm64"; Arch = "arm64"; Network = "testnet"; NativeSigning = $true },
     @{ Name = "default x64 on ARM OS"; Sdk = "x64"; Arch = $null; Network = "mainnet" },
@@ -159,6 +160,20 @@ $global:LASTEXITCODE = 0
     } else {
       if ($failure) { throw "$($case.Name): $failure" }
       $packArgs = @(Get-Content -Raw $env:VIZOR_TEST_VPK_LOG | ConvertFrom-Json)
+      if ($case.Network -eq 'bonsai') {
+        $buildArgs = @(Get-Content -Raw $env:VIZOR_TEST_FVM_LOG | ConvertFrom-Json)
+        Assert-Equal $buildArgs.Contains('--dart-define=ZCASH_DEFAULT_NETWORK=regtest') $true
+        Assert-Equal $buildArgs.Contains('--dart-define-from-file=scripts/release-config/bonsai.json') $true
+        Assert-Equal $packArgs[$packArgs.IndexOf('--packId') + 1] 'com.keplr.vizor.bonsai'
+        Assert-Equal $packArgs[$packArgs.IndexOf('--channel') + 1] 'win-x64-bonsai'
+        Assert-Equal ([System.IO.Path]::GetFileName($packArgs[$packArgs.IndexOf('--icon') + 1])) 'app_icon_bonsai.ico'
+        Assert-Equal $env:VIZOR_WINDOWS_STORAGE_PREFIX 'VizorBonsai'
+        Assert-Equal $env:VIZOR_BONSAI_REGTEST '1'
+        Assert-Equal $env:VIZOR_WINDOWS_BONSAI '1'
+      } else {
+        Assert-Equal $env:VIZOR_BONSAI_REGTEST ''
+        Assert-Equal $env:VIZOR_WINDOWS_BONSAI '0'
+      }
       if ($case.NativeSigning -and $case.Network -eq 'mainnet') {
         Assert-Equal $packArgs.Contains('--signParams') $false
         Assert-Equal $packArgs[$packArgs.IndexOf('--signTemplate') + 1] ('"' + $signTool + '" sign /sha1 FIXTURE /fd SHA256 {{file}}')
@@ -167,9 +182,9 @@ $global:LASTEXITCODE = 0
       }
       $channel = "win-$($case.Sdk)-$($case.Network)"
       Assert-Equal $packArgs[$packArgs.IndexOf("--channel") + 1] $channel
-      Assert-Equal $packArgs[$packArgs.IndexOf("--packId") + 1] $(if ($case.Network -eq "mainnet") { "com.keplr.vizor" } else { "com.keplr.vizor.testnet" })
+      Assert-Equal $packArgs[$packArgs.IndexOf("--packId") + 1] $(if ($case.Network -eq "mainnet") { "com.keplr.vizor" } elseif ($case.Network -eq "bonsai") { "com.keplr.vizor.bonsai" } else { "com.keplr.vizor.testnet" })
       Assert-Equal $packArgs[$packArgs.IndexOf("--mainExe") + 1] "Vizor.exe"
-      Assert-Equal $env:VIZOR_WINDOWS_STORAGE_PREFIX $(if ($case.Network -eq "mainnet") { "Vizor" } else { "VizorTestnet" })
+      Assert-Equal $env:VIZOR_WINDOWS_STORAGE_PREFIX $(if ($case.Network -eq "mainnet") { "Vizor" } elseif ($case.Network -eq "bonsai") { "VizorBonsai" } else { "VizorTestnet" })
       Assert-Equal ([System.IO.Path]::GetFullPath($packArgs[$packArgs.IndexOf("--packDir") + 1])) (Join-Path $testRoot "build/windows/$($case.Sdk)/runner/Release")
       if ($case.Sdk -eq "arm64") {
         Assert-Equal $packArgs[$packArgs.IndexOf("--runtime") + 1] "win-arm64"

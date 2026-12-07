@@ -124,7 +124,7 @@ Boundary rules:
 - **Zero is an amount.** Mask a zero balance too. Loading placeholders and
   fixed copy with no number ("Not enough ZEC") stay as they are.
 - **Presence is out of scope.** UI that appears or is disabled because of the
-  wallet's holdings, such as the transparent strip or a disabled Review button,
+  wallet's holdings, such as a Home breakdown row or a disabled Review button,
   is not masked.
 
 ## Every channel, both form factors

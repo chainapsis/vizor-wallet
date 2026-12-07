@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
@@ -153,6 +154,31 @@ void main() {
       _findAddressRichText('t1testtranspa ... 11111111111'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('fits the Quantum-Safe button on the Transparent tab', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Transparent'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('receive_quantum_safe_button')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('refreshes transparent receive address even when cached', (

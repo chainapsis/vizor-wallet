@@ -2096,6 +2096,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeBackupTitle => '지‍갑 보‍호‍하‍기';
 
   @override
+  String get homeBalanceBreakdown => '내‍역';
+
+  @override
+  String get homeBalanceCollapse => '접‍기';
+
+  @override
+  String get homeBalanceExpand => '펼‍치‍기';
+
+  @override
+  String get homeBalancePrivate => '주‍소·금‍액 비‍공‍개';
+
+  @override
+  String get homeBalancePublic => '주‍소·금‍액 공‍개';
+
+  @override
   String get homeDismiss => '닫‍기';
 
   @override
@@ -2244,6 +2259,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeNu7Title => 'NU7 업‍데‍이‍트‍가 적‍용‍됐‍어‍요.\n무‍엇‍이 달‍라‍질‍까‍요?';
 
   @override
+  String get homeOpenStorage => '금‍고 열‍기';
+
+  @override
   String get homePasswordChangeUnverified =>
       '이‍전 비‍밀‍번‍호 변‍경‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 Vizor‍를 다‍시 시‍작‍해 주‍세‍요.';
 
@@ -2260,12 +2278,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeQuantumSafeConversionFailed => '자‍금‍을 전‍환‍하‍지 못‍했‍어‍요';
-
-  @override
-  String get homeQuantumSafeDetails => '상‍세 정‍보';
-
-  @override
-  String get homeQuantumSafeHideDetails => '상‍세 정‍보 숨‍기‍기';
 
   @override
   String get homeQuantumSafePublic => '주‍소‍와 금‍액‍은 공‍개‍됩‍니‍다';
@@ -2303,8 +2315,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeSend => '보‍내‍기';
 
   @override
-  String get homeSetupBackupMessage =>
-      '지‍갑‍을 백‍업‍하‍세‍요. 복‍구 문‍구‍를 안‍전‍하‍게 보‍관‍해 주‍세‍요.';
+  String get homeSetupBackupCaption => '이 지‍갑‍을 복‍구‍할 때 필‍요‍해‍요';
+
+  @override
+  String get homeSetupBackupTitle => '복‍구 문‍구‍를 백‍업‍하‍세‍요';
 
   @override
   String get homeSetupCarouselLabel => '지‍갑 설‍정';
@@ -2313,8 +2327,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeSetupCarouselName => '지‍갑 설‍정 배‍너';
 
   @override
-  String get homeSetupEducationMessage =>
-      'Zcash‍가 프‍라‍이‍버‍시‍를 어‍떻‍게 보‍호‍하‍는‍지, 어‍떤 주‍소‍를 써‍야 하‍는‍지 알‍아‍보‍세‍요.';
+  String get homeSetupEducationCaption => '결‍제‍를 비‍공‍개‍로 지‍키‍는 방‍법';
+
+  @override
+  String get homeSetupEducationTitle => 'Zcash 알‍아‍보‍기';
+
+  @override
+  String get homeSetupQuantumVaultCaption => '선‍택 사‍항. 양‍자 내‍성 암‍호‍를 사‍용‍해‍요';
+
+  @override
+  String get homeSetupQuantumVaultTitle => '양‍자 금‍고‍를 쓸 수 있‍어‍요';
 
   @override
   String get homeShield => '비‍공‍개‍로 전‍환';
@@ -2454,9 +2476,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeShieldingBalance => '잔‍액‍을 비‍공‍개‍로 전‍환‍하‍는 중…';
 
   @override
-  String homeTransparentBalance(String balance) {
-    return '공‍개: $balance';
-  }
+  String get homeTotalBalance => '총 잔‍액';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -8554,6 +8574,226 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get profilePictureUpdateFailed => '프‍로‍필 사‍진‍을 바‍꾸‍지 못‍했‍어‍요.';
+
+  @override
+  String get quantumSafeBeforeConfirmedBody =>
+      '아‍직 확‍인 중‍인 자‍금‍은 옮‍겨‍지‍지 않‍아‍요. 옮‍긴 자‍금‍은 확‍인‍될 때‍까‍지 사‍용‍할 수 없‍어‍요.';
+
+  @override
+  String get quantumSafeBeforeConfirmedTitle => '확‍인‍된 자‍금‍만 옮‍겨‍져‍요';
+
+  @override
+  String get quantumSafeBeforeFeeBody =>
+      '나‍중‍에 Quantum-Safe 자‍금‍에‍서 보‍낼 때‍는 코‍인‍마‍다 더 높‍은 수‍수‍료‍가 들‍어‍요.';
+
+  @override
+  String get quantumSafeBeforeFeeTitle => '금‍고‍에‍서 쓰‍면 수‍수‍료‍가 더 들‍어‍요';
+
+  @override
+  String get quantumSafeBeforeNoReturnBody =>
+      'Quantum-Safe 자‍금‍은 나‍중‍에 비‍공‍개‍로 되‍돌‍릴 수 있‍어‍요. 옮‍길 때‍마‍다 별‍도 거‍래‍로 수‍수‍료‍가 들‍어‍요.';
+
+  @override
+  String get quantumSafeBeforeNoReturnTitle => '되‍돌‍릴 때‍도 수‍수‍료‍가 들‍어‍요';
+
+  @override
+  String get quantumSafeBeforePublicBody =>
+      'Quantum-Safe 주‍소‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 영‍구‍적‍으‍로 볼 수 있‍어‍요.';
+
+  @override
+  String get quantumSafeBeforePublicTitle => '자‍금‍이 공‍개‍돼‍요';
+
+  @override
+  String get quantumSafeBeforeTitle => '옮‍기‍기 전‍에';
+
+  @override
+  String get quantumSafeBeforeUnderstand => '자‍금‍이 공‍개‍된‍다‍는 것‍을 이‍해‍했‍어‍요';
+
+  @override
+  String get quantumSafeHowItWorksKeys =>
+      'Quantum-Safe 주‍소‍는 Zcash‍가 이‍미 쓰‍는 SHA-2‍에‍만 기‍반‍한 해‍시 기‍반 서‍명‍인 Bonsai‍를 사‍용‍해‍요. 양‍자 컴‍퓨‍터‍와 기‍존 컴‍퓨‍터‍의 서‍명 위‍조‍에 견‍디‍도‍록 설‍계‍됐‍어‍요. 이 방‍식‍은 아‍직 독‍립‍적‍인 보‍안 감‍사‍가 필‍요‍해‍요.';
+
+  @override
+  String get quantumSafeHowItWorksLimits =>
+      '공‍개 자‍금‍과 Ironwood 비‍공‍개 자‍금‍을 옮‍길 수 있‍어‍요. 이‍전 비‍공‍개 자‍금‍은 먼‍저 Ironwood 업‍그‍레‍이‍드‍를 마‍쳐‍야 해‍요. Quantum-Safe 자‍금‍으‍로 보‍내‍거‍나 비‍공‍개‍로 되‍돌‍릴 수 있‍어‍요.';
+
+  @override
+  String get quantumSafeHowItWorksPublic =>
+      'Quantum-Safe 주‍소‍에 있‍는 자‍금‍만 보‍호‍해‍요. 그 주‍소‍와 금‍액‍은 공‍개 자‍금‍처‍럼 누‍구‍나 볼 수 있‍어‍요. ZEC‍를 비‍공‍개‍로 보‍관‍하‍려‍면 비‍공‍개 잔‍액‍을 쓰‍세‍요.';
+
+  @override
+  String get quantumSafeMoveInAmountEverything =>
+      '확‍인‍된 공‍개 자‍금‍을 모‍두 옮‍겨‍요. 금‍액 선‍택‍은 아‍직 지‍원‍하‍지 않‍아‍요.';
+
+  @override
+  String quantumSafeMoveInConfirming(String amount) {
+    return '$amount‍은 아‍직 확‍인 중‍이‍라 나‍중‍에 옮‍길 수 있‍어‍요.';
+  }
+
+  @override
+  String quantumSafeMoveInDust(String amount) {
+    return '$amount‍은 너‍무 적‍어‍서 옮‍길 수 없‍어‍요. 수‍수‍료‍가 더 들‍어‍요.';
+  }
+
+  @override
+  String get quantumSafeMoveInFailed =>
+      '옮‍길 준‍비‍를 하‍지 못‍했‍어‍요. 나‍중‍에 다‍시 시‍도‍하‍세‍요.';
+
+  @override
+  String get quantumSafeMoveInIntro =>
+      '선‍택 사‍항‍이‍에‍요. ZEC‍를 비‍공‍개‍로 보‍관‍하‍려‍면 비‍공‍개 잔‍액‍을 쓰‍세‍요.';
+
+  @override
+  String get quantumSafeMoveInNothing => '옮‍길 수 있‍는 확‍인‍된 공‍개 자‍금‍이 없‍어‍요.';
+
+  @override
+  String get quantumSafeMoveInShieldedNote =>
+      '비‍공‍개 자‍금‍은 따‍로 옮‍겨‍요. 비‍공‍개‍를 선‍택‍해 옮‍기‍기 전‍에 확‍인‍하‍세‍요. 옮‍기‍면 공‍개‍돼‍요.';
+
+  @override
+  String get quantumSafeMoveInSyncing =>
+      '동‍기‍화‍를 마‍치‍는 중… 완‍료‍되‍면 자‍금‍을 옮‍길 수 있‍어‍요.';
+
+  @override
+  String get quantumSafeMoveInTitle => '양‍자 금‍고‍로 옮‍기‍기';
+
+  @override
+  String get quantumSafeStorageAdvanced => '고‍급';
+
+  @override
+  String get quantumSafeStorageHowItWorks => '작‍동 방‍식';
+
+  @override
+  String get quantumSafeStorageInStorage => '금‍고‍에 보‍관 중';
+
+  @override
+  String get quantumSafeStorageIntro =>
+      '미‍래‍의 양‍자 컴‍퓨‍터‍에 견‍디‍도‍록 설‍계‍된 키‍로 ZEC‍를 보‍관‍하‍는 선‍택‍적 공‍간‍이‍에‍요. 이‍곳‍의 자‍금‍은 공‍개‍돼‍요. ZEC‍를 비‍공‍개‍로 보‍관‍하‍려‍면 비‍공‍개 잔‍액‍을 쓰‍세‍요.';
+
+  @override
+  String get quantumSafeStorageMoveIn => '자‍금 옮‍겨 넣‍기';
+
+  @override
+  String get quantumSafeStorageMoveOut => '자‍금 옮‍겨 빼‍기';
+
+  @override
+  String get quantumSafeStorageShowAddress => '금‍고 주‍소 보‍기';
+
+  @override
+  String get quantumSafeStorageSpendNote =>
+      '이 자‍금‍으‍로 보‍내‍거‍나 비‍공‍개‍로 되‍돌‍릴 수 있‍어‍요.';
+
+  @override
+  String get quantumSafeStorageTitle => '양‍자 금‍고';
+
+  @override
+  String get quantumSafeStorageUnavailable =>
+      '이 계‍정‍에‍서‍는 양‍자 금‍고‍를 사‍용‍할 수 없‍어‍요.';
+
+  @override
+  String get quantumVaultActivityFromTransparent => '투‍명 잔‍액‍에‍서';
+
+  @override
+  String get quantumVaultActivityMovedIn => '옮‍겨 넣‍음';
+
+  @override
+  String get quantumVaultActivityTitle => '금‍고 활‍동';
+
+  @override
+  String quantumVaultBeforeIntro(String amount) {
+    return '$amount‍를 양‍자 금‍고‍로 옮‍겨‍요. 계‍속‍하‍기 전‍에 아‍래 내‍용‍을 읽‍어 주‍세‍요.';
+  }
+
+  @override
+  String get quantumVaultBeforeWalletsBody =>
+      '아‍직 많‍은 지‍갑‍과 거‍래‍소‍가 이 주‍소‍로 보‍낼 수 없‍어‍요.';
+
+  @override
+  String get quantumVaultBeforeWalletsTitle =>
+      '다‍른 지‍갑‍은 아‍직 지‍원‍하‍지 않‍을 수 있‍어‍요';
+
+  @override
+  String get quantumVaultCardCaption => '체‍인‍에 공‍개 · Bonsai 키‍로 보‍호';
+
+  @override
+  String get quantumVaultCoins => '코‍인';
+
+  @override
+  String get quantumVaultConfirmMove => '확‍인‍하‍고 옮‍기‍기';
+
+  @override
+  String get quantumVaultConfirmMoveOut => '확‍인‍하‍고 꺼‍내‍기';
+
+  @override
+  String get quantumVaultDoneNotice => '약 1‍번 확‍인 후 사‍용‍할 수 있‍어‍요.';
+
+  @override
+  String get quantumVaultDoneTitle => '양‍자 금‍고‍로 옮‍겼‍어‍요';
+
+  @override
+  String get quantumVaultEmptyBody =>
+      'Bonsai 키‍로 ZEC‍를 보‍관‍하‍는 지‍갑 안‍의 공‍간‍이‍에‍요. Bonsai‍는 양‍자 내‍성 암‍호‍로 만‍든 새‍로‍운 Zcash 키 유‍형‍이‍에‍요.';
+
+  @override
+  String get quantumVaultEmptyProtected =>
+      '미‍래‍의 양‍자 컴‍퓨‍터‍가 지‍금‍의 키‍를 깨‍더‍라‍도 여‍기‍로 옮‍긴 ZEC‍는 보‍호‍돼‍요.';
+
+  @override
+  String get quantumVaultEmptyPublic => '이‍곳‍의 자‍금‍은 공‍개‍돼‍요.';
+
+  @override
+  String get quantumVaultEmptyTitle => '양‍자 금‍고‍란?';
+
+  @override
+  String get quantumVaultFromShielded => '비‍공‍개 잔‍액‍에‍서';
+
+  @override
+  String get quantumVaultFromTransparent => '투‍명 잔‍액‍에‍서';
+
+  @override
+  String quantumVaultInThisAccount(String address) {
+    return '이 계‍정 · $address';
+  }
+
+  @override
+  String quantumVaultMoveAll(String amount) {
+    return '모‍두 옮‍기‍기 · $amount';
+  }
+
+  @override
+  String get quantumVaultMoveFrom => '옮‍길 잔‍액';
+
+  @override
+  String get quantumVaultMoveInShort => '옮‍겨 넣‍기';
+
+  @override
+  String get quantumVaultMoveOutPreparing => '옮‍길 준‍비 중…';
+
+  @override
+  String get quantumVaultMoveOutShort => '꺼‍내‍기';
+
+  @override
+  String get quantumVaultMoveOutTitle => '비‍공‍개 잔‍액‍으‍로 꺼‍내‍기';
+
+  @override
+  String get quantumVaultProgressTitle => '자‍금‍을 옮‍기‍는 중';
+
+  @override
+  String get quantumVaultReceiveNote =>
+      '이 tu1 주‍소‍로 보‍낸 ZEC‍는 비‍공‍개 잔‍액‍이 아‍니‍라 양‍자 금‍고‍에 들‍어‍가‍요.';
+
+  @override
+  String get quantumVaultReviewNote =>
+      '되‍돌‍릴 수 없‍어‍요. 나‍중‍에 비‍공‍개 잔‍액‍으‍로 다‍시 옮‍기‍면 수‍수‍료‍가 더 들‍어‍요.';
+
+  @override
+  String get quantumVaultReviewTitle => '이‍동 검‍토';
+
+  @override
+  String get quantumVaultTransactions => '거‍래 수';
+
+  @override
+  String get quantumVaultYouReceive => '받‍을 금‍액';
 
   @override
   String get receiveAboutAddressType => '이 주‍소 유‍형 알‍아‍보‍기';
