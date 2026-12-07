@@ -288,12 +288,34 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        refresh_inner(path, client, uuid, seed),
-    )
+    within_refresh_limit(refresh_inner(path, client, uuid, seed)).await
+}
+
+/// [`refresh`] over a new channel to `url`. Opening the channel counts toward the same
+/// time limit as discovery.
+pub(crate) async fn refresh_at(
+    path: &str,
+    url: &str,
+    uuid: &str,
+    seed: Option<SecretVec<u8>>,
+) -> Result<bool, String> {
+    within_refresh_limit(async {
+        let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        refresh_inner(path, &mut client, uuid, seed).await
+    })
     .await
-    .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
+}
+
+/// Fails `discovery` once it has run for a minute, so a stalled server can't hold the
+/// sync or a payment's preparation.
+async fn within_refresh_limit(
+    discovery: impl std::future::Future<Output = Result<bool, String>>,
+) -> Result<bool, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(60), discovery)
+        .await
+        .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
 }
 
 async fn refresh_inner(

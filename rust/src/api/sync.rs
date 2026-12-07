@@ -4373,12 +4373,12 @@ pub fn refresh_bonsai_account(
                 None
             };
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(async {
-                let mut client = crate::wallet::sync_engine::open_lwd_channel(&lightwalletd_url)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                wallet_sync::bonsai::refresh(&db_path, &mut client, &account_uuid, seed).await
-            })
+            rt.block_on(wallet_sync::bonsai::refresh_at(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+                seed,
+            ))
         }
         #[cfg(not(feature = "bonsai-regtest"))]
         {
