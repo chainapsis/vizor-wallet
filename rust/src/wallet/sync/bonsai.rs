@@ -390,12 +390,13 @@ async fn rebroadcast_account(
     url: &str,
     uuid: &str,
 ) {
-    let retried = within_refresh_limit(async {
+    let retried = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
         rebroadcast_pending(path, client, url, &mut db, id).await
     })
-    .await;
+    .await
+    .unwrap_or_else(|_| Err("timed out".to_string()));
     if let Err(e) = retried {
         log::warn!("Quantum-Safe: rebroadcast deferred to a later refresh: {e}");
     }
