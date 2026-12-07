@@ -328,6 +328,12 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
     return "pending" if network in PENDING_NETWORKS else "not run"
 
 
+def log_path(path: str) -> str:
+    """The log path from its `.bonsai-e2e-logs` run directory on, so the page shows no local paths."""
+    marker = ".bonsai-e2e-logs/"
+    return path[path.index(marker):] if marker in path else Path(path).name
+
+
 def network_title(network: str) -> str:
     """The network's name, with why it is pending when it is."""
     return f"{network} (pending: {PENDING_NETWORKS[network]})" if network in PENDING_NETWORKS else network
@@ -414,7 +420,7 @@ def pill(status: str) -> str:
 
 def html_cell(status: str, record: Optional[dict]) -> str:
     detail = html.escape(evidence_text(record)) if record else ""
-    log = html.escape(record.get("log") or "") if record else ""
+    log = html.escape(log_path(record.get("log") or "")) if record else ""
     body = (f'<div class="ev">{detail}</div>' if detail else "") + (f'<div class="log">{log}</div>' if log else "")
     return f"<td>{pill(status)}" + (f"<details><summary>evidence</summary>{body}</details>" if body else "") + "</td>"
 
