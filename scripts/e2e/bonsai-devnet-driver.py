@@ -534,6 +534,15 @@ class ResultLog:
             "run": self.run_id,
             "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        # A device run names its signer and firmware. The report files a device record
+        # under its firmware, with this chain as its network (bonsai-props.py).
+        signer = payload.get("signer")
+        if signer is not None:
+            if signer not in ("keystone", "ledger") or not payload.get("firmware"):
+                raise DriverError("a device record needs a signer and its firmware")
+            record.update(signer=signer, profile=payload["firmware"], network=self.profile)
+            if payload.get("role"):
+                record["role"] = payload["role"]
         with self.lock, open(self.path, "a") as out:
             out.write(json.dumps(record, sort_keys=True) + "\n")
         return record
