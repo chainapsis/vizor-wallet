@@ -247,8 +247,8 @@ page in `scripts/e2e/demo-status/`, plus `status.json`, the videos from each cas
 latest demo run on each platform and account type under `.bonsai-e2e-logs/`, and a
 thumbnail of each video's title card. The page shows one platform (Mac, iPhone) and
 account type (software, Ledger, Keystone) at a time. `integration_test/bonsai/demos.json`
-lists those, the cases, the platforms or account types a case doesn't apply to or can't
-be recorded on yet, the steps of the ones not recorded yet, the checks a planned
+lists those, the cases, the platforms or account types a case doesn't apply to (the page
+leaves it out there) or can't be recorded on yet, the steps of the ones not recorded yet, the checks a planned
 case will cover, and issues seen in the videos. Each run's `summary.json` records its commit, and runs without one are left out.
 A summary that names no `platform` or `account` counts as a Mac software run.
 

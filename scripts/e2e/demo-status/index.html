@@ -49,8 +49,6 @@ td.vid{width:1%;padding-right:16px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .seg .count{font-weight:500;font-size:13px;opacity:.7;font-variant-numeric:tabular-nums}
 .seg button:focus-visible{outline:2px solid var(--link);outline-offset:-5px}
-.lamp.hollow{background:transparent;box-shadow:inset 0 0 0 2px var(--planned)}
-tr.row.na td,.case.na h2{color:var(--sub)}
 .lamp{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--c);vertical-align:-2px;margin-right:8px;flex:none}
 .pill{display:inline-flex;align-items:center;font-weight:700;font-size:14px;white-space:nowrap}
 .pill .lamp{width:12px;height:12px}
@@ -110,10 +108,10 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 
 <script>
 {
-const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked', na: 'Not applicable'};
-const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)', na: 'var(--planned)'};
+const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked'};
+const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)'};
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const lamp = s => s === 'na' ? '<span class="lamp hollow"></span>' : `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
+const lamp = s => `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
 const pill = s => `<span class="pill">${lamp(s)}${LABEL[s]}</span>`;
 const when = iso => {
   const d = new Date(iso);
@@ -129,7 +127,7 @@ const variantKey = (p = sel.platform, a = sel.account) => `${p}/${a}`;
 const nameOf = (list, id) => list.find(o => o.id === id)?.label ?? id;
 const variantOf = (c, k) => c.variants[k] || {status: 'planned'};
 
-// One case as the selected platform and account see it.
+// One case as the selected platform and account see it. render() leaves out cases that don't apply there.
 function view(c) {
   const k = variantKey();
   const v = variantOf(c, k);
@@ -150,7 +148,7 @@ function caseCard(c, repo) {
   const meta = r
     ? `<p class="meta">Recorded ${esc(when(r.recordedAt))} · commit ${commitLink(repo, r)}</p>`
     : '';
-  const checks = c.status !== 'na' && c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
+  const checks = c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
   const note = [c.reason, c.note].filter(Boolean).map(n => `<div class="note">${esc(n)}</div>`).join('');
   const issues = c.issues.map(i => `<div class="issue"><h3>${esc(i.title)}</h3><p>${esc(i.detail)}</p><p><b>Cause:</b> ${esc(i.cause)}</p><p class="meta">Owner: ${esc(i.owner || 'unassigned')}${safeUrl(i.link) ? ` · <a href="${esc(i.link)}">tracking</a>` : ''}</p></div>`).join('');
   let body = '';
@@ -158,11 +156,11 @@ function caseCard(c, repo) {
     const steps = r.steps.map(s => `<li><button data-at="${Number(s.at) || 0}">${clock(Number(s.at) || 0)}</button><span>${esc(caption(s.caption))}</span></li>`).join('');
     const chain = r.onChain.map(l => `<li>${esc(l.label)}: ${safeUrl(l.txUrl) ? `<a href="${esc(l.txUrl)}">${esc(String(l.txid || '').slice(0, 12))}…</a>` : esc(l.txid)}${l.height != null ? ` <span class="meta">block ${esc(l.height)}</span>` : ''}${l.loads === false ? ' <span class="bad">explorer did not load</span>' : ''}</li>`).join('');
     body = `<div class="grid"><div><video controls preload="metadata" playsinline src="${esc(r.video)}"${r.thumb ? ` poster="${esc(r.thumb)}"` : ''}></video></div><div><h3>Steps</h3><ol class="steps">${steps}</ol>${chain ? `<h3>On chain</h3><ul class="chain">${chain}</ul>` : ''}</div></div>`;
-  } else if (c.status !== 'na' && c.plannedSteps.length) {
+  } else if (c.plannedSteps.length) {
     body = `<div class="grid"><div><h3>Planned steps</h3><ol class="steps">${c.plannedSteps.map((s, i) => `<li class="plan"><span class="num">${i + 1}</span><span>${esc(s)}</span></li>`).join('')}</ol></div><div></div></div>`;
   }
   const history = c.history.length > 1 ? `<p class="history">Earlier runs:${c.history.slice(1).map(h => `${lamp(h.result === 'pass' ? 'pass' : 'fail')}${esc(when(h.recordedAt))}`).join('')}</p>` : '';
-  return `<section class="band case${c.status === 'na' ? ' na' : ''}" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
+  return `<section class="band case" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
 }
 
 // Each option counts recorded cases out of those that apply, given the other choice.
@@ -186,7 +184,7 @@ function renderFilters() {
 }
 
 function render() {
-  const cases = data.cases.map(view);
+  const cases = data.cases.map(view).filter(c => c.status !== 'na');
   const count = s => cases.filter(c => c.status === s).length;
   const recorded = cases.filter(c => c.run).length;
   const passing = count('pass') + count('issues');
@@ -205,13 +203,13 @@ function render() {
   document.getElementById('generated').textContent = `Updated ${when(data.generatedAt)} · ${data.network}`;
   const order = ['pass', 'issues', 'fail', 'planned', 'blocked'];
   document.getElementById('mix').innerHTML = order.filter(count).map(s => `<span style="--c:${COLOR[s]};flex:${count(s)}" title="${LABEL[s]}"></span>`).join('');
-  document.getElementById('legend').innerHTML = [...order, 'na'].filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
+  document.getElementById('legend').innerHTML = order.filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
   const thumb = c => c.run
     ? `<button class="thumb" aria-label="Play the video: ${esc(c.title)}">${c.run.thumb ? `<img src="${esc(c.run.thumb)}" alt="" loading="lazy">` : ''}<span class="play"></span>${c.run.duration ? `<span class="dur">${clock(c.run.duration)}</span>` : ''}</button>`
     : `<span class="thumb empty">${LABEL[c.status] || 'Not recorded'}</span>`;
   document.getElementById('board').innerHTML = cases.map(c => {
-    const sub = c.status === 'na' ? esc(c.reason) : c.properties.map(p => `<span class="num">${esc(p.id)}</span>`).join(' · ');
-    return `<tr class="row${c.status === 'na' ? ' na' : ''}" data-id="${esc(c.id)}"><td class="vid">${thumb(c)}</td><td><div class="case-title">${esc(c.title)}</div><div class="ids">${sub}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
+    const sub = c.properties.map(p => `<span class="num">${esc(p.id)}</span>`).join(' · ');
+    return `<tr class="row" data-id="${esc(c.id)}"><td class="vid">${thumb(c)}</td><td><div class="case-title">${esc(c.title)}</div><div class="ids">${sub}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
   }).join('');
   document.getElementById('cases').innerHTML = cases.map(c => caseCard(c, data.repo)).join('');
   document.getElementById('uncovered').innerHTML = data.uncovered.map(u => `<li><b>${esc(u.id)}</b>: ${esc(u.statement)} <span class="meta">${esc(u.reason)}</span></li>`).join('') || '<li>None.</li>';
