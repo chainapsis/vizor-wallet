@@ -37,16 +37,30 @@ class _Accounts extends AccountNotifier {
 
 class _Api extends RustLibApi {
   int releases = 0;
+  Future<void> Function()? discard;
   @override
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
     required String sendFlowId,
   }) async {
     releases++;
+    await discard?.call();
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Sync extends FakeSyncNotifier {
+  _Sync() : super(balance('a'));
+  Future<void> Function()? onReleaseRefresh;
+  int releaseRefreshes = 0;
+
+  @override
+  Future<void> refreshAfterProposalRelease(String accountUuid) async {
+    releaseRefreshes++;
+    await onReleaseRefresh?.call();
+  }
 }
 
 SyncState balance(String account) => SyncState(
@@ -70,7 +84,10 @@ void main() {
     RustLib.initMock(api: api);
   });
   tearDownAll(RustLib.dispose);
-  setUp(() => api.releases = 0);
+  setUp(() {
+    api.releases = 0;
+    api.discard = null;
+  });
 
   Future<(GoRouter, ProviderContainer)> pump(
     WidgetTester tester,
@@ -79,6 +96,8 @@ void main() {
     SyncState? initialSync,
     Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)? propose,
     void Function(QuantumVaultMoveDraft)? onDraft,
+    FakeSyncNotifier? sync,
+    Future<SendReviewArgs> Function(WidgetRef, String)? proposeMoveOut,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -107,6 +126,19 @@ void main() {
             return QuantumVaultBeforeMoveRoute(draft: draft);
           },
         ),
+        GoRoute(
+          path: kQuantumVaultReviewRoute,
+          builder: (_, state) =>
+              QuantumVaultReviewRoute(args: state.extra as SendReviewArgs),
+        ),
+        GoRoute(
+          path: kQuantumVaultMoveOutRoute,
+          builder: (_, _) => const QuantumVaultMoveOutRoute(),
+        ),
+        GoRoute(
+          path: '/send/status',
+          builder: (_, _) => const SizedBox(key: ValueKey('send-status')),
+        ),
         GoRoute(path: '/home', builder: (_, _) => const SizedBox()),
         GoRoute(path: '/settings', builder: (_, _) => const SizedBox()),
       ],
@@ -117,13 +149,17 @@ void main() {
         overrides: [
           accountProvider.overrideWith(_Accounts.new),
           syncProvider.overrideWith(
-            () => FakeSyncNotifier(initialSync ?? balance('a')),
+            () => sync ?? FakeSyncNotifier(initialSync ?? balance('a')),
           ),
           bonsaiRegtestConfiguredProvider.overrideWithValue(true),
           if (receiver != null)
             quantumVaultReceiverLoaderProvider.overrideWithValue(receiver),
           if (propose != null)
             quantumVaultProposeMoveProvider.overrideWithValue(propose),
+          if (proposeMoveOut != null)
+            quantumVaultProposeMoveOutProvider.overrideWithValue(
+              proposeMoveOut,
+            ),
           appBootstrapProvider.overrideWithValue(
             AppBootstrapState(
               initialLocation: path,
@@ -153,8 +189,410 @@ void main() {
       tester.element(find.byType(MaterialApp)),
       listen: false,
     );
+    await container.read(accountProvider.future);
+    await tester.pump();
     return (router, container);
   }
+
+  SendReviewArgs proposal() => SendReviewArgs(
+    proposalId: BigInt.from(42),
+    sendFlowId: 'vault-review',
+    proposalAccountUuid: 'a',
+    address: 'own-a',
+    addressType: 'quantum_safe',
+    amountZatoshi: BigInt.from(25000000),
+    feeZatoshi: BigInt.from(10000),
+    needsSaplingParams: false,
+    fundingPool: 'transparent',
+  );
+
+  testWidgets(
+    'Review cancellation waits for confirmed release before leaving',
+    (tester) async {
+      final pending = Completer<void>();
+      api.discard = () => pending.future;
+      final (router, _) = await pump(tester, '/home');
+      unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onCancel!();
+      await tester.pump();
+      expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+      expect(
+        tester
+            .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+            .onConfirm,
+        isNull,
+      );
+      expect(api.releases, 1);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantumVaultReviewView), findsNothing);
+    },
+  );
+
+  testWidgets('Review keeps a failed release retryable and cannot sign it', (
+    tester,
+  ) async {
+    api.discard = () async => throw StateError('injected discard failure');
+    final (router, _) = await pump(tester, '/home');
+    unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+    await tester.pumpAndSettle();
+    final view = tester.widget<QuantumVaultReviewView>(
+      find.byType(QuantumVaultReviewView),
+    );
+    view.onCancel!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+    final failed = tester.widget<QuantumVaultReviewView>(
+      find.byType(QuantumVaultReviewView),
+    );
+    expect(failed.onConfirm, isNull);
+    expect(failed.onCancel, isNotNull);
+    expect(api.releases, 3);
+    api.discard = null;
+    failed.onCancel!();
+    await tester.pumpAndSettle();
+    expect(api.releases, 4);
+    expect(find.byType(QuantumVaultReviewView), findsNothing);
+  });
+
+  testWidgets(
+    'Review waits for balance reconciliation and ignores stale confirm',
+    (tester) async {
+      final sync = _Sync();
+      final refresh = Completer<void>();
+      sync.onReleaseRefresh = () => refresh.future;
+      final (router, container) = await pump(tester, '/home', sync: sync);
+      unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+      await tester.pumpAndSettle();
+      final review = tester.widget<QuantumVaultReviewView>(
+        find.byType(QuantumVaultReviewView),
+      );
+      review.onCancel!();
+      review.onConfirm!();
+      review.onCancel!();
+      await tester.pump();
+      expect(api.releases, 1);
+      expect(sync.releaseRefreshes, 1);
+      expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+      expect(container.read(sendStatusRoutePayloadProvider), isNull);
+      refresh.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantumVaultReviewView), findsNothing);
+    },
+  );
+
+  testWidgets('A failed balance reconciliation can retry the cancellation', (
+    tester,
+  ) async {
+    final sync = _Sync();
+    sync.onReleaseRefresh = () async =>
+        throw StateError('injected refresh failure');
+    final (router, _) = await pump(tester, '/home', sync: sync);
+    unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+    await tester.pumpAndSettle();
+    tester
+        .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+        .onCancel!();
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+    expect(api.releases, 1);
+    sync.onReleaseRefresh = null;
+    tester
+        .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+        .onCancel!();
+    await tester.pumpAndSettle();
+    expect(api.releases, 2);
+    expect(sync.releaseRefreshes, 2);
+    expect(find.byType(QuantumVaultReviewView), findsNothing);
+  });
+
+  testWidgets('Back navigation waits for cleanup like Cancel', (tester) async {
+    final pending = Completer<void>();
+    api.discard = () => pending.future;
+    final (router, _) = await pump(tester, '/home');
+    unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(api.releases, 1);
+    expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumVaultReviewView), findsNothing);
+  });
+
+  testWidgets('Removed review retains cleanup and gates another Move in', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    var proposals = 0;
+    api.discard = () => pending.future;
+    final sync = _Sync();
+    final refresh = Completer<void>();
+    sync.onReleaseRefresh = () => refresh.future;
+    final (router, _) = await pump(
+      tester,
+      '/home',
+      sync: sync,
+      propose: (_, _) async {
+        proposals++;
+        return proposal();
+      },
+    );
+    unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+    await tester.pumpAndSettle();
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    expect(api.releases, 1);
+    unawaited(router.push(kQuantumSafeBeforeMoveRoute));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I understand my funds will be public'));
+    await tester.pump();
+    tester
+        .widget<QuantumVaultBeforeMoveView>(
+          find.byType(QuantumVaultBeforeMoveView),
+        )
+        .onContinue!();
+    await tester.pump();
+    expect(proposals, 0);
+    pending.complete();
+    await tester.pump();
+    expect(
+      proposals,
+      0,
+      reason: 'Release alone is insufficient without refreshed balances',
+    );
+    refresh.complete();
+    await tester.pumpAndSettle();
+    expect(proposals, 1);
+    expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Failed cleanup after leaving is retained for a later retry', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    api.discard = () => pending.future;
+    var proposals = 0;
+    final (router, _) = await pump(
+      tester,
+      '/home',
+      propose: (_, _) async {
+        proposals++;
+        return proposal();
+      },
+    );
+    unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+    await tester.pumpAndSettle();
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    unawaited(router.push(kQuantumSafeBeforeMoveRoute));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I understand my funds will be public'));
+    await tester.pump();
+    tester
+        .widget<QuantumVaultBeforeMoveView>(
+          find.byType(QuantumVaultBeforeMoveView),
+        )
+        .onContinue!();
+    await tester.pump();
+    pending.completeError(StateError('injected cleanup failure'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(proposals, 0);
+    expect(api.releases, 3);
+    api.discard = null;
+    tester
+        .widget<QuantumVaultBeforeMoveView>(
+          find.byType(QuantumVaultBeforeMoveView),
+        )
+        .onContinue!();
+    await tester.pumpAndSettle();
+    expect(api.releases, 4);
+    expect(proposals, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'Move out waits for cancellation and permits failed release retry',
+    (tester) async {
+      final pending = Completer<void>();
+      api.discard = () => pending.future;
+      final (router, _) = await pump(
+        tester,
+        '/home',
+        proposeMoveOut: (_, _) async => proposal(),
+      );
+      unawaited(router.push(kQuantumVaultMoveOutRoute));
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultMoveOutView>(find.byType(QuantumVaultMoveOutView))
+          .onCancel!();
+      await tester.pump();
+      expect(find.byType(QuantumVaultMoveOutView), findsOneWidget);
+      expect(
+        tester
+            .widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            )
+            .onConfirm,
+        isNull,
+      );
+      pending.completeError(StateError('injected discard failure'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantumVaultMoveOutView), findsOneWidget);
+      api.discard = null;
+      tester
+          .widget<QuantumVaultMoveOutView>(find.byType(QuantumVaultMoveOutView))
+          .onCancel!();
+      await tester.pumpAndSettle();
+      expect(api.releases, 4);
+      expect(find.byType(QuantumVaultMoveOutView), findsNothing);
+    },
+  );
+
+  testWidgets('Move out cancelled during creation releases its late proposal', (
+    tester,
+  ) async {
+    final pending = Completer<SendReviewArgs>();
+    final (router, _) = await pump(
+      tester,
+      '/home',
+      proposeMoveOut: (_, _) => pending.future,
+    );
+    unawaited(router.push(kQuantumVaultMoveOutRoute));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    tester
+        .widget<QuantumVaultMoveOutView>(find.byType(QuantumVaultMoveOutView))
+        .onCancel!();
+    await tester.pump();
+    expect(find.byType(QuantumVaultMoveOutView), findsOneWidget);
+    expect(api.releases, 0, reason: 'The creator has not returned yet');
+    pending.complete(proposal());
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumVaultMoveOutView), findsNothing);
+    expect(api.releases, 1);
+  });
+
+  testWidgets('A new Move in drains a departed creator and its late cleanup', (
+    tester,
+  ) async {
+    final creation = Completer<SendReviewArgs>();
+    final release = Completer<void>();
+    api.discard = () => release.future;
+    var proposals = 0;
+    final (router, _) = await pump(
+      tester,
+      '/home',
+      propose: (_, _) {
+        proposals++;
+        return proposals == 1 ? creation.future : Future.value(proposal());
+      },
+    );
+    Future<void> continueMove() async {
+      unawaited(router.push(kQuantumSafeBeforeMoveRoute));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I understand my funds will be public'));
+      await tester.pump();
+      tester
+          .widget<QuantumVaultBeforeMoveView>(
+            find.byType(QuantumVaultBeforeMoveView),
+          )
+          .onContinue!();
+      await tester.pump();
+    }
+
+    await continueMove();
+    expect(proposals, 1);
+    router.go('/settings');
+    await tester.pumpAndSettle();
+    await continueMove();
+    expect(
+      proposals,
+      1,
+      reason: 'Native creation still owns the first reservation',
+    );
+    creation.complete(proposal());
+    await tester.pump();
+    expect(proposals, 1);
+    expect(api.releases, 1);
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(proposals, 2);
+    expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Programmatic pop registers cleanup before its exit transition', (
+    tester,
+  ) async {
+    var proposals = 0;
+    final release = Completer<void>();
+    api.discard = () => release.future;
+    final (router, _) = await pump(
+      tester,
+      '/home',
+      propose: (_, _) async {
+        proposals++;
+        return proposal();
+      },
+    );
+    unawaited(router.push(kQuantumSafeBeforeMoveRoute));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I understand my funds will be public'));
+    await tester.pump();
+    tester
+        .widget<QuantumVaultBeforeMoveView>(
+          find.byType(QuantumVaultBeforeMoveView),
+        )
+        .onContinue!();
+    await tester.pumpAndSettle();
+    expect(proposals, 1);
+    router.pop();
+    await tester.pump();
+    tester
+        .widget<QuantumVaultBeforeMoveView>(
+          find.byType(QuantumVaultBeforeMoveView),
+        )
+        .onContinue!();
+    await tester.pump();
+    expect(api.releases, 1);
+    expect(proposals, 1);
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(proposals, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'Confirm hands off the proposal without cancellation on disposal',
+    (tester) async {
+      final (router, _) = await pump(tester, '/home');
+      unawaited(router.push(kQuantumVaultReviewRoute, extra: proposal()));
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('send-status')), findsOneWidget);
+      router.go('/home');
+      await tester.pumpAndSettle();
+      expect(api.releases, 0);
+    },
+  );
 
   testWidgets('Vault address never publishes a previous account receiver', (
     tester,
@@ -315,6 +753,7 @@ void main() {
       );
       view.onContinue!();
       view.onContinue!();
+      await tester.pump();
       expect(calls, 1);
       router.go('/home');
       await tester.pump();

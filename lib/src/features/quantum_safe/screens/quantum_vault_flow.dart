@@ -33,6 +33,7 @@ import '../../home/widgets/home_balance_breakdown.dart';
 import '../../home/widgets/quantum_safe_conversion_actions.dart';
 import '../../send/services/send_flow.dart';
 import '../quantum_safe_move_in.dart';
+import '../quantum_vault_proposal_cleanup.dart';
 import 'quantum_safe_storage_screens.dart';
 import 'quantum_vault_screens.dart';
 
@@ -86,6 +87,18 @@ final quantumVaultProposeMoveProvider =
             amountZatoshi: draft.amountZatoshi,
             fundingPool: draft.fundingPool,
             flowKind: SendFlowKind.quantumSafeMoveIn,
+          ),
+    );
+
+/// Uses the same native conversion path as Home, with a deterministic test seam.
+final quantumVaultProposeMoveOutProvider =
+    Provider<Future<SendReviewArgs> Function(WidgetRef, String)>(
+      (_) =>
+          (ref, account) => proposeQuantumSafeConversionArgs(
+            ref,
+            account,
+            'quantum_safe',
+            newSendFlowId(),
           ),
     );
 
@@ -272,17 +285,27 @@ class _QuantumVaultMoveInRouteState
     final account = _account;
     final generation = _accountGeneration;
     if (account == null || _busy) return;
-    final address = _address ??= ref.read(quantumVaultReceiverLoaderProvider)(
-      ref,
-      account,
-      prepareForSend: true,
-    );
+    final cleanup = ref.read(quantumVaultProposalCleanupProvider);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final receiver = await address;
+      if (!await cleanup.reconcileAccount(account)) {
+        if (mounted) {
+          showAppToast(context, context.l10n.commonCancelFailedRetry);
+        }
+        return;
+      }
+      if (!mounted ||
+          _accountGeneration != generation ||
+          _account != account ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      final receiver = await (_address ??= ref.read(
+        quantumVaultReceiverLoaderProvider,
+      )(ref, account, prepareForSend: true));
       if (!mounted ||
           _accountGeneration != generation ||
           _account != account ||
@@ -442,21 +465,39 @@ class _QuantumVaultBeforeMoveRouteState
     unawaited(AppHaptics.action());
     final draft = widget.draft;
     final syncNotifier = ref.read(syncProvider.notifier);
+    final cleanup = ref.read(quantumVaultProposalCleanupProvider);
     final route = ModalRoute.of(context);
     setState(() {
       _proposing = true;
       _error = null;
     });
     try {
-      final args = await ref.read(quantumVaultProposeMoveProvider)(ref, draft);
+      if (!await cleanup.reconcileAccount(draft.accountUuid)) {
+        if (mounted) {
+          setState(() => _error = context.l10n.commonCancelFailedRetry);
+        }
+        return;
+      }
       if (!mounted ||
           route?.isCurrent == false ||
           ref.read(accountProvider).value?.activeAccountUuid !=
               draft.accountUuid) {
-        await _release(syncNotifier, args);
         return;
       }
-      await context.push(kQuantumVaultReviewRoute, extra: args);
+      await cleanup.trackCreation(draft.accountUuid, () async {
+        final args = await ref.read(quantumVaultProposeMoveProvider)(
+          ref,
+          draft,
+        );
+        if (!mounted ||
+            route?.isCurrent == false ||
+            ref.read(accountProvider).value?.activeAccountUuid !=
+                draft.accountUuid) {
+          await cleanup.release(args, syncNotifier);
+          return;
+        }
+        await context.push(kQuantumVaultReviewRoute, extra: args);
+      });
     } catch (error) {
       if (mounted) {
         setState(
@@ -488,34 +529,32 @@ class _QuantumVaultBeforeMoveRouteState
   );
 }
 
-Future<void> _release(SyncNotifier syncNotifier, SendReviewArgs args) async {
-  await discardSendProposal(
-    proposalId: args.proposalId,
-    sendFlowId: args.sendFlowId,
-    logContext: 'QuantumVault(review left)',
-    syncNotifier: syncNotifier,
-    accountUuid: args.proposalAccountUuid,
-  );
-}
-
-/// Shared by Review and Move out: confirm hands the proposal to the Send
-/// status route; any other exit releases it.
+/// Shared by Review and Move out. The cleanup owner outlives a removed route;
+/// a normal Cancel stays here until native release and balance refresh succeed.
 mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   SendReviewArgs? get proposal;
+  Future<void>? get pendingCreation => null;
   bool _handedOff = false;
   bool _released = false;
+  bool _abandoned = false;
+  bool _cancelling = false;
   late final SyncNotifier _syncNotifier;
+  late final QuantumVaultProposalCleanup _cleanup;
+
+  bool get canConfirm => !_abandoned && !_cancelling && !_released;
 
   void confirm() {
     final args = proposal;
-    if (args == null ||
+    if (!mounted ||
+        args == null ||
         _handedOff ||
-        _released ||
+        !canConfirm ||
+        ModalRoute.of(context)?.isCurrent == false ||
         ref.read(accountProvider).value?.activeAccountUuid !=
             args.proposalAccountUuid) {
       return;
     }
-    _handedOff = true;
+    setState(() => _handedOff = true);
     unawaited(AppHaptics.action());
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
     unawaited(
@@ -523,35 +562,73 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     );
   }
 
-  void cancel() {
-    releaseProposal();
-    context.pop();
+  Future<void> cancel() async {
+    if (!mounted ||
+        _cancelling ||
+        _handedOff ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    if (_released) {
+      context.pop();
+      return;
+    }
+    final route = ModalRoute.of(context);
+    setState(() {
+      _abandoned = true;
+      _cancelling = true;
+    });
+    await pendingCreation;
+    final args = proposal;
+    final released =
+        args == null || await _cleanup.release(args, _syncNotifier);
+    if (!mounted) return;
+    setState(() {
+      _released = released;
+      _cancelling = false;
+    });
+    if (!released) {
+      showAppToast(context, context.l10n.commonCancelFailedRetry);
+      return;
+    }
+    // Let PopScope accept the programmatic pop before navigating.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && route?.isCurrent != false) context.pop();
   }
 
-  void releaseProposal() {
-    final args = proposal;
-    if (args == null || _handedOff || _released) return;
-    _released = true;
-    unawaited(
-      discardSendProposal(
-        proposalId: args.proposalId,
-        sendFlowId: args.sendFlowId,
-        logContext: 'QuantumVault(review left)',
-        syncNotifier: _syncNotifier,
-        accountUuid: args.proposalAccountUuid,
-      ),
-    );
-  }
+  Widget guardReview(Widget child) => PopScope<Object?>(
+    canPop:
+        _released ||
+        _handedOff ||
+        (proposal == null && pendingCreation == null),
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) {
+        unawaited(releaseAfterExit());
+      } else {
+        unawaited(cancel());
+      }
+    },
+    child: child,
+  );
 
   @override
   void initState() {
     super.initState();
     _syncNotifier = ref.read(syncProvider.notifier);
+    _cleanup = ref.read(quantumVaultProposalCleanupProvider);
+  }
+
+  Future<void> releaseAfterExit() async {
+    _abandoned = true;
+    final args = proposal;
+    if (args != null && !_handedOff && !_released) {
+      _released = await _cleanup.release(args, _syncNotifier);
+    }
   }
 
   @override
   void dispose() {
-    releaseProposal();
+    unawaited(releaseAfterExit());
     super.dispose();
   }
 }
@@ -577,19 +654,22 @@ class _QuantumVaultReviewRouteState
   Widget build(BuildContext context) {
     final args = widget.args;
     final hidden = ref.watch(privacyModeProvider);
-    return QuantumVaultReviewView(
-      kind: args.fundingPool == 'ironwood'
-          ? QuantumVaultMoveKind.shielded
-          : QuantumVaultMoveKind.transparent,
-      amountText: _amount(args.amountZatoshi, hidden),
-      fiatText: _fiat(ref, args.amountZatoshi, hidden),
-      shieldedText: '',
-      transparentText: '',
-      feeText: _amount(args.feeZatoshi, hidden),
-      vaultAddressText: truncatedAddress(args.address),
-      onCopyAddress: () => _copy(context, args.address),
-      onConfirm: confirm,
-      onCancel: cancel,
+    return guardReview(
+      QuantumVaultReviewView(
+        kind: args.fundingPool == 'ironwood'
+            ? QuantumVaultMoveKind.shielded
+            : QuantumVaultMoveKind.transparent,
+        amountText: _amount(args.amountZatoshi, hidden),
+        fiatText: _fiat(ref, args.amountZatoshi, hidden),
+        shieldedText: '',
+        transparentText: '',
+        feeText: _amount(args.feeZatoshi, hidden),
+        vaultAddressText: truncatedAddress(args.address),
+        onCopyAddress: () => _copy(context, args.address),
+        cancelling: _cancelling,
+        onConfirm: canConfirm ? confirm : null,
+        onCancel: _cancelling ? null : () => unawaited(cancel()),
+      ),
     );
   }
 }
@@ -608,33 +688,48 @@ class _QuantumVaultMoveOutRouteState
     with _ProposalReview {
   SendReviewArgs? _args;
   Object? _error;
+  Future<void>? _creation;
 
   @override
   SendReviewArgs? get proposal => _args;
+  @override
+  Future<void>? get pendingCreation => _creation;
 
   @override
   void initState() {
     super.initState();
     final account = ref.read(accountProvider).value?.activeAccountUuid;
     if (account == null) return;
-    unawaited(() async {
-      try {
-        final args = await proposeQuantumSafeConversionArgs(
-          ref,
-          account,
-          'quantum_safe',
-          newSendFlowId(),
-        );
-        if (mounted &&
-            ref.read(accountProvider).value?.activeAccountUuid == account) {
-          setState(() => _args = args);
-        } else {
-          await _release(_syncNotifier, args);
+    unawaited(
+      _creation = () async {
+        try {
+          if (!await _cleanup.reconcileAccount(account)) {
+            if (mounted) setState(() => _error = true);
+            return;
+          }
+          if (!mounted ||
+              ModalRoute.of(context)?.isCurrent == false ||
+              ref.read(accountProvider).value?.activeAccountUuid != account) {
+            return;
+          }
+          await _cleanup.trackCreation(account, () async {
+            final args = await ref.read(quantumVaultProposeMoveOutProvider)(
+              ref,
+              account,
+            );
+            if (mounted &&
+                ModalRoute.of(context)?.isCurrent != false &&
+                ref.read(accountProvider).value?.activeAccountUuid == account) {
+              setState(() => _args = args);
+            } else {
+              await _cleanup.release(args, _syncNotifier);
+            }
+          });
+        } catch (error) {
+          if (mounted) setState(() => _error = error);
         }
-      } catch (error) {
-        if (mounted) setState(() => _error = error);
-      }
-    }());
+      }(),
+    );
   }
 
   @override
@@ -644,20 +739,23 @@ class _QuantumVaultMoveOutRouteState
     final hidden = ref.watch(privacyModeProvider);
     final amount = args?.amountZatoshi;
     final fee = args?.feeZatoshi;
-    return QuantumVaultMoveOutView(
-      amountText: _amount(amount, hidden),
-      fiatText: _fiat(ref, amount, hidden),
-      coins: null,
-      feeText: _amount(fee, hidden),
-      receiveText: _amount(amount, hidden),
-      status: switch (null) {
-        _ when _error != null => l10n.quantumSafeMoveInFailed,
-        _ when args == null => l10n.quantumVaultMoveOutPreparing,
-        _ => null,
-      },
-      statusBusy: _error == null && args == null,
-      onConfirm: args == null ? null : confirm,
-      onCancel: cancel,
+    return guardReview(
+      QuantumVaultMoveOutView(
+        amountText: _amount(amount, hidden),
+        fiatText: _fiat(ref, amount, hidden),
+        coins: null,
+        feeText: _amount(fee, hidden),
+        receiveText: _amount(amount, hidden),
+        status: switch (null) {
+          _ when _error != null => l10n.quantumSafeMoveInFailed,
+          _ when args == null => l10n.quantumVaultMoveOutPreparing,
+          _ => null,
+        },
+        statusBusy: _error == null && args == null,
+        cancelling: _cancelling,
+        onConfirm: args != null && canConfirm ? confirm : null,
+        onCancel: _cancelling ? null : () => unawaited(cancel()),
+      ),
     );
   }
 }

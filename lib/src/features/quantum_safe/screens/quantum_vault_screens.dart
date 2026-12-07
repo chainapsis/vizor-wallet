@@ -863,12 +863,14 @@ class QuantumVaultReviewView extends StatelessWidget {
     this.onCopyAddress,
     this.onConfirm,
     this.onCancel,
+    this.cancelling = false,
     super.key,
   });
 
   final VoidCallback? onCopyAddress;
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
+  final bool cancelling;
   final QuantumVaultMoveKind kind;
   final String amountText;
   final String fiatText;
@@ -949,7 +951,9 @@ class QuantumVaultReviewView extends StatelessWidget {
             primaryLabel: l10n.quantumVaultConfirmMove,
             primaryLeadingIconName: AppIcons.arrowDownCircle,
             onPrimaryPressed: onConfirm,
-            secondaryLabel: l10n.commonCancel,
+            secondaryLabel: cancelling
+                ? l10n.commonCancelling
+                : l10n.commonCancel,
             onSecondaryPressed: onCancel,
           ),
         ],
@@ -1068,6 +1072,7 @@ class QuantumVaultMoveOutView extends StatelessWidget {
     required this.receiveText,
     this.onConfirm,
     this.onCancel,
+    this.cancelling = false,
     this.status,
     this.statusBusy = false,
     super.key,
@@ -1075,6 +1080,7 @@ class QuantumVaultMoveOutView extends StatelessWidget {
 
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
+  final bool cancelling;
 
   /// A line under the title (loading, errors), spinning when [statusBusy].
   final String? status;
@@ -1151,7 +1157,9 @@ class QuantumVaultMoveOutView extends StatelessWidget {
             primaryLabel: l10n.quantumVaultConfirmMoveOut,
             primaryLeadingIconName: AppIcons.arrowUpward,
             onPrimaryPressed: onConfirm,
-            secondaryLabel: l10n.commonCancel,
+            secondaryLabel: cancelling
+                ? l10n.commonCancelling
+                : l10n.commonCancel,
             onSecondaryPressed: onCancel,
           ),
         ],

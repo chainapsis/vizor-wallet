@@ -137,7 +137,14 @@ currently do not support messages. Old Orchard/Sapling notes must first follow
 the ordinary Ironwood migration; they are not automatically unshielded.
 
 Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exact payment;
-canceling an unsigned review releases its inputs. When a payment spends PQ transparent
+canceling an unsigned review releases its inputs. Vault Cancel and Back wait for confirmed
+input release and balance reconciliation before returning. Failed cleanup stays retryable
+and cannot re-enable signing the abandoned proposal. If sidebar navigation removes the
+review, an account-scoped cleanup owner retains the pending release; subsequent Vault
+Max, Continue and Move out attempts drain in-flight proposal creators and reconcile
+late results before preparing another move. Programmatic pops register cleanup before
+the exit transition, and Move out cancellation also waits for its pending creator.
+When a payment spends PQ transparent
 coins, change returns to the input key with the lowest index. Only legacy-only funding
 needs a fresh PQ transparent change key. Signed requests and their input reservations
 survive broadcast timeouts and are retried with identical bytes during indexed discovery.
