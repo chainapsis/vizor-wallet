@@ -3127,7 +3127,10 @@ dependencies = [
  "android_logger",
  "anyhow",
  "base64",
+ "bech32",
  "bip0039",
+ "blake2",
+ "blake2b_simd",
  "bytes",
  "ed25519-consensus",
  "ff",
@@ -3151,6 +3154,7 @@ dependencies = [
  "nonempty",
  "oslog",
  "pbkdf2",
+ "proptest",
  "prost 0.13.5",
  "prost 0.14.4",
  "rand 0.8.8",
@@ -3209,6 +3213,7 @@ dependencies = [
  "zcashlabs-shardtree",
  "zeroize",
  "zip32 0.2.1",
+ "zpq-blake2-160",
 ]
 
 [[package]]

@@ -1,0 +1,91 @@
+[package]
+name = "vizor-bonsai-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Matches Zakura's qa/fuzz/*/Cargo.toml property-registry convention:
+# maps every fuzz target to its decoder version and ZIP conformance property IDs
+# from valargroup/zips#45.
+[package.metadata.zakura-machine.targets]
+pq_address_and_uivk = { decoder = 1, properties = ["address-1", "address-2", "address-3", "address-4", "address-5", "address-6", "address-7", "address-8", "address-11"] }
+pczt_v3_and_signing_checks = { decoder = 1, properties = ["transaction-2", "transaction-3", "transaction-11", "device-omission-gate"] }
+pq_derivation_and_contexts = { decoder = 1, properties = ["key-2", "key-3", "key-7", "transaction-10"] }
+pq_pool_state_machine = { decoder = 1, properties = ["settlement-3", "settlement-4"] }
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rust_lib_zcash_wallet = { path = "../../..", features = ["bonsai-fuzz"] }
+
+[[bin]]
+name = "pq_address_and_uivk"
+path = "fuzz_targets/pq_address_and_uivk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pczt_v3_and_signing_checks"
+path = "fuzz_targets/pczt_v3_and_signing_checks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pq_derivation_and_contexts"
+path = "fuzz_targets/pq_derivation_and_contexts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pq_pool_state_machine"
+path = "fuzz_targets/pq_pool_state_machine.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[patch.crates-io]
+zakura-address = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-bellman = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-bento = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-bento-core = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-bento-macros = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-bls12-381 = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-equihash = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-halo2-gadgets = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-halo2-poseidon = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-halo2-proofs = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-jubjub = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-keys = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-orchard-legacy = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-pairing = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-pasta-curves = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-primitives = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-proofs = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-protocol = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-reddsa = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-redjubjub = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sapling-crypto = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sensei = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sensei-artifacts = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sensei-macros = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sensei-shared = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-sinsemilla = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-transparent = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-udon = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-zcash-script = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+zakura-zip321 = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
+voting-crypto-deps = { path = "../../../vendor/voting-crypto-deps" }
+zcash_voting = { path = "../../../vendor/voting/zcash_voting" }
+vote-commitment-tree = { path = "../../../vendor/voting/vote-commitment-tree" }
+
+[patch."https://github.com/valargroup/voting-circuits.git"]
+voting-crypto-deps = { path = "../../../vendor/voting-crypto-deps" }
