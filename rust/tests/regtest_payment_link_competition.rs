@@ -19,6 +19,7 @@ fn claim(
         destination.into(),
         50_000_000,
         None,
+        None,
     )
     .unwrap();
     let params = proposal
