@@ -162,6 +162,16 @@ impl Fixture {
 }
 
 #[test]
+fn has_pq_keys_finds_provisioned_accounts_only() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
+    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+    assert!(has_pq_keys(&conn, provisioned).unwrap());
+    assert!(!has_pq_keys(&conn, unknown).unwrap());
+}
+
+#[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
     let b =

@@ -5938,15 +5938,15 @@ async fn run_sync_impl(
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
         {
-            let id = id.expose_uuid().to_string();
-            if active.as_ref().is_some_and(|active| *active != id) {
+            let uuid = id.expose_uuid().to_string();
+            if active.as_ref().is_some_and(|active| *active != uuid) {
                 continue;
             }
-            let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
-                [&id], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
+            let has_keys =
+                sync::bonsai::has_pq_keys(reader.connection().map_err(SyncError::db)?, id)
+                    .map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
-                refresh_bonsai_account(db_data_path, &mut client, &id, &should_exit).await;
+                refresh_bonsai_account(db_data_path, &mut client, &uuid, &should_exit).await;
             }
         }
     }

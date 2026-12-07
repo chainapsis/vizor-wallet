@@ -48,6 +48,18 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Whether `account` has any Quantum-Safe keys provisioned.
+pub(crate) fn has_pq_keys(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+        [account.expose_uuid()],
+        |r| r.get(0),
+    )
+}
+
 fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
     let conn = open_readonly_conn(path)?;
     conn.query_row("SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by IS NULL",
