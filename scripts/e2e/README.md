@@ -202,6 +202,9 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
 
 # A fresh install restores a seed and rediscovers its Quantum-Safe funds.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
+
+# The app restarts and shows the same Quantum-Safe address, then spends a coin paid to it.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restart.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under
