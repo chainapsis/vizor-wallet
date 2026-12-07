@@ -99,11 +99,11 @@
    "owner": "vault UI"
   },
   {
-   "cases": ["vault-in-transparent", "vault-in-shielded"],
+   "cases": ["vault-in-transparent", "vault-in-shielded", "interrupted"],
    "variants": ["mac/software"],
-   "title": "Activity shows a move into the vault as \"Sent\"",
-   "detail": "Moving 0.3 TAZ into the vault shows \"Sent -0.2999 TAZ\", though the balance only dropped by the 0.00002 TAZ fee.",
-   "cause": "rust/src/wallet/sync/bonsai/history.rs gives an owned recipient the shielding kind only when its pool is Ironwood. A move in pays the account's own Quantum-Safe address, so it reads as sent.",
+   "title": "Activity shows a payment to your own address as \"Sent\"",
+   "detail": "Moving 0.3 TAZ into the vault shows \"Sent -0.2999 TAZ\", though the balance only dropped by the 0.00002 TAZ fee. Paying 0.1 TAZ from the vault to the account's own transparent address reads \"Sent -0.1 TAZ\" the same way.",
+   "cause": "rust/src/wallet/sync/bonsai/history.rs gives an owned recipient the shielding kind only when its pool is Ironwood. A move in pays the account's own Quantum-Safe address, and the other payment its own transparent address, so both read as sent.",
    "owner": "vault UI"
   },
   {
