@@ -209,6 +209,33 @@ Each run saves `driver.log` and `flutter.log` under
 app's regtest wallet storage, so run one app test at a time per machine. Runs on
 different machines can share a chain.
 
+### Demo recordings
+
+`BONSAI_DEMO=1` runs a scenario as a recorded walkthrough of the real app. It is the
+same test, built with `VIZOR_E2E_DEMO`, so a demo can't drift from what CI checks.
+The app window stays visible, a caption names each step, and each tap and text entry
+pauses for a second. `scripts/e2e/bonsai-demo.py` records the screen once the app is
+built, then writes these to the log directory:
+
+- `<scenario>-demo.mp4`: the app window from the first step, followed by a slide per
+  on-chain transaction showing its explorer page.
+- `explorer/`: screenshots of each transaction and block page, taken during the run,
+  since a devnet reset breaks the links.
+- `summary.md` and `summary.json`: pass or fail, the steps with their time in the
+  video, the explorer links, whether each one loaded and showed the transaction as
+  confirmed, and the property results.
+
+```bash
+BONSAI_DEMO=1 BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-pq-send.sh
+```
+
+Recording needs `ffmpeg` and macOS Screen Recording permission for the app that runs
+the script, such as Terminal. A shell over SSH can't record the screen. Explorer links
+exist only on `devnet` (`https://pqnet.zecblock.com`), and `BONSAI_EXPLORER_URL`
+overrides it. Scenarios mark steps with `e2eDemoStep` and transactions with
+`e2eDemoProof` from `integration_test/support/e2e_demo.dart`. Only the Quantum-Safe
+send scenario has captions so far.
+
 ### Properties and report
 
 `integration_test/bonsai/properties.json` lists every property the harness checks,
