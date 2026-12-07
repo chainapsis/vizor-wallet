@@ -315,7 +315,7 @@ opt-level = 3
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
-# Enables strict ZIP conformance assertions that fail on known v0.0.68-bonsai.0 gaps.
+# Enables strict ZIP conformance assertions that fail on known Vizor/SDK gaps.
 bonsai-conformance-strict = ["bonsai-regtest"]
 # Exposes byte-driven replay entrypoints for qa/fuzz/bonsai (Zakura fuzz-impl pattern).
 bonsai-fuzz = ["bonsai-regtest"]

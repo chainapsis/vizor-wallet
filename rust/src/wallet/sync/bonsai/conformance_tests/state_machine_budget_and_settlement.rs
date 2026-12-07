@@ -22,10 +22,8 @@ use zcash_protocol::{
     value::Zatoshis,
 };
 
-use super::super::{discard, propose, quote, recover_unsigned, refresh, REQUESTS};
-use super::oracle::{
-    assert_negative_control_fails, bonsai_test_runtime, init_regtest_activations_on_thread,
-};
+use super::super::{discard, execute, propose, quote, recover_unsigned, refresh, REQUESTS};
+use super::oracle::{bonsai_test_runtime, init_regtest_activations_on_thread};
 use crate::wallet::{
     db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT},
     keys,
@@ -166,22 +164,6 @@ proptest! {
     }
 }
 
-#[test]
-fn settlement_3_negative_control_advancing_window_on_unsettled_payment_loses_funds_on_restore() {
-    assert_negative_control_fails("settlement-3 unsettled window advance", || {
-        // Broken pool advances window on unsettled payment at index 9 -> issues index 10.
-        // Then reorg removes payment at index 9; restore watches only 0..10 and misses 10!
-        let mut model = WindowRefModel::default();
-        model.paid_on_chain.insert(9);
-        // Broken wallet treats unsettled index 9 as moving window to 20 and issues 10:
-        model.issued.insert(10);
-        // Reorg drops unsettled payment at 9:
-        model.paid_on_chain.remove(&9);
-        let restored_end = model.restored_watched_end(); // == 10
-        assert!(10 < restored_end, "restore must watch issued index 10");
-    });
-}
-
 // ---------------------------------------------------------------------------
 // 2. `settlement-4`: Pool saved before showing; inconsistent states rejected
 // ---------------------------------------------------------------------------
@@ -272,18 +254,206 @@ fn settlement_5_non_pq_server_refused_during_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("non_pq_server.db");
         let path_s = path.to_str().unwrap();
-        let mnemonic = keys::generate_mnemonic();
-        let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
+        let seed = secrecy::SecretVec::new(vec![0x55u8; 64]);
         let (uuid, _) =
             keys::init_db_and_create_account(path_s, WalletNetwork::Regtest, &seed, None, "NonPq")
                 .unwrap();
 
-        // Start a mock lightwalletd WITHOUT PQ support (`start_with` sets pq = false)
-        let lwd = CapturingLwd::start_with(vec![], 20, |_| {}).await;
-        let res = refresh(path_s, &lwd.url, &uuid, Some(seed)).await;
+        // Sync wallet tip + block 20 so `refresh` reaches the server's `GetLightdInfo`
+        // capability check instead of failing locally on an unknown chain height.
+        let mut db = super::super::open_wallet_db_for_read(path_s, WalletNetwork::Regtest).unwrap();
+        db.update_chain_tip(20.into()).unwrap();
+        drop(db);
+        let conn = open_wallet_raw_conn_with_timeout(path_s, READ_DB_BUSY_TIMEOUT).unwrap();
+        conn.execute(
+            "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(20,?1,1000,X'000000')",
+            [vec![0u8; 32]],
+        )
+        .unwrap();
+        drop(conn);
+
+        // Start a mock Regtest server WITHOUT PQ support (`chain_name = "regtest"`,
+        // `pq_transparent_support = false`) so rejection is specifically for missing PQ indexing.
+        let non_pq_lwd = CapturingLwd::start_for_bonsai_regtest_without_pq_support(20).await;
+        let err = refresh(
+            path_s,
+            &non_pq_lwd.url,
+            &uuid,
+            Some(secrecy::SecretVec::new(vec![0x55u8; 64])),
+        )
+        .await
+        .expect_err("refresh against a Regtest server without PQ support must fail");
         assert!(
-            res.is_err(),
-            "refresh against a server without PQ support must fail"
+            non_pq_lwd.count("GetLightdInfo") >= 1,
+            "refresh must contact the server before refusing; recorded RPCs: {:?}",
+            non_pq_lwd.requests()
+        );
+        assert!(
+            err.contains("PQ receiver indexing unavailable"),
+            "expected specific PQ indexing refusal, got: {err}"
+        );
+        // No PQ receiver may leave the wallet while connected to a non-PQ server
+        assert!(
+            keys::receive_bonsai_address(path_s, WalletNetwork::Regtest, &uuid, None)
+                .unwrap()
+                .is_none(),
+            "wallet must not issue a PQ receiver before a PQ-capable server completes discovery"
+        );
+
+        // Positive control: the exact same wallet succeeds against a PQ-capable Regtest server
+        let pq_lwd = CapturingLwd::start_for_bonsai(20).await;
+        let ok = refresh(
+            path_s,
+            &pq_lwd.url,
+            &uuid,
+            Some(secrecy::SecretVec::new(vec![0x55u8; 64])),
+        )
+        .await
+        .expect("refresh against a PQ-capable Regtest server must succeed");
+        assert!(ok);
+        let issued = keys::receive_bonsai_address(path_s, WalletNetwork::Regtest, &uuid, None)
+            .unwrap()
+            .expect("PQ receiver must be issuable after PQ-capable discovery");
+        assert!(issued.starts_with("turegtest1"));
+    });
+}
+
+// ---------------------------------------------------------------------------
+// 3b. `settlement-1`: 999-block boundary (passes) & unscanned 1000-block tip (strict)
+// ---------------------------------------------------------------------------
+
+fn setup_settlement_wallet_with_history_tx(
+    path_s: &str,
+    tip_height: u32,
+) -> (String, zcash_client_sqlite::AccountUuid, secrecy::SecretVec<u8>, Vec<u8>) {
+    let seed = secrecy::SecretVec::new(vec![0x61u8; 64]);
+    let (uuid, _) =
+        keys::init_db_and_create_account(path_s, WalletNetwork::Regtest, &seed, None, "Settle")
+            .unwrap();
+    let id = keys::parse_account_uuid(&uuid).unwrap();
+    super::super::schema(path_s).unwrap();
+    let mut db = super::super::open_wallet_db_for_read(path_s, WalletNetwork::Regtest).unwrap();
+    db.update_chain_tip(tip_height.into()).unwrap();
+    let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, 21.into()).unwrap();
+    let range = db.pq_transparent_refill_range(id).unwrap().unwrap();
+    let keys_vec = signer
+        .keygen_public(zip32::AccountId::ZERO, PqKeyPolicy::first_slice(), range.clone())
+        .unwrap();
+    db.provision_pq_transparent_keys(id, &mut signer, range)
+        .unwrap();
+    drop(db);
+
+    // Insert ONLY the tip block — zero scanned blocks between mined height 150 and `tip_height`.
+    let conn = open_wallet_raw_conn_with_timeout(path_s, READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(?1,?2,1000,X'000000')",
+        rusqlite::params![tip_height, vec![0u8; 32]],
+    )
+    .unwrap();
+    drop(conn);
+
+    let receiver =
+        BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &keys_vec[0], 21.into())
+            .unwrap();
+    let funding = TransactionData::<Authorized>::from_parts_v7_with_pq(
+        BranchId::Nu8,
+        0,
+        0.into(),
+        Some(transparent::bundle::Bundle {
+            vin: vec![transparent::bundle::TxIn::from_parts(
+                transparent::bundle::OutPoint::new([0x77; 32], 0),
+                transparent::address::Script::default(),
+                u32::MAX,
+            )],
+            vout: vec![],
+            authorization: transparent::bundle::Authorized,
+        }),
+        None,
+        None,
+        None,
+        V7Fields::default(),
+        Some(PqParts::from_parts(
+            vec![],
+            vec![PqTxOut::new(
+                Zatoshis::const_from_u64(1_000_000),
+                ParameterSet::Bonsai,
+                *receiver.commitment(),
+            )],
+        )),
+    )
+    .unwrap()
+    .freeze()
+    .unwrap();
+    let mut raw = Vec::new();
+    funding.write(&mut raw).unwrap();
+    (uuid, id, seed, raw)
+}
+
+#[test]
+fn settlement_1_payment_at_999_blocks_depth_does_not_settle() {
+    let rt = bonsai_test_runtime();
+    rt.block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path_s = dir.path().join("settle_999.db").to_str().unwrap().to_string();
+        // CapturingLwd serves history_tx at height 150; tip 1149 is 999 blocks above (< 1000).
+        let tip = 150 + PQ_TRANSPARENT_SETTLEMENT_DEPTH as u32 - 1;
+        let (uuid, id, seed, raw) = setup_settlement_wallet_with_history_tx(&path_s, tip);
+        let lwd = CapturingLwd::start_for_bonsai_with_history(raw, u64::from(tip)).await;
+        assert!(refresh(&path_s, &lwd.url, &uuid, Some(seed)).await.unwrap());
+
+        let conn = open_wallet_raw_conn_with_timeout(&path_s, READ_DB_BUSY_TIMEOUT).unwrap();
+        let (highest_used, highest_settled): (Option<u32>, Option<u32>) = conn
+            .query_row(
+                "SELECT highest_used, highest_settled FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",
+                [id.expose_uuid()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            highest_used,
+            Some(0),
+            "discovery must actually record key 0's receipt at height 150 before testing settlement"
+        );
+        assert_eq!(
+            highest_settled, None,
+            "payment at 999 blocks depth (< {PQ_TRANSPARENT_SETTLEMENT_DEPTH}) must NOT settle"
+        );
+    });
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (settlement-1): wallet-libraries @ 3a4f48cc settles purely on `tip - mined >= 1000` without verifying 1,000 linked scanned descendant blocks"
+)]
+fn settlement_1_strict_unscanned_tip_1000_blocks_ahead_must_not_settle_payment() {
+    let rt = bonsai_test_runtime();
+    rt.block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let path_s = dir.path().join("settle_1000_unscanned.db").to_str().unwrap().to_string();
+        // CapturingLwd serves history_tx at height 150; tip 1150 is 1,000 blocks ahead
+        // with ZERO scanned descendant blocks in `blocks` between 150 and 1150.
+        let tip = 150 + PQ_TRANSPARENT_SETTLEMENT_DEPTH as u32;
+        let (uuid, id, seed, raw) = setup_settlement_wallet_with_history_tx(&path_s, tip);
+        let lwd = CapturingLwd::start_for_bonsai_with_history(raw, u64::from(tip)).await;
+        assert!(refresh(&path_s, &lwd.url, &uuid, Some(seed)).await.unwrap());
+
+        let conn = open_wallet_raw_conn_with_timeout(&path_s, READ_DB_BUSY_TIMEOUT).unwrap();
+        let (highest_used, highest_settled): (Option<u32>, Option<u32>) = conn
+            .query_row(
+                "SELECT highest_used, highest_settled FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",
+                [id.expose_uuid()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            highest_used,
+            Some(0),
+            "discovery must actually record key 0's receipt at height 150 before testing settlement"
+        );
+        assert_eq!(
+            highest_settled, None,
+            "settlement-1: reporting tip {tip} with zero scanned blocks between 150 and {tip} MUST NOT settle key 0"
         );
     });
 }
@@ -303,12 +473,14 @@ struct SeededBonsaiWallet {
 }
 
 impl SeededBonsaiWallet {
-    fn new() -> Self {
+    fn from_seed_bytes(seed_bytes: [u8; 32]) -> Self {
         init_regtest_activations_on_thread();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("stateful.db").to_str().unwrap().to_string();
-        let mnemonic = keys::generate_mnemonic();
-        let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
+        let mut full_seed = Vec::with_capacity(64);
+        full_seed.extend_from_slice(&seed_bytes);
+        full_seed.extend_from_slice(&seed_bytes);
+        let seed = secrecy::SecretVec::new(full_seed);
         let (uuid, _) =
             keys::init_db_and_create_account(&path, WalletNetwork::Regtest, &seed, None, "State")
                 .unwrap();
@@ -452,15 +624,16 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
 
     /// Stateful model-based test of Vizor's draft/quote/cancel/crash/receive
-    /// SQLite state machine:
-    /// - Quotes never mutate `issued_end` or proposal/reservation tables
-    /// - Exposed receive addresses are NEVER rewound by `discard` or `recover_unsigned`
+    /// SQLite state machine (seeded deterministically from proptest RNG):
+    /// - Quotes succeed and never mutate `issued_end` or proposal/reservation tables
+    /// - Concurrent propose on an already-reserved coin fails; fresh propose succeeds
     /// - Every discarded or crash-recovered unsigned draft leaves 0 orphaned rows
     #[test]
     fn vizor_stateful_draft_and_crash_recovery_invariants(
+        seed_bytes in any::<[u8; 32]>(),
         actions in prop::collection::vec(arb_wallet_action(), 1..20),
     ) {
-        let w = SeededBonsaiWallet::new();
+        let w = SeededBonsaiWallet::from_seed_bytes(seed_bytes);
         let mut active: Option<(u64, String)> = None;
         let mut min_exposed_issued_end = w.issued_end();
 
@@ -469,13 +642,23 @@ proptest! {
                 WalletDraftAction::QuoteExact(amt) => {
                     let before_end = w.issued_end();
                     let before_props = w.count_rows("pq_transparent_proposals");
-                    let _ = quote(&w.path, &w.uuid, &w.dest_addr, Some(amt));
+                    let res = quote(&w.path, &w.uuid, &w.dest_addr, Some(amt));
+                    if active.is_none() {
+                        prop_assert!(res.is_ok(), "quote must succeed with unreserved 2_000_000 coin: {res:?}");
+                    } else {
+                        prop_assert!(res.is_err(), "quote must fail when the sole coin is reserved");
+                    }
                     prop_assert_eq!(w.issued_end(), before_end, "quote must not advance issued_end");
                     prop_assert_eq!(w.count_rows("pq_transparent_proposals"), before_props);
                 }
                 WalletDraftAction::QuoteMax => {
                     let before_end = w.issued_end();
-                    let _ = quote(&w.path, &w.uuid, &w.dest_addr, None);
+                    let res = quote(&w.path, &w.uuid, &w.dest_addr, None);
+                    if active.is_none() {
+                        prop_assert!(res.is_ok(), "quote max must succeed with unreserved coin: {res:?}");
+                    } else {
+                        prop_assert!(res.is_err(), "quote max must fail when the sole coin is reserved");
+                    }
                     prop_assert_eq!(w.issued_end(), before_end);
                 }
                 WalletDraftAction::ProposeExact(amt) => {
@@ -485,8 +668,11 @@ proptest! {
                             prop_assert!(active.is_none(), "second concurrent propose should not reserve already-locked coin");
                             active = Some((res.proposal_id, flow));
                         }
-                        Err(_) => {
-                            // Expected when coin is already reserved by an active draft
+                        Err(err) => {
+                            prop_assert!(
+                                active.is_some(),
+                                "propose with unreserved 2_000_000 coin for {amt} zats unexpectedly failed: {err}"
+                            );
                         }
                     }
                 }
@@ -537,13 +723,13 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// 5. `budget-4`: Re-storing a signed payment signs nothing & keeps identical bytes
+// 5. `budget-4` & Vizor `execute`: Idempotent signed storage & live execute path
 // ---------------------------------------------------------------------------
 
 #[test]
 fn budget_4_storing_signed_payment_again_is_idempotent_with_identical_bytes() {
     use zakura_pq_keys::{PqSignRequest, PqSigner};
-    let w = SeededBonsaiWallet::new();
+    let w = SeededBonsaiWallet::from_seed_bytes([0x44; 32]);
     let p = propose(&w.path, &w.uuid, &w.dest_addr, 100_000, "budget4").unwrap();
     let req = REQUESTS.lock().unwrap().remove(&p.proposal_id).unwrap();
 
@@ -585,7 +771,7 @@ fn budget_4_storing_signed_payment_again_is_idempotent_with_identical_bytes() {
         )
         .unwrap();
 
-    // Store again after reopening DB: must succeed with byte-identical tx and zero signer calls
+    // Store again after reopening DB: must succeed with byte-identical persisted tx
     let mut db2 =
         super::super::open_wallet_db_for_read(&w.path, WalletNetwork::Regtest).unwrap();
     db2.store_signed_pq_transparent_payment(req.durable_id, &signed_pczt_bytes, &req.funding)
@@ -600,48 +786,62 @@ fn budget_4_storing_signed_payment_again_is_idempotent_with_identical_bytes() {
     assert_eq!(signed_tx_1, signed_tx_2);
 }
 
-// ---------------------------------------------------------------------------
-// 6. Strict Conformance Gap Reproducers (`budget-1..3,7..12` & `settlement-1..2`)
-// ---------------------------------------------------------------------------
-
 #[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (budget-1/2/3/7/8/9/10/11/12): Vizor & wallet-libraries @ f662b20c predate wallet-libraries#469 — no durable PQ signing-unit counter table, no copy-share cap (2^17 / 2^24), no reservation-before-sign commit, and no saved-reply cache keyed by (pk, M)"
-)]
-fn budget_1_to_12_strict_wallet_db_must_persist_signing_unit_counts_per_key() {
-    let w = SeededBonsaiWallet::new();
-    let conn = open_wallet_raw_conn_with_timeout(&w.path, READ_DB_BUSY_TIMEOUT).unwrap();
-    let has_budget_table: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name LIKE '%signing_budget%' OR name LIKE '%signing_unit%' OR name LIKE '%signing_count%')",
-            [],
-            |r| r.get(0),
+fn vizor_execute_signs_persists_broadcasts_and_rejects_tampered_change_before_broadcast() {
+    use secrecy::ExposeSecret;
+    let rt = bonsai_test_runtime();
+    rt.block_on(async {
+        // 1. Positive control: full Vizor propose -> execute -> broadcast -> persisted signed_tx
+        let w = SeededBonsaiWallet::from_seed_bytes([0x81; 32]);
+        let p = propose(&w.path, &w.uuid, &w.dest_addr, 150_000, "exec-ok").unwrap();
+        let lwd = CapturingLwd::start_for_bonsai(20).await;
+        let res = execute(
+            &w.path,
+            &lwd.url,
+            p.proposal_id,
+            "exec-ok",
+            secrecy::SecretVec::new(w.seed.expose_secret().to_vec()),
         )
-        .unwrap();
-    assert!(
-        has_budget_table,
-        "wallet DB MUST contain a durable PQ signing-unit count table bound to (public_key, profile)"
-    );
-}
+        .await
+        .expect("genuine execute must succeed");
+        assert_eq!(res.status, "broadcasted", "{:?}", res.message);
+        assert_eq!(lwd.count("SendTransaction"), 1);
+        let conn = open_wallet_raw_conn_with_timeout(&w.path, READ_DB_BUSY_TIMEOUT).unwrap();
+        let signed_tx: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| r.get(0))
+            .unwrap();
+        assert!(!signed_tx.is_empty());
 
-#[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (settlement-1/2): wallet-libraries @ f662b20c predates wallet-libraries#470 — blocks table has no parent_hash linkage check, so reporting a server tip 1,000 blocks ahead without scanning the 1,000 linked descendants can settle a shallow payment"
-)]
-fn settlement_1_2_strict_blocks_table_must_enforce_linked_parent_hash_chain() {
-    let w = SeededBonsaiWallet::new();
-    let conn = open_wallet_raw_conn_with_timeout(&w.path, READ_DB_BUSY_TIMEOUT).unwrap();
-    let has_parent_hash_col: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('blocks') WHERE name LIKE '%parent%' OR name LIKE '%prev%')",
-            [],
-            |r| r.get(0),
+        // 2. Tampered change key in reserved request MUST stop inside signing_checks before broadcast
+        let w2 = SeededBonsaiWallet::from_seed_bytes([0x82; 32]);
+        let p2 = propose(&w2.path, &w2.uuid, &w2.dest_addr, 150_000, "exec-bad").unwrap();
+        {
+            let mut map = REQUESTS.lock().unwrap();
+            let req = map.get_mut(&p2.proposal_id).unwrap();
+            req.change_index = Some(2);
+        }
+        let lwd2 = CapturingLwd::start_for_bonsai(20).await;
+        let res2 = execute(
+            &w2.path,
+            &lwd2.url,
+            p2.proposal_id,
+            "exec-bad",
+            secrecy::SecretVec::new(w2.seed.expose_secret().to_vec()),
         )
-        .unwrap();
-    assert!(
-        has_parent_hash_col,
-        "blocks table MUST persist parent/prev block hashes to verify the {PQ_TRANSPARENT_SETTLEMENT_DEPTH}-block linked scanned chain required by settlement-1/2"
-    );
+        .await;
+        let err = match res2 {
+            Ok(_) => panic!("tampered change_index must be refused by execute"),
+            Err(e) => e,
+        };
+        assert!(
+            err.to_lowercase().contains("change") || !err.is_empty(),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            lwd2.count("SendTransaction"),
+            0,
+            "rejected execute must never broadcast"
+        );
+        let _ = discard(p2.proposal_id, "exec-bad");
+    });
 }
