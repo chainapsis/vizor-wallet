@@ -333,7 +333,8 @@ pub(crate) fn should_route(
 
 /// Runs Quantum-Safe discovery for account `uuid` over `client`, connected to
 /// `url`, then retries its pending payments. Returns false when discovery needs
-/// new keys that only `seed` can provision.
+/// new keys that only `seed` can provision. Only discovery can fail it: see
+/// [`rebroadcast_account`].
 pub(crate) async fn refresh(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -341,7 +342,11 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    within_refresh_limit(refresh_inner(path, client, url, uuid, seed)).await
+    let complete = within_refresh_limit(refresh_inner(path, client, uuid, seed)).await?;
+    if complete {
+        rebroadcast_account(path, client, url, uuid).await;
+    }
+    Ok(complete)
 }
 
 /// [`refresh`] over a new channel to `url`. Opening the channel counts toward the same
@@ -352,29 +357,53 @@ pub(crate) async fn refresh_at(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    within_refresh_limit(async {
+    let (mut client, complete) = within_refresh_limit(async {
         let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
             .await
             .map_err(error)?;
-        refresh_inner(path, &mut client, url, uuid, seed).await
+        let complete = refresh_inner(path, &mut client, uuid, seed).await?;
+        Ok((client, complete))
     })
-    .await
+    .await?;
+    if complete {
+        rebroadcast_account(path, &mut client, url, uuid).await;
+    }
+    Ok(complete)
 }
 
-/// Fails `discovery` once it has run for a minute, so a stalled server can't hold the
+/// Fails `work` once it has run for a minute, so a stalled server can't hold the
 /// sync or a payment's preparation.
-async fn within_refresh_limit(
-    discovery: impl std::future::Future<Output = Result<bool, String>>,
-) -> Result<bool, String> {
-    tokio::time::timeout(std::time::Duration::from_secs(60), discovery)
+async fn within_refresh_limit<T>(
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(60), work)
         .await
         .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
+}
+
+/// Retries `uuid`'s payments awaiting rebroadcast, under its own time limit. Like
+/// legacy resubmission this is best effort: a failure is logged and the next
+/// refresh tries again, so it never fails the refresh or the sync.
+async fn rebroadcast_account(
+    path: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    url: &str,
+    uuid: &str,
+) {
+    let retried = within_refresh_limit(async {
+        let id = keys::parse_account_uuid(uuid)?;
+        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        rebroadcast_pending(path, client, url, &mut db, id).await
+    })
+    .await;
+    if let Err(e) = retried {
+        log::warn!("Quantum-Safe: rebroadcast deferred to a later refresh: {e}");
+    }
 }
 
 async fn refresh_inner(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
-    url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
@@ -402,7 +431,6 @@ async fn refresh_inner(
                     log::warn!("Quantum-Safe receive address preparation: {e}");
                 }
                 legacy_recovery::enqueue(path, &mut db, id)?;
-                rebroadcast_pending(path, client, url, &mut db, id).await?;
                 return Ok(true);
             }
             BonsaiSync::Provision(range) => {
@@ -470,8 +498,9 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
     })
 }
 
-/// Resubmits `id`'s payments awaiting rebroadcast once their broadcast check passes
-/// over `client`. With Tor on, each one goes out over its own circuit to `url`.
+/// Resubmits `id`'s payments awaiting rebroadcast once their broadcast check passes.
+/// With Tor on, each payment's check and broadcast use their own circuit to `url`, as a
+/// new payment's do; otherwise they use `client`. A network failure skips that payment.
 async fn rebroadcast_pending(
     path: &str,
     client:&mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -498,14 +527,33 @@ async fn rebroadcast_pending(
     for proposal in pending {
         proposal_locks::require_active_session()?;
         account(db, id)?;
-        let live = crate::wallet::sync_engine::get_latest_block(client)
-            .await
-            .map_err(error)?;
+        // Like legacy resubmission, so the payment can't be linked to the sync's traffic.
+        let mut isolated = None;
+        if crate::network_privacy::is_tor_desired() {
+            match crate::wallet::sync_engine::open_isolated_lwd_channel(url).await {
+                Ok(channel) => isolated = Some(channel),
+                Err(e) => {
+                    log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}");
+                    continue;
+                }
+            }
+        }
+        let channel = match isolated.as_mut() {
+            Some(isolated) => isolated,
+            None => &mut *client,
+        };
+        let live = match crate::wallet::sync_engine::get_latest_block(channel).await {
+            Ok(live) => live,
+            Err(e) => {
+                log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}");
+                continue;
+            }
+        };
         if require_live_index(path, id, &live).is_err() {
             continue;
         }
         let raw = match db
-            .pq_transparent_payment_for_broadcast(proposal, client)
+            .pq_transparent_payment_for_broadcast(proposal, channel)
             .await
         {
             Ok(raw) => raw,
@@ -522,22 +570,7 @@ async fn rebroadcast_pending(
             params![proposal,hex::encode(tx.txid().as_ref())],
         )
         .map_err(error)?;
-        // Like legacy resubmission, so the payment can't be linked to the sync's traffic.
-        let sent = if crate::network_privacy::is_tor_desired() {
-            match crate::wallet::sync_engine::open_isolated_lwd_channel(url).await {
-                Ok(mut isolated) => {
-                    crate::wallet::sync_engine::send_transaction_with_status(&mut isolated, &raw)
-                        .await
-                        .map_err(error)
-                }
-                Err(e) => Err(error(e)),
-            }
-        } else {
-            crate::wallet::sync_engine::send_transaction_with_status(client, &raw)
-                .await
-                .map_err(error)
-        };
-        match sent {
+        match crate::wallet::sync_engine::send_transaction_with_status(channel, &raw).await {
             Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
                 None => {
                     conn.execute(

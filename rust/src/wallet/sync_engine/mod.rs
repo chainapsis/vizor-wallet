@@ -3857,6 +3857,14 @@ async fn refresh_bonsai_account(
         return Ok(());
     };
     let took = started.elapsed().as_millis();
+    // As in the transparent UTXO refresh, cancellation wins if it races an error.
+    if result.is_err() && should_exit() {
+        log::info!(
+            "[{}] sync: Quantum-Safe discovery stopped by cancellation",
+            elapsed()
+        );
+        return Ok(());
+    }
     let complete = result.map_err(|error| {
         SyncError::other(format!(
             "Quantum-Safe discovery failed after {took} ms: {error}"
@@ -5985,6 +5993,13 @@ async fn run_sync_impl(
                     refreshed => refreshed?,
                 }
             }
+        }
+        if should_exit() {
+            log::info!(
+                "[{}] sync: cancel/mode observed after Quantum-Safe discovery",
+                elapsed(),
+            );
+            return Ok(());
         }
     }
     refresh_transparent_receive_cache(&mut reader, network, final_scanned_height);

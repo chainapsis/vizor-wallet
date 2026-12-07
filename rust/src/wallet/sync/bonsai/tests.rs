@@ -718,6 +718,50 @@ async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rebroadcast_skips_a_payment_it_cannot_reach_the_server_for() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "offline").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // Keep the signed payment unsent, as in the test above.
+    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "offline",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+
+    // Nothing listens on port 9, so the retry fails in transit. Like legacy
+    // resubmission, that skips the payment rather than failing the refresh.
+    let url = "http://127.0.0.1:9";
+    let mut offline =
+        zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(
+            tonic::transport::Endpoint::from_static(url).connect_lazy(),
+        );
+    rebroadcast_pending(
+        f.path(),
+        &mut offline,
+        url,
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .await
+    .unwrap();
+    let txid: Option<String> = conn
+        .query_row("SELECT txid FROM ext_vizor_bonsai_payments", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(txid.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn rebroadcast_skips_a_payment_that_has_expired() {
     let f = Fixture::new();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "expired").unwrap();

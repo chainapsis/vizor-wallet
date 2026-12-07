@@ -184,7 +184,9 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   notice; another account's failure waits for a later sync. An account switch
   (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
   account and re-reads its balance, without making the switch wait. With Tor on,
-  each PQ send and rebroadcast goes out over its own circuit, like legacy sends.
+  each PQ send and rebroadcast, with its pre-broadcast check, uses its own circuit,
+  like legacy sends. A rebroadcast is best effort, like legacy resubmission: a
+  failure skips the payment until a later refresh and never fails the sync.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked
   active software account's PQ key window when its PQ balance is unknown.
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
