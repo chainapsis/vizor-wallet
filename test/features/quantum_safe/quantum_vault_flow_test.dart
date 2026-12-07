@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_scr
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
@@ -33,6 +34,22 @@ class _Accounts extends AccountNotifier {
   @override
   Future<AccountState> build() async => accounts('a');
   void select(String uuid) => state = AsyncData(accounts(uuid));
+}
+
+class _AddressDisplay extends BonsaiReceiveAddressNotifier {
+  _AddressDisplay(super.accountUuid, this.load);
+  final Future<String> Function(String) load;
+  @override
+  AsyncValue<String> build() {
+    unawaited(
+      load(accountUuid).then((address) {
+        if (ref.mounted) state = AsyncData(address);
+      }),
+    );
+    return const AsyncLoading();
+  }
+
+  void publish(String address) => state = AsyncData(address);
 }
 
 class _Api extends RustLibApi {
@@ -93,6 +110,7 @@ void main() {
     WidgetTester tester,
     String path, {
     QuantumVaultReceiverLoader? receiver,
+    Future<String> Function(String)? displayReceiver,
     SyncState? initialSync,
     Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)? propose,
     void Function(QuantumVaultMoveDraft)? onDraft,
@@ -154,6 +172,10 @@ void main() {
           bonsaiRegtestConfiguredProvider.overrideWithValue(true),
           if (receiver != null)
             quantumVaultReceiverLoaderProvider.overrideWithValue(receiver),
+          if (displayReceiver != null)
+            bonsaiReceiveAddressProvider.overrideWith2(
+              (account) => _AddressDisplay(account, displayReceiver),
+            ),
           if (propose != null)
             quantumVaultProposeMoveProvider.overrideWithValue(propose),
           if (proposeMoveOut != null)
@@ -602,7 +624,7 @@ void main() {
     final (_, container) = await pump(
       tester,
       kQuantumVaultAddressRoute,
-      receiver: (_, account, {prepareForSend = false}) =>
+      displayReceiver: (account) =>
           account == 'a' ? old.future : current.future,
     );
     (container.read(accountProvider.notifier) as _Accounts).select('b');
@@ -623,6 +645,35 @@ void main() {
           .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
           .address,
       'receiver-b',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Vault address reacts to a new native display slot', (
+    tester,
+  ) async {
+    final (_, container) = await pump(
+      tester,
+      kQuantumVaultAddressRoute,
+      displayReceiver: (_) async => 'receiver-a',
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester
+          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
+          .address,
+      'receiver-a',
+    );
+    (container.read(bonsaiReceiveAddressProvider('a').notifier)
+            as _AddressDisplay)
+        .publish('receiver-next');
+    await tester.pump();
+    expect(
+      tester
+          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
+          .address,
+      'receiver-next',
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });

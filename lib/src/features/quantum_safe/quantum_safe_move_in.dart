@@ -55,7 +55,7 @@ Future<QuantumSafeMoveIn> loadQuantumSafeMoveIn(
 ) async {
   final address = await ref
       .read(receiveAddressServiceProvider)
-      .loadBonsaiReceiveAddress(accountUuid);
+      .prepareBonsaiReceiveAddress(accountUuid);
   final estimate = await ref
       .read(syncProvider.notifier)
       .runWithAuthoritativeSpendable(

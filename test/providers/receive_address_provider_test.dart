@@ -1,6 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
+import 'package:flutter/material.dart'
+    show MaterialApp, ThemeMode, SelectableText, ValueKey, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,7 +11,9 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -94,6 +97,72 @@ void main() {
       );
     },
   );
+
+  testWidgets('Bonsai dialog updates QR, text and copy from one display slot', (
+    tester,
+  ) async {
+    String? copiedAddress;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedAddress = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final container = _container(
+      null,
+      bonsai: true,
+      displayAddress: 'receiver-initial',
+    );
+    addTearDown(container.dispose);
+    await container.read(accountProvider.future);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: appSupportedLocales(),
+          home: const BonsaiReceiveButton(),
+          builder: (_, child) =>
+              AppTheme(data: AppThemeData.dark, child: child!),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('receive_quantum_safe_button')));
+    await tester.pump();
+    // QR badge decoding is asynchronous in widget tests; assert the reactive
+    // input without waiting on its image codec in the fake clock.
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
+      'receiver-initial',
+    );
+    (container.read(bonsaiReceiveAddressProvider('account-1').notifier)
+            as _DisplayAddress)
+        .publish('receiver-updated');
+    await tester.pump();
+    expect(
+      tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
+      'receiver-updated',
+    );
+    expect(
+      tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey('bonsai_receive_address_text')),
+          )
+          .data,
+      'receiver-updated',
+    );
+    await tester.tap(find.text('Copy address'));
+    await tester.pump();
+    expect(copiedAddress, 'receiver-updated');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final signer in [null, ...HardwareSignerKind.values]) {
     testWidgets('${signer?.name ?? "software"} Bonsai receive availability', (
@@ -180,9 +249,14 @@ void main() {
 ProviderContainer _container(
   HardwareSignerKind? signer, {
   bool bonsai = false,
+  String? displayAddress,
 }) => ProviderContainer(
   overrides: [
     bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+    if (displayAddress != null)
+      bonsaiReceiveAddressProvider.overrideWith2(
+        (account) => _DisplayAddress(account, displayAddress),
+      ),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(
         initialLocation: '/home',
@@ -211,6 +285,14 @@ ProviderContainer _container(
     ),
   ],
 );
+
+class _DisplayAddress extends BonsaiReceiveAddressNotifier {
+  _DisplayAddress(super.accountUuid, this.address);
+  final String address;
+  @override
+  AsyncValue<String> build() => AsyncData(address);
+  void publish(String value) => state = AsyncData(value);
+}
 
 class _ReceiveAddressApi implements RustLibApi {
   final requests = <(String, String)>[];

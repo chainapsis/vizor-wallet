@@ -932,3 +932,37 @@ async fn change_key_mismatch_stops_before_signing_or_submission() {
         .change_index = Some(original);
     super::super::pczt::discard_proposal(p.proposal_id, "wrong-change").unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn completed_discovery_publishes_one_persistent_receive_slot() {
+    let f = Fixture::new();
+    let network = WalletNetwork::Regtest;
+    assert!(
+        keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
+            .unwrap()
+            .is_none()
+    );
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    assert!(refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    let first = keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
+        .unwrap()
+        .unwrap();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let issued = || {
+        conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
+            r.get::<_, u32>(0)
+        })
+        .unwrap()
+    };
+    let before = issued();
+    assert!(refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert_eq!(
+        keys::cached_bonsai_receive_address(f.path(), network, &f.uuid).unwrap(),
+        Some(first)
+    );
+    assert_eq!(issued(), before);
+    assert!(!server
+        .requests()
+        .iter()
+        .any(|p| p.ends_with("/GetTaddressTransactions")));
+}

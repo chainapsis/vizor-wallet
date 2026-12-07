@@ -178,8 +178,22 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
   requests for the same account/session/endpoint. It checks session, account and
   endpoint ownership after waits and before requesting signer credentials.
-  Receive keeps the mutation-drain lease through address issuance. Discovery
-  does not recursively refresh sync; its caller re-reads balances afterward.
+  Initial Receive preparation keeps the mutation-drain lease through address
+  issuance. Discovery does not recursively refresh sync; its caller re-reads
+  balances afterward.
+- A successful PQ discovery reconciles the Rust-owned current receive address
+  in `ext_vizor_bonsai_receive` in the wallet DB. It asks the SDK to issue only
+  for the first address or after discovering a receipt at the current address;
+  repeated reads, syncs, unrelated receipts and reservations do not rotate it.
+  The SDK still controls the recoverable key window, held keys and settlement.
+  A failed replacement preserves the last published address. Account deletion
+  removes the slot transactionally; full reset removes it with the wallet DB.
+  The read-only `get_cached_bonsai_receive_address` does no migration, issuance,
+  discovery or scan/spendability waiting. Receive and Vault retain this address
+  during sync and reread after completion, follow-ups and foreground discovery.
+  Scope changes/lock clear in-memory display state; late old-scope reads are
+  ignored. QR, text and copy use the same address. Transactional Move in retains
+  authoritative preparation, and Send quotes/proposals keep their live checks.
 - Bonsai Regtest balances remain separate from ordinary `WalletBalance.total`.
   `SyncState.hasQuantumSafeBalanceData` describes a complete live PQ read at the
   known tip. `quantumSafeSnapshot` independently retains a complete account-scoped

@@ -51,9 +51,10 @@ typedef QuantumVaultReceiverLoader =
 /// Test/capture seam for the existing discovery and Receive services.
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
-    return ref
-        .read(receiveAddressServiceProvider)
-        .loadBonsaiReceiveAddress(account);
+    final service = ref.read(receiveAddressServiceProvider);
+    return prepareForSend
+        ? service.prepareBonsaiReceiveAddress(account)
+        : service.loadBonsaiReceiveAddress(account);
   },
 );
 
@@ -183,44 +184,15 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 }
 
 /// Vault › Show vault address.
-class QuantumVaultAddressRoute extends ConsumerStatefulWidget {
+class QuantumVaultAddressRoute extends ConsumerWidget {
   const QuantumVaultAddressRoute({super.key});
 
   @override
-  ConsumerState<QuantumVaultAddressRoute> createState() =>
-      _QuantumVaultAddressRouteState();
-}
-
-class _QuantumVaultAddressRouteState
-    extends ConsumerState<QuantumVaultAddressRoute> {
-  String? _address;
-  String? _account;
-
-  @override
-  void initState() {
-    super.initState();
-    _load(ref.read(accountProvider).value?.activeAccountUuid);
-    ref.listenManual(
-      accountProvider.select((value) => value.value?.activeAccountUuid),
-      (_, account) => setState(() => _load(account)),
-    );
-  }
-
-  void _load(String? account) {
-    _account = account;
-    _address = null;
-    if (account == null) return;
-    final loader = ref.read(quantumVaultReceiverLoaderProvider);
-    unawaited(
-      loader(ref, account, prepareForSend: false).then((address) {
-        if (mounted && _account == account) setState(() => _address = address);
-      }, onError: (_) {}),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final address = _address;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    final address = account == null
+        ? null
+        : ref.watch(bonsaiReceiveAddressProvider(account)).value;
     return QuantumVaultReceiveView(
       address: address ?? '',
       onCopy: address == null ? null : () => _copy(context, address),

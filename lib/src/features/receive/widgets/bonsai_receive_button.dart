@@ -51,20 +51,17 @@ void showBonsaiReceiveDialog(
   WidgetRef ref,
   String account,
 ) {
-  final address = ref
-      .read(receiveAddressServiceProvider)
-      .loadBonsaiReceiveAddress(account);
   showDialog<void>(
     context: context,
     builder: (context) => Consumer(
       builder: (context, ref, _) {
+        final snapshot = ref.watch(bonsaiReceiveAddressProvider(account));
         final active =
             ref.watch(accountProvider).value?.activeAccountUuid == account;
         return AlertDialog(
           title: Text(context.l10n.receiveBonsaiTransparent),
-          content: FutureBuilder<String>(
-            future: address,
-            builder: (context, snapshot) {
+          content: Builder(
+            builder: (context) {
               if (!active) {
                 return Text(context.l10n.receiveAddressLoadFailed);
               }
@@ -79,7 +76,7 @@ void showBonsaiReceiveDialog(
                   ],
                 );
               }
-              final receiver = snapshot.data;
+              final receiver = snapshot.value;
               if (receiver == null) {
                 return const Center(
                   widthFactor: 1,
