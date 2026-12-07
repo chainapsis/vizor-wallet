@@ -456,18 +456,24 @@ async fn rebroadcast_pending(
     Ok(())
 }
 
-fn verify_seed(db: &WalletDatabase, id: AccountUuid, seed: &SecretVec<u8>) -> Result<(), String> {
+fn verify_seed(
+    db: &WalletDatabase,
+    id: AccountUuid,
+    seed: &SecretVec<u8>,
+) -> Result<zip32::fingerprint::SeedFingerprint, String> {
     let a = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
     let origin = a.source().key_derivation().ok_or("Missing derivation")?;
-    if zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret()).as_ref()
-        != Some(origin.seed_fingerprint())
-    {
+    let Some(fingerprint) = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+    else {
+        return Err("The unlocked seed belongs to another wallet".into());
+    };
+    if &fingerprint != origin.seed_fingerprint() {
         return Err("The unlocked seed belongs to another wallet".into());
     }
-    Ok(())
+    Ok(fingerprint)
 }
 
 struct Inputs {
@@ -1006,7 +1012,7 @@ pub(crate) async fn execute(
         let signed = (|| {
             let db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
             let index = account(&db, r.account)?;
-            verify_seed(&db, r.account, &seed)?;
+            let seed_fingerprint = verify_seed(&db, r.account, &seed)?;
             let height = target(&db)?;
             require_live_index(path, r.account, &live)?;
             if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
@@ -1017,7 +1023,7 @@ pub(crate) async fn execute(
             signing_checks::inputs(path, r, &pczt)?;
             let mut signer =
                 SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
-            signing_checks::change(r, &pczt, &mut signer, index, height)?;
+            signing_checks::change(r, &pczt, &mut signer, &seed_fingerprint, index, height)?;
             let usk =
                 UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), index)
                     .map_err(error)?;
