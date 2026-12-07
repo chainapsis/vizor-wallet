@@ -157,7 +157,7 @@ def slide(title: str, subtitle: str, shot, out: Path, size: tuple) -> None:
 body {{ margin:0; width:{width}px; height:{height}px; background:#0b0d10; color:#fff;
   font-family:-apple-system,Helvetica,sans-serif; display:flex; flex-direction:column;
   align-items:center; {'' if shot else 'justify-content:center;'} }}
-h1 {{ font-size:{height // (24 if shot else 14)}px; margin:{height // 40}px 0 {height // 120}px; }}
+h1 {{ max-width:90%; text-align:center; font-size:{height // (24 if shot else 14)}px; margin:{height // 40}px 0 {height // 120}px; }}
 p {{ font-size:{height // 48}px; color:#f4b728; margin:0 0 {height // 60}px; }}
 img {{ flex:1; min-height:0; max-width:94%; object-fit:contain; border:2px solid #333; }}
 </style>
