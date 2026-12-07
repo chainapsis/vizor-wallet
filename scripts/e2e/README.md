@@ -205,6 +205,9 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
 
 # After a restart, the wallet spends a coin paid to the Quantum-Safe address it showed before.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restart.sh
+
+# A Quantum-Safe send keeps going when blocks land mid-send.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-block-mid-send.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under

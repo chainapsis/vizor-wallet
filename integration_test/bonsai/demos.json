@@ -20,16 +20,14 @@
   {"scenario": "cancel", "title": "Refuse an overspend, cancel at Review"},
   {"scenario": "legacy", "title": "Pay across Quantum-Safe and transparent"},
   {
-   "id": "block-mid-send",
+   "scenario": "block-mid-send",
    "title": "Keep sending when a block lands mid-send",
-   "properties": ["W-SEND-05"],
-   "note": "Needs a block to land at a chosen moment, which the e2e can't do yet. The legacy scenario hit this three ways on the devnet on 2026-12-06.",
    "steps": [
-    "fund a wallet with Quantum-Safe funds",
-    "enter a recipient and mine a block while Send checks it",
+    "create a wallet with two accounts and fund the first with 0.5 TAZ",
+    "enter the second account's address, then mine a block",
     "mine a block between Review and Confirm",
     "mine a block while the status screen waits",
-    "the send completes, with no \"Sync Quantum-Safe funds before sending\" dead end"
+    "the send completes and the payment arrives"
    ]
   },
   {
