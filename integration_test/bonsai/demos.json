@@ -65,18 +65,7 @@
     "send to the wallet's own transparent address, spending that coin"
    ]
   },
-  {
-   "id": "interrupted",
-   "title": "Recover when the app stops at a bad moment",
-   "properties": ["W-RESTART-01", "W-RESTART-03"],
-   "note": "Needs a hook that stops the app at an exact point.",
-   "steps": [
-    "start a Quantum-Safe send and stop the app after signing, before broadcast",
-    "start the app again: the payment goes out once, or its coins come back",
-    "open Receive and stop the app before the address shows",
-    "start the app again: the wallet doesn't hand that address to another payer"
-   ]
-  },
+  {"scenario": "interrupted", "title": "Recover when the app stops at a bad moment"},
   {"scenario": "vault-in-transparent", "title": "Vault: move in from Transparent"},
   {"scenario": "vault-out", "title": "Vault: move out to Shielded"},
   {"scenario": "vault-in-shielded", "title": "Vault: move in from Shielded"},

@@ -211,6 +211,10 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-block-mid-send.sh
 
 # Send pays Shielded to Quantum-Safe and back, and Activity lists both.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cross-pool-send.sh
+
+# The app quits between signing and broadcasting a payment, then between saving
+# and showing a new address, and recovers from each on the next start.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-interrupted.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under

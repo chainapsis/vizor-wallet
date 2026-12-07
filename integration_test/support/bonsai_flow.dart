@@ -2,6 +2,8 @@
 // scripts/e2e/flutter-macos-bonsai-*.sh starts scripts/e2e/bonsai-devnet-driver.py
 // for one network profile and passes its URL as ZCASH_E2E_DRIVER_URL. See
 // scripts/e2e/README.md "Bonsai" for the driver API.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,6 +161,43 @@ Future<T> checkProperty<T>(
     e2eLog('property $id: fail $evidence');
     rethrow;
   }
+}
+
+/// Arms the debug-only stop point [point] (see `rust/src/wallet/e2e_stop.rs`),
+/// so the app quits the next time it reaches it. Tells the runner that this
+/// test file ends with the app gone, so it goes on to the next one.
+Future<void> armAppStop(BonsaiDriver driver, String point) async {
+  final dir = (await getWalletSupportDirectory()).path;
+  final stopped = File('$dir/e2e-stopped');
+  if (stopped.existsSync()) stopped.deleteSync();
+  await File('$dir/e2e-stop-at').writeAsString(point);
+  await driver.stashPut('appStop', point);
+  e2eLog('armed stop point $point');
+}
+
+/// Waits for an armed stop point to quit the app, failing if it never does.
+Future<void> waitForAppStop(WidgetTester tester) => pumpUntil(
+  tester,
+  () => false,
+  description: 'the app to stop at the armed point',
+  timeout: const Duration(minutes: 5),
+);
+
+/// Reads and removes the record of where the last run stopped the app: the stop
+/// point and the detail it saved, such as a txid or an address.
+Future<({String point, String detail})> takeAppStop() async {
+  final file = File('${(await getWalletSupportDirectory()).path}/e2e-stopped');
+  if (!file.existsSync()) {
+    fail('The previous run did not stop at a stop point.');
+  }
+  final record = (await file.readAsString()).trim();
+  file.deleteSync();
+  final space = record.indexOf(' ');
+  e2eLog('the previous run stopped at $record');
+  return (
+    point: record.substring(0, space),
+    detail: record.substring(space + 1),
+  );
 }
 
 /// Removes the regtest wallet DB and secrets, so each run starts from a fresh

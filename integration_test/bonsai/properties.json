@@ -1314,8 +1314,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Next batch: needs a hook that stops the app at broadcast."
+    "kind": "wallet",
+    "scenario": "interrupted"
    },
    "sources": [
     "vizor:rust/src/wallet/sync/bonsai.rs (ext_vizor_bonsai_payments.submitted)"
@@ -1385,8 +1385,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Needs a hook that stops the app between issuing a receiver and showing it (the same kind of hook as W-RESTART-01). W-RESTART-02 covers a clean stop after showing."
+    "kind": "wallet",
+    "scenario": "interrupted"
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-4",

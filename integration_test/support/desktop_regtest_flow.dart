@@ -487,6 +487,9 @@ Future<void> cleanupDesktopRegtestWallet() async {
     '$dbName.voting-journal',
     '$dbName.voting-shm',
     '$dbName.voting-wal',
+    // A stop point a failed Bonsai run left armed (see rust/src/wallet/e2e_stop.rs).
+    'e2e-stop-at',
+    'e2e-stopped',
   ]) {
     final file = File('${supportDir.path}${Platform.pathSeparator}$name');
     if (file.existsSync()) file.deleteSync();

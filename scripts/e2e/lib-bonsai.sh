@@ -136,7 +136,18 @@ run_bonsai_macos_e2e() {
       --dart-define=VIZOR_E2E_HIDDEN_WINDOW="$hidden_window" \
       ${demo_defines[@]+"${demo_defines[@]}"} \
       "$@" 2>&1 | tee -a "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
-    [[ "$status" -eq 0 ]] || break
+    if [[ "$status" -ne 0 ]]; then
+      # A test file may end by quitting the app at a stop point it armed
+      # (rust/src/wallet/e2e_stop.rs). The next file checks where it stopped.
+      local stop
+      stop="$(curl -fsS "$driver_url/stash?key=appStop" 2>/dev/null |
+        python3 -c 'import json,sys; print(json.load(sys.stdin)["value"] or "")' || true)"
+      [[ -n "$stop" ]] || break
+      echo "$file quit the app at stop point $stop, as armed"
+      curl -fsS -H 'Content-Type: application/json' \
+        -d '{"key": "appStop", "value": null}' "$driver_url/stash" >/dev/null
+      status=0
+    fi
   done
   if [[ -n "$recorder_pid" ]]; then
     touch "$log_dir/demo.stop"
