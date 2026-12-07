@@ -4425,7 +4425,13 @@ pub fn bonsai_keystone_finish(
         }
         #[cfg(not(feature = "bonsai-regtest"))]
         {
-            let _ = (db_path, lightwalletd_url, proposal_id, send_flow_id, signed_pczt);
+            let _ = (
+                db_path,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                signed_pczt,
+            );
             Err("This build does not include Quantum-Safe Regtest".into())
         }
     })
