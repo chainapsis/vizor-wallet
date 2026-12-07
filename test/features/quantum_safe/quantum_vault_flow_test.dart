@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_segmented_control.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
@@ -98,6 +99,8 @@ void main() {
     void Function(QuantumVaultMoveDraft)? onDraft,
     FakeSyncNotifier? sync,
     Future<SendReviewArgs> Function(WidgetRef, String)? proposeMoveOut,
+    AppThemeData theme = AppThemeData.dark,
+    bool reduceMotion = false,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1280, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -178,8 +181,12 @@ void main() {
         child: MaterialApp.router(
           localizationsDelegates: appLocalizationsDelegates,
           routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.dark, child: child!),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: reduceMotion),
+            child: AppTheme(data: theme, child: child!),
+          ),
         ),
       ),
     );
@@ -775,6 +782,72 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  for (final (name, theme) in [
+    ('light', AppThemeData.light),
+    ('dark', AppThemeData.dark),
+  ]) {
+    testWidgets('Move in keeps $name source colours on the moving indicator', (
+      tester,
+    ) async {
+      await pump(tester, kQuantumSafeMoveInRoute, theme: theme);
+      final tabs = find.byType(AppSegmentedControl<QuantumVaultSource>);
+      AppSegmentedControl<QuantumVaultSource> control() => tester.widget(tabs);
+      expect(control().position, 0);
+
+      await tester.tap(find.textContaining('Transparent ·'));
+      await tester.pump();
+      expect(control().selected, QuantumVaultSource.transparent);
+      // The semantic selection changes immediately, but the old position and
+      // colours must remain together until the animation actually advances.
+      expect(control().position, 0);
+      expect(control().selectedBackground, theme.colors.background.inverse);
+      expect(control().selectedForeground, theme.colors.text.inverse);
+      expect(
+        find.descendant(of: tabs, matching: find.byType(ShaderMask)),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+      final midway = control().position!;
+      expect(midway, allOf(greaterThan(0), lessThan(1)));
+      expect(
+        control().selectedBackground,
+        isNot(theme.colors.background.ground),
+      );
+
+      // A quick reversal continues from the visible position instead of
+      // jumping to either endpoint.
+      await tester.tap(find.textContaining('Shielded ·'));
+      await tester.pump();
+      expect(control().position, closeTo(midway, 0.0001));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(control().position, allOf(greaterThan(0), lessThan(midway)));
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(control().position, 0);
+      expect(control().selectedBackground, theme.colors.background.inverse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('Move in switches source without motion under Reduce Motion', (
+    tester,
+  ) async {
+    await pump(tester, kQuantumSafeMoveInRoute, reduceMotion: true);
+    final tabs = find.byType(AppSegmentedControl<QuantumVaultSource>);
+    await tester.tap(find.textContaining('Transparent ·'));
+    await tester.pump();
+    expect(
+      tester.widget<AppSegmentedControl<QuantumVaultSource>>(tabs).position,
+      1,
+    );
+    await tester.tap(find.textContaining('Shielded ·'));
+    await tester.pump();
+    expect(
+      tester.widget<AppSegmentedControl<QuantumVaultSource>>(tabs).position,
+      0,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Vault preserves cached Ironwood during catch-up', (
     tester,
   ) async {

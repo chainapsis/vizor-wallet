@@ -3644,6 +3644,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     renderShadows: true,
   ),
   FigmaCompareScenario(
+    id: 'qv-move-in-transparent',
+    description: 'Quantum vault v2: Move in from transparent',
+    builder: buildQuantumVaultMoveInTransparentUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
     id: 'qv-before-move',
     description: 'Quantum vault v2: Before you move',
     builder: buildQuantumVaultBeforeMoveUseCase,
