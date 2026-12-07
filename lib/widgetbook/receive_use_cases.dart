@@ -21,6 +21,7 @@ import '../src/features/receive/widgets/mobile/receive_address_info_sheet.dart';
 import '../src/features/receive/widgets/mobile/receive_options_sheet.dart';
 import '../src/features/receive/widgets/receive_desktop_preview.dart';
 import '../src/features/receive/widgets/receive_address_widgets.dart';
+import '../src/features/receive/widgets/transparent_receive_selector.dart';
 import '../src/providers/account_provider.dart';
 import '../src/providers/receive_address_provider.dart';
 import '../src/providers/sync_provider.dart';
@@ -34,10 +35,55 @@ Widget buildReceiveDesktopLiveShieldedUseCase(BuildContext context) =>
 Widget buildReceiveDesktopLiveTransparentUseCase(BuildContext context) =>
     const _ReceiveDesktopLiveHarness(type: ReceiveAddressType.transparent);
 
+Widget buildReceiveDesktopQuantumSafeUseCase(BuildContext context) =>
+    const _ReceiveDesktopLiveHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+    );
+Widget buildReceiveDesktopLegacyUseCase(BuildContext context) =>
+    const _ReceiveDesktopLiveHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      kind: TransparentReceiveKind.legacy,
+    );
+Widget buildReceiveDesktopSubtypeTransitionUseCase(BuildContext context) =>
+    MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: false),
+      child: const _ReceiveDesktopLiveHarness(
+        type: ReceiveAddressType.transparent,
+        bonsai: true,
+      ),
+    );
+Widget buildReceiveMobileSubtypeTransitionUseCase(BuildContext context) =>
+    MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: false),
+      child: const _ReceiveMobileHarness(
+        type: ReceiveAddressType.transparent,
+        bonsai: true,
+      ),
+    );
+Widget buildReceiveMobileQuantumSafeUseCase(BuildContext context) =>
+    const _ReceiveMobileHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+    );
+Widget buildReceiveMobileLegacyUseCase(BuildContext context) =>
+    const _ReceiveMobileHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      kind: TransparentReceiveKind.legacy,
+    );
+
 class _ReceiveDesktopLiveHarness extends StatefulWidget {
-  const _ReceiveDesktopLiveHarness({required this.type});
+  const _ReceiveDesktopLiveHarness({
+    required this.type,
+    this.bonsai = false,
+    this.kind = TransparentReceiveKind.quantumSafe,
+  });
 
   final ReceiveAddressType type;
+  final bool bonsai;
+  final TransparentReceiveKind kind;
 
   @override
   State<_ReceiveDesktopLiveHarness> createState() =>
@@ -51,7 +97,10 @@ class _ReceiveDesktopLiveHarnessState
     routes: [
       GoRoute(
         path: '/receive',
-        builder: (_, _) => ReceiveScreen(initialType: widget.type),
+        builder: (_, _) => ReceiveScreen(
+          initialType: widget.type,
+          initialTransparentKind: widget.kind,
+        ),
       ),
     ],
   );
@@ -66,6 +115,11 @@ class _ReceiveDesktopLiveHarnessState
   Widget build(BuildContext context) => ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(_mobileReceiveBootstrap),
+      quantumSafeReceiveAvailableProvider.overrideWithValue(widget.bonsai),
+      if (widget.bonsai)
+        bonsaiReceiveAddressProvider.overrideWith2(
+          _WidgetbookBonsaiAddress.new,
+        ),
       syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
       receiveAddressServiceProvider.overrideWithValue(
         const _WidgetbookReceiveAddressService(),
@@ -184,15 +238,26 @@ class _ReceiveDesktopHarness extends StatelessWidget {
 }
 
 class _ReceiveMobileHarness extends StatelessWidget {
-  const _ReceiveMobileHarness({required this.type});
+  const _ReceiveMobileHarness({
+    required this.type,
+    this.bonsai = false,
+    this.kind = TransparentReceiveKind.quantumSafe,
+  });
 
   final ReceiveAddressType type;
+  final bool bonsai;
+  final TransparentReceiveKind kind;
 
   @override
   Widget build(BuildContext context) {
     return ProviderScope(
       overrides: [
         appBootstrapProvider.overrideWithValue(_mobileReceiveBootstrap),
+        quantumSafeReceiveAvailableProvider.overrideWithValue(bonsai),
+        if (bonsai)
+          bonsaiReceiveAddressProvider.overrideWith2(
+            _WidgetbookBonsaiAddress.new,
+          ),
         syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
         receiveAddressServiceProvider.overrideWithValue(
           const _WidgetbookReceiveAddressService(),
@@ -201,7 +266,10 @@ class _ReceiveMobileHarness extends StatelessWidget {
       child: SizedBox(
         width: 393,
         height: 852,
-        child: MobileReceiveScreen(initialType: type),
+        child: MobileReceiveScreen(
+          initialType: type,
+          initialTransparentKind: kind,
+        ),
       ),
     );
   }
@@ -333,4 +401,12 @@ class _WidgetbookReceiveAddressService implements ReceiveAddressService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _WidgetbookBonsaiAddress extends BonsaiReceiveAddressNotifier {
+  _WidgetbookBonsaiAddress(super.accountUuid);
+  @override
+  AsyncValue<String> build() => const AsyncData(
+    'turegtest1qx8f9d2k7m2pq4vz6wl0n3h5s8t2c7r9y4e6u1a3j5g7b9d2k7m2xa0',
+  );
 }

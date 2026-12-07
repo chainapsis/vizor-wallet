@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/review_buttons_stack.dart';
 import 'package:zcash_wallet/src/core/widgets/untranslated_details.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
@@ -312,16 +313,12 @@ Future<void> _waitForActiveAccount(WidgetTester tester, String accountUuid) =>
       timeout: const Duration(minutes: 1),
     );
 
-/// Opens Receive → Transparent → Quantum-Safe dialog and returns the address it shows.
-/// A new account's Bonsai keys can still be refilling, which the dialog reports
-/// as a load error, so this reopens it for up to a minute, as a user would.
+/// Opens the shared Receive page on Transparent's Quantum-Safe default and
+/// reads the exact receiver used by its QR, without depending on truncation.
 Future<String> readQuantumSafeAddress(WidgetTester tester) async {
   await _waitForQuantumSafeSyncIdle(tester);
-  const addressKey = ValueKey('bonsai_receive_address_text');
-  const closeKey = ValueKey('bonsai_receive_close_button');
   final deadline = DateTime.now().add(const Duration(minutes: 1));
   while (true) {
-    // An empty wallet's Home shows only a Receive your first ZEC button.
     const receive = ValueKey('home_desktop_receive_button');
     await tapAppWidget(
       tester,
@@ -333,8 +330,12 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
       tester,
       const ValueKey('receive_address_type_tab_transparent'),
     );
-    await tapAppWidget(tester, const ValueKey('receive_quantum_safe_button'));
+    final qr = find.descendant(
+      of: find.byKey(const ValueKey('receive_qr_transparent')),
+      matching: find.byType(ReceiveQrSurface),
+    );
     String? error;
+    String? address;
     await pumpUntil(
       tester,
       () {
@@ -343,25 +344,23 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
           error = tester.widget<UntranslatedDetailsButton>(details).details;
           return true;
         }
-        return tester.any(find.byKey(addressKey));
+        if (tester.any(qr)) {
+          final value = tester.widget<ReceiveQrSurface>(qr).address;
+          if (value.startsWith('turegtest1')) {
+            address = value;
+            return true;
+          }
+        }
+        return false;
       },
-      description: 'Quantum-Safe receive address',
+      description: 'Quantum-Safe receiver on Receive',
       timeout: const Duration(minutes: 3),
     );
-    final address = error == null
-        ? tester.widget<SelectableText>(find.byKey(addressKey)).data!
-        : null;
-    await tapAppWidget(tester, closeKey);
-    await pumpUntil(
-      tester,
-      () => !tester.any(find.byKey(closeKey)),
-      description: 'Quantum-Safe receive dialog to close',
-    );
+    await tapAppWidget(tester, const ValueKey('receive_pane_back_button'));
     await openBonsaiHome(tester);
     if (address != null) {
-      expect(address, startsWith('turegtest1'));
       e2eLog('Quantum-Safe address $address');
-      return address;
+      return address!;
     }
     e2eLog('Quantum-Safe receive address not ready: $error');
     if (DateTime.now().isAfter(deadline)) {
@@ -375,9 +374,8 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
 }
 
 /// Waits until the active account's sync has finished and Quantum-Safe
-/// discovery has reported a balance. Receive starts its own discovery, which
-/// can fail with "database is locked" while sync's discovery runs, and that
-/// error escapes the dialog uncaught.
+/// discovery has reported a balance before the scenario's funding/spending
+/// steps. Receive itself can display its cached address during sync.
 Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
   tester,
   () {

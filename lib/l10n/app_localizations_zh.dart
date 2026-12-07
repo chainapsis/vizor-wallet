@@ -8324,6 +8324,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveInfoTransparentSubtitle => '公开可见';
 
   @override
+  String get receiveLegacy => '传统';
+
+  @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';
 
   @override
@@ -8389,6 +8392,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveShareFailed => '无法分享此地址。请改为复制。';
+
+  @override
+  String get receiveShareQuantumSafeAddress => '分享量子安全地址';
 
   @override
   String get receiveShareShieldedAddress => '分享隐私地址';

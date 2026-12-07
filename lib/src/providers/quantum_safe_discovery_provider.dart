@@ -18,6 +18,18 @@ final quantumSafeWalletDbPathProvider = Provider<Future<String> Function()>(
 
 final quantumSafeDiscoveryProvider = Provider(QuantumSafeDiscovery.new);
 
+/// Successful foreground provisioning/discovery may publish a new native receiver.
+class QuantumSafeDiscoveryRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+  void updated() => state++;
+}
+
+final quantumSafeDiscoveryRevisionProvider =
+    NotifierProvider<QuantumSafeDiscoveryRevision, int>(
+      QuantumSafeDiscoveryRevision.new,
+    );
+
 /// Share key provisioning when foreground sync, Receive and Send overlap.
 class QuantumSafeDiscovery {
   QuantumSafeDiscovery(this.ref);
@@ -131,5 +143,6 @@ class QuantumSafeDiscovery {
       }
       checkEndpoint();
     }
+    ref.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
   }
 }

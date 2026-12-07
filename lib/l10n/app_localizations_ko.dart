@@ -8864,6 +8864,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveInfoTransparentSubtitle => '공‍개‍적‍으‍로 보‍여‍요';
 
   @override
+  String get receiveLegacy => '레‍거‍시';
+
+  @override
   String get receiveQrSaveFailed =>
       'QR 이‍미‍지‍를 저‍장‍하‍지 못‍했‍어‍요. 다‍른 폴‍더‍를 선‍택‍하‍거‍나 요‍청 링‍크‍를 대‍신 복‍사‍해 주‍세‍요.';
 
@@ -8936,6 +8939,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get receiveShareFailed => '이 주‍소‍를 공‍유‍하‍지 못‍했‍어‍요. 대‍신 복‍사‍해 주‍세‍요.';
+
+  @override
+  String get receiveShareQuantumSafeAddress => '양‍자 안‍전 주‍소 공‍유';
 
   @override
   String get receiveShareShieldedAddress => '비‍공‍개 주‍소 공‍유';

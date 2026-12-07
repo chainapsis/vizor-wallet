@@ -4373,7 +4373,7 @@ pub fn refresh_bonsai_account(
                 None
             };
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(wallet_sync::bonsai::refresh(
+            rt.block_on(wallet_sync::bonsai::refresh_at(
                 &db_path,
                 &lightwalletd_url,
                 &account_uuid,

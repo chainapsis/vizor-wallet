@@ -3836,6 +3836,35 @@ async fn run_payment_link_claim_sync_once(
     }
 }
 
+/// Runs Quantum-Safe discovery for one account over the sync's channel and logs
+/// how long it took. A failure only logs, since the next sync retries it, and
+/// cancelling the sync stops it.
+#[cfg(feature = "bonsai-regtest")]
+async fn refresh_bonsai_account(
+    db_data_path: &str,
+    client: &mut CompactTxStreamerClient<Channel>,
+    account_uuid: &str,
+    should_exit: &impl Fn() -> bool,
+) {
+    let started = std::time::Instant::now();
+    let refresh = sync::bonsai::refresh(db_data_path, client, account_uuid, None);
+    let Some(result) = unless_exiting(should_exit, refresh).await else {
+        log::info!(
+            "[{}] sync: Quantum-Safe discovery stopped by cancellation",
+            elapsed()
+        );
+        return;
+    };
+    let took = started.elapsed().as_millis();
+    match result {
+        Ok(complete) => log::info!(
+            "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
+            elapsed(),
+        ),
+        Err(error) => log::warn!("Quantum-Safe discovery incomplete after {took} ms: {error}"),
+    }
+}
+
 /// Inner sync implementation, called by [`run_sync_inner`] with retries.
 ///
 /// Erase only the progress callback so each caller shares this implementation
@@ -5895,29 +5924,44 @@ async fn run_sync_impl(
         final_scanned_height,
         final_tip_height,
     );
+    // Each sync keeps only the active account's Quantum-Safe funds current, so
+    // a new block costs the same however many accounts the wallet holds. An
+    // account catches up when it is selected (`refreshAfterAccountSwitch`).
+    // Another account still refreshes while one of its signed payments waits
+    // to be rebroadcast, since only that account's discovery retries it.
+    // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
     if network == WalletNetwork::Regtest
         && crate::wallet::network::bonsai_activation().is_some()
         && !should_exit()
     {
+        let active = current_active_sync_account(active_account_target);
+        let tip = db.chain_height().unwrap_or_else(|e| {
+            log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+            None
+        });
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
         {
-            let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
-                [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
+            let uuid = id.expose_uuid().to_string();
+            let conn = reader.connection().map_err(SyncError::db)?;
+            // Like a failed discovery, a failed check only defers this account.
+            let awaiting = || {
+                tip.is_some_and(|tip| {
+                    sync::bonsai::awaiting_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
+                        log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+                        false
+                    })
+                })
+            };
+            if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
+                continue;
+            }
+            let has_keys =
+                sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {
-                if let Err(error) = sync::bonsai::refresh(
-                    db_data_path,
-                    lightwalletd_url,
-                    &id.expose_uuid().to_string(),
-                    None,
-                )
-                .await
-                {
-                    log::warn!("Quantum-Safe discovery incomplete: {error}");
-                }
+                refresh_bonsai_account(db_data_path, &mut client, &uuid, &should_exit).await;
             }
         }
     }

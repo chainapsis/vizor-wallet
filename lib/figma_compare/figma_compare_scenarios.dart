@@ -3644,6 +3644,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     renderShadows: true,
   ),
   FigmaCompareScenario(
+    id: 'qv-move-in-transparent',
+    description: 'Quantum vault v2: Move in from transparent',
+    builder: buildQuantumVaultMoveInTransparentUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
     id: 'qv-before-move',
     description: 'Quantum vault v2: Before you move',
     builder: buildQuantumVaultBeforeMoveUseCase,
@@ -5146,6 +5152,47 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'mobile-receive-request-compose-error',
     description: 'Mobile request page step one with an invalid amount',
     builder: buildRequestMobileComposeAmountErrorUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-quantum-safe',
+    description:
+        'Live Receive with the subordinate selector and Quantum-Safe default',
+    builder: buildReceiveDesktopQuantumSafeUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-legacy',
+    description: 'Live Bonsai Receive after choosing Legacy',
+    builder: buildReceiveDesktopLegacyUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-subtype-transition',
+    description:
+        'Live Receive during the Quantum-Safe to Legacy label-mask transition',
+    builder: buildReceiveDesktopSubtypeTransitionUseCase,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-quantum-safe',
+    description: 'Live mobile Receive with the Quantum-Safe default',
+    builder: buildReceiveMobileQuantumSafeUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-legacy',
+    description: 'Live mobile Bonsai Receive after choosing Legacy',
+    builder: buildReceiveMobileLegacyUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-subtype-transition',
+    description:
+        'Live mobile Receive during the Quantum-Safe to Legacy label-mask transition',
+    builder: buildReceiveMobileSubtypeTransitionUseCase,
+    allowPointer: true,
     desktop: false,
     mobile: true,
   ),

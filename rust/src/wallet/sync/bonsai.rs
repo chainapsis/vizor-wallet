@@ -48,6 +48,55 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Whether `account` has any Quantum-Safe keys provisioned.
+pub(crate) fn has_pq_keys(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+        [account.expose_uuid()],
+        |r| r.get(0),
+    )
+}
+
+/// Account `?1`'s signed payments that can still be mined after block `?2`, were
+/// last tried over 20 s ago, and that nothing has seen mined. The ordinary wallet
+/// sees those with Ironwood inputs. Discovery sees a payment that funds or spends
+/// one of the wallet's PQ coins, since spending one need not create another. Its
+/// view counts only while the key that recorded it keeps its checkpoint, because a
+/// rewind clears checkpoints but keeps what the keys found until they're read again.
+/// [`rebroadcast_pending`] retries these.
+const AWAITING_REBROADCAST: &str = "FROM ext_vizor_bonsai_payments m
+     JOIN pq_transparent_proposals p ON p.id=m.proposal_id
+     WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20
+       AND NOT EXISTS(SELECT 1 FROM transactions t WHERE lower(hex(t.txid))=m.txid AND t.mined_height IS NOT NULL)
+       AND NOT EXISTS(SELECT 1 FROM pq_transparent_receipts r
+           JOIN pq_transparent_keys k ON k.account_id=r.account_id AND k.key_index=r.key_index
+           WHERE k.scanned_height IS NOT NULL AND m.txid IN (lower(hex(r.txid)),lower(hex(r.spent_by))))";
+
+/// Whether `account` has a payment [`rebroadcast_pending`] would retry at `tip`.
+pub(crate) fn awaiting_rebroadcast(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    tip: BlockHeight,
+) -> rusqlite::Result<bool> {
+    // Keys can be provisioned before the first discovery creates the payments table.
+    let has_payments: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ext_vizor_bonsai_payments')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_payments {
+        return Ok(false);
+    }
+    conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 {AWAITING_REBROADCAST})"),
+        params![account.expose_uuid(), u32::from(tip)],
+        |r| r.get(0),
+    )
+}
+
 fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
     let conn = open_readonly_conn(path)?;
     conn.query_row("SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by IS NULL",
@@ -284,21 +333,43 @@ pub(crate) fn should_route(
 
 pub(crate) async fn refresh(
     path: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    uuid: &str,
+    seed: Option<SecretVec<u8>>,
+) -> Result<bool, String> {
+    within_refresh_limit(refresh_inner(path, client, uuid, seed)).await
+}
+
+/// [`refresh`] over a new channel to `url`. Opening the channel counts toward the same
+/// time limit as discovery.
+pub(crate) async fn refresh_at(
+    path: &str,
     url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        refresh_inner(path, url, uuid, seed),
-    )
+    within_refresh_limit(async {
+        let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        refresh_inner(path, &mut client, uuid, seed).await
+    })
     .await
-    .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
+}
+
+/// Fails `discovery` once it has run for a minute, so a stalled server can't hold the
+/// sync or a payment's preparation.
+async fn within_refresh_limit(
+    discovery: impl std::future::Future<Output = Result<bool, String>>,
+) -> Result<bool, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(60), discovery)
+        .await
+        .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
 }
 
 async fn refresh_inner(
     path: &str,
-    url: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
@@ -308,20 +379,25 @@ async fn refresh_inner(
     let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
     account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
-    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
-        .await
-        .map_err(error)?;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
         proposal_locks::require_active_session()?;
         match db
-            .sync_pq_transparent_account(&mut client, id, crate::wallet::confirmations_policy())
+            .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
             .await
             .map_err(error)?
         {
             BonsaiSync::Complete(_) => {
+                // Reconcile only after the SDK has completed receipt discovery.
+                // Keep the last published address if its successor is not yet
+                // issuable (held keys, settlement, or a tip race).
+                if let Err(e) =
+                    keys::receive_bonsai_address(path, WalletNetwork::Regtest, uuid, None)
+                {
+                    log::warn!("Quantum-Safe receive address preparation: {e}");
+                }
                 legacy_recovery::enqueue(path, &mut db, id)?;
-                rebroadcast_pending(path, &mut client, &mut db, id).await?;
+                rebroadcast_pending(path, client, &mut db, id).await?;
                 return Ok(true);
             }
             BonsaiSync::Provision(range) => {
@@ -400,14 +476,9 @@ async fn rebroadcast_pending(
         return Ok(());
     };
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-    // Spending a receipt need not create another wallet-owned PQ output.
-    let mut stmt = conn.prepare(
-        "SELECT m.proposal_id FROM ext_vizor_bonsai_payments m
-         JOIN pq_transparent_proposals p ON p.id=m.proposal_id
-         WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20
-           AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)
-           AND NOT EXISTS(SELECT 1 FROM pq_transparent_receipts r WHERE lower(hex(r.spent_by))=m.txid)"
-    ).map_err(error)?;
+    let mut stmt = conn
+        .prepare(&format!("SELECT m.proposal_id {AWAITING_REBROADCAST}"))
+        .map_err(error)?;
     let pending = stmt
         .query_map(params![id.expose_uuid(), u32::from(tip)], |r| {
             r.get::<_, Uuid>(0)

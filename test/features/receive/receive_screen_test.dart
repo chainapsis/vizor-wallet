@@ -200,30 +200,32 @@ void main() {
     );
   });
 
-  testWidgets('fits the Quantum-Safe button on the Transparent tab', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1512, 982));
-    addTearDown(() async {
-      await tester.binding.setSurfaceSize(null);
-    });
-    await tester.pumpWidget(
-      _receiveHarness(
-        extraOverrides: [
-          bonsaiRegtestConfiguredProvider.overrideWithValue(true),
-        ],
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.text('Transparent'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'fits the subordinate Quantum-Safe selector on the Transparent tab',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() async {
+        await tester.binding.setSurfaceSize(null);
+      });
+      await tester.pumpWidget(
+        _receiveHarness(
+          extraOverrides: [
+            bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Transparent'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-    expect(
-      find.byKey(const ValueKey('receive_quantum_safe_button')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
+      expect(
+        find.byKey(const ValueKey('receive_transparent_kind_quantum_safe')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('refreshes transparent receive address even when cached', (
     tester,
