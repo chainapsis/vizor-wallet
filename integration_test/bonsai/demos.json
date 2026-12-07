@@ -94,7 +94,7 @@
  ],
  "issues": [
   {
-   "cases": ["vault-out", "vault-in-shielded"],
+   "cases": ["vault-out", "vault-in-shielded", "cross-pool-send"],
    "variants": ["mac/software"],
    "title": "Home's total double counts for a few seconds after a move out",
    "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 5 seconds before it settled at 0.29945.",
@@ -118,7 +118,7 @@
    "owner": "vault UI"
   },
   {
-   "cases": ["vault-in-transparent", "vault-out", "vault-in-shielded"],
+   "cases": ["vault-in-transparent", "vault-out", "vault-in-shielded", "cross-pool-send"],
    "variants": ["mac/software"],
    "title": "Vault moves finish on \"Sent successfully\"",
    "detail": "The status screen after a move uses Send's titles and shows the vault address as a recipient.",
