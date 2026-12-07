@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'desktop_onboarding_flow.dart';
+import 'e2e_demo.dart';
 
 const desktopRegtestMnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -30,10 +31,7 @@ var _nextE2ePointer = 1000;
 int _takeE2ePointer() => _nextE2ePointer++;
 
 Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -78,10 +76,7 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
         tester.any(find.byKey(const ValueKey('welcome_import_wallet_button'))),
     description: 'add-account import option',
   );
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -542,6 +537,7 @@ Future<void> tapAppButton(WidgetTester tester, Key key) async {
   await tester.tap(finder, pointer: _takeE2ePointer());
   await tester.pump(const Duration(milliseconds: 250));
   e2eLog('tapped $key');
+  await e2eDemoPause(tester);
 }
 
 Future<void> tapAppWidget(WidgetTester tester, Key key) async {
@@ -555,6 +551,7 @@ Future<void> tapAppWidget(WidgetTester tester, Key key) async {
   await tester.tap(finder, pointer: _takeE2ePointer());
   await tester.pump(const Duration(milliseconds: 250));
   e2eLog('tapped $key');
+  await e2eDemoPause(tester);
 }
 
 Future<void> enterAppText(WidgetTester tester, Key key, String text) async {
@@ -584,6 +581,7 @@ Future<void> enterAppText(WidgetTester tester, Key key, String text) async {
   // the value retained by this field rather than the original input string.
   editableText.onChanged?.call(actualText);
   await tester.pump(const Duration(milliseconds: 100));
+  await e2eDemoPause(tester);
 }
 
 String? textForKey(WidgetTester tester, Key key) {

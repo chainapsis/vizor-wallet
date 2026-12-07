@@ -17,6 +17,7 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'desktop_onboarding_flow.dart';
 import 'desktop_regtest_flow.dart';
+import 'e2e_demo.dart';
 
 const bonsaiE2ePassword = 'Vizor123!';
 const _driverUrl = String.fromEnvironment('ZCASH_E2E_DRIVER_URL');
@@ -269,6 +270,7 @@ Future<void> _tapCreateWallet(WidgetTester tester) async {
   await tester.ensureVisible(button);
   await tester.tap(button.first);
   await tester.pump(const Duration(milliseconds: 250));
+  await e2eDemoPause(tester);
 }
 
 Future<List<rust_wallet.AccountInfo>> bonsaiAccounts() async =>
@@ -483,7 +485,14 @@ Future<bool> openSendReview(
     description: 'send review',
     timeout: const Duration(minutes: 2),
   );
-  return tester.any(find.text('Quantum-Safe'));
+  final quantumSafe = tester.any(find.text('Quantum-Safe'));
+  await e2eDemoDetail(
+    tester,
+    quantumSafe
+        ? 'Review labels the payment Quantum-Safe'
+        : 'Review shows the payment',
+  );
+  return quantumSafe;
 }
 
 /// Sends [amount] (a decimal ZEC string) to [address] through Send, Review and
@@ -502,6 +511,7 @@ Future<void> sendFromHome(
   );
   if (quantumSafeLabel) expect(labelled, isTrue, reason: 'Review label');
   await tapAppButton(tester, const ValueKey('send_confirm_button'));
+  await e2eDemoDetail(tester, 'Confirmed. The wallet signs and broadcasts it');
   try {
     await pumpUntil(
       tester,
@@ -519,6 +529,7 @@ Future<void> sendFromHome(
     fail('${e.message} Screen: ${_visibleText(tester)}');
   }
   e2eLog('send completed');
+  await e2eDemoDetail(tester, 'The status screen shows the payment sent');
 }
 
 /// Leaves Review with its Cancel button and waits for the Send form.

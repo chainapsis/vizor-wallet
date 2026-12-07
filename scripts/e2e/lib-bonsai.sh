@@ -7,6 +7,12 @@
 # and Flutter logs under .bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/, or
 # BONSAI_LOG_DIR. Property result records go to BONSAI_RESULTS, or results.jsonl
 # in the log directory.
+#
+# BONSAI_DEMO=1 runs the same test as a recorded demo: the app window is visible
+# and captions each step, and bonsai-demo.py records the screen and writes
+# <scenario>-demo.mp4, explorer screenshots and summary.md to the log directory.
+# Recording needs ffmpeg and Screen Recording permission for the app running
+# this script, so run it from Terminal rather than over SSH.
 set -euo pipefail
 
 BONSAI_E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,7 +23,10 @@ run_bonsai_macos_e2e() {
   local profile="${BONSAI_PROFILE:-devnet}"
   local driver="$BONSAI_E2E_ROOT/scripts/e2e/bonsai-devnet-driver.py"
 
-  for cmd in fvm grpcurl python3 curl; do
+  local demo="${BONSAI_DEMO:-0}"
+  local -a needs=(fvm grpcurl python3 curl)
+  [[ "$demo" == 1 ]] && needs+=(ffmpeg ffprobe)
+  for cmd in "${needs[@]}"; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
       echo "missing required command: $cmd" >&2
       return 1
@@ -69,6 +78,22 @@ run_bonsai_macos_e2e() {
   # A scenario may be several test files, such as a run before and after a restart.
   # They run in order as separate app processes against one driver, and stop at the
   # first failure.
+  local hidden_window="${VIZOR_E2E_HIDDEN_WINDOW:-true}"
+  local -a demo_defines=()
+  local demo_script="$BONSAI_E2E_ROOT/scripts/e2e/bonsai-demo.py"
+  local recorder_pid=""
+  if [[ "$demo" == 1 ]]; then
+    hidden_window=false
+    demo_defines=(--dart-define=VIZOR_E2E_DEMO=true)
+    rm -f "$log_dir/demo.stop"
+    python3 -u "$demo_script" record --flutter-log "$log_dir/flutter.log" \
+      --out "$log_dir/screen-raw.mp4" --stop-file "$log_dir/demo.stop" \
+      >"$log_dir/recorder.log" 2>&1 &
+    recorder_pid="$!"
+    # shellcheck disable=SC2064 # expand the PIDs now
+    trap "touch '$log_dir/demo.stop'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
+  fi
+
   local status=0 file
   local -a files
   IFS=, read -r -a files <<<"$test_file"
@@ -85,10 +110,18 @@ run_bonsai_macos_e2e() {
       --dart-define=ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
       --dart-define=ZCASH_REGTEST_BONSAI_ACTIVATION_HEIGHT="$(_bonsai_field bonsai_height)" \
       --dart-define=ZCASH_E2E_DRIVER_URL="$driver_url" \
-      --dart-define=VIZOR_E2E_HIDDEN_WINDOW="${VIZOR_E2E_HIDDEN_WINDOW:-true}" \
+      --dart-define=VIZOR_E2E_HIDDEN_WINDOW="$hidden_window" \
+      ${demo_defines[@]+"${demo_defines[@]}"} \
       "$@" 2>&1 | tee -a "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
     [[ "$status" -eq 0 ]] || break
   done
+  if [[ -n "$recorder_pid" ]]; then
+    touch "$log_dir/demo.stop"
+    wait "$recorder_pid" || true
+    python3 "$demo_script" finish --log-dir "$log_dir" --raw "$log_dir/screen-raw.mp4" \
+      --results "${BONSAI_RESULTS:-$log_dir/results.jsonl}" --scenario "$scenario" \
+      --profile "$profile" --exit-status "$status" || echo "demo finish failed" >&2
+  fi
   echo "$scenario on $profile exited $status; logs in $log_dir"
   return "$status"
 }

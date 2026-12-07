@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Records a Bonsai demo run and writes its video and summary.
+
+lib-bonsai.sh runs this when BONSAI_DEMO=1:
+
+  record  waits for Flutter to finish building the app, then records the main
+          screen with ffmpeg until the stop file appears.
+  finish  crops the recording to the app window from the test's first step on,
+          checks and screenshots each transaction on the block explorer, adds
+          those screenshots to the end of the video, and writes summary.md and
+          summary.json.
+
+The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
+lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
+needs macOS Screen Recording permission for the app that runs the script.
+"""
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+EXPLORERS = {"devnet": "https://pqnet.zecblock.com"}
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+BUILT_MARKER = re.compile(r"^✓ Built .*\.app", re.M)
+DEMO_LINE = re.compile(r"\[e2e-demo\] (\{.*\})\s*$")
+SLIDE_SECONDS = 5
+
+
+def log(message: str) -> None:
+    print(f"[bonsai-demo] {message}", flush=True)
+
+
+def screen_device(ffmpeg: str) -> str:
+    """Returns the avfoundation index of the first screen capture device."""
+    listing = subprocess.run(
+        [ffmpeg, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stderr
+    match = re.search(r"\[(\d+)\] Capture screen 0", listing)
+    if not match:
+        raise SystemExit(f"no screen capture device in ffmpeg's list:\n{listing}")
+    return match.group(1)
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit("ffmpeg is not installed; run `brew install ffmpeg`")
+    stop = Path(args.stop_file)
+    flutter_log = Path(args.flutter_log)
+    # Recording starts once the app is built, so the video skips the build.
+    deadline = time.time() + args.build_timeout
+    while not stop.exists():
+        if flutter_log.exists() and BUILT_MARKER.search(flutter_log.read_text(errors="replace")):
+            break
+        if time.time() > deadline:
+            log("Flutter did not finish building; recording anyway")
+            break
+        time.sleep(0.5)
+    if stop.exists():
+        return 0
+    out = Path(args.out)
+    cmd = [
+        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning", "-y",
+        "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30",
+        "-i", f"{screen_device(ffmpeg)}:none",
+        "-c:v", "h264_videotoolbox", "-b:v", "16M", "-pix_fmt", "yuv420p",
+        str(out),
+    ]
+    started = time.time()
+    proc = subprocess.Popen(cmd, stderr=open(out.with_suffix(".ffmpeg.log"), "w"))
+    out.with_suffix(".json").write_text(json.dumps({"start": started, "pid": proc.pid}))
+    log(f"recording screen to {out}")
+    while proc.poll() is None and not stop.exists():
+        time.sleep(0.5)
+    if proc.poll() is None:
+        # SIGINT makes ffmpeg finish the MP4 cleanly.
+        proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    log(f"recording stopped, ffmpeg exited {proc.returncode}")
+    return 0
+
+
+def demo_events(flutter_log: Path) -> list:
+    events = []
+    for line in flutter_log.read_text(errors="replace").splitlines():
+        match = DEMO_LINE.search(line)
+        if match:
+            events.append(json.loads(match.group(1)))
+    return events
+
+
+def properties(results: Path) -> list:
+    if not results.exists():
+        return []
+    return [json.loads(line) for line in results.read_text().splitlines() if line.strip()]
+
+
+def chrome(*args: str, timeout: int = 90) -> str:
+    with tempfile.TemporaryDirectory() as profile:
+        return subprocess.run(
+            [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+             f"--user-data-dir={profile}", *args],
+            capture_output=True, text=True, timeout=timeout,
+        ).stdout
+
+
+def check_page(url: str, must_show: str, timeout: float) -> bool:
+    """Waits until the rendered page at `url` shows `must_show`."""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                ok = response.status == 200
+        except Exception as error:  # noqa: BLE001 - any failure means not loaded yet
+            log(f"{url}: {error}")
+            ok = False
+        if ok:
+            dom = chrome("--virtual-time-budget=15000", "--dump-dom", url)
+            if must_show in dom and "CONFIRMED" in dom.upper():
+                return True
+        if time.time() > deadline:
+            return False
+        time.sleep(10)
+
+
+def screenshot(url: str, out: Path) -> None:
+    chrome("--window-size=1280,900", "--virtual-time-budget=15000", f"--screenshot={out}", url)
+
+
+def slide(title: str, url: str, shot: Path, out: Path, size: tuple) -> None:
+    """Renders a title card with `shot` under it, at the video's frame size."""
+    page = out.with_suffix(".html")
+    width, height = size
+    page.write_text(f"""<!doctype html><meta charset="utf-8">
+<style>
+body {{ margin:0; width:{width}px; height:{height}px; background:#0b0d10; color:#fff;
+  font-family:-apple-system,Helvetica,sans-serif; display:flex; flex-direction:column;
+  align-items:center; }}
+h1 {{ font-size:{height // 24}px; margin:{height // 40}px 0 {height // 120}px; }}
+p {{ font-size:{height // 48}px; color:#f4b728; margin:0 0 {height // 60}px; }}
+img {{ flex:1; min-height:0; max-width:94%; object-fit:contain; border:2px solid #333; }}
+</style>
+<h1>{html.escape(title)}</h1><p>{html.escape(url)}</p><img src="{shot.name}">""")
+    chrome(f"--window-size={width},{height}", f"--screenshot={out}", page.as_uri())
+
+
+def ffprobe_size(video: Path) -> tuple:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height", "-of", "csv=p=0", str(video)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    width, height = out.split(",")[:2]
+    return int(width), int(height)
+
+
+def make_video(raw: Path, start: float, steps: list, slides: list, out: Path) -> float:
+    """Crops `raw` to the app window from the first step on and appends `slides`.
+
+    Returns where the video starts, as seconds into `raw`.
+    """
+    last = steps[-1]
+    x, y, w, h = last["window"]
+    scale = last["devicePixelRatio"]
+    raw_w, raw_h = ffprobe_size(raw)
+    # Even pixel bounds inside the frame, as the H.264 encoder needs.
+    cx, cy = max(0, int(x * scale)) // 2 * 2, max(0, int(y * scale)) // 2 * 2
+    cw = min(int(w * scale), raw_w - cx) // 2 * 2
+    ch = min(int(h * scale), raw_h - cy) // 2 * 2
+    offset = max(0.0, steps[0]["t"] / 1000 - start - 1.0)
+    out_h = min(ch, 1080)
+    out_w = int(cw * out_h / ch) // 2 * 2
+    with tempfile.TemporaryDirectory() as tmp:
+        body = Path(tmp) / "body.mp4"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}",
+             "-i", str(raw), "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
+             "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+             "-pix_fmt", "yuv420p", str(body)],
+            check=True,
+        )
+        parts = [body]
+        for index, image in enumerate(slides):
+            clip = Path(tmp) / f"slide{index}.mp4"
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-loop", "1",
+                 "-t", str(SLIDE_SECONDS), "-i", str(image),
+                 "-vf", f"scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,"
+                        f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color=0x0b0d10",
+                 "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                 "-pix_fmt", "yuv420p", str(clip)],
+                check=True,
+            )
+            parts.append(clip)
+        listing = Path(tmp) / "parts.txt"
+        listing.write_text("".join(f"file '{part}'\n" for part in parts))
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
+             "-safe", "0", "-i", str(listing), "-c", "copy", "-movflags", "+faststart",
+             str(out)],
+            check=True,
+        )
+    return offset
+
+
+def cmd_finish(args: argparse.Namespace) -> int:
+    log_dir = Path(args.log_dir)
+    events = demo_events(log_dir / "flutter.log")
+    steps = [e for e in events if e["event"] == "step"]
+    proofs = [e for e in events if e["event"] == "proof"]
+    props = properties(Path(args.results))
+    explorer = os.environ.get("BONSAI_EXPLORER_URL", EXPLORERS.get(args.profile, ""))
+    explorer = explorer.rstrip("/")
+
+    proof_dir = log_dir / "explorer"
+    proof_dir.mkdir(exist_ok=True)
+    links = []
+    for index, proof in enumerate(proofs, 1):
+        link = dict(proof)
+        if explorer:
+            link["txUrl"] = f"{explorer}/tx/{proof['txid']}"
+            if proof.get("height") is not None:
+                link["blockUrl"] = f"{explorer}/block/{proof['height']}"
+            link["loads"] = check_page(link["txUrl"], proof["txid"], args.explorer_timeout)
+            shot = proof_dir / f"{index:02d}-tx-{proof['txid'][:12]}.png"
+            screenshot(link["txUrl"], shot)
+            link["screenshot"] = str(shot.relative_to(log_dir))
+            if "blockUrl" in link:
+                block_shot = proof_dir / f"{index:02d}-block-{proof['height']}.png"
+                screenshot(link["blockUrl"], block_shot)
+                link["blockScreenshot"] = str(block_shot.relative_to(log_dir))
+            log(f"{link['txUrl']} loads={link['loads']}")
+        links.append(link)
+
+    raw = Path(args.raw)
+    video = None
+    start = offset = 0.0
+    if raw.exists() and steps:
+        start = json.loads(raw.with_suffix(".json").read_text())["start"]
+        size_probe = steps[-1]
+        slides = []
+        if links and explorer:
+            ch = min(int(size_probe["window"][3] * size_probe["devicePixelRatio"]), 1080) // 2 * 2
+            cw = int(size_probe["window"][2] * ch / size_probe["window"][3]) // 2 * 2
+            for index, link in enumerate(links, 1):
+                card = proof_dir / f"{index:02d}-slide.png"
+                slide(f"On chain: {link['label']}", link["txUrl"],
+                      log_dir / link["screenshot"], card, (cw, ch))
+                slides.append(card)
+        video = log_dir / f"{args.scenario}-demo.mp4"
+        offset = make_video(raw, start, steps, slides, video)
+        if not args.keep_raw:
+            raw.unlink()
+        log(f"video {video}")
+    elif not steps:
+        log("flutter.log has no demo steps; was the app built with VIZOR_E2E_DEMO?")
+
+    passed = args.exit_status == 0 and all(p.get("status") == "pass" for p in props)
+    summary = {
+        "scenario": args.scenario,
+        "profile": args.profile,
+        "result": "pass" if passed else "fail",
+        "testExitStatus": args.exit_status,
+        "video": str(video.relative_to(log_dir)) if video else None,
+        "steps": [
+            {"n": s["n"], "caption": s["caption"],
+             "at": max(0.0, s["t"] / 1000 - start - offset) if video else None}
+            for s in steps
+        ],
+        "properties": [{"id": p.get("property"), "status": p.get("status")} for p in props],
+        "onChain": links,
+    }
+    (log_dir / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+
+    lines = [
+        f"# Bonsai demo: {args.scenario} on {args.profile}",
+        "",
+        f"Result: **{summary['result']}** (test exit {args.exit_status})",
+    ]
+    if video:
+        lines.append(f"Video: `{summary['video']}`")
+    lines += ["", "## Steps", ""]
+    for step in summary["steps"]:
+        at = step["at"]
+        stamp = f"{int(at // 60)}:{int(at % 60):02d} " if at is not None else ""
+        lines.append(f"- {stamp}{step['caption']}")
+    lines += ["", "## On chain", ""]
+    if not links:
+        lines.append("No transactions recorded.")
+    for link in links:
+        where = link.get("txUrl", link["txid"])
+        state = "" if "loads" not in link else (
+            " (checked: loads and shows confirmed)" if link["loads"] else " (**did not load**)")
+        lines.append(f"- {link['label']}: {where}{state}")
+        if link.get("blockUrl"):
+            lines.append(f"  - block {link['height']}: {link['blockUrl']}")
+        if link.get("screenshot"):
+            lines.append(f"  - screenshot: `{link['screenshot']}`")
+    lines += ["", "## Properties", ""]
+    lines += [f"- {p['id']}: {p['status']}" for p in summary["properties"]] or ["None recorded."]
+    (log_dir / "summary.md").write_text("\n".join(lines) + "\n")
+    print((log_dir / "summary.md").read_text())
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    record = sub.add_parser("record")
+    record.add_argument("--flutter-log", required=True)
+    record.add_argument("--out", required=True)
+    record.add_argument("--stop-file", required=True)
+    record.add_argument("--build-timeout", type=float, default=1800)
+    finish = sub.add_parser("finish")
+    finish.add_argument("--log-dir", required=True)
+    finish.add_argument("--raw", required=True)
+    finish.add_argument("--results", required=True)
+    finish.add_argument("--scenario", required=True)
+    finish.add_argument("--profile", required=True)
+    finish.add_argument("--exit-status", type=int, required=True)
+    finish.add_argument("--explorer-timeout", type=float, default=180)
+    finish.add_argument("--keep-raw", action="store_true")
+    args = parser.parse_args()
+    return cmd_record(args) if args.command == "record" else cmd_finish(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
