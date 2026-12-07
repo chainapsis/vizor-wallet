@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import bonsai_chain_checks as chain_checks  # sibling module; the script's directory is on sys.path
 
@@ -41,6 +41,16 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "integration_test" / "bonsai" / "properties.json"
 DRIVER = ROOT / "scripts" / "e2e" / "bonsai-devnet-driver.py"
 STATUSES = ("pass", "fail", "skip")
+
+
+# Each run directory keeps the catalog it ran against, so a report credits a result only
+# while its property still expects and tests the same thing.
+SNAPSHOT = "catalog.json"
+
+
+def definitions(props: List[dict]) -> Dict[str, dict]:
+    """What each property's results attest to: its expectation and test, not its wording."""
+    return {p["id"]: {"expect": p["expect"], "test": p["test"]} for p in props}
 
 
 def load_catalog() -> List[dict]:
@@ -168,6 +178,9 @@ def run_wallet(
 
 
 NETWORKS = ("local", "devnet", "testnet")
+# Networks that cannot run the properties yet, and why. A property no run tested there is
+# pending rather than not run.
+PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
 # A device record's `role`, in column order, and the label each column shows.
 ROLES = {"release": "latest release", "nu8": "NU8"}
@@ -187,20 +200,28 @@ def record_key(record: dict) -> tuple:
     return (record["property"], signer, record["profile"], record.get("network", "local"))
 
 
-def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
-    """Returns one record per `record_key` across runs.
+def latest_records(dirs: List[Path], props: List[dict]) -> Tuple[Dict[tuple, dict], List[str]]:
+    """Returns one record per `record_key` across runs, and the results it skipped because
+    their property changed since they ran, or their run kept no catalog.
 
     A property that passed in one run and failed in another reports `flaky`, with the
     latest failure as its evidence. Otherwise the latest non-skip record wins. Each kept record
     carries `first_time`, when its key first ran, so later reruns don't reorder firmwares."""
     runs: Dict[tuple, List[dict]] = {}
+    current = definitions(props)
+    skipped: List[str] = []
     for d in dirs:
         path = d / "results.jsonl"
         if not path.exists():
             continue
+        snapshot = d / SNAPSHOT
+        ran_against = json.loads(snapshot.read_text()) if snapshot.exists() else {}
         for line in path.read_text().splitlines():
             if line:
                 record = json.loads(line)
+                if ran_against.get(record["property"]) != current.get(record["property"]):
+                    skipped.append(f"{record['property']} in {d}")
+                    continue
                 runs.setdefault(record_key(record), []).append(record)
     latest: Dict[tuple, dict] = {}
     for key, records in runs.items():
@@ -213,7 +234,7 @@ def latest_records(dirs: List[Path]) -> Dict[tuple, dict]:
         else:
             latest[key] = ran[-1]
         latest[key]["first_time"] = records[0]["time"]
-    return latest
+    return latest, skipped
 
 
 def expected_text(prop: dict) -> str:
@@ -292,7 +313,7 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
         return "n/a"
     if prop["test"]["kind"] == "none":
         return "untested"
-    return "not run"
+    return "pending" if network in PENDING_NETWORKS else "not run"
 
 
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
@@ -301,7 +322,14 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
         return record["status"]
     if network not in prop["profiles"]:
         return "n/a"
-    return "untested" if prop["test"]["kind"] == "none" else "not run"
+    if prop["test"]["kind"] == "none":
+        return "unit test" if prop["test"].get("unit_tests") else "untested"
+    return "pending" if network in PENDING_NETWORKS else "not run"
+
+
+def network_title(network: str) -> str:
+    """The network's name, with why it is pending when it is."""
+    return f"{network} (pending: {PENDING_NETWORKS[network]})" if network in PENDING_NETWORKS else network
 
 
 def report_networks(props: List[dict], latest: Dict[tuple, dict]) -> List[str]:
@@ -324,21 +352,27 @@ def count(statuses: List[str]) -> str:
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
 
 
-def markdown_report(props, latest, dirs) -> str:
+def markdown_report(props, latest, dirs, skipped) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
+    if skipped:
+        lines.append(f"Skipped {len(skipped)} results recorded against an older catalog: {', '.join(skipped)}.")
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
-    evidence = []
+    evidence = [
+        f"- **{p['id']}**: unit tests " + ", ".join(f"`{t}`" for t in p["test"]["unit_tests"])
+        for p in chain
+        if p["test"].get("unit_tests")
+    ]
     for network in report_networks(props, latest):
-        lines += ["", f"## Chain rules on {network}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        lines += ["", f"## Chain rules on {network_title(network)}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
         for prop in chain:
             lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
             record = latest.get((prop["id"], "software", "", network))
             if record:
                 evidence.append(f"- **{prop['id']}** on {network}: {record['status']}. " + evidence_text(record)
                                 + (f" (log `{record['log']}`)" if record.get("log") else ""))
-        lines += ["", f"## Wallet on {network}", ""]
+        lines += ["", f"## Wallet on {network_title(network)}", ""]
         for column in columns:
             label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
             rows = [wallet_status(p, column, network, latest) for _, group in wallet_groups(props) for p in group]
@@ -366,6 +400,8 @@ COLORS = {
     "flaky": "#bc4c00",
     "skip": "#9a6700",
     "not run": "#6e7781",
+    "pending": "#0969da",
+    "unit test": "#1b7c83",
     "untested": "#6e7781",
     "n/a": "#afb8c1",
 }
@@ -384,10 +420,12 @@ def html_cell(status: str, record: Optional[dict]) -> str:
 
 def html_prop(prop: dict) -> str:
     how = prop["test"].get("check") or prop["test"].get("scenario") or prop["test"].get("reason", "")
+    tests = prop["test"].get("unit_tests", [])
     return (
         f"<td class=id>{prop['id']}</td>"
         f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
-        f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
+        + (f"<div class=how>unit tests: {html.escape('; '.join(tests))}</div>" if tests else "")
+        + f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
         f"<td>{html.escape(expected_text(prop))}</td>"
     )
 
@@ -465,7 +503,9 @@ def html_tabs(props, networks, columns, latest) -> str:
     )
     labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
     panels = "".join(
-        f'<section class=panel id="p-{n}">{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
+        f'<section class=panel id="p-{n}">'
+        + (f"<p>Pending: {html.escape(PENDING_NETWORKS[n])}.</p>" if n in PENDING_NETWORKS else "")
+        + f'{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
         for n in networks
     )
     return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
@@ -481,7 +521,7 @@ def tab_css(networks) -> str:
     )
 
 
-def html_report(props, latest, dirs) -> str:
+def html_report(props, latest, dirs, skipped) -> str:
     columns = wallet_columns(latest)
     networks = report_networks(props, latest)
     headline = []
@@ -492,6 +532,7 @@ def html_report(props, latest, dirs) -> str:
                 expected = f", {t['expected fail']} expected fail" if t.get("expected fail") else ""
                 headline.append(f"{c.title} on {n}: {t.get('pass', 0)} pass, {t.get('fail', 0)} fail{expected}")
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
+    unit = sum(1 for p in props if p["test"]["kind"] == "none" and p["test"].get("unit_tests"))
     return f"""<title>Bonsai property report</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -515,18 +556,21 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+{f"<p class=note>Skipped {len(skipped)} results recorded against an older catalog: {html.escape(', '.join(skipped))}.</p>" if skipped else ""}
 {html_tabs(props, networks, columns, latest)}
 """
 
 
 def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> None:
     props = load_catalog()
-    latest = latest_records(dirs)
-    md_path.write_text(markdown_report(props, latest, dirs))
+    latest, skipped = latest_records(dirs, props)
+    if skipped:
+        print(f"skipped {len(skipped)} results recorded against an older catalog", flush=True)
+    md_path.write_text(markdown_report(props, latest, dirs, skipped))
     print(f"wrote {md_path}")
     if html_path:
-        html_path.write_text(html_report(props, latest, dirs))
+        html_path.write_text(html_report(props, latest, dirs, skipped))
         print(f"wrote {html_path}")
 
 
@@ -565,7 +609,8 @@ def main() -> None:
     props = load_catalog()
     if args.command == "list":
         for p in props:
-            how = p["test"].get("check") or p["test"].get("scenario") or "untested"
+            how = p["test"].get("check") or p["test"].get("scenario")
+            how = how or ("unit test" if p["test"].get("unit_tests") else "untested")
             print(f"{p['id']:<12} {p['layer']:<6} {','.join(p['profiles']):<20} {how:<28} {p['statement']}")
         return
     if args.command == "report":
@@ -577,6 +622,12 @@ def main() -> None:
         raise SystemExit("no implemented properties match the selection")
     out = args.out or ROOT / ".bonsai-e2e-logs" / f"props-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{args.profile}"
     out.mkdir(parents=True, exist_ok=True)
+    snapshot = out / SNAPSHOT
+    saved = json.loads(snapshot.read_text()) if snapshot.exists() else None
+    # Results already here ran against `saved`, so a new snapshot must not relabel them.
+    if (out / "results.jsonl").exists() and saved != definitions(props):
+        raise SystemExit(f"{out} holds results from another catalog; choose a new --out")
+    snapshot.write_text(json.dumps(definitions(props), indent=1, sort_keys=True) + "\n")
     results = Results(out, args.profile)
     print(f"running {len(chosen)} properties on {args.profile}; output in {out}", flush=True)
     chain_props = [p for p in chosen if p["layer"] == "chain"]

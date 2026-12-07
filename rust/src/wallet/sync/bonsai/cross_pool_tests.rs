@@ -159,7 +159,8 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
             height, hash,
         )
         .await;
-    // This endpoint does not support submission; the signed transaction must remain recoverable.
+    // The node rejects the submission. The signed transaction must remain recoverable, and the
+    // result reports the node's rejection rather than a transport failure.
     let result = execute(
         f.path(),
         &server.url,
@@ -170,6 +171,7 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
     .await
     .unwrap();
     assert_eq!(result.status, "pending_broadcast");
+    assert_eq!(result.broadcast_failure_kind.as_deref(), Some("rejected"));
     let raw: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
             r.get(0)
@@ -398,7 +400,6 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
         [tx.txid().as_ref()],
     )
     .unwrap();
-    conn.execute("INSERT INTO pq_transparent_transactions(account_id,key_index,txid,mined_height,raw) SELECT id,0,?2,20,?3 FROM accounts WHERE uuid=?1",params![keys::parse_account_uuid(&f.uuid).unwrap().expose_uuid(),tx.txid().as_ref(),raw]).unwrap();
     conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
         .unwrap();
     let detail = history::detail(f.path(), &f.uuid, &hex::encode(tx.txid().as_ref()))
