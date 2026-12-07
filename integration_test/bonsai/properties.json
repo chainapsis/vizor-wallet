@@ -1294,6 +1294,7 @@
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) key-4",
+    "wallet-libraries PR 490 (draft): zakura/pq-keys/tests/signer_contract.rs and derivation_conformance.rs (key-4; the signer's own refusal needs wallet-libraries PR 463)",
     "vizor:rust/src/wallet/keys/bonsai.rs (receive_bonsai_address)",
     "vizor:rust/src/api/sync.rs (refresh_bonsai_account)"
    ]
@@ -1318,6 +1319,7 @@
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) key-6",
+    "wallet-libraries PR 490 (draft): zcash_client_sqlite/src/wallet/pq_transparent/tests/key_provisioning.rs::stored_keys_regenerate_after_a_restart (key-6)",
     "vizor:rust/src/wallet/keys/bonsai.rs (receive_bonsai_address)"
    ]
   },
@@ -1341,6 +1343,7 @@
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-4",
+    "wallet-libraries PR 490 (draft): zakura/pq-keys/tests/pool_model.rs::pool_traces_keep_the_window_rules (settlement-4)",
     "vizor:lib/src/providers/receive_address_provider.dart"
    ]
   },
@@ -1362,6 +1365,7 @@
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-5",
+    "wallet-libraries PR 490 (draft): zcash_client_sqlite/src/wallet/pq_transparent/tests/discovery_tip.rs::no_receiver_is_issued_while_the_index_cannot_report_payments (settlement-5)",
     "vizor:lib/src/core/config/bonsai_regtest.dart"
    ]
   },
@@ -1379,7 +1383,7 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a lightwalletd that lies about the tip. The wallet-libraries settlement tests for this (a_spoofed_tip_without_scanned_blocks_settles_nothing and siblings) are on the open linked-settlement change, which Vizor's pinned revision doesn't include yet."
+    "reason": "Needs a lightwalletd that lies about the tip. Expected to fail until wallet-libraries PR 470 (on hold) lands and Vizor bumps its pin. That PR's settlement tests (a_spoofed_tip_without_scanned_blocks_settles_nothing and siblings) cover it in the library."
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-1",
@@ -1400,7 +1404,7 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a reorg on the local Regtest stack, never the shared devnet. The wallet-libraries test a_reorganization_that_replaces_descendants_reruns_the_check is on the same open linked-settlement change."
+    "reason": "Needs a reorg on the local Regtest stack, never the shared devnet. Expected to fail until wallet-libraries PR 470 lands and Vizor bumps its pin. Its a_reorganization_that_replaces_descendants_reruns_the_check covers it in the library."
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-2",
@@ -1421,7 +1425,7 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "Needs a lightwalletd that misstates mined heights. The ZIP marks this informative: no current wallet passes it until header proof of work is decided."
+    "reason": "Needs a lightwalletd that misstates mined heights. The ZIP marks this informative: no current wallet passes it until header proof of work is decided. Expected to fail until the ZIP decides header proof of work (WD-8(b))."
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-6"
