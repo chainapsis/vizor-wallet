@@ -50,7 +50,6 @@ typedef QuantumVaultReceiverLoader =
 /// Test/capture seam for the existing discovery and Receive services.
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
-    if (prepareForSend) await prepareQuantumSafeSend(ref, account);
     return ref
         .read(receiveAddressServiceProvider)
         .loadBonsaiReceiveAddress(account);
@@ -231,12 +230,13 @@ class _QuantumVaultMoveInRouteState
   final _focusNode = FocusNode();
   QuantumVaultSource? _source;
 
-  /// Discovery, then this account's Quantum-Safe address. Started on entry
-  /// and awaited only by Max and Continue, so it never holds up the page.
+  /// Discovery, then this account's Quantum-Safe address, started lazily by
+  /// Max or Continue so preparing the wallet never holds up the amount form.
   Future<String>? _address;
   Object? _error;
   bool _busy = false;
   String? _account;
+  int _accountGeneration = 0;
 
   @override
   void initState() {
@@ -250,6 +250,7 @@ class _QuantumVaultMoveInRouteState
   }
 
   void _load(String? account) {
+    _accountGeneration++;
     _account = account;
     _source = null;
     _busy = false;
@@ -257,21 +258,7 @@ class _QuantumVaultMoveInRouteState
     _controller.clear();
     _address = null;
     if (account == null) return;
-    final request = ref.read(quantumVaultReceiverLoaderProvider)(
-      ref,
-      account,
-      prepareForSend: true,
-    );
-    _address = request;
-    // Surface a failure even if neither Max nor Continue is pressed.
-    request.then<void>(
-      (_) {},
-      onError: (Object error) {
-        if (mounted && identical(_address, request)) {
-          setState(() => _error = error);
-        }
-      },
-    );
+    // Defer discovery and key issuance until Max or Continue is requested.
   }
 
   @override
@@ -282,9 +269,14 @@ class _QuantumVaultMoveInRouteState
   }
 
   Future<void> _run(Future<void> Function(String address) action) async {
-    final address = _address;
     final account = _account;
-    if (address == null || _busy) return;
+    final generation = _accountGeneration;
+    if (account == null || _busy) return;
+    final address = _address ??= ref.read(quantumVaultReceiverLoaderProvider)(
+      ref,
+      account,
+      prepareForSend: true,
+    );
     setState(() {
       _busy = true;
       _error = null;
@@ -292,40 +284,52 @@ class _QuantumVaultMoveInRouteState
     try {
       final receiver = await address;
       if (!mounted ||
+          _accountGeneration != generation ||
           _account != account ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
       await action(receiver);
     } catch (error) {
-      if (mounted && _account == account) setState(() => _error = error);
+      if (mounted && _accountGeneration == generation && _account == account) {
+        _address = null;
+        setState(() => _error = error);
+      }
     } finally {
-      if (mounted && _account == account) setState(() => _busy = false);
+      if (mounted && _accountGeneration == generation && _account == account) {
+        setState(() => _busy = false);
+      }
     }
   }
 
-  Future<void> _max(String account, QuantumVaultSource source) =>
-      _run((address) async {
-        final estimate = await ref
-            .read(syncProvider.notifier)
-            .runWithAuthoritativeSpendable(
+  Future<void> _max(String account, QuantumVaultSource source) {
+    final generation = _accountGeneration;
+    return _run((address) async {
+      final estimate = await ref
+          .read(syncProvider.notifier)
+          .runWithAuthoritativeSpendable(
+            accountUuid: account,
+            quantumSafe: true,
+            operation: () async => rust_sync.estimateSendMax(
+              dbPath: await getWalletDbPath(),
+              network: ref.read(rpcEndpointProvider).networkName,
               accountUuid: account,
-              operation: () async => rust_sync.estimateSendMax(
-                dbPath: await getWalletDbPath(),
-                network: ref.read(rpcEndpointProvider).networkName,
-                accountUuid: account,
-                toAddress: address,
-                fundingPool: source == QuantumVaultSource.shielded
-                    ? 'ironwood'
-                    : 'transparent',
-              ),
-            );
-        if (mounted && _account == account && (_source ?? source) == source) {
-          _controller.text = ZecAmount.fromZatoshi(
-            estimate.amountZatoshi,
-          ).activityDetail.amountText;
-        }
-      });
+              toAddress: address,
+              fundingPool: source == QuantumVaultSource.shielded
+                  ? 'ironwood'
+                  : 'transparent',
+            ),
+          );
+      if (mounted &&
+          _accountGeneration == generation &&
+          _account == account &&
+          (_source ?? source) == source) {
+        _controller.text = ZecAmount.fromZatoshi(
+          estimate.amountZatoshi,
+        ).activityDetail.amountText;
+      }
+    });
+  }
 
   Future<void> _continue(
     String account,
@@ -355,8 +359,11 @@ class _QuantumVaultMoveInRouteState
     // The last balances read for this account show at once; a catch-up sync
     // need not finish first. Max and the proposal re-check spendability.
     final known =
-        account != null && sync != null && sync.accountUuid == account;
-    final shielded = known ? sync.ironwoodBalance : null;
+        account != null &&
+        sync != null &&
+        sync.accountUuid == account &&
+        sync.hasDisplayBalance;
+    final shielded = known ? sync.displayIronwoodBalance : null;
     final transparent = known ? sync.transparentBalance : null;
     final source =
         _source ??

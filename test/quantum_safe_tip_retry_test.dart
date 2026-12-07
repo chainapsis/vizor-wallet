@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/core/zcash/quantum_safe_tip_retry.dart';
 
 void main() {
   test('a tip race syncs to the new tip and runs the step again', () async {
@@ -21,6 +21,7 @@ void main() {
     // As the bridge reports them after a block lands mid-discovery.
     for (final message in [
       'Data DB is corrupted: wallet scan changed during discovery',
+      'chain changed during discovery',
       'wallet and index disagree on the current block',
       'chain changed during receiver history read',
     ]) {

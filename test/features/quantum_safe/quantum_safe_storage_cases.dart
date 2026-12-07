@@ -222,6 +222,23 @@ void defineQuantumSafeStorageTests() {
     );
   });
 
+  testWidgets(
+    'Overview stays usable during catch-up after an authoritative quote',
+    (tester) async {
+      await _pump(
+        tester,
+        _harness(
+          kQuantumSafeMoveInRoute,
+          sync: quantumSafeTestState(
+            transparent: BigInt.from(18100000),
+            synced: false,
+          ),
+        ),
+      );
+      expect(_enabled(tester, 'quantum_safe_move_in_continue'), isTrue);
+    },
+  );
+
   testWidgets('Overview continues once the move is quoted', (tester) async {
     await _pump(
       tester,
@@ -246,7 +263,7 @@ void defineQuantumSafeStorageTests() {
       in [
         (
           'syncing',
-          quantumSafeTestState(transparent: BigInt.from(1), synced: false),
+          SyncState(accountUuid: 'account-1', isSyncing: true),
           "Finishing sync… You can move funds when it's done.",
           null,
         ),

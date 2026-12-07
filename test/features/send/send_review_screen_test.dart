@@ -3412,6 +3412,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<T> runWithAuthoritativeSpendable<T>({
     required String accountUuid,
     required Future<T> Function() operation,
+    bool quantumSafe = false,
   }) => operation();
 
   @override

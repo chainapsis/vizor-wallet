@@ -135,6 +135,34 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Shielded to Quantum-Safe accepts a completed Ironwood snapshot',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          quantumSafe: true,
+          ironwoodBalance: BigInt.zero,
+          displayIronwoodBalance: BigInt.from(200000000),
+          displaySpendableBalance: BigInt.from(200000000),
+          displaySpendableFreshness:
+              SpendableBalanceFreshness.lastCompletedSync,
+          prefill: const SendPrefillArgs(
+            id: 'pq-cached-source',
+            source: 'test',
+            address: _quantumSafeAddress,
+            amountText: '0.25',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = tester.widget<AppButton>(
+        find.byKey(const ValueKey('send_review_button')),
+      );
+      expect(button.onPressed, isNotNull);
+    },
+  );
+
   testWidgets('Quantum-Safe funding choice reaches fee, Max and proposal', (
     tester,
   ) async {
@@ -2817,9 +2845,21 @@ class _FakeSyncNotifier extends SyncNotifier {
   );
 
   @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) async {
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    return operation();
+  }
+
+  @override
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
   }) async {
     authoritativeSpendableWaitCalls++;
     await authoritativeSpendableReady;

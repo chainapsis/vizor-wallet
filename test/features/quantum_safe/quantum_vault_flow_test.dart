@@ -76,6 +76,7 @@ void main() {
     WidgetTester tester,
     String path, {
     QuantumVaultReceiverLoader? receiver,
+    SyncState? initialSync,
     Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)? propose,
     void Function(QuantumVaultMoveDraft)? onDraft,
   }) async {
@@ -115,7 +116,9 @@ void main() {
       ProviderScope(
         overrides: [
           accountProvider.overrideWith(_Accounts.new),
-          syncProvider.overrideWith(() => FakeSyncNotifier(balance('a'))),
+          syncProvider.overrideWith(
+            () => FakeSyncNotifier(initialSync ?? balance('a')),
+          ),
           bonsaiRegtestConfiguredProvider.overrideWithValue(true),
           if (receiver != null)
             quantumVaultReceiverLoaderProvider.overrideWithValue(receiver),
@@ -226,6 +229,72 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final oldResult in ['failure', 'success']) {
+    testWidgets(
+      'Move in ignores old receiver $oldResult after account round trip',
+      (tester) async {
+        final old = Completer<String>();
+        final current = Completer<String>();
+        var calls = 0;
+        QuantumVaultMoveDraft? draft;
+        final (_, container) = await pump(
+          tester,
+          kQuantumSafeMoveInRoute,
+          receiver: (_, _, {prepareForSend = false}) =>
+              ++calls == 1 ? old.future : current.future,
+          onDraft: (value) => draft = value,
+        );
+        await tester.enterText(find.byType(TextField), '0.25');
+        await tester.pump();
+        tester
+            .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+            .onContinue!();
+        await tester.pump();
+        final accounts = container.read(accountProvider.notifier) as _Accounts;
+        final sync = container.read(syncProvider.notifier) as FakeSyncNotifier;
+        accounts.select('b');
+        sync.emit(balance('b'));
+        await tester.pump();
+        accounts.select('a');
+        sync.emit(balance('a'));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), '0.5');
+        await tester.pump();
+        tester
+            .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+            .onContinue!();
+        await tester.pump();
+        expect(calls, 2);
+        if (oldResult == 'failure') {
+          old.completeError(StateError('obsolete discovery'));
+        } else {
+          old.complete('obsolete-receiver');
+        }
+        await tester.pump();
+        expect(draft, isNull, reason: 'an obsolete operation cannot navigate');
+        final view = tester.widget<QuantumVaultMoveInView>(
+          find.byType(QuantumVaultMoveInView),
+        );
+        expect(
+          view.status,
+          isNull,
+          reason: 'an obsolete failure cannot replace the current status',
+        );
+        expect(
+          view.onContinue,
+          isNull,
+          reason: 'the newer request still owns busy',
+        );
+        current.complete('current-receiver');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(draft?.address, 'current-receiver');
+        expect(draft?.amountZatoshi, BigInt.from(50000000));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'Before move ignores double submit and releases a late proposal after leaving',
     (tester) async {
@@ -267,4 +336,42 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('Vault preserves cached Ironwood during catch-up', (
+    tester,
+  ) async {
+    final cached = SyncState(
+      accountUuid: 'a',
+      hasCachedBalance: true,
+      hasBalanceData: false,
+      isSyncing: true,
+      scannedHeight: 99,
+      chainTipHeight: 100,
+      displaySpendableBalance: BigInt.from(200000000),
+      displayIronwoodBalance: BigInt.from(200000000),
+      displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+    );
+    final (_, _) = await pump(
+      tester,
+      kQuantumSafeMoveInRoute,
+      initialSync: cached,
+      receiver: (_, _, {prepareForSend = false}) async => 'own-a',
+    );
+    final view = tester.widget<QuantumVaultMoveInView>(
+      find.byType(QuantumVaultMoveInView),
+    );
+    view.onSourceChanged!(QuantumVaultSource.shielded);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '0.25');
+    await tester.pump();
+    final entered = tester.widget<QuantumVaultMoveInView>(
+      find.byType(QuantumVaultMoveInView),
+    );
+    expect(entered.onContinue, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(
+      view.shieldedText,
+      '2.00',
+      reason: 'Existing Shielded display UX should carry into Vault Move in.',
+    );
+  });
 }

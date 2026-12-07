@@ -680,8 +680,8 @@ class _HomePaneState extends ConsumerState<_HomePane> {
                   BigInt.zero
             : widget.sync.displayTotalBalance > BigInt.zero) ||
         (widget.sync.accountUuid == activeAccountUuid &&
-            widget.sync.hasQuantumSafeBalanceData &&
-            widget.sync.quantumSafeTotalBalance > BigInt.zero);
+            (widget.sync.displayQuantumSafeTotalBalance ?? BigInt.zero) >
+                BigInt.zero);
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;

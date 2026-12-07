@@ -1134,8 +1134,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final hasBalance =
         shieldedBalance > BigInt.zero ||
         (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
-        (sync.hasQuantumSafeBalanceData &&
-            sync.quantumSafeTotalBalance > BigInt.zero);
+        ((sync.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero);
     // The card's total adds every pool Home can name an amount for; an
     // unknown Quantum-Safe or transparent amount adds nothing.
     final totalBalance =

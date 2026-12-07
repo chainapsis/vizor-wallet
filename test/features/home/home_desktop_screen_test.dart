@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -141,6 +142,58 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.widget<Text>(amount).data, '0 ZEC');
+    },
+  );
+
+  testWidgets(
+    'cached PQ and Shielded remain visible and masked during catch-up',
+    (tester) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          quantumSafe: true,
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasCachedBalance: true,
+            hasBalanceData: false,
+            isSyncing: true,
+            scannedHeight: 99,
+            chainTipHeight: 100,
+            displayShieldedBalance: BigInt.from(1245000000),
+            displaySpendableFreshness:
+                SpendableBalanceFreshness.lastCompletedSync,
+            quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+              total: BigInt.from(480000000),
+              spendable: BigInt.from(425000000),
+              tipHeight: 99,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_desktopHeroText(tester), contains('17.25'));
+      await tester.tap(
+        find.byKey(const ValueKey('home_balance_breakdown_toggle')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_inBreakdown('12.45 ZEC'), findsOneWidget);
+      expect(find.text('4.80 ZEC'), findsOneWidget);
+      final toggle = find.byKey(
+        const ValueKey('home_balance_breakdown_toggle'),
+      );
+      await ProviderScope.containerOf(
+        tester.element(toggle),
+      ).read(privacyModeProvider.notifier).set(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('4.80 ZEC'), findsNothing);
+      expect(_desktopHeroText(tester), isNot(contains('17.25')));
+      expect(
+        find.bySemanticsLabel(RegExp(r'17\.25|12\.45|4\.80|4\.25')),
+        findsNothing,
+      );
     },
   );
 

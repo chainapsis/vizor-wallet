@@ -290,6 +290,28 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> refreshAfterProposalRelease(String accountUuid) async {}
 }
 
+class _PreparationDepthSyncNotifier extends _FakeSyncNotifier {
+  int depth = 0;
+  int maxDepth = 0;
+  int preparations = 0;
+
+  @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) async {
+    preparations++;
+    depth++;
+    if (depth > maxDepth) maxDepth = depth;
+    try {
+      return await operation();
+    } finally {
+      depth--;
+    }
+  }
+}
+
 class _CancelRecoverySyncNotifier extends _FakeSyncNotifier {
   Completer<void>? refreshGate;
   int refreshCalls = 0;
@@ -407,9 +429,21 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
   );
 
   @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) async {
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    return operation();
+  }
+
+  @override
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
   }) => _authoritative.future;
 
   void completeSync({BigInt? spendableBalance}) {
@@ -511,6 +545,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 
 Widget _app({
   bool initialReview = false,
+  bool refreshReviewFeeOnInit = false,
   bool useRouteSteps = false,
   SendFlowKind flowKind = SendFlowKind.send,
   ValueChanged<SendReviewArgs>? onStatusRoute,
@@ -554,6 +589,7 @@ Widget _app({
           initialAmount: initialAmount,
           initialAmountReady: initialAmountReady,
           initialReview: initialReview,
+          refreshReviewFeeOnInit: refreshReviewFeeOnInit,
           useRouteSteps: useRouteSteps,
           flowKind: flowKind,
           initialFeeZatoshi: initialFeeZatoshi,
@@ -1001,6 +1037,25 @@ void main() {
     binding.platformDispatcher.views.first
       ..physicalSize = const Size(520, 1100)
       ..devicePixelRatio = 1.0;
+  });
+
+  testWidgets('native review fee prepares once without nesting sync leases', (
+    tester,
+  ) async {
+    final sync = _PreparationDepthSyncNotifier();
+    await tester.pumpWidget(
+      _app(
+        initialReview: true,
+        refreshReviewFeeOnInit: true,
+        initialRecipient: _shieldedAddress,
+        initialAmount: '1',
+        initialAmountReady: true,
+        syncNotifier: () => sync,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(sync.preparations, greaterThan(0));
+    expect(sync.maxDepth, 1);
   });
 
   testWidgets(

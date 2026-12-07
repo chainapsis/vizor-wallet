@@ -53,7 +53,6 @@ Future<QuantumSafeMoveIn> loadQuantumSafeMoveIn(
   WidgetRef ref,
   String accountUuid,
 ) async {
-  await prepareQuantumSafeSend(ref, accountUuid);
   final address = await ref
       .read(receiveAddressServiceProvider)
       .loadBonsaiReceiveAddress(accountUuid);
@@ -61,6 +60,7 @@ Future<QuantumSafeMoveIn> loadQuantumSafeMoveIn(
       .read(syncProvider.notifier)
       .runWithAuthoritativeSpendable(
         accountUuid: accountUuid,
+        quantumSafe: true,
         operation: () async => rust_sync.estimateSendMax(
           dbPath: await getWalletDbPath(),
           network: ref.read(rpcEndpointProvider).networkName,

@@ -219,11 +219,13 @@ class _QuantumSafeMoveInScreenState
         account != null &&
         sync != null &&
         sync.accountUuid == account &&
-        sync.isSyncedToTip;
-    final transparent = ready ? sync.transparentBalance : null;
+        sync.hasDisplayBalance;
+    final transparent = ready
+        ? (sync.transparentLastKnownBalance ?? sync.transparentBalance)
+        : null;
     final confirming = ready ? sync.transparentPendingBalance : BigInt.zero;
     // Only Ironwood notes convert; older notes migrate to Ironwood first.
-    final ironwood = ready ? sync.ironwoodBalance : null;
+    final ironwood = ready ? sync.displayIronwoodBalance : null;
     final hidden = ref.watch(privacyModeProvider);
     String amount(BigInt? value) =>
         homeBreakdownAmount(value, privacyModeEnabled: hidden);

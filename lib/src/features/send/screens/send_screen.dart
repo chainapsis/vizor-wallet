@@ -440,11 +440,6 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       );
       if (!mounted || seq != _addressSeq) return;
       final nextAddressType = result.isValid ? result.addressType : 'invalid';
-      if (nextAddressType == 'quantum_safe' &&
-          widget.activeAccountUuid != null) {
-        await prepareQuantumSafeSend(ref, widget.activeAccountUuid!);
-        if (!mounted || seq != _addressSeq) return;
-      }
       setState(() {
         _addressType = nextAddressType;
         _texAddress = result.isValid ? result.texAddress : null;
@@ -753,12 +748,14 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
-        sync!.quantumSafeBalance == BigInt.zero) {
+        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
       return null;
     }
     return _fundingPoolChoice ??=
         _addressType == 'quantum_safe' &&
-            sync!.quantumSafeBalance + sync.transparentBalance > BigInt.zero
+            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
+                    sync.transparentBalance >
+                BigInt.zero
         ? 'quantum_safe'
         : 'ironwood';
   }
@@ -788,15 +785,18 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (_nativeFundingPool != null &&
         state?.accountUuid == widget.activeAccountUuid) {
       return _nativeFundingPool == 'ironwood'
-          ? state!.ironwoodBalance
-          : state!.quantumSafeBalance + state.transparentBalance;
+          ? state!.displayIronwoodBalance
+          : (state!.displayQuantumSafeBalance ?? BigInt.zero) +
+                state.transparentBalance;
     }
     if (state?.accountUuid == widget.activeAccountUuid &&
         (_addressType == 'quantum_safe' ||
             (_addressType == 'transparent' &&
                 state!.spendableBalance == BigInt.zero &&
-                state.quantumSafeBalance > BigInt.zero))) {
-      return state!.quantumSafeBalance + state.transparentBalance;
+                (state.displayQuantumSafeBalance ?? BigInt.zero) >
+                    BigInt.zero))) {
+      return (state!.displayQuantumSafeBalance ?? BigInt.zero) +
+          state.transparentBalance;
     }
     return widget.displaySpendableBalance;
   }
@@ -983,6 +983,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<rust_sync.SendMaxEstimateResult?>(
             accountUuid: accountUuid,
+            quantumSafe: ref
+                .read(syncProvider.notifier)
+                .requiresQuantumSafeReadiness(
+                  accountUuid: accountUuid,
+                  addressType: _addressType,
+                  fundingPool: _nativeFundingPool,
+                ),
             operation: () async {
               if (!mounted || !_isMaxMode || seq != _maxSeq) return null;
               final dbPath = await ref.read(sendWalletDbPathProvider).call();
@@ -1136,6 +1143,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<BigInt?>(
             accountUuid: accountUuid,
+            quantumSafe: ref
+                .read(syncProvider.notifier)
+                .requiresQuantumSafeReadiness(
+                  accountUuid: accountUuid,
+                  addressType: _addressType,
+                  fundingPool: _nativeFundingPool,
+                ),
             operation: () async {
               if (!mounted || seq != _validateSeq) return null;
               final dbPath = await ref.read(sendWalletDbPathProvider).call();

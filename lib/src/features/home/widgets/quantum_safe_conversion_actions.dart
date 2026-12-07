@@ -52,25 +52,22 @@ Future<SendReviewArgs> proposeQuantumSafeConversionArgs(
   String source,
   String flow,
 ) async {
-  await prepareQuantumSafeSend(ref, uuid);
   final syncNotifier = ref.read(syncProvider.notifier);
-  final proposal = await ref
-      .read(quantumSafeOperationLifecycleProvider)
-      .run(
-        () => syncNotifier.runWithAuthoritativeSpendable(
-          accountUuid: uuid,
-          operation: () async {
-            final path = await getWalletDbPath();
-            return rust_sync.proposeQuantumSafeConversion(
-              sourcePool: source,
-              dbPath: path,
-              network: ref.read(rpcEndpointProvider).networkName,
-              accountUuid: uuid,
-              sendFlowId: flow,
-            );
-          },
-        ),
-      );
+  final proposal = await syncNotifier.runWithAuthoritativeSpendable(
+    accountUuid: uuid,
+    quantumSafe: true,
+    operation: () =>
+        ref.read(quantumSafeOperationLifecycleProvider).run(() async {
+          final path = await getWalletDbPath();
+          return rust_sync.proposeQuantumSafeConversion(
+            sourcePool: source,
+            dbPath: path,
+            network: ref.read(rpcEndpointProvider).networkName,
+            accountUuid: uuid,
+            sendFlowId: flow,
+          );
+        }),
+  );
   return SendReviewArgs(
     proposalId: proposal.proposalId,
     sendFlowId: flow,

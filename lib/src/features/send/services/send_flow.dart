@@ -7,6 +7,7 @@ library;
 
 import '../../../core/config/bonsai_regtest.dart';
 import 'quantum_safe_operation_lifecycle.dart';
+import '../../../core/zcash/quantum_safe_tip_retry.dart';
 
 import 'dart:async';
 import 'dart:io';
@@ -30,7 +31,6 @@ import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
     show stripUnsupportedZip321MemoText;
 import '../../../providers/account_provider.dart';
-import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -489,6 +489,11 @@ Future<SendReviewArgs> proposeSendTransferWith({
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
+    quantumSafe: syncNotifier.requiresQuantumSafeReadiness(
+      accountUuid: accountUuid,
+      addressType: addressType,
+      fundingPool: fundingPool,
+    ),
     operation: () async {
       final dbPath = await loadDbPath();
       final endpoint = readEndpoint();
@@ -1176,7 +1181,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       try {
         result = await retryAfterQuantumSafeTipRace(
           executeOnce,
-          catchUp: syncNotifier.catchUpToTip,
+          catchUp: () =>
+              syncNotifier.catchUpToTip(accountUuid: args.proposalAccountUuid),
           // Without this, a send left during the catch-up would still sign and
           // broadcast when the Linux secret guard is off.
           beforeRetry: () async {
@@ -1324,65 +1330,25 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   }
 }
 
-/// Completes the public-key discovery window before quoting or reserving PQ inputs.
+/// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   if (!bonsaiRegtestConfigured) return;
-  await retryAfterQuantumSafeTipRace(
-    () => ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid),
-    catchUp: ref.read(syncProvider.notifier).catchUpToTip,
-  );
+  await ref
+      .read(syncProvider.notifier)
+      .runWithAuthoritativeSpendable(
+        accountUuid: accountUuid,
+        quantumSafe: true,
+        operation: () async {},
+      );
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
   }
 }
 
-/// Whether [error] says a block landed between the wallet's last sync and a
-/// Quantum-Safe step, so the step can succeed once sync reaches the new tip.
-/// The discovery messages come from wallet-libraries; the Rust test
-/// `discovery_reports_a_wallet_tip_that_moves_mid_scan` pins the one a sync
-/// raises when it moves the wallet's tip during discovery.
-bool isQuantumSafeTipRace(Object error) {
-  final text = error.toString();
-  return text.contains('wallet and address index are at different tips') ||
-      text.contains('Sync Quantum-Safe funds before sending') ||
-      text.contains('Quantum-Safe node and indexed wallet tips differ') ||
-      text.contains('wallet scan changed during discovery') ||
-      text.contains('wallet and index disagree on the current block') ||
-      text.contains('chain changed during receiver history read');
-}
-
-/// Runs [step]. When it fails with a Quantum-Safe tip race, awaits [catchUp]
-/// (a sync to the new tip) and runs it again, up to [attempts] times in all.
-/// Quantum-Safe steps require the wallet and its address index at the node's
-/// tip, so on a chain with short block times a block mid-flow is routine.
-/// [beforeRetry] runs after each catch-up and can throw to stop the retry,
-/// for example when the user left while the sync ran.
-Future<T> retryAfterQuantumSafeTipRace<T>(
-  Future<T> Function() step, {
-  required Future<void> Function() catchUp,
-  Future<void> Function()? beforeRetry,
-  int attempts = 3,
-}) async {
-  for (var attempt = 1; ; attempt++) {
-    try {
-      return await step();
-    } catch (e) {
-      if (attempt >= attempts || !isQuantumSafeTipRace(e)) rethrow;
-      log(
-        'Quantum-Safe: tip moved ($e); syncing before attempt ${attempt + 1}',
-      );
-      await catchUp();
-      await beforeRetry?.call();
-    }
-  }
-}
-
-/// Ends a software execute attempt because the send was abandoned.
 class _SendAborted implements Exception {
   const _SendAborted();
 }
 
-/// Ends a software execute attempt because the account has no mnemonic.
 class _MnemonicMissing implements Exception {
   const _MnemonicMissing();
 }

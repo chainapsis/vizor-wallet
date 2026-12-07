@@ -1,3 +1,5 @@
+import '../src/core/storage/wallet_balance_cache.dart';
+import '../src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import '../src/features/quantum_safe/quantum_safe_move_in.dart';
 import '../src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_screens.dart';
@@ -1260,6 +1262,61 @@ SyncState _homeQuantumSafeState() =>
       quantumSafeTotalBalance: BigInt.from(480000000),
       quantumSafeBalance: BigInt.from(425000000),
       hasQuantumSafeBalanceData: true,
+    );
+
+// Native reads are intentionally empty while the last completed display
+// remains visible. These fixtures exercise the real routes, with no wallet I/O.
+SyncState _bonsaiCachedPreviewState() => SyncState(
+  accountUuid: _accountsDesignState.activeAccountUuid,
+  hasCachedBalance: true,
+  hasBalanceData: false,
+  isSyncing: true,
+  scannedHeight: 99,
+  chainTipHeight: 100,
+  displaySpendableBalance: BigInt.from(1245000000),
+  displayIronwoodBalance: BigInt.from(1245000000),
+  displayTotalBalance: BigInt.from(1245000000),
+  displayShieldedBalance: BigInt.from(1245000000),
+  displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+  quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+    total: BigInt.from(480000000),
+    spendable: BigInt.from(425000000),
+    tipHeight: 99,
+  ),
+);
+
+Widget buildDesktopHomeBonsaiCachedUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _bonsaiCachedPreviewState(),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+
+Widget buildMobileHomeBonsaiCachedUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _bonsaiCachedPreviewState(),
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+
+Widget buildDesktopVaultCachedMoveInUseCase(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeMoveInRoute,
+      const QuantumVaultMoveInRoute(),
+      mobile: false,
+      syncState: _bonsaiCachedPreviewState(),
+    );
+
+Widget buildMobileVaultCachedMoveInUseCase(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeMoveInRoute,
+      const QuantumSafeMoveInScreen(),
+      mobile: true,
+      syncState: _bonsaiCachedPreviewState(),
     );
 
 Widget buildDesktopHomeQuantumSafeUseCase(BuildContext context) =>

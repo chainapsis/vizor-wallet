@@ -86,13 +86,22 @@ Transparent plus Quantum-Safe for the active account, with the fiat line on the 
 total. A collapsed Breakdown toggle under it reveals one row per pool inside the card:
 Shielded (private), Quantum-Safe (public) and Transparent (public, with its Shield
 action). Quantum-Safe funds stay excluded from the ordinary `WalletBalance.total` and
-its persisted cache; Home adds them only to the displayed total, and only once an
-account-scoped Quantum-Safe read exists. Until then the row shows `—` and the total
+its persisted cache; Home adds them only to the displayed total, and once an
+account-scoped Quantum-Safe read or its display snapshot exists. Until then the row shows `—` and the total
 leaves them out, rather than treating an unknown balance as zero. The row shows
-available funds only after sync establishes the current tip, plus funds that are not
+last confirmed available funds during catch-up, plus funds that are not
 currently spendable (confirmation waits and reservations), and its "Open vault"
 action opens the Quantum vault. Hide balance masks the total, the fiat line and
 every row.
+
+Completed PQ reads have a separate persisted display snapshot. An incomplete or
+older-tip read keeps it; a complete current zero clears the shown amount. Ordinary
+caches without PQ data keep the Quantum-Safe balance unknown. Vault Move in and
+Shielded-to-PQ Send use the existing Ironwood display snapshot as well. Composing
+can continue during catch-up; Max, fee estimation and proposals wait for fresh
+native scan/balance checks and PQ discovery. Display snapshots never authorize
+spending. Address syntax validation is independent of discovery. Tip-race retries
+are bounded to three attempts and do not discard cancellation/session checks.
 
 ## Quantum vault
 

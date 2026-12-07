@@ -5,6 +5,99 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 void main() {
+  test(
+    'PQ display cache survives restart and an incomplete balance without authority',
+    () {
+      final ordinary = _balance(
+        orchard: BigInt.zero,
+        ironwood: BigInt.zero,
+        spendable: BigInt.zero,
+        total: BigInt.zero,
+      );
+      final saved = CachedWalletBalance(
+        ordinary,
+        DateTime.utc(2026),
+        quantumSafe: QuantumSafeBalanceSnapshot(
+          total: BigInt.from(200),
+          spendable: BigInt.from(150),
+          tipHeight: 100,
+        ),
+      );
+      final decoded = CachedWalletBalance.decode(saved.encode())!;
+      final restored = SyncState(
+        accountUuid: 'a',
+        chainTipHeight: 101,
+      ).withCachedBalance(decoded);
+      expect(restored.displayQuantumSafeTotalBalance, BigInt.from(200));
+      expect(restored.displayQuantumSafeBalance, BigInt.from(150));
+      expect(restored.quantumSafeBalance, BigInt.zero);
+      expect(restored.hasQuantumSafeBalanceData, isFalse);
+      expect(restored.hasSettledSpendableBalance, isFalse);
+      final incomplete = restored.withFetchedAccountData(
+        balance: ordinary,
+        syncComplete: false,
+      );
+      expect(incomplete.displayQuantumSafeTotalBalance, BigInt.from(200));
+      expect(
+        incomplete.scopedToAccount('b').displayQuantumSafeTotalBalance,
+        isNull,
+      );
+      expect(
+        QuantumSafeBalanceSnapshot.decode({
+          'total': '1',
+          'spendable': '2',
+          'tipHeight': 100,
+        }),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'older PQ read preserves display; a complete current zero replaces it',
+    () {
+      final current = SyncState(
+        accountUuid: 'a',
+        chainTipHeight: 101,
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.from(200),
+          spendable: BigInt.from(150),
+          tipHeight: 100,
+        ),
+      );
+      final stale = current.withFetchedAccountData(
+        balance: _balance(
+          orchard: BigInt.zero,
+          ironwood: BigInt.zero,
+          spendable: BigInt.zero,
+          total: BigInt.zero,
+          pqTotal: BigInt.zero,
+          pqSpendable: BigInt.zero,
+          tip: 99,
+        ),
+        syncComplete: false,
+      );
+      expect(stale.displayQuantumSafeTotalBalance, BigInt.from(200));
+      expect(stale.displayQuantumSafeBalance, BigInt.from(150));
+      expect(stale.hasQuantumSafeBalanceData, isFalse);
+      final fresh = stale.withFetchedAccountData(
+        balance: _balance(
+          orchard: BigInt.zero,
+          ironwood: BigInt.zero,
+          spendable: BigInt.zero,
+          total: BigInt.zero,
+          pqTotal: BigInt.zero,
+          pqSpendable: BigInt.zero,
+          tip: 101,
+        ),
+        syncComplete: true,
+      );
+      expect(fresh.displayQuantumSafeTotalBalance, BigInt.zero);
+      expect(fresh.displayQuantumSafeBalance, BigInt.zero);
+      expect(fresh.hasQuantumSafeBalanceData, isTrue);
+    },
+  );
+
   test('pendingBalance is the explicit pending pool sum', () {
     final state = SyncState(
       transparentBalance: BigInt.from(100),
@@ -834,6 +927,9 @@ rust_sync.WalletBalance _balance({
   BigInt? ironwoodPending,
   required BigInt spendable,
   required BigInt total,
+  BigInt? pqTotal,
+  BigInt? pqSpendable,
+  int tip = 0,
 }) {
   return rust_sync.WalletBalance(
     availability: rust_sync.WalletBalanceAvailability.available,
@@ -853,7 +949,9 @@ rust_sync.WalletBalance _balance({
     ironwoodPending: ironwoodPending ?? BigInt.zero,
     changePendingConfirmation: BigInt.zero,
     pendingSpendable: const [],
-    pendingSpendableTipHeight: 0,
+    pendingSpendableTipHeight: tip,
+    quantumSafeTotal: pqTotal,
+    quantumSafeSpendable: pqSpendable,
     valuePendingSpendability: BigInt.zero,
     uneconomicValue: BigInt.zero,
     spendable: spendable,

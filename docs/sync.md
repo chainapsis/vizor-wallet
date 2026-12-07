@@ -180,13 +180,24 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   endpoint ownership after waits and before requesting signer credentials.
   Receive keeps the mutation-drain lease through address issuance. Discovery
   does not recursively refresh sync; its caller re-reads balances afterward.
-- Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
-  `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
-  from an unknown zero; cached ordinary balances never set it. Home's total and its
-  Quantum-Safe breakdown row use this flag and the active account, mask holdings
-  through privacy mode, and show spendability only at the synced tip. Cache decoding rebuilds the
-  ordinary total from its pools so older preview caches cannot restore a combined
-  Bonsai total.
+- Bonsai Regtest balances remain separate from ordinary `WalletBalance.total`.
+  `SyncState.hasQuantumSafeBalanceData` describes a complete live PQ read at the
+  known tip. `quantumSafeSnapshot` independently retains a complete account-scoped
+  PQ total and available amount for display during catch-up and unlock. Incomplete
+  or older-tip reads preserve it; a complete current zero replaces it. The optional
+  snapshot is stored in the existing version-1 cache payload, so older caches still
+  decode. It never restores live authority, sync completion or spendability. Home,
+  Vault and explicit-pool Send use display values and keep privacy masking.
+- Bonsai quotes and proposals force a fresh native scan/balance check, discover PQ
+  funds outside the sync-start lease, then check again inside the lease before the
+  native operation. This includes automatic PQ-to-legacy-transparent payments.
+  Address syntax validation does not wait for discovery. Known tip races retry at
+  most three times after catch-up; unrelated errors propagate. Scan waiting keeps
+  the existing 30-second bound and discovery its native 60-second bound. Timings
+  are logged separately as scan wait and discovery milliseconds. A signed payment's
+  broadcast check may wait up to 60 seconds for the foreground index to catch up;
+  the SDK's first stored transaction bytes remain the only bytes broadcast.
+  Ordinary non-PQ sends retain their existing readiness behavior.
 - Only completed-sync or explicit-release balance reads enqueue display-only
   snapshots through `walletBalanceCacheProvider`; intermediate reads leave the
   saved snapshot intact. Deletion/reset suspend and drain its writes.

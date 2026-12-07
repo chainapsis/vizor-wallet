@@ -36,21 +36,16 @@ BigInt? homeQuantumSafeTotal(WidgetRef ref) {
   final sync = ref.watch(syncProvider).value;
   return sync != null &&
           sync.accountUuid == account &&
-          sync.hasQuantumSafeBalanceData
-      ? sync.quantumSafeTotalBalance
+          sync.displayQuantumSafeTotalBalance != null
+      ? sync.displayQuantumSafeTotalBalance
       : null;
 }
 
-/// Available Quantum-Safe funds, known only once sync establishes the
-/// current tip; null otherwise. [total] comes from [homeQuantumSafeTotal].
+/// Last confirmed available funds for presentation. A snapshot never authorizes
+/// spending; Max and proposals re-establish the live scan and PQ index.
 BigInt? homeQuantumSafeAvailable(WidgetRef ref, BigInt? total) {
-  final sync = ref.watch(syncProvider).value;
-  final current =
-      total != null &&
-      sync!.isSyncedToTip &&
-      !sync.isSyncing &&
-      sync.failure == null;
-  return current ? sync.quantumSafeBalance : null;
+  if (total == null) return null;
+  return ref.watch(syncProvider).value?.displayQuantumSafeBalance;
 }
 
 /// Confirmed Quantum-Safe holdings not currently spendable; null when unknown.

@@ -3548,6 +3548,42 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-home-bonsai-cached',
+    description:
+        'Desktop Home retains cached Shielded and Quantum-Safe during catch-up',
+    builder: buildDesktopHomeBonsaiCachedUseCase,
+    renderShadows: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['home_balance_breakdown_toggle'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-bonsai-cached',
+    description:
+        'Mobile Home retains cached Shielded and Quantum-Safe during catch-up',
+    builder: buildMobileHomeBonsaiCachedUseCase,
+    renderShadows: true,
+    desktop: false,
+    mobile: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['home_balance_breakdown_toggle'],
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-vault-cached-move-in',
+    description:
+        'Desktop Vault real Move in route with cached Ironwood and empty live read',
+    builder: buildDesktopVaultCachedMoveInUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-vault-cached-move-in',
+    description:
+        'Mobile Move in retains display balances while the live scan catches up',
+    builder: buildMobileVaultCachedMoveInUseCase,
+    renderShadows: true,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'qv-home',
     description: 'Quantum vault v2: Home with the vault notice, breakdown open',
     builder: buildDesktopHomeVaultNoticeUseCase,
@@ -3572,7 +3608,10 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     renderShadows: true,
     platform: TargetPlatform.macOS,
     allowPointer: true,
-    tapBeforeCaptureKeys: ['home_balance_breakdown_toggle', 'app_carousel_indicator_1'],
+    tapBeforeCaptureKeys: [
+      'home_balance_breakdown_toggle',
+      'app_carousel_indicator_1',
+    ],
   ),
   FigmaCompareScenario(
     id: 'qv-settings',
