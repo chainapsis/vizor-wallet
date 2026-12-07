@@ -44,6 +44,29 @@ run_bonsai_macos_e2e() {
   [[ -n "$log_dir" ]] ||
     log_dir="$BONSAI_E2E_ROOT/.bonsai-e2e-logs/$(date -u +%Y%m%dT%H%M%SZ)-$scenario-$profile"
   mkdir -p "$log_dir"
+
+  # Runs that build the same app ID share its wallet storage, and each run deletes
+  # that wallet when it starts, so runs of one app ID on this Mac take turns.
+  local lock="$HOME/.cache/vizor-bonsai-e2e/app-${FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER:-default}.lock"
+  local waited=0 holder
+  mkdir -p "${lock%/*}"
+  until mkdir "$lock" 2>/dev/null; do
+    holder="$(cat "$lock/pid" 2>/dev/null || true)"
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$lock" # its run exited without releasing it
+      continue
+    fi
+    ((waited > 0)) || echo "waiting for run ${holder:-?}, which uses the same app ID; see $lock" >&2
+    if ((waited >= ${BONSAI_LOCK_TIMEOUT:-3600})); then
+      echo "gave up after ${waited}s waiting for $lock" >&2
+      return 1
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  echo "$$" >"$lock/pid"
+  # shellcheck disable=SC2064 # expand the path now
+  trap "rm -rf '$lock'" EXIT
   local profile_json
   profile_json="$(python3 "$driver" profile --profile "$profile")"
   _bonsai_field() { python3 -c 'import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$profile_json" "$1"; }
@@ -56,7 +79,7 @@ run_bonsai_macos_e2e() {
     >"$log_dir/driver.log" 2>&1 &
   local driver_pid="$!"
   # shellcheck disable=SC2064 # expand the PID now
-  trap "kill $driver_pid >/dev/null 2>&1 || true" EXIT
+  trap "rm -rf '$lock'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
   for ((attempt = 0; attempt < 300; attempt++)); do
     [[ -s "$port_file" ]] && break
     kill -0 "$driver_pid" 2>/dev/null || break
@@ -91,7 +114,7 @@ run_bonsai_macos_e2e() {
       >"$log_dir/recorder.log" 2>&1 &
     recorder_pid="$!"
     # shellcheck disable=SC2064 # expand the PIDs now
-    trap "touch '$log_dir/demo.stop'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
+    trap "rm -rf '$lock'; touch '$log_dir/demo.stop'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
   fi
 
   local status=0 file

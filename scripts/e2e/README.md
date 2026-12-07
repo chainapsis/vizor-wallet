@@ -205,9 +205,12 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under
-`.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
-app's regtest wallet storage, so run one app test at a time per machine. Runs on
-different machines can share a chain.
+`.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac that build
+the same app ID (`FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER`) share its regtest wallet
+storage, and each run deletes that wallet when it starts. So the runner holds a lock
+per app ID in `~/.cache/vizor-bonsai-e2e/` and waits up to `BONSAI_LOCK_TIMEOUT`
+seconds (default 3600) for another run of the same ID to finish. Give a run its own
+app ID to run it alongside others. Runs on different machines can share a chain.
 
 ### Demo recordings
 
