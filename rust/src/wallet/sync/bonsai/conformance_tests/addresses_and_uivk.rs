@@ -21,11 +21,19 @@ use super::oracle::{
 use crate::wallet::network::WalletNetwork;
 
 fn hrps(network: NetworkType) -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
-    // (R0 u, R2 tu, R2 zu, uivk, uview)
+    // (R0 u, R2 tu, R2 zu, R0 uivk, R0 uview)
     match network {
         NetworkType::Main => ("u", "tu", "zu", "uivk", "uview"),
         NetworkType::Test => ("utest", "tutest", "zutest", "uivktest", "uviewtest"),
         NetworkType::Regtest => ("uregtest", "turegtest", "zuregtest", "uivkregtest", "uviewregtest"),
+    }
+}
+
+fn r2_uivk_hrp(network: NetworkType) -> &'static str {
+    match network {
+        NetworkType::Main => "uvi",
+        NetworkType::Test => "uvitest",
+        NetworkType::Regtest => "uviregtest",
     }
 }
 
@@ -394,10 +402,21 @@ proptest! {
     ignore = "CONFORMANCE GAP (address-6/7/8): common @ 7e8cd8ab predates zips#42 — treats UIVK typecode 0x04 as Ivk::Unknown with no framing, 65,536 bound, dedup, or companion validation"
 )]
 fn address_6_7_8_strict_uivk_pq_list_framing_bounds_dedup_and_companions() {
-    let (_, _, _, uivk_hrp, _) = hrps(NetworkType::Main);
+    let uivk_hrp = r2_uivk_hrp(NetworkType::Main);
     let orchard_ivk = [0x22u8; 64];
     let p2pkh_ivk = [0x33u8; 65];
     let entry_a = pq_item(0x01, [0xAA; 32]);
+
+    // Positive control: a valid Revision 2 UIVK carrying Orchard + a single 33-byte 0x04 entry
+    // must decode as Revision::R2, proving the negative checks below test R2 list/companion rules
+    // rather than an outer R0 rejection.
+    let valid_r2_uivk =
+        encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &entry_a)]);
+    let (net, rev, decoded) = unified::Uivk::decode(&valid_r2_uivk)
+        .expect("valid R2 UIVK with Orchard + 33-byte 0x04 entry must decode");
+    assert_eq!(net, NetworkType::Main);
+    assert_eq!(rev, Revision::R2);
+    assert_eq!(decoded.items().len(), 2);
 
     // Empty 0x04 data must be rejected
     let empty_uivk = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &[])]);

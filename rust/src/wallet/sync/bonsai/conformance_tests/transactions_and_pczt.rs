@@ -387,7 +387,7 @@ proptest! {
             zcash_address::unified::PqScheme::Bonsai,
             [0xDD; 32],
         ));
-        let mut quoted = payment::propose(
+        let quoted = payment::propose(
             &WalletNetwork::Regtest,
             target,
             &[sel],
@@ -410,17 +410,49 @@ proptest! {
         prop_assert_eq!(quoted.fee.into_u64(), expected_fee);
         prop_assert_eq!(quoted.pczt.fee().unwrap().into_u64(), expected_fee);
 
-        // Funding coin raised by +1 zatoshi MUST be rejected before any signer call
+        // PCZT declaring +1 zatoshi for the SAME funding outpoint MUST be rejected before any signer call
         let commitment = single_key::commitment(ParameterSet::Bonsai, &keys[0].public_key).unwrap();
-        let (wrong_funding, _, _) = make_funding_tx(3, commitment, coin_val + 1);
+        let tampered_sel = SelectedCoin::PqTransparent {
+            outpoint: OutPoint::new(*funding.txid().as_ref(), 0),
+            coin: PqTxOut::new(
+                Zatoshis::from_u64(coin_val + 1).unwrap(),
+                ParameterSet::Bonsai,
+                commitment,
+            ),
+            public_key: keys[0].public_key,
+            origin: origin_for(&fp, &keys[0]),
+        };
+        let mut tampered_quoted = payment::propose(
+            &WalletNetwork::Regtest,
+            target,
+            &[tampered_sel],
+            &recipient,
+            PaymentAmount::Exact(Zatoshis::from_u64(send_val).unwrap()),
+            None,
+            &standard_fee_rule(),
+        )
+        .unwrap();
+        prop_assert_eq!(
+            tampered_quoted.pczt.pq_transparent().inputs()[0].prevout_txid(),
+            quoted.pczt.pq_transparent().inputs()[0].prevout_txid()
+        );
+        prop_assert_eq!(
+            tampered_quoted.pczt.pq_transparent().inputs()[0].prevout_index(),
+            quoted.pczt.pq_transparent().inputs()[0].prevout_index()
+        );
         let calls = AtomicUsize::new(0);
-        let err = quoted.pczt.sign_bonsai(&[wrong_funding], |_| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ()>(None)
-        });
+        let err = tampered_quoted
+            .pczt
+            .sign_bonsai(std::slice::from_ref(&funding), |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, ()>(None)
+            });
         prop_assert!(err.is_err());
         prop_assert_eq!(calls.load(Ordering::SeqCst), 0);
-        prop_assert!(quoted.pczt.verify_spent_coins(&[funding]).is_ok());
+        prop_assert!(quoted
+            .pczt
+            .verify_spent_coins(std::slice::from_ref(&funding))
+            .is_ok());
     }
 }
 
