@@ -5261,6 +5261,44 @@ void main() {
     );
   });
 
+  testWidgets(
+    'quote settings keep Escape before editing and after selecting a preset',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _routerHarness(
+          GoRouter(
+            initialLocation: '/swap',
+            routes: [_swapRoute(), _swapActivityRoute()],
+          ),
+          swapProvider: _FakeSwapProvider(),
+          seedSwapActivityFixtures: false,
+          sessionStore: _FakeSwapPersistenceStore(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final modal = find.byKey(const ValueKey('swap_slippage_modal'));
+      await tester.tap(find.byKey(const ValueKey('swap_settings_button')));
+      await tester.pumpAndSettle();
+      expect(modal, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(modal, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('swap_settings_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('swap_slippage_custom_input')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('swap_slippage_100bps')));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(modal, findsNothing);
+    },
+  );
+
   testWidgets('slippage settings are sent with the next quote request', (
     tester,
   ) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +47,49 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  testWidgets(
+    'pool mouse clicks switch addresses without leaving a focus ring',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_receiveHarness());
+      await tester.pump();
+      await tester.pump();
+      for (final type in [
+        ReceiveAddressType.transparent,
+        ReceiveAddressType.shielded,
+      ]) {
+        final tab = find.byKey(
+          ValueKey('receive_address_type_tab_${type.name}'),
+        );
+        await tester.tap(tab, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.widget<ReceiveTabs>(find.byType(ReceiveTabs)).selectedType,
+          type,
+        );
+        final focus = Focus.of(
+          tester.element(
+            find.descendant(of: tab, matching: find.byType(MouseRegion)).first,
+          ),
+        );
+        expect(focus.hasFocus, isFalse);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.descendant(
+                  of: tab,
+                  matching: find.byType(AnimatedOpacity),
+                ),
+              )
+              .opacity,
+          0,
+        );
+      }
+    },
+  );
+
   testWidgets('shows shielded renew button for software accounts', (
     tester,
   ) async {
