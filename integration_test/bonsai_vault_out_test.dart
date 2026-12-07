@@ -55,7 +55,8 @@ void main() {
       await openQuantumVault(tester);
       await e2eDemoStep(tester, 'move everything out to Shielded');
       final txid = await moveOutOfVault(tester, accountUuid: account);
-      await e2eDemoStep(tester, 'wait for 6 confirmations');
+      await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
+      await openBonsaiHome(tester);
       final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
       evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
       e2eDemoProof('Move out to Shielded', txid, height: tx['height']);
@@ -68,7 +69,6 @@ void main() {
         tester,
         'Home shows the funds as Shielded and the vault empty',
       );
-      await openBonsaiHome(tester);
       await waitForQuantumSafeBalance(tester, total: BigInt.zero);
       await waitForShieldedBalance(
         tester,

@@ -53,9 +53,9 @@ void main() {
     await e2eDemoStep(tester, 'move it out to get Shielded funds');
     await openQuantumVault(tester);
     final out = await moveOutOfVault(tester, accountUuid: account);
+    await openBonsaiHome(tester);
     final outTx = await driver.confirm(out, bonsaiSpendableConfirmations);
     e2eDemoProof('Move out to Shielded', out, height: outTx['height']);
-    await openBonsaiHome(tester);
     await waitForShieldedBalance(
       tester,
       (spendable) => spendable > _moveIn,
@@ -71,9 +71,10 @@ void main() {
         amount: '0.1',
       );
       expect(move.amount, _moveIn);
+      await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
+      await openBonsaiHome(tester);
       final coin = await driver.waitForCoinOf(move.address, _moveIn);
       final txid = coin['txid']! as String;
-      await e2eDemoStep(tester, 'wait for 6 confirmations');
       final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
       evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
       e2eDemoProof('Move in from Shielded', txid, height: tx['height']);
@@ -82,7 +83,6 @@ void main() {
       expect(shape['pqInputs'], 0, reason: 'spends no PQ coins');
       expect(shape['pqOutputs'], 1, reason: 'one coin into the vault');
       await e2eDemoStep(tester, 'Home shows 0.1 TAZ in the vault');
-      await openBonsaiHome(tester);
       await waitForQuantumSafeBalance(
         tester,
         total: _moveIn,

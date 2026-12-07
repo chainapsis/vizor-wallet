@@ -54,9 +54,10 @@ void main() {
         tester,
         source: QuantumVaultSource.transparent,
       );
+      await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
+      await openBonsaiHome(tester);
       final coin = await driver.waitForCoinOf(move.address, move.amount);
       final txid = coin['txid']! as String;
-      await e2eDemoStep(tester, 'wait for 6 confirmations');
       final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
       evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
       e2eDemoProof('Move in from Transparent', txid, height: tx['height']);
@@ -68,7 +69,6 @@ void main() {
         tester,
         'Home shows the funds in the vault and none left in Transparent',
       );
-      await openBonsaiHome(tester);
       await waitForQuantumSafeBalance(
         tester,
         total: move.amount,
