@@ -270,6 +270,30 @@ void main() {
       expect(parsed.primaryPayment.memoText, 'Table 4');
     });
 
+    for (final prefix in ['tu1', 'tutest1', 'turegtest1']) {
+      test(
+        '$prefix requests keep the Quantum-Safe label and cannot carry a memo',
+        () {
+          final address = '${prefix}samplequantumsafereceiver';
+          final view = ZecRequestDraft(
+            address: address,
+            input: '0.5',
+            message: 'Private message',
+          ).resolve(zecUsdUnitPrice: 70);
+          expect(view.isQuantumSafe, isTrue);
+          expect(view.isShielded, isFalse);
+          expect(view.effectiveMessage, isNull);
+          expect(view.requestUri, 'zcash:$address?amount=0.5');
+          expect(
+            Zip321PaymentRequest.parse(
+              view.requestUri!,
+            ).primaryPayment.memoText,
+            isNull,
+          );
+        },
+      );
+    }
+
     test('a transparent request drops the message it cannot carry', () {
       const draft = ZecRequestDraft(
         address: _transparent,

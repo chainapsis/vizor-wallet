@@ -90,6 +90,132 @@ void main() {
     },
   );
 
+  test(
+    'cached Receive returns while discovery is blocked without issuing',
+    () async {
+      api.cachedAddress = 'cached-a';
+      api.gate = Completer<bool>();
+      final discovery = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      await api.started.future;
+      expect(
+        await c
+            .read(receiveAddressServiceProvider)
+            .loadBonsaiReceiveAddress('a'),
+        'cached-a',
+      );
+      expect(api.addressCalls, 0);
+      expect(api.secretCalls, 0);
+      api.gate!.complete(true);
+      await discovery;
+    },
+  );
+
+  test(
+    'receive provider retains during sync and reacts to discovery and lock',
+    () async {
+      api.cachedAddress = 'cached-a';
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'cached-a');
+      (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+        SyncState(accountUuid: 'a', isSyncing: true),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'cached-a');
+      api.cachedAddress = 'rotated-a';
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'rotated-a');
+      expect(api.calls, 0);
+      expect(api.addressCalls, 0);
+      (c.read(appSecurityProvider.notifier) as _Security).lockForTest();
+      expect(c.read(provider).value, isNull);
+    },
+  );
+
+  test(
+    'a completion during a cached read is coalesced into a fresh read',
+    () async {
+      api.cachedAddress = 'latest-a';
+      api.cachedReadGate = Completer<String?>();
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await api.cachedReadStarted.future;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      api.cachedReadGate!.complete('previous-a');
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'latest-a');
+      expect(api.cachedReads, 2);
+      api.failCachedRead = true;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'latest-a');
+      api.failCachedRead = false;
+      api.cachedAddress = null;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, isNull);
+    },
+  );
+
+  test('late reads cannot publish after an account round trip', () async {
+    api.cachedAddress = 'current-a';
+    api.cachedReadGate = Completer<String?>();
+    final provider = bonsaiReceiveAddressProvider('a');
+    final subscription = c.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await api.cachedReadStarted.future;
+    final accounts = c.read(accountProvider.notifier) as _Accounts;
+    accounts.activate('b');
+    expect(c.read(provider).value, isNull);
+    accounts.activate('a');
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'current-a');
+    api.cachedReadGate!.complete('obsolete-a');
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'current-a');
+  });
+
+  test(
+    'Move in preparation keeps discovery even with a cached receiver',
+    () async {
+      api.cachedAddress = 'cached-a';
+      expect(
+        await c
+            .read(receiveAddressServiceProvider)
+            .prepareBonsaiReceiveAddress('a'),
+        'turegtest-disposable',
+      );
+      expect(api.calls, 1);
+      expect(api.addressCalls, 1);
+      expect(api.cachedReads, 0);
+    },
+  );
+
+  test(
+    'reset drains an accepted cache-only read before deleting the DB',
+    () async {
+      api.cachedReadGate = Completer<String?>();
+      final read = c
+          .read(receiveAddressServiceProvider)
+          .readCachedBonsaiReceiveAddress('a');
+      await api.cachedReadStarted.future;
+      final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+      var drained = false;
+      final drain = lifecycle.quiesceAndDrain().then((_) => drained = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(drained, isFalse);
+      api.cachedReadGate!.complete('cached-a');
+      expect(await read, 'cached-a');
+      await drain;
+      expect(drained, isTrue);
+      lifecycle.resume();
+    },
+  );
+
   test('lock during seedless discovery prevents any secret use', () async {
     api.gate = Completer<bool>();
     final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
@@ -236,11 +362,21 @@ class _Failover extends RpcEndpointFailoverNotifier {
 
 class _Api implements RustLibApi {
   int calls = 0, secretCalls = 0, addressCalls = 0;
+  String? cachedAddress;
+  int cachedReads = 0;
+  bool failCachedRead = false;
+  Completer<String?>? cachedReadGate;
+  Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
   Completer<String?>? addressGate;
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
+    cachedAddress = null;
+    cachedReads = 0;
+    failCachedRead = false;
+    cachedReadGate = null;
+    cachedReadStarted = Completer<void>();
     calls = 0;
     secretCalls = 0;
     addressCalls = 0;
@@ -266,6 +402,20 @@ class _Api implements RustLibApi {
       return true;
     }
     return calls == 1 && gate != null ? gate!.future : true;
+  }
+
+  @override
+  Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) async {
+    cachedReads++;
+    if (!cachedReadStarted.isCompleted) cachedReadStarted.complete();
+    if (failCachedRead) throw StateError('cached read failed');
+    return cachedReads == 1 && cachedReadGate != null
+        ? cachedReadGate!.future
+        : cachedAddress;
   }
 
   @override

@@ -51,6 +51,7 @@ import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.
 import 'package:zcash_wallet/src/features/pay/screens/mobile/mobile_pay_submitted_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_screen.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart';
 import 'package:zcash_wallet/src/features/settings/screens/mobile/mobile_settings_screen.dart';
@@ -2282,6 +2283,37 @@ void main() {
     expect(find.byType(MobileReceiveScreen), findsNothing);
     expect(find.byType(MobileHomeScreen), findsOneWidget);
   });
+
+  testWidgets(
+    'Transparent receive entry preserves the mobile page and swipe-back stack',
+    (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_app(router));
+      await tester.pumpAndSettle();
+      unawaited(router.push('/receive?pool=transparent'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final receive = find.byType(MobileReceiveScreen);
+      expect(
+        tester.widget<MobileReceiveScreen>(receive).initialType,
+        ReceiveAddressType.transparent,
+      );
+      expect(
+        ModalRoute.of(tester.element(receive)),
+        isA<MobilePageRoute<dynamic>>(),
+      );
+      final rect = tester.getRect(receive);
+      await tester.dragFrom(
+        Offset(rect.left + 4, rect.center.dy),
+        Offset(rect.width * .85, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(receive, findsNothing);
+      expect(find.byType(MobileHomeScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('payment submitted route pushes a mobile page', (tester) async {
     final router = _router();

@@ -4674,10 +4674,40 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   ///
   /// If its balance summary is temporarily unavailable, discard only the
   /// restored balance snapshot so it cannot remain visibly stale.
-  Future<void> refreshAfterAccountSwitch() => _requestBalanceRefresh(
-    releaseSnapshotOnAuthoritativeBalance: true,
-    clearRestoredSnapshotIfUnavailable: true,
-  );
+  Future<void> refreshAfterAccountSwitch() {
+    final refresh = _requestBalanceRefresh(
+      releaseSnapshotOnAuthoritativeBalance: true,
+      clearRestoredSnapshotIfUnavailable: true,
+    );
+    _discoverSelectedQuantumSafeAccount();
+    return refresh;
+  }
+
+  /// Sync keeps only the active account's Quantum-Safe funds current, so an
+  /// account just selected starts discovery here rather than at the next
+  /// block, then re-reads its balance. Discovery that is already current only
+  /// opens a connection. The caller does not wait for it.
+  void _discoverSelectedQuantumSafeAccount() {
+    final account = ref.read(accountProvider).value?.activeAccount;
+    if (!ref.read(bonsaiConfiguredProvider) ||
+        account == null ||
+        account.isHardware) {
+      return;
+    }
+    final accountUuid = account.uuid;
+    unawaited(() async {
+      try {
+        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+        if (ref.mounted &&
+            !_requiresUnlock &&
+            _getActiveAccountUuid() == accountUuid) {
+          await _requestBalanceRefresh();
+        }
+      } catch (e) {
+        log('SyncNotifier: Quantum-Safe discovery pending: $e');
+      }
+    }());
+  }
 
   /// Unlock recovery, run before the foreground sync starts. It waits only
   /// for two small local reads, never a wallet summary or history; the caller

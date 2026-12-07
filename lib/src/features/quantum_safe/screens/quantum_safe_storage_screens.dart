@@ -138,7 +138,7 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
                 showChevron: true,
                 onTap: account == null
                     ? null
-                    : () => showBonsaiReceiveDialog(context, ref, account),
+                    : () => openBonsaiReceive(context),
               ),
               MobileListRow(
                 key: const ValueKey('quantum_safe_storage_how_row'),

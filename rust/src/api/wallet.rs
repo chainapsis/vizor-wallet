@@ -1565,7 +1565,30 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
-/// Issues a Bonsai Regtest address from stored public keys. A software wallet
+/// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
+pub fn get_cached_bonsai_receive_address(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Option<String>, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        catch(|| {
+            keys::cached_bonsai_receive_address(
+                &db_path,
+                keys::parse_network(&network)?,
+                &account_uuid,
+            )
+        })
+    }
+    #[cfg(not(feature = "bonsai-regtest"))]
+    {
+        let _ = (db_path, network, account_uuid);
+        Err("This build does not include Bonsai Regtest".into())
+    }
+}
+
+/// Prepares the current Bonsai receiver after discovery, retaining it until paid. A software wallet
 /// returns None when its unlocked seed is needed to replenish the key window.
 pub fn get_bonsai_receive_address(
     db_path: String,
