@@ -721,7 +721,10 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     )
     .unwrap();
     let sent = server.count("/SendTransaction");
-    assert!(!refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    let mut client = crate::wallet::sync_engine::open_lwd_channel(&server.url)
+        .await
+        .unwrap();
+    assert!(!refresh(f.path(), &mut client, &f.uuid, None).await.unwrap());
     assert_eq!(server.count("/SendTransaction"), sent);
     let after: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
@@ -755,7 +758,10 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
             }
         })
         .await;
-    let error = refresh(f.path(), &server.url, &f.uuid, None)
+    let mut client = crate::wallet::sync_engine::open_lwd_channel(&server.url)
+        .await
+        .unwrap();
+    let error = refresh(f.path(), &mut client, &f.uuid, None)
         .await
         .unwrap_err();
     assert!(

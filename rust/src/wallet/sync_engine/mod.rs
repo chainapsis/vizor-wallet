@@ -3836,6 +3836,26 @@ async fn run_payment_link_claim_sync_once(
     }
 }
 
+/// Runs Quantum-Safe discovery for one account over the sync's channel and logs
+/// how long it took. A failure only logs, since the next sync retries it.
+#[cfg(feature = "bonsai-regtest")]
+async fn refresh_bonsai_account(
+    db_data_path: &str,
+    client: &mut CompactTxStreamerClient<Channel>,
+    account_uuid: &str,
+) {
+    let started = std::time::Instant::now();
+    let result = sync::bonsai::refresh(db_data_path, client, account_uuid, None).await;
+    let took = started.elapsed().as_millis();
+    match result {
+        Ok(complete) => log::info!(
+            "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
+            elapsed(),
+        ),
+        Err(error) => log::warn!("Quantum-Safe discovery incomplete after {took} ms: {error}"),
+    }
+}
+
 /// Inner sync implementation, called by [`run_sync_inner`] with retries.
 ///
 /// Erase only the progress callback so each caller shares this implementation
@@ -5895,11 +5915,15 @@ async fn run_sync_impl(
         final_scanned_height,
         final_tip_height,
     );
+    // The active account's Quantum-Safe balance is part of this sync's result.
+    // Other accounts' discovery runs once completion is reported, as their
+    // transparent UTXO refresh does below.
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest
+    let deferred_bonsai_accounts = if network == WalletNetwork::Regtest
         && crate::wallet::network::bonsai_activation().is_some()
         && !should_exit()
     {
+        let mut accounts = Vec::new();
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
@@ -5907,28 +5931,25 @@ async fn run_sync_impl(
             let has_keys = reader.connection().map_err(SyncError::db)?.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
                 [id.expose_uuid()], |r| r.get::<_,bool>(0)).map_err(|e|SyncError::db(e.to_string()))?;
-            if has_keys && !should_exit() {
-                let started = std::time::Instant::now();
-                let result = sync::bonsai::refresh(
-                    db_data_path,
-                    lightwalletd_url,
-                    &id.expose_uuid().to_string(),
-                    None,
-                )
-                .await;
-                let took = started.elapsed().as_millis();
-                match result {
-                    Ok(complete) => log::info!(
-                        "[{}] sync: Quantum-Safe discovery took {took} ms (complete={complete})",
-                        elapsed(),
-                    ),
-                    Err(error) => log::warn!(
-                        "Quantum-Safe discovery incomplete after {took} ms: {error}"
-                    ),
-                }
+            if has_keys {
+                accounts.push(id.expose_uuid().to_string());
             }
         }
-    }
+        // Without a known active account, every account stays on this path.
+        let active = current_active_sync_account(active_account_target);
+        let (first, deferred): (Vec<_>, Vec<_>) = accounts
+            .into_iter()
+            .partition(|id| active.as_ref().is_none_or(|active| active == id));
+        for id in &first {
+            if should_exit() {
+                break;
+            }
+            refresh_bonsai_account(db_data_path, &mut client, id).await;
+        }
+        deferred
+    } else {
+        Vec::new()
+    };
     refresh_transparent_receive_cache(&mut reader, network, final_scanned_height);
     with_wallet_db_write_lock("sync_engine.mark_sync_completed", || {
         mark_sync_completed(db_data_path, final_tip_height)
@@ -6101,6 +6122,14 @@ async fn run_sync_impl(
                 sync_job_id: job.id().to_string(),
             });
         }
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    for id in &deferred_bonsai_accounts {
+        if should_exit() {
+            break;
+        }
+        refresh_bonsai_account(db_data_path, &mut client, id).await;
     }
 
     if !should_exit() {
