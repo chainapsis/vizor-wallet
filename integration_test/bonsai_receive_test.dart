@@ -1,10 +1,17 @@
 // Bonsai scenario: a fresh wallet receives Quantum-Safe funds from outside and
 // discovery shows them as available once they confirm. Run with
 // scripts/e2e/flutter-macos-bonsai-receive.sh. Checks catalog properties
-// W-RECV-01, W-PENDING-01 and W-RECV-02 (integration_test/bonsai/properties.json).
+// W-RECV-01, W-MAINNET-01, W-PENDING-01 and W-RECV-02
+// (integration_test/bonsai/properties.json).
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/bonsai_flow.dart';
 import 'support/desktop_regtest_flow.dart';
@@ -36,6 +43,46 @@ void main() {
       final address = await readQuantumSafeAddress(tester);
       evidence['address'] = address;
       return address;
+    });
+
+    // The Regtest address above is the control: this build issues Quantum-Safe
+    // addresses, just never for Mainnet.
+    await checkProperty(driver, 'W-MAINNET-01', (evidence) async {
+      final dir = await Directory.systemTemp.createTemp('bonsai-mainnet');
+      try {
+        final dbPath = '${dir.path}/mainnet.db';
+        final created = await rust_wallet.createWallet(
+          network: 'main',
+          dbPath: dbPath,
+          birthdayHeight: BigInt.from(3_000_000),
+        );
+        final mnemonic = Uint8List.fromList(utf8.encode(created.mnemonic));
+        final receive = await _errorOf(
+          () => rust_wallet.getBonsaiReceiveAddress(
+            dbPath: dbPath,
+            network: 'main',
+            accountUuid: created.accountUuid,
+            mnemonicBytes: mnemonic,
+          ),
+        );
+        final discovery = await _errorOf(
+          () => rust_sync.refreshBonsaiAccount(
+            dbPath: dbPath,
+            network: 'main',
+            lightwalletdUrl: 'http://127.0.0.1:1',
+            accountUuid: created.accountUuid,
+            mnemonicBytes: mnemonic,
+          ),
+        );
+        evidence.addAll({'receive': receive, 'discovery': discovery});
+        expect(
+          receive,
+          contains('Bonsai payments require an activated Regtest'),
+        );
+        expect(discovery, contains('Quantum-Safe payments require Regtest'));
+      } finally {
+        await dir.delete(recursive: true);
+      }
     });
 
     final txid = await checkProperty(driver, 'W-PENDING-01', (evidence) async {
@@ -77,4 +124,15 @@ void main() {
     });
     await finishBonsaiScenario(tester);
   });
+}
+
+/// Runs [call] and returns its error text, failing the test if it succeeds.
+Future<String> _errorOf(Future<Object?> Function() call) async {
+  try {
+    final result = await call();
+    fail('expected an error, got $result');
+  } catch (error) {
+    if (error is TestFailure) rethrow;
+    return error.toString();
+  }
 }

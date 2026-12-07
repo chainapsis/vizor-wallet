@@ -1745,7 +1745,10 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
     );
   }
 
-  Widget _buildQrContent(BuildContext context) {
+  Widget _buildQrContent(BuildContext context) =>
+      KeystoneSigningFocus(child: _buildQrBody(context));
+
+  Widget _buildQrBody(BuildContext context) {
     final colors = context.colors;
     final signingRoundLabel = _signingRoundLabel(context.l10n);
     final proofStatusText = _proofStatusText(context.l10n);

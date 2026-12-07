@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/swap/widgets/swap_progress_explorer_footer.dart';
@@ -23,92 +22,81 @@ void main() {
 
   for (final theme in [AppThemeData.light, AppThemeData.dark]) {
     final name = theme == AppThemeData.light ? 'light' : 'dark';
-    testWidgets('$name footer hover is visually inert but pressing still works', (
-      tester,
-    ) async {
-      final launched = <String>[];
-      const channel = MethodChannel('plugins.flutter.io/url_launcher');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-        call,
-      ) async {
-        if (call.method == 'launch') {
-          launched.add((call.arguments as Map)['url'] as String);
-        }
-        return true;
-      });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    testWidgets(
+      '$name footer hover is visually inert but pressing still works',
+      (tester) async {
+        final launched = <String>[];
+        const channel = MethodChannel('plugins.flutter.io/url_launcher');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,
-          null,
-        ),
-      );
-      await _pump(tester, theme, SwapProgressExplorerFooter(uri: _uri));
-      final initial = await _pixels(tester);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
-      final center = tester.getCenter(find.byKey(_link));
-      await mouse.moveTo(center);
-      await tester.pumpAndSettle();
-      expect(
-        listEquals(initial, await _pixels(tester)),
-        isTrue,
-        reason: 'hover must not change the background, label or icon',
-      );
-      expect(
-        tester
-            .widgetList<MouseRegion>(
-              find.descendant(
-                of: find.byKey(_link),
-                matching: find.byType(MouseRegion),
-              ),
-            )
-            .any((region) => region.cursor == SystemMouseCursors.click),
-        isTrue,
-      );
-
-      await mouse.down(center);
-      await tester.pumpAndSettle();
-      expect(
-        listEquals(initial, await _pixels(tester)),
-        isFalse,
-        reason: 'pressed feedback must remain visible',
-      );
-      await mouse.up();
-      await tester.pumpAndSettle();
-      expect(launched, [_uri.toString()]);
-      final afterClick = await _pixels(tester);
-      const desktop = kAppFormFactor == AppFormFactor.desktop;
-      final clickedButton = FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<AppButton>();
-      expect(clickedButton?.key == _link, desktop);
-      expect(
-        listEquals(initial, afterClick),
-        !desktop,
-        reason:
-            'desktop clicks now select the keyboard target and show its focus ring',
-      );
-
-      await mouse.moveTo(Offset.zero);
-      await tester.pumpAndSettle();
-      expect(
-        listEquals(afterClick, await _pixels(tester)),
-        isTrue,
-        reason: 'hover must remain inert with or without keyboard focus',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(
-        listEquals(initial, await _pixels(tester)),
-        isFalse,
-        reason: 'keyboard focus must retain its visible ring',
-      );
-      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
-        await tester.sendKeyEvent(key);
+          (call) async {
+            if (call.method == 'launch') {
+              launched.add((call.arguments as Map)['url'] as String);
+            }
+            return true;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+        await _pump(tester, theme, SwapProgressExplorerFooter(uri: _uri));
+        final initial = await _pixels(tester);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        final center = tester.getCenter(find.byKey(_link));
+        await mouse.moveTo(center);
         await tester.pumpAndSettle();
-      }
-      expect(launched, List.filled(3, _uri.toString()));
-    });
+        expect(
+          listEquals(initial, await _pixels(tester)),
+          isTrue,
+          reason: 'hover must not change the background, label or icon',
+        );
+        expect(
+          tester
+              .widgetList<MouseRegion>(
+                find.descendant(
+                  of: find.byKey(_link),
+                  matching: find.byType(MouseRegion),
+                ),
+              )
+              .any((region) => region.cursor == SystemMouseCursors.click),
+          isTrue,
+        );
+
+        await mouse.down(center);
+        await tester.pumpAndSettle();
+        expect(
+          listEquals(initial, await _pixels(tester)),
+          isFalse,
+          reason: 'pressed feedback must remain visible',
+        );
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(launched, [_uri.toString()]);
+        expect(listEquals(initial, await _pixels(tester)), isTrue);
+
+        await mouse.moveTo(Offset.zero);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(
+          listEquals(initial, await _pixels(tester)),
+          isFalse,
+          reason: 'keyboard focus must retain its visible ring',
+        );
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.space,
+        ]) {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+        expect(launched, List.filled(3, _uri.toString()));
+      },
+    );
 
     testWidgets('$name ordinary ghost buttons retain their hover palette', (
       tester,

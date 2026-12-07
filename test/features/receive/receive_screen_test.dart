@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
@@ -45,6 +47,49 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  testWidgets(
+    'pool mouse clicks switch addresses without leaving a focus ring',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_receiveHarness());
+      await tester.pump();
+      await tester.pump();
+      for (final type in [
+        ReceiveAddressType.transparent,
+        ReceiveAddressType.shielded,
+      ]) {
+        final tab = find.byKey(
+          ValueKey('receive_address_type_tab_${type.name}'),
+        );
+        await tester.tap(tab, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.widget<ReceiveTabs>(find.byType(ReceiveTabs)).selectedType,
+          type,
+        );
+        final focus = Focus.of(
+          tester.element(
+            find.descendant(of: tab, matching: find.byType(MouseRegion)).first,
+          ),
+        );
+        expect(focus.hasFocus, isFalse);
+        expect(
+          tester
+              .widget<AnimatedOpacity>(
+                find.descendant(
+                  of: tab,
+                  matching: find.byType(AnimatedOpacity),
+                ),
+              )
+              .opacity,
+          0,
+        );
+      }
+    },
+  );
+
   testWidgets('shows shielded renew button for software accounts', (
     tester,
   ) async {
@@ -153,6 +198,31 @@ void main() {
       _findAddressRichText('t1testtranspa ... 11111111111'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('fits the Quantum-Safe button on the Transparent tab', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    await tester.pumpWidget(
+      _receiveHarness(
+        extraOverrides: [
+          bonsaiConfiguredProvider.overrideWithValue(true),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Transparent'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('receive_quantum_safe_button')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('refreshes transparent receive address even when cached', (

@@ -10,6 +10,13 @@ class FakeSyncNotifier extends SyncNotifier {
   int startSyncs = 0;
 
   @override
+  Future<void> waitForAuthoritativeSpendable({
+    required String accountUuid,
+    Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
+  }) async {}
+
+  @override
   Future<SyncState> build() async => initialState ?? SyncState();
 
   void emit(SyncState next) {

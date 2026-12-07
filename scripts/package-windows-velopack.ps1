@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [string]$Version = "",
-  [ValidateSet("mainnet", "testnet")]
+  [ValidateSet("mainnet", "testnet", "bonsai")]
   [string]$Network = "mainnet",
   [string]$PackId = "",
   [string]$PackTitle = "",
@@ -389,6 +389,13 @@ if ($Network -eq "mainnet") {
   }
   $NetworkDartDefine = "main"
   $WindowsStoragePrefix = "Vizor"
+} elseif ($Network -eq "bonsai") {
+  if ([string]::IsNullOrWhiteSpace($PackId)) { $PackId = "com.keplr.vizor.bonsai" }
+  if ([string]::IsNullOrWhiteSpace($PackTitle)) { $PackTitle = "Vizor Bonsai" }
+  if ([string]::IsNullOrWhiteSpace($Channel)) { $Channel = "win-$Arch-bonsai" }
+  if ([string]::IsNullOrWhiteSpace($OutputDir)) { $OutputDir = "build\velopack\bonsai" }
+  $NetworkDartDefine = "regtest"
+  $WindowsStoragePrefix = "VizorBonsai"
 } else {
   if ([string]::IsNullOrWhiteSpace($PackId)) {
     $PackId = "com.keplr.vizor.testnet"
@@ -413,6 +420,8 @@ $env:VIZOR_WINDOWS_LEGAL_COPYRIGHT = "Copyright (C) 2026 com.keplr. All rights r
 $env:VIZOR_WINDOWS_ORIGINAL_FILENAME = "Vizor.exe"
 $env:VIZOR_WINDOWS_PRODUCT_NAME = $PackTitle
 $env:VIZOR_WINDOWS_STORAGE_PREFIX = $WindowsStoragePrefix
+$env:VIZOR_WINDOWS_BONSAI = if ($Network -eq "bonsai") { "1" } else { "0" }
+$packageIcon = if ($Network -eq "bonsai") { "app_icon_bonsai.ico" } else { "app_icon.ico" }
 
 if (-not [string]::IsNullOrWhiteSpace($UpdateFeedSigningKey)) {
   $env:VIZOR_UPDATE_FEED_SIGNING_KEY_B64 = $UpdateFeedSigningKey.Trim()
@@ -464,6 +473,13 @@ $flutterBuildArgs = @(
   "--dart-define=VIZOR_WALLET_LINK_BACKEND_URL=$WalletLinkBackendUrl"
 )
 
+if ($Network -eq "bonsai") {
+  $env:VIZOR_BONSAI_REGTEST = "1"
+  $flutterBuildArgs += "--dart-define-from-file=scripts/release-config/bonsai.json"
+} else {
+  $env:VIZOR_BONSAI_REGTEST = ""
+}
+
 $cmakeCache = Join-Path $repoRoot "build\windows\$Arch\CMakeCache.txt"
 if (Test-Path $cmakeCache) {
   Remove-Item -LiteralPath $cmakeCache -Force
@@ -490,7 +506,7 @@ $packArgs = @(
   "--packDir", $packDir,
   "--mainExe", "Vizor.exe",
   "--outputDir", $resolvedOutputDir,
-  "--icon", (Join-Path $repoRoot "windows\runner\resources\app_icon.ico"),
+  "--icon", (Join-Path $repoRoot "windows\runner\resources\$packageIcon"),
   "--delta", "None",
   "--noPortable",
   "--skipVeloAppCheck"

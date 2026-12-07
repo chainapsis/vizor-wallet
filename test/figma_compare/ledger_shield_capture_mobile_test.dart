@@ -62,6 +62,11 @@ void main() {
           addTearDown(tester.view.resetPadding);
           await tester.pump();
           await tester.tap(
+            find.byKey(const ValueKey('home_balance_breakdown_toggle')),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(
             find.byKey(const ValueKey('mobile_home_shield_balance_button')),
           );
           await tester.pump();

@@ -659,6 +659,7 @@ fn plan(
     to: &str,
     amount: Option<u64>,
     reserve: Option<&str>,
+    legacy_only: bool,
 ) -> Result<(QuotedPayment, Option<u64>), String> {
     proposal_locks::require_active_session()?;
     if reserve.is_some() {
@@ -678,7 +679,11 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
-    let mut source = inputs(path, &db, id, height)?;
+    let mut source = if legacy_only {
+        inputs_with_source(path, &db, id, height, false, true)?
+    } else {
+        inputs(path, &db, id, height)?
+    };
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
     }
@@ -708,10 +713,23 @@ fn plan(
             index: PqKeyIndex::ZERO,
         },
     };
-    let mut change = Change::PqTransparent {
-        receiver: BonsaiReceiver::from_provisioned_key(&bonsai_network(), &key, height)
-            .map_err(|e| format!("Invalid change key: {e:?}"))?,
-        origin: key_origin(&db, id, &key)?,
+    let mut change = if legacy_only {
+        let Some(SelectedCoin::Legacy { public_key, .. }) = source.selected.first() else {
+            return Err("Not enough Transparent funds".into());
+        };
+        // An amount-selected Vault move must leave its remainder transparent.
+        // This is an already-discovered, account-owned input receiver; no new
+        // key or receiver is issued during a quote or cancellation.
+        Change::Legacy {
+            network: bonsai_network().network_type(),
+            address: transparent::address::TransparentAddress::from_pubkey(public_key),
+        }
+    } else {
+        Change::PqTransparent {
+            receiver: BonsaiReceiver::from_provisioned_key(&bonsai_network(), &key, height)
+                .map_err(|e| format!("Invalid change key: {e:?}"))?,
+            origin: key_origin(&db, id, &key)?,
+        }
     };
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
     let mut quote = select_quote(&mut source, amount.is_some(), |selected| {
@@ -757,7 +775,7 @@ fn plan(
         )
         .map_err(error)?;
     let mut change_index = None;
-    if quote.change_value.is_positive() && !source.pq_keys.is_empty() {
+    if quote.change_value.is_positive() && !legacy_only && !source.pq_keys.is_empty() {
         // Verify the same input key the wallet chose for change before signing.
         change_index = Some(
             payment::spent_key_change(bonsai_network().network_type(), &source.selected)
@@ -766,7 +784,7 @@ fn plan(
                 .1
                 .key_index(),
         );
-    } else if quote.change_value.is_positive() {
+    } else if quote.change_value.is_positive() && !legacy_only {
         // The SDK holds this key when saving the draft and issues it only on signing.
         // A concurrent reservation of the same fresh key is rejected by the SDK.
         let (index, pk): (u32, [u8; 40]) = conn
@@ -854,7 +872,17 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), String> {
-    let (q, _) = plan(path, uuid, to, amount, None)?;
+    let (q, _) = plan(path, uuid, to, amount, None, false)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+}
+/// Explicit Vault funding: never re-spend the account's Quantum-Safe coins.
+pub(crate) fn quote_transparent(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+) -> Result<(u64, u64), String> {
+    let (q, _) = plan(path, uuid, to, amount, None, true)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 pub(crate) fn propose(
@@ -864,8 +892,29 @@ pub(crate) fn propose(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, String> {
+    propose_with_source(path, uuid, to, amount, flow, false)
+}
+
+pub(crate) fn propose_transparent(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: u64,
+    flow: &str,
+) -> Result<send::ProposalResult, String> {
+    propose_with_source(path, uuid, to, amount, flow, true)
+}
+
+fn propose_with_source(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: u64,
+    flow: &str,
+    legacy_only: bool,
+) -> Result<send::ProposalResult, String> {
     with_wallet_db_write_lock("bonsai.propose", || {
-        let (q, id) = plan(path, uuid, to, Some(amount), Some(flow))?;
+        let (q, id) = plan(path, uuid, to, Some(amount), Some(flow), legacy_only)?;
         Ok(send::ProposalResult {
             proposal_id: id.unwrap(),
             needs_sapling_params: false,

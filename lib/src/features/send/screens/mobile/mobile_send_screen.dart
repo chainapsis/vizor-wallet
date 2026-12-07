@@ -316,7 +316,10 @@ class MobileSendReviewDraftArgs {
     this.requestedBy,
     this.requestedAmountZatoshi,
     this.onMemoEdited,
+    this.flowKind = SendFlowKind.send,
   });
+
+  final SendFlowKind flowKind;
 
   /// Set by the amount step that pushes the review as a page: the memo it
   /// hands over is a copy, and Back pops through the framework without a
@@ -411,6 +414,7 @@ class MobileSendReviewScreen extends StatelessWidget {
       paymentRequestLabel: args.requestedBy,
       requestedAmountZatoshi: args.requestedAmountZatoshi,
       onMemoEdited: args.onMemoEdited,
+      flowKind: args.flowKind,
     );
   }
 }
@@ -860,12 +864,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             network: ref.read(rpcEndpointProvider).networkName,
           );
       if (!mounted || seq != _addressSeq) return;
-      if (result.isValid &&
-          result.addressType == 'quantum_safe' &&
-          _activeAccountUuid != null) {
-        await prepareQuantumSafeSend(ref, _activeAccountUuid!);
-        if (!mounted || seq != _addressSeq) return;
-      }
       setState(() {
         _addressType = result.isValid ? result.addressType : 'invalid';
         _texAddress = result.isValid ? result.texAddress : null;
@@ -1225,12 +1223,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
-        sync!.quantumSafeBalance == BigInt.zero) {
+        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
       return null;
     }
     return _fundingPoolChoice ??=
         _addressType == 'quantum_safe' &&
-            sync!.quantumSafeBalance + sync.transparentBalance > BigInt.zero
+            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
+                    sync.transparentBalance >
+                BigInt.zero
         ? 'quantum_safe'
         : 'ironwood';
   }
@@ -1239,6 +1239,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   // explicit Ironwood route is only for a Quantum-Safe recipient.
   String? get _nativeFundingPool =>
       _fundingPool == 'quantum_safe' ||
+          (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
           (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
       ? _fundingPool
       : null;
@@ -1279,6 +1280,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         memo: memo,
       );
     }
+    // Both callers own one authoritative-readiness lease. Keeping this helper
+    // native-only avoids starting catch-up underneath an outer sync deferral.
     return rust_sync.estimateFee(
       dbPath: dbPath,
       network: network,
@@ -1295,15 +1298,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final sync = ref.read(syncProvider).value;
     if (_nativeFundingPool != null && sync?.accountUuid == _activeAccountUuid) {
       return _nativeFundingPool == 'ironwood'
-          ? sync!.ironwoodBalance
-          : sync!.quantumSafeBalance + sync.transparentBalance;
+          ? sync!.displayIronwoodBalance
+          : (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
+                sync.transparentBalance;
     }
     if (sync?.accountUuid == accountUuid &&
         (_addressType == 'quantum_safe' ||
             (_addressType == 'transparent' &&
                 sync!.spendableBalance == BigInt.zero &&
-                sync.quantumSafeBalance > BigInt.zero))) {
-      return sync!.quantumSafeBalance + sync.transparentBalance;
+                (sync.displayQuantumSafeBalance ?? BigInt.zero) >
+                    BigInt.zero))) {
+      return (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
+          sync.transparentBalance;
     }
     return ref.read(_mobileSendSpendableStateProvider(accountUuid)).balance;
   }
@@ -1561,6 +1567,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<rust_sync.SendMaxEstimateResult?>(
             accountUuid: accountUuid,
+            quantumSafe: ref
+                .read(syncProvider.notifier)
+                .requiresQuantumSafeReadiness(
+                  accountUuid: accountUuid,
+                  addressType: _addressType,
+                  fundingPool: _nativeFundingPool,
+                ),
             operation: () async {
               if (!_isCurrentMaxRequest(seq, accountUuid, address, memo)) {
                 return null;
@@ -1724,14 +1737,30 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       final dbPath = await widget.loadWalletDbPath();
       final endpoint = ref.read(rpcEndpointProvider);
       if (!isCurrent() || accountUuid == null) return;
-      final fee = await _estimateFee(
-        dbPath: dbPath,
-        network: endpoint.networkName,
-        accountUuid: accountUuid,
-        toAddress: address,
-        amountZatoshi: zatoshi,
-        memo: memo.isNotEmpty ? memo : null,
-      );
+      final fee = await ref
+          .read(syncProvider.notifier)
+          .runWithAuthoritativeSpendable<BigInt?>(
+            accountUuid: accountUuid,
+            quantumSafe: ref
+                .read(syncProvider.notifier)
+                .requiresQuantumSafeReadiness(
+                  accountUuid: accountUuid,
+                  addressType: _addressType,
+                  fundingPool: _nativeFundingPool,
+                ),
+            operation: () {
+              if (!isCurrent()) return Future.value(null);
+              return _estimateFee(
+                dbPath: dbPath,
+                network: endpoint.networkName,
+                accountUuid: accountUuid,
+                toAddress: address,
+                amountZatoshi: zatoshi,
+                memo: memo.isNotEmpty ? memo : null,
+              );
+            },
+          );
+      if (fee == null) return;
       if (!isCurrent()) return;
       if (zatoshi + fee > _spendable) {
         setState(() => _setAmountShortfall(zatoshi + fee));
@@ -1934,6 +1963,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<BigInt?>(
             accountUuid: accountUuid,
+            quantumSafe: ref
+                .read(syncProvider.notifier)
+                .requiresQuantumSafeReadiness(
+                  accountUuid: accountUuid,
+                  addressType: _addressType,
+                  fundingPool: _nativeFundingPool,
+                ),
             operation: () async {
               if (!_isCurrentReviewFeeRequest(
                 seq: seq,
@@ -2079,7 +2115,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   void _openStatusRoute(Object extra) {
     if (widget.useRouteSteps) {
       final router = GoRouter.of(context);
-      router.go(_isDonation ? '/settings' : '/home');
+      exitSendFlow(context, widget.flowKind);
       unawaited(router.push<void>('/send/status', extra: extra));
       return;
     }
@@ -2335,7 +2371,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       return;
     }
     if (widget.useRouteSteps) {
-      context.go('/home');
+      exitSendFlow(context, widget.flowKind);
       return;
     }
     context.pop();
@@ -4078,7 +4114,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             button: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => context.go(_isDonation ? '/settings' : '/home'),
+              onTap: () => exitSendFlow(context, widget.flowKind),
               child: SizedBox(
                 height: 44,
                 child: Center(

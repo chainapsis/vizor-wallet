@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
@@ -455,6 +457,29 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final bonsai in [false, true]) {
+    testWidgets('Quantum-Safe storage row follows Bonsai Regtest: $bonsai', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          networkPrivacyState: const NetworkPrivacyState.off(),
+          extraOverrides: [
+            bonsaiConfiguredProvider.overrideWithValue(bonsai),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('mobile_settings_quantum_safe_storage_row'),
+          skipOffstage: false,
+        ),
+        bonsai ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   for (final network in ['main', 'test', 'regtest']) {
     testWidgets('Support Vizor is exposed only on mainnet: $network', (

@@ -227,6 +227,10 @@ class _MobileSendStatusScreenState
 
   void _handleBack() {
     if (_phase == _MobileSendStatusPhase.sending) return;
+    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn) {
+      exitSendFlow(context, widget.args.flowKind);
+      return;
+    }
     if (_isDonation) {
       context.go('/settings');
       return;

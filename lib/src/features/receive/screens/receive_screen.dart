@@ -983,7 +983,6 @@ class _ReceiveContentLayout extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
-                                if (!_isShielded) const BonsaiReceiveButton(),
                                 AppButton(
                                   key: const ValueKey('receive_request_button'),
                                   variant: AppButtonVariant.ghost,
@@ -1063,6 +1062,9 @@ class _ReceiveContentLayout extends StatelessWidget {
                         ],
                       ),
                     ),
+                    // The action slot fits two rows, so the Quantum-Safe
+                    // button goes in flow below it.
+                    if (!_isShielded) const BonsaiReceiveButton(),
                     // In flow below the fixed layout, so the scroll extent
                     // grows when larger text needs more than the slot.
                     if (errorText != null)

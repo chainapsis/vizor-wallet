@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
@@ -353,9 +354,7 @@ void main() {
     }
   }
 
-  testWidgets('sidebar balance is the shielded balance Home shows', (
-    tester,
-  ) async {
+  testWidgets('sidebar balance is the total Home shows', (tester) async {
     // 2.5 ZEC shielded and 1 ZEC transparent: 3.5 ZEC in total.
     await tester.pumpWidget(
       _sidebarHarness(
@@ -376,9 +375,35 @@ void main() {
       tester
           .widget<Text>(find.byKey(const ValueKey('sidebar_account_balance')))
           .data,
-      '2.5 ZEC',
+      '3.5 ZEC',
     );
-    expect(find.text('3.5 ZEC'), findsNothing);
+  });
+
+  testWidgets('Quantum-Safe storage item shows only on Bonsai Regtest', (
+    tester,
+  ) async {
+    const item = ValueKey('sidebar_quantum_safe_button');
+    await tester.pumpWidget(_sidebarHarness(_syncedSyncState));
+    await tester.pump();
+    expect(find.byKey(item), findsNothing);
+
+    await tester.pumpWidget(
+      _sidebarHarness(
+        _syncedSyncState,
+        bonsai: true,
+        initialLocation: '/settings/quantum-safe-storage',
+      ),
+    );
+    await tester.pump();
+    expect(tester.widget<AppSidebarItem>(find.byKey(item)).active, isTrue);
+    expect(
+      tester
+          .widget<AppSidebarItem>(
+            find.byKey(const ValueKey('sidebar_settings_button')),
+          )
+          .active,
+      isFalse,
+    );
   });
 
   testWidgets('sidebar limits visible balance fractions to four places', (
@@ -1656,6 +1681,7 @@ Widget _sidebarHarness(
   bool suppressActiveSelection = false,
   LinuxKeyringCoordinator? keyringCoordinator,
   Set<String> disabledRoutePaths = const {},
+  bool bonsai = false,
 }) {
   final bootstrap = _bootstrapFor(
     accountState ?? _singleAccountState,
@@ -1750,6 +1776,13 @@ Widget _sidebarHarness(
         ),
       ),
       GoRoute(
+        path: '/settings/quantum-safe-storage',
+        builder: (_, _) => const AppDesktopShell(
+          sidebar: AppMainSidebar(),
+          pane: AppDesktopPane(child: Text('quantum-safe storage')),
+        ),
+      ),
+      GoRoute(
         path: '/add-account',
         builder: (_, _) => const Text('add account'),
       ),
@@ -1760,6 +1793,7 @@ Widget _sidebarHarness(
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap),
+      bonsaiConfiguredProvider.overrideWithValue(bonsai),
       syncProvider.overrideWith(() => _FakeSyncNotifier(syncState)),
       networkPrivacyProvider.overrideWith(
         () => _FakeNetworkPrivacyNotifier(networkPrivacyState),

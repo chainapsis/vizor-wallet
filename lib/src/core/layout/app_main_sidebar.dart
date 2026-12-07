@@ -1,5 +1,8 @@
 import '../../features/home/providers/home_initialization_provider.dart';
 import '../../features/home/services/home_displayed_balance.dart';
+import '../../features/home/widgets/home_balance_breakdown.dart';
+import '../../features/quantum_safe/quantum_safe_move_in.dart'
+    show kQuantumSafeStorageRoute;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -132,9 +135,13 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
           _matches('/receive') ||
           _matches('/migration'));
 
+  bool get _quantumSafeStorageShouldBeActive =>
+      _routeShouldBeActive(kQuantumSafeStorageRoute);
+
   bool get _settingsShouldBeActive =>
       !widget.suppressActiveSelection &&
-      (_matches('/settings') || _matches('/payment-links'));
+      ((_matches('/settings') && !_matches(kQuantumSafeStorageRoute)) ||
+          _matches('/payment-links'));
 
   bool get _isAccountMenuOpen => _accountMenuEntry != null;
 
@@ -480,14 +487,13 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
     final isImporting =
         showImporting ||
         (activeAccountUuid != null && accountSync.isImportingAccount);
-    // Home's number, so the two cannot disagree: the total would add
-    // transparent funds and funds a pending transaction holds, which Home's
-    // balance card leaves out.
-    final displayedBalance = homeDisplayedBalance(
+    // Home's total, so the two cannot disagree.
+    final displayedBalance = homeDisplayedTotalBalance(
       accountSync,
       ironwoodOnly:
           ref.watch(ironwoodHomeBalancePresentationProvider) ==
           IronwoodHomeBalancePresentationMode.ironwoodOnly,
+      quantumSafeTotal: homeQuantumSafeTotal(ref),
     );
     final balanceText =
         '${accountSync.hasDisplayBalance ? _formatSidebarBalance(displayedBalance) : '—'} ' // l10n-ignore: amount format
@@ -653,6 +659,18 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                       // as a way back to the main activity feed.
                       onTap: isImporting ? null : _openActivity,
                     ),
+                    if (homeShowsQuantumSafe(ref)) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      AppSidebarItem(
+                        key: const ValueKey('sidebar_quantum_safe_button'),
+                        label: context.l10n.quantumSafeStorageTitle,
+                        iconName: AppIcons.transparentBalance,
+                        active: _quantumSafeStorageShouldBeActive,
+                        onTap: isImporting
+                            ? null
+                            : () => _navigateTo(kQuantumSafeStorageRoute),
+                      ),
+                    ],
                     const Spacer(),
                     AppSidebarItem(
                       key: const ValueKey('sidebar_settings_button'),

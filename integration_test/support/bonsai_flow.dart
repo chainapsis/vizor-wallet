@@ -279,8 +279,8 @@ Future<List<rust_wallet.AccountInfo>> bonsaiAccounts() async =>
 
 Future<void> waitForBonsaiHome(WidgetTester tester) => pumpUntil(
   tester,
-  () => tester.any(find.byKey(const ValueKey('home_quantum_safe_card'))),
-  description: 'Home with the Quantum-Safe card',
+  () => tester.any(find.byKey(const ValueKey('home_desktop_content'))),
+  description: 'Bonsai Home',
   timeout: const Duration(minutes: 4),
 );
 
@@ -299,7 +299,7 @@ Future<void> _waitForActiveAccount(WidgetTester tester, String accountUuid) =>
     pumpUntil(
       tester,
       () {
-        final card = find.byKey(const ValueKey('home_quantum_safe_card'));
+        final card = find.byKey(const ValueKey('home_desktop_content'));
         if (!tester.any(card)) return false;
         final account = ProviderScope.containerOf(
           tester.element(card),
@@ -310,7 +310,7 @@ Future<void> _waitForActiveAccount(WidgetTester tester, String accountUuid) =>
       timeout: const Duration(minutes: 1),
     );
 
-/// Opens Home's Quantum-Safe Receive dialog and returns the address it shows.
+/// Opens Receive → Transparent → Quantum-Safe dialog and returns the address it shows.
 /// A new account's Bonsai keys can still be refilling, which the dialog reports
 /// as a load error, so this reopens it for up to a minute, as a user would.
 Future<String> readQuantumSafeAddress(WidgetTester tester) async {
@@ -319,10 +319,19 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
   const closeKey = ValueKey('bonsai_receive_close_button');
   final deadline = DateTime.now().add(const Duration(minutes: 1));
   while (true) {
-    await tapAppButton(
+    // An empty wallet's Home shows only a Receive your first ZEC button.
+    const receive = ValueKey('home_desktop_receive_button');
+    await tapAppWidget(
       tester,
-      const ValueKey('home_quantum_safe_receive_button'),
+      tester.any(find.byKey(receive))
+          ? receive
+          : const ValueKey('home_desktop_receive_first_button'),
     );
+    await tapAppWidget(
+      tester,
+      const ValueKey('receive_address_type_tab_transparent'),
+    );
+    await tapAppWidget(tester, const ValueKey('receive_quantum_safe_button'));
     String? error;
     await pumpUntil(
       tester,
@@ -346,6 +355,7 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
       () => !tester.any(find.byKey(closeKey)),
       description: 'Quantum-Safe receive dialog to close',
     );
+    await openBonsaiHome(tester);
     if (address != null) {
       expect(address, startsWith('turegtest1'));
       e2eLog('Quantum-Safe address $address');
@@ -372,7 +382,7 @@ Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
     final state = _syncState(tester);
     if (state == null) return false;
     final active = ProviderScope.containerOf(
-      tester.element(find.byKey(const ValueKey('home_quantum_safe_card'))),
+      tester.element(find.byKey(const ValueKey('home_desktop_content'))),
     ).read(accountProvider).value?.activeAccountUuid;
     return state.accountUuid == active &&
         !state.isSyncing &&
@@ -384,31 +394,32 @@ Future<void> _waitForQuantumSafeSyncIdle(WidgetTester tester) => pumpUntil(
 );
 
 SyncState? _syncState(WidgetTester tester) {
-  final card = find.byKey(const ValueKey('home_quantum_safe_card'));
+  final card = find.byKey(const ValueKey('home_desktop_content'));
   if (!tester.any(card)) return null;
   return ProviderScope.containerOf(
     tester.element(card),
   ).read(syncProvider).value;
 }
 
-/// Formats [zatoshi] the way Home's Quantum-Safe card does.
+/// Formats [zatoshi] the way Home's expanded Quantum-Safe breakdown does.
 String quantumSafeAmountText(BigInt zatoshi) => ZecAmount.fromZatoshi(
   zatoshi,
 ).compactBalancePretty(denomStyle: ZecDenomStyle.upper).toString();
 
-/// Waits until the active account's Quantum-Safe card shows [total], and
-/// [available] once sync has reached the tip. Checks both the shown text and
-/// the sync state behind it.
+/// Checks the rendered Quantum-Safe total in Home's breakdown and the live
+/// spendable balance behind it. Available funds have no separate Home label.
 Future<void> waitForQuantumSafeBalance(
   WidgetTester tester, {
   required BigInt total,
   BigInt? available,
   Duration timeout = const Duration(minutes: 5),
 }) async {
+  if (!tester.any(find.byKey(const ValueKey('home_balance_breakdown_rows')))) {
+    await tapAppWidget(tester, const ValueKey('home_balance_breakdown_toggle'));
+  }
   String describe() {
     final state = _syncState(tester);
     return 'total=${textForKey(tester, const ValueKey('home_quantum_safe_total'))} '
-        'available=${textForKey(tester, const ValueKey('home_quantum_safe_available'))} '
         'state(total=${state?.quantumSafeTotalBalance}, '
         'spendable=${state?.quantumSafeBalance}, '
         'known=${state?.hasQuantumSafeBalanceData}, '
@@ -427,10 +438,6 @@ Future<void> waitForQuantumSafeBalance(
       tester,
       const ValueKey('home_quantum_safe_total'),
     );
-    final shownAvailable = textForKey(
-      tester,
-      const ValueKey('home_quantum_safe_available'),
-    );
     final totalOk =
         state != null &&
         state.hasQuantumSafeBalanceData &&
@@ -439,8 +446,8 @@ Future<void> waitForQuantumSafeBalance(
     final availableOk =
         available == null ||
         (state != null &&
-            state.quantumSafeBalance == available &&
-            (shownAvailable?.contains(availableText!) ?? false));
+            state.isSyncedToTip &&
+            state.quantumSafeBalance == available);
     if (totalOk && availableOk) {
       e2eLog('Quantum-Safe balance reached: ${describe()}');
       return;
@@ -450,7 +457,7 @@ Future<void> waitForQuantumSafeBalance(
     if (++polls % 20 == 0) e2eLog('waiting for Quantum-Safe: ${describe()}');
   }
   fail(
-    'Quantum-Safe card did not reach total=$totalText available=$availableText: '
+    'Quantum-Safe breakdown did not reach total=$totalText available=$availableText: '
     '${describe()}',
   );
 }
@@ -582,7 +589,7 @@ Future<void> waitForLegacyBalance(
 
 /// Returns to Home from the send status screen.
 Future<void> openBonsaiHome(WidgetTester tester) async {
-  if (!tester.any(find.byKey(const ValueKey('home_quantum_safe_card')))) {
+  if (!tester.any(find.byKey(const ValueKey('home_desktop_content')))) {
     await tapAppWidget(tester, const ValueKey('sidebar_home_button'));
   }
   await waitForBonsaiHome(tester);

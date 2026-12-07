@@ -1,6 +1,7 @@
 @Tags(['desktop'])
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -260,11 +261,70 @@ void main() {
     },
   );
 
+  for (final closeWithKeyboard in [false, true]) {
+    testWidgets(
+      'pointer enlargement does not restore action focus: keyboard close=$closeWithKeyboard',
+      (tester) async {
+        var calls = 0;
+        await _pump(tester, _content(onScan: () => calls++));
+        final enlargeFinder = find.byKey(const ValueKey('voting_enlarge_qr'));
+        final enlarge = tester.widget<AppButton>(enlargeFinder).focusNode!;
+        await tester.tap(enlargeFinder, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.pump();
+        final closeFinder = find.byKey(
+          const ValueKey('voting_close_enlarged_qr'),
+        );
+        final close = tester.widget<AppButton>(closeFinder).focusNode!;
+        expect(close.hasFocus, isFalse);
+        if (closeWithKeyboard) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await tester.tap(closeFinder, kind: PointerDeviceKind.mouse);
+        }
+        await tester.pump();
+        await tester.pump();
+        expect(enlarge.hasFocus, isFalse);
+        await tester.tap(
+          find.byKey(const ValueKey('voting_scan_help')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(find.textContaining('keyst.one/firmware'), findsOneWidget);
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.space,
+        ]) {
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+          expect(find.byKey(const ValueKey('voting_qr_overlay')), findsNothing);
+          expect(calls, 0);
+        }
+        await tester.tap(
+          find.byKey(const ValueKey('voting_scan_signature')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(calls, 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(calls, 1);
+        expect(find.byKey(const ValueKey('voting_qr_overlay')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('enlargement traps keyboard focus and returns it on close', (
     tester,
   ) async {
     await _pump(tester, _content(), size: const Size(1296, 864));
-    await tester.tap(find.byKey(const ValueKey('voting_enlarge_qr')));
+    tester
+        .widget<AppButton>(find.byKey(const ValueKey('voting_enlarge_qr')))
+        .focusNode!
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     await tester.pump();
     expect(
