@@ -8,6 +8,7 @@ import 'package:zcash_wallet/app.dart';
 
 import 'support/bonsai_flow.dart';
 import 'support/desktop_regtest_flow.dart';
+import 'support/e2e_demo.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +23,11 @@ void main() {
     final driver = BonsaiDriver.fromEnvironment();
     e2eLog('profile ${(await driver.profile())['name']}');
     await cleanupBonsaiWallet();
-    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+    await tester.pumpWidget(
+      withE2eDemoOverlay(await buildBootstrappedZcashWalletApp()),
+    );
 
+    await e2eDemoStep(tester, 'part 1: create a new wallet');
     await createBonsaiWallet(tester);
     await waitForQuantumSafeBalance(
       tester,
@@ -31,7 +35,9 @@ void main() {
       available: BigInt.zero,
     );
     final account = (await bonsaiAccounts()).single.uuid;
+    await e2eDemoStep(tester, 'open Receive for its Quantum-Safe address');
     final address = await readQuantumSafeAddress(tester);
+    await e2eDemoStep(tester, 'quit the app with that address shown');
     await driver.stashPut('restart', {'account': account, 'address': address});
     await finishBonsaiScenario(tester);
   });
