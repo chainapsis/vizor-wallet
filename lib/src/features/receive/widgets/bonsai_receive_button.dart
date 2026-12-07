@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
@@ -92,6 +93,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
                                           context
                                               .l10n
                                               .receiveBonsaiAddressReusedWarning,
+                                          style: AppTypography.bodyMedium,
                                         ),
                                       ),
                                     ],
