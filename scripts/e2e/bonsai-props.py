@@ -327,6 +327,12 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
     return "pending" if network in PENDING_NETWORKS else "not run"
 
 
+def log_path(path: str) -> str:
+    """The log path from its `.bonsai-e2e-logs` run directory on, so the page shows no local paths."""
+    marker = ".bonsai-e2e-logs/"
+    return path[path.index(marker):] if marker in path else Path(path).name
+
+
 def network_title(network: str) -> str:
     """The network's name, with why it is pending when it is."""
     return f"{network} (pending: {PENDING_NETWORKS[network]})" if network in PENDING_NETWORKS else network
@@ -356,7 +362,7 @@ def markdown_report(props, latest, dirs, skipped) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
     if skipped:
-        lines.append(f"Skipped {len(skipped)} results recorded against an older catalog: {', '.join(skipped)}.")
+        lines.append(f"{len(skipped)} older results not shown.")
     columns = wallet_columns(latest)
     chain = [p for p in props if p["layer"] == "chain"]
     evidence = [
@@ -413,7 +419,7 @@ def pill(status: str) -> str:
 
 def html_cell(status: str, record: Optional[dict]) -> str:
     detail = html.escape(evidence_text(record)) if record else ""
-    log = html.escape(record.get("log") or "") if record else ""
+    log = html.escape(log_path(record.get("log") or "")) if record else ""
     body = (f'<div class="ev">{detail}</div>' if detail else "") + (f'<div class="log">{log}</div>' if log else "")
     return f"<td>{pill(status)}" + (f"<details><summary>evidence</summary>{body}</details>" if body else "") + "</td>"
 
@@ -524,13 +530,6 @@ def tab_css(networks) -> str:
 def html_report(props, latest, dirs, skipped) -> str:
     columns = wallet_columns(latest)
     networks = report_networks(props, latest)
-    headline = []
-    for n in networks:
-        for c in columns:
-            t = tally(props, c, n, latest)
-            if t.get("pass") or t.get("fail") or t.get("expected fail"):
-                expected = f", {t['expected fail']} expected fail" if t.get("expected fail") else ""
-                headline.append(f"{c.title} on {n}: {t.get('pass', 0)} pass, {t.get('fail', 0)} fail{expected}")
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
     unit = sum(1 for p in props if p["test"]["kind"] == "none" and p["test"].get("unit_tests"))
     return f"""<title>Bonsai property report</title>
@@ -556,8 +555,8 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
-{f"<p class=note>Skipped {len(skipped)} results recorded against an older catalog: {html.escape(', '.join(skipped))}.</p>" if skipped else ""}
+<p>The catalog has {len(props)} properties. {tested} have a test here and {unit} more are covered by Zakura or Common unit tests. Every property is listed below, including ones no run tested yet.</p>
+<p>An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. Generated {now()}.</p>
 {html_tabs(props, networks, columns, latest)}
 """
 
@@ -566,7 +565,9 @@ def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> 
     props = load_catalog()
     latest, skipped = latest_records(dirs, props)
     if skipped:
-        print(f"skipped {len(skipped)} results recorded against an older catalog", flush=True)
+        print(f"skipped {len(skipped)} results recorded against an older catalog:", flush=True)
+        for entry in skipped:
+            print(f"  {entry}", flush=True)
     md_path.write_text(markdown_report(props, latest, dirs, skipped))
     print(f"wrote {md_path}")
     if html_path:
