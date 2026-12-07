@@ -393,7 +393,7 @@ async fn rebroadcast_account(
 ) {
     let retried = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         let id = keys::parse_account_uuid(uuid)?;
-        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
         rebroadcast_pending(path, client, url, &mut db, id).await
     })
     .await
@@ -428,7 +428,7 @@ async fn refresh_inner(
                 // Keep the last published address if its successor is not yet
                 // issuable (held keys, settlement, or a tip race).
                 if let Err(e) =
-                    keys::receive_bonsai_address(path, WalletNetwork::Regtest, uuid, None)
+                    keys::receive_bonsai_address(path, bonsai_network(), uuid, None)
                 {
                     log::warn!("Quantum-Safe receive address preparation: {e}");
                 }
