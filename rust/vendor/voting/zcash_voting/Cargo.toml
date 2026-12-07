@@ -84,12 +84,12 @@ nonempty = "0.11"
 
 zcash_protocol = { workspace = true, optional = true }
 lrz_zcash_protocol = { workspace = true, optional = true }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "64ff74fd4355037a8eff7dc833bcbe01a6aff9a1", version = "=0.2.0-alpha.1", default-features = false }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "95771f47bb16cd88546b404fe338b760658213ec", version = "=0.2.0-alpha.1", default-features = false }
 # Pin the wallet crates the facade was tested with. Its prerelease requirements
 # also accept later rcs, which can move to another Common family.
-zakura-client-backend-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "64ff74fd4355037a8eff7dc833bcbe01a6aff9a1", package = "zakura-client-backend", version = "=0.2.0-alpha.1", default-features = false, optional = true }
-zakura-client-sqlite-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "64ff74fd4355037a8eff7dc833bcbe01a6aff9a1", package = "zakura-client-sqlite", version = "=0.2.0-alpha.1", default-features = false, optional = true }
-zakura-pczt-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "64ff74fd4355037a8eff7dc833bcbe01a6aff9a1", package = "zakura-pczt", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+zakura-client-backend-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "95771f47bb16cd88546b404fe338b760658213ec", package = "zakura-client-backend", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+zakura-client-sqlite-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "95771f47bb16cd88546b404fe338b760658213ec", package = "zakura-client-sqlite", version = "=0.2.0-alpha.1", default-features = false, optional = true }
+zakura-pczt-pin = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "95771f47bb16cd88546b404fe338b760658213ec", package = "zakura-pczt", version = "=0.2.0-alpha.1", default-features = false, optional = true }
 uuid = "1.23.1"
 
 [dev-dependencies]
