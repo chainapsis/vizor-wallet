@@ -8,7 +8,7 @@
 //! keeps only the root.
 
 use pczt::v3::Pczt;
-use sha2::{Digest, Sha512};
+use sha2::Digest;
 use zcash_primitives::transaction::Transaction;
 
 use super::{
@@ -175,16 +175,18 @@ impl LedgerBonsaiKey {
     }
 }
 
-/// ZPQ-SHA2-160's `H`: SHA-512 over the public seed padded to a block, a hash
-/// address and the children, truncated to a node.
-struct TreeHash(Sha512);
+/// ZPQ-B2SB-160's `H`: BLAKE2s-256 over the public seed padded to a block, a
+/// hash address and the children, truncated to a node.
+struct TreeHash(blake2s_simd::State);
 
 impl TreeHash {
     /// Starts every hash of one key's tree from its public seed.
     fn new(public_seed: &[u8]) -> Self {
-        let mut block = [0u8; 128];
+        let mut block = [0u8; 64];
         block[..NODE].copy_from_slice(public_seed);
-        Self(Sha512::new_with_prefix(block))
+        let mut state = blake2s_simd::State::new();
+        state.update(&block);
+        Self(state)
     }
 
     /// Hashes a top-tree node at `height` and `index` from its children.
@@ -195,13 +197,8 @@ impl TreeHash {
         address[9] = 2;
         address[14..18].copy_from_slice(&(height as u32).to_be_bytes());
         address[18..22].copy_from_slice(&(index as u32).to_be_bytes());
-        let digest = self
-            .0
-            .clone()
-            .chain_update(address)
-            .chain_update(children)
-            .finalize();
-        digest[..NODE].try_into().expect("node width")
+        let digest = self.0.clone().update(&address).update(children).finalize();
+        digest.as_bytes()[..NODE].try_into().expect("node width")
     }
 }
 

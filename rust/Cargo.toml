@@ -59,6 +59,7 @@ base64 = "0.22"
 pbkdf2 = "0.12"
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
+blake2s_simd = { version = "1", optional = true }
 sha2 = "0.10"
 
 # Random number generation
@@ -316,7 +317,7 @@ opt-level = 3
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "zcash_voting/bonsai-regtest"]
 # Ledger signing of Bonsai payments, for testing. Off by default, so release builds
 # leave it out. See docs/ledger/bonsai.md.
-ledger-bonsai = ["bonsai-regtest", "dep:postcard"]
+ledger-bonsai = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 
 [patch.crates-io]
 zakura-address = { git = "https://github.com/zakura-core/common.git", rev = "f5805b7c12ed3b83f3a758103091cefb2eb5fe82" }
