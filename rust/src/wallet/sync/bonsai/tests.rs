@@ -146,8 +146,12 @@ impl Fixture {
             [vec![0u8; 32]],
         )
         .unwrap();
-        conn.execute("INSERT INTO pq_transparent_transactions(account_id,key_index,txid,mined_height,raw) SELECT id,0,?2,10,?3 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),raw]).unwrap();
-        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat,mined_height) SELECT ?2,0,id,0,1000000,10 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,10,?2)",
+            params![funding.txid().as_ref(), raw],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat) SELECT ?2,0,id,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
         Self {
             file,
             uuid,
@@ -205,9 +209,18 @@ fn cancelled_review_releases_inputs_and_unexposed_change() {
     assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "other").is_err());
     assert!(request_context(p.proposal_id, "other").is_err());
     super::super::pczt::discard_proposal(p.proposal_id, "flow").unwrap();
-    let next = propose(f.path(), &f.uuid, &f.address, 100_000, "next").unwrap();
-    super::super::pczt::discard_proposal(next.proposal_id, "next").unwrap();
     let conn = open_readonly_conn(f.path()).unwrap();
+    // A sequence longer than the entire fresh window must leave change available.
+    for _ in 0..12 {
+        let next = propose(f.path(), &f.uuid, &f.address, 100_000, "next").unwrap();
+        let issued: u32 = conn
+            .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(issued, 1, "an unsigned draft must not issue its change key");
+        super::super::pczt::discard_proposal(next.proposal_id, "next").unwrap();
+    }
     assert_eq!(
         conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| r
             .get::<_, u32>(0))
@@ -326,13 +339,6 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
         .unwrap()
         .unwrap();
     let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
-    let change = Change::PqTransparent {
-        receiver: match &to {
-            Destination::PqTransparent(r) => r.clone(),
-            _ => panic!(),
-        },
-        origin: key_origin(&db, id, &source.pq_keys[0]).unwrap(),
-    };
     let quote = select_quote(&mut source, true, |coins| {
         payment::propose(
             &WalletNetwork::Regtest,
@@ -340,7 +346,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
             coins,
             &to,
             PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
-            Some(&change),
+            None,
             &rule,
         )
     })
@@ -653,7 +659,7 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     conn.execute("UPDATE ext_vizor_bonsai_payments SET last_attempt=0", [])
         .unwrap();
     conn.execute(
-        "UPDATE pq_transparent_key_pools SET highest_used=1,highest_settled=0",
+        "UPDATE pq_transparent_key_pools SET highest_used=0,highest_settled=0",
         [],
     )
     .unwrap();
@@ -696,7 +702,7 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("wallet scan changed during discovery"),
+        error.contains("the chain or the wallet changed during the operation"),
         "{error}"
     );
 }

@@ -362,6 +362,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "blake2b_simd"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4681,8 +4690,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-address"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "bech32",
  "blake2b_simd",
@@ -4739,8 +4748,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-bellman"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2s_simd",
  "ff",
@@ -4754,7 +4763,7 @@ dependencies = [
 [[package]]
 name = "zakura-bento"
 version = "0.1.0"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "zakura-bento-core",
  "zakura-bento-macros",
@@ -4763,12 +4772,12 @@ dependencies = [
 [[package]]
 name = "zakura-bento-core"
 version = "0.1.0"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 
 [[package]]
 name = "zakura-bento-macros"
 version = "0.1.0"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -4779,8 +4788,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-bls12-381"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "ff",
  "group",
@@ -4798,7 +4807,7 @@ checksum = "2b842aa7c0887ea2c662dd1124916cacc80592cc4d9888dabe081a8b922f8a67"
 [[package]]
 name = "zakura-client-backend"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "assert_matches",
  "async-trait",
@@ -4863,7 +4872,7 @@ dependencies = [
 [[package]]
 name = "zakura-client-sqlite"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "bip32",
  "bitflags",
@@ -4909,8 +4918,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-equihash"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "corez",
@@ -4919,7 +4928,7 @@ dependencies = [
 [[package]]
 name = "zakura-filters"
 version = "0.0.1-rc1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "siphasher",
 ]
@@ -4942,8 +4951,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-halo2-gadgets"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "arrayvec",
  "ff",
@@ -4956,8 +4965,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-halo2-poseidon"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "ff",
  "group",
@@ -4966,8 +4975,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-halo2-proofs"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -4981,8 +4990,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-jubjub"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "ff",
  "group",
@@ -4993,8 +5002,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-keys"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "bech32",
  "bip32",
@@ -5015,7 +5024,7 @@ dependencies = [
 [[package]]
 name = "zakura-near-intents"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "zakura-one-time-ivk",
  "zakura-protocol",
@@ -5023,8 +5032,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-note-encryption"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "chacha20",
  "chacha20poly1305",
@@ -5036,7 +5045,7 @@ dependencies = [
 [[package]]
 name = "zakura-one-time-ivk"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -5048,8 +5057,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-orchard"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "aes 0.9.3",
  "blake2b_simd",
@@ -5076,8 +5085,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-orchard-legacy"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "ff",
  "group",
@@ -5091,16 +5100,16 @@ dependencies = [
 
 [[package]]
 name = "zakura-pairing"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "group",
 ]
 
 [[package]]
 name = "zakura-pasta-curves"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "cc",
@@ -5116,7 +5125,7 @@ dependencies = [
 [[package]]
 name = "zakura-pczt"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -5140,7 +5149,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-client"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "base64",
  "futures-util",
@@ -5175,7 +5184,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-config"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "serde",
  "serde_json",
@@ -5187,7 +5196,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-protocol"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "base64",
  "hex",
@@ -5211,7 +5220,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-publisher"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "hex",
  "incrementalmerkletree",
@@ -5225,7 +5234,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-query-server"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "rayon",
  "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
@@ -5237,7 +5246,7 @@ dependencies = [
 [[package]]
 name = "zakura-pir-server-core"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "rayon",
  "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
@@ -5247,20 +5256,20 @@ dependencies = [
 [[package]]
 name = "zakura-pq-keys"
 version = "0.0.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "secrecy",
  "zakura-protocol",
  "zeroize",
  "zip32 0.2.1",
  "zip32 0.3.0",
- "zpq-sha2-160",
+ "zpq-blake2-160",
 ]
 
 [[package]]
 name = "zakura-primitives"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "corez",
@@ -5285,8 +5294,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-proofs"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "group",
@@ -5304,8 +5313,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-protocol"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "corez",
  "hex",
@@ -5316,8 +5325,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-reddsa"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "group",
@@ -5332,8 +5341,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-redjubjub"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "rand_core 0.10.1",
  "thiserror 2.0.21",
@@ -5353,8 +5362,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-sapling-crypto"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "aes 0.9.3",
  "blake2b_simd",
@@ -5385,7 +5394,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei"
 version = "0.2.0-rc.1"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "blake2b_simd",
  "once_cell",
@@ -5402,7 +5411,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-artifacts"
 version = "0.3.0-rc.1"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "zakura-bento",
  "zakura-sensei-shared",
@@ -5412,7 +5421,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-macros"
 version = "0.1.2-rc.1"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5423,7 +5432,7 @@ dependencies = [
 [[package]]
 name = "zakura-sensei-shared"
 version = "0.3.0-rc.1"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "zakura-bento",
  "zakura-udon",
@@ -5432,7 +5441,7 @@ dependencies = [
 [[package]]
 name = "zakura-service-config"
 version = "0.1.0"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "hex",
  "serde",
@@ -5443,8 +5452,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-sinsemilla"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "group",
  "once_cell",
@@ -6305,8 +6314,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-transparent"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "bip32",
  "bs58",
@@ -6324,13 +6333,13 @@ dependencies = [
  "zakura-zcash-script",
  "zcash_spec",
  "zip32 0.2.1",
- "zpq-sha2-160",
+ "zpq-blake2-160",
 ]
 
 [[package]]
 name = "zakura-udon"
 version = "0.4.0-rc.1"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "cc",
  "zakura-bento",
@@ -6339,7 +6348,7 @@ dependencies = [
 [[package]]
 name = "zakura-wallet-lib"
 version = "0.2.0-alpha.1"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=8e368274edb35e0df74bb3258f2724b850b12d89#8e368274edb35e0df74bb3258f2724b850b12d89"
+source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=3a4f48cc5d30193669de11c62212cdfa999363c7#3a4f48cc5d30193669de11c62212cdfa999363c7"
 dependencies = [
  "zakura-address",
  "zakura-bellman",
@@ -6380,8 +6389,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-zcash-script"
-version = "0.0.4-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "0.0.4-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "bip32",
  "bitflags",
@@ -6396,8 +6405,8 @@ dependencies = [
 
 [[package]]
 name = "zakura-zip321"
-version = "7.0.0-alpha.2"
-source = "git+https://github.com/zakura-core/common.git?rev=ae5f68ebefe38b8f7381b55741a487f0827295d6#ae5f68ebefe38b8f7381b55741a487f0827295d6"
+version = "7.0.0-alpha.5"
+source = "git+https://github.com/zakura-core/common.git?rev=f5805b7c12ed3b83f3a758103091cefb2eb5fe82#f5805b7c12ed3b83f3a758103091cefb2eb5fe82"
 dependencies = [
  "base64",
  "nom",
@@ -6619,11 +6628,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
-name = "zpq-sha2-160"
-version = "0.2.0"
+name = "zpq-blake2-160"
+version = "0.4.0-rc.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79d4796a80cd85fe8dc4621fd21f827728e1b2853963a39df17b8767211ff517"
+checksum = "54c07746ffda57faf72012abf7e3ae75c1f9d5ea5a0fa82a71cac192b3d8ceac"
 dependencies = [
- "sha2 0.10.9",
+ "blake2",
  "zeroize",
 ]
