@@ -25,6 +25,7 @@ import '../../../../providers/sync_provider.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/receive_address_widgets.dart';
 import '../../widgets/transparent_receive_selector.dart';
+import '../../widgets/receive_selection_motion.dart';
 import '../../../../core/widgets/untranslated_details.dart';
 import 'mobile_receive_request_screen.dart';
 
@@ -209,8 +210,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       unawaited(
         _pageController.animateToPage(
           type.index,
-          duration: _MobileReceiveMotion.switchDuration,
-          curve: _MobileReceiveMotion.switchCurve,
+          duration: ReceiveSelectionMotion.duration,
+          curve: ReceiveSelectionMotion.curve,
         ),
       );
     }
@@ -735,11 +736,6 @@ abstract final class _MobileReceiveMetrics {
 }
 
 abstract final class _MobileReceiveMotion {
-  /// Tab-driven pool switch. iOS-style ease-out: the cards move as soon as
-  /// the tab is tapped and settle without a long tail.
-  static const switchDuration = Duration(milliseconds: 300);
-  static const switchCurve = Cubic(0.32, 0.72, 0, 1);
-
   /// How far a card shrinks and fades one full page away from center.
   static const recedeScale = 0.06;
 

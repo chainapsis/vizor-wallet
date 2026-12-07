@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_app.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_configuration.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/widgets/app_segmented_control.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/transparent_receive_selector.dart';
 
 import 'figma_compare_font_loader.dart';
 
@@ -218,8 +220,10 @@ void runFigmaCompareCaptureTest({
     if (const {
       'receive-desktop-quantum-safe',
       'receive-desktop-legacy',
+      'receive-desktop-subtype-transition',
       'mobile-receive-quantum-safe',
       'mobile-receive-legacy',
+      'mobile-receive-subtype-transition',
     }.contains(scenario.id)) {
       final card = find.byKey(
         ValueKey(
@@ -238,6 +242,35 @@ void runFigmaCompareCaptureTest({
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(bitmap, findsOneWidget);
+      if (scenario.id == 'receive-desktop-subtype-transition' ||
+          scenario.id == 'mobile-receive-subtype-transition') {
+        final legacy = find.byKey(
+          const ValueKey('receive_transparent_kind_legacy'),
+        );
+        expect(legacy.hitTestable(), findsOneWidget);
+        await tester.tap(legacy);
+        await tester.pump();
+        // Decode the replacement QR without advancing the transition clock.
+        for (var i = 0; i < 100 && bitmap.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        expect(bitmap, findsOneWidget);
+        await tester.pump(
+          Duration(
+            milliseconds: expectedFormFactor == AppFormFactor.mobile ? 45 : 210,
+          ),
+        );
+        final selector = tester
+            .widget<AppSegmentedControl<TransparentReceiveKind>>(
+              find.byKey(const ValueKey('receive_transparent_kind_tabs')),
+            );
+        expect(selector.selected, TransparentReceiveKind.legacy);
+        expect(selector.position, greaterThan(0));
+        expect(selector.position, lessThan(1));
+      }
     }
     if (beforeCapture != null) await beforeCapture(tester);
     expect(tester.takeException(), isNull);

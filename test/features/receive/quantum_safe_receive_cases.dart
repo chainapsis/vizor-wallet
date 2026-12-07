@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,12 +12,14 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_segmented_control.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/receive_screen.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/request/request_amount_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/transparent_receive_selector.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_selection_motion.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -384,24 +387,134 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
         child.selectedBackground,
         AppThemeData.dark.colors.background.overlay,
       );
-      final indicator = tester.widget<AnimatedAlign>(
-        find
-            .descendant(
-              of: find.byType(TransparentReceiveSelector),
-              matching: find.byType(AnimatedAlign),
-            )
-            .first,
-      );
-      expect(indicator.duration, Duration.zero);
+      expect(child.position, 1);
       await tester.tap(
         find.byKey(const ValueKey('receive_transparent_kind_legacy')),
       );
       await tester.pump();
       expect(selector(tester).selected, TransparentReceiveKind.legacy);
+      expect(selector(tester).position, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final theme in [AppThemeData.dark, AppThemeData.light]) {
+    for (final direction in TextDirection.values) {
+      testWidgets(
+        'Subtype mask follows the moving indicator (${theme == AppThemeData.dark ? "dark" : "light"}, $direction)',
+        (tester) async {
+          var kind = TransparentReceiveKind.quantumSafe;
+          await loadAppTestFonts();
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: appSupportedLocales(),
+              home: AppTheme(
+                data: theme,
+                child: Directionality(
+                  textDirection: direction,
+                  child: Center(
+                    child: StatefulBuilder(
+                      builder: (context, setState) =>
+                          TransparentReceiveSelector(
+                            selected: kind,
+                            onChanged: (value) => setState(() => kind = value),
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final control = find.byType(TransparentReceiveSelector);
+          final indicator = find.byKey(
+            const ValueKey('receive_transparent_kind_indicator'),
+          );
+          final start = tester.getRect(indicator).left;
+          await tester.tap(
+            find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+          );
+          await tester.pump();
+          // This is deliberately an in-flight frame, rather than an assertion
+          // that the final selected value eventually changed.
+          await tester.pump(Duration(milliseconds: mobile ? 45 : 210));
+          var value = selector(tester);
+          expect(value.position, greaterThan(0));
+          expect(value.position, lessThan(1));
+          expect(value.selectedForeground, isNot(value.unselectedForeground));
+          final mask = tester.widget<ShaderMask>(
+            find.descendant(of: control, matching: find.byType(ShaderMask)),
+          );
+          final bounds = tester.getRect(control);
+          final chip = tester.getRect(indicator);
+          final expectedLeft =
+              bounds.left +
+              2 +
+              bounds.width /
+                  2 *
+                  (direction == TextDirection.ltr
+                      ? value.position!
+                      : 1 - value.position!);
+          expect(chip.left, closeTo(expectedLeft, .01));
+          expect((chip.left - start).abs(), greaterThan(1));
+          // Sample the actual shader on both sides of the moving chip boundary.
+          final sample = await tester.runAsync(() async {
+            final recorder = ui.PictureRecorder();
+            final rect = Rect.fromLTWH(0, 0, bounds.width, bounds.height);
+            Canvas(
+              recorder,
+            ).drawRect(rect, Paint()..shader = mask.shaderCallback(rect));
+            final picture = recorder.endRecording();
+            final image = picture.toImageSync(
+              bounds.width.round(),
+              bounds.height.round(),
+            );
+            picture.dispose();
+            try {
+              final bytes = (await image.toByteData())!;
+              int at(double x) {
+                final offset = (bounds.width.round() * 10 + x.floor()) * 4;
+                return Color.fromARGB(
+                  bytes.getUint8(offset + 3),
+                  bytes.getUint8(offset),
+                  bytes.getUint8(offset + 1),
+                  bytes.getUint8(offset + 2),
+                ).toARGB32();
+              }
+
+              final inside = chip.center.dx - bounds.left;
+              final outside = chip.center.dx < bounds.center.dx
+                  ? bounds.width - 1
+                  : 0.0;
+              return (at(inside), at(outside));
+            } finally {
+              image.dispose();
+            }
+          });
+          expect(sample!.$1, value.selectedForeground!.toARGB32());
+          expect(sample.$2, value.unselectedForeground!.toARGB32());
+          for (final button in tester.widgetList<AppButton>(
+            find.descendant(of: control, matching: find.byType(AppButton)),
+          )) {
+            expect(button.pressedBackgroundColor, const Color(0x00000000));
+          }
+          // A reversal starts at the current visual position without jumping.
+          final midway = value.position!;
+          await tester.tap(
+            find.byKey(const ValueKey('receive_transparent_kind_quantum_safe')),
+          );
+          await tester.pump();
+          value = selector(tester);
+          expect(value.position, closeTo(midway, .0001));
+          await tester.pump(ReceiveSelectionMotion.duration);
+          expect(selector(tester).position, 1);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
 
   testWidgets('Request snapshots the selected Quantum-Safe receiver', (
     tester,

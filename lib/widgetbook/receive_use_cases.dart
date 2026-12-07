@@ -46,6 +46,22 @@ Widget buildReceiveDesktopLegacyUseCase(BuildContext context) =>
       bonsai: true,
       kind: TransparentReceiveKind.legacy,
     );
+Widget buildReceiveDesktopSubtypeTransitionUseCase(BuildContext context) =>
+    MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: false),
+      child: const _ReceiveDesktopLiveHarness(
+        type: ReceiveAddressType.transparent,
+        bonsai: true,
+      ),
+    );
+Widget buildReceiveMobileSubtypeTransitionUseCase(BuildContext context) =>
+    MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: false),
+      child: const _ReceiveMobileHarness(
+        type: ReceiveAddressType.transparent,
+        bonsai: true,
+      ),
+    );
 Widget buildReceiveMobileQuantumSafeUseCase(BuildContext context) =>
     const _ReceiveMobileHarness(
       type: ReceiveAddressType.transparent,

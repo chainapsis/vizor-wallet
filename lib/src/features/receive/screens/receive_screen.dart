@@ -30,6 +30,7 @@ import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
 import '../widgets/transparent_receive_selector.dart';
+import '../widgets/receive_selection_motion.dart';
 import '../widgets/request/request_amount_card.dart';
 import '../widgets/request/request_amount_model.dart';
 import '../../../core/widgets/app_tooltip.dart';
@@ -366,8 +367,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       unawaited(
         _qrPageController.animateToPage(
           type.index,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeInOutCubic,
+          duration: ReceiveSelectionMotion.duration,
+          curve: ReceiveSelectionMotion.curve,
         ),
       );
     }
