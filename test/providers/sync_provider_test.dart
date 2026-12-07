@@ -93,6 +93,47 @@ void main() {
     );
   }
 
+  testWidgets('account switch discovers the selected account', (tester) async {
+    var discoveries = 0;
+    final discovered = Completer<void>();
+    final notifier = _BalanceRefreshTestSyncNotifier(
+      () async => 'wallet.db',
+      initialState: SyncState(accountUuid: _accountUuid),
+    )..balance = _availableBalance(BigInt.from(75));
+    final c = ProviderContainer(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        accountProvider.overrideWith(_ExistingAccountNotifier.new),
+        syncProvider.overrideWith(() => notifier),
+        walletBalanceCacheProvider.overrideWithValue(_TestBalanceCacheStore()),
+        bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+        quantumSafeDiscoveryProvider.overrideWith(
+          (ref) => _Discovery(ref, () async {
+            discoveries++;
+            notifier.balance = _availableBalance(
+              BigInt.from(75),
+              quantumSafe: BigInt.from(11),
+            );
+            discovered.complete();
+          }),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    await c.read(accountProvider.future);
+    await c.read(syncProvider.future);
+
+    await notifier.refreshAfterAccountSwitch();
+    await discovered.future;
+    await tester.pump();
+    notifier.stopTipChecksForTesting();
+
+    expect(discoveries, 1);
+    final state = c.read(syncProvider).requireValue;
+    expect(state.hasQuantumSafeBalanceData, isTrue);
+    expect(state.quantumSafeTotalBalance, BigInt.from(11));
+  });
+
   for (final failHistory in [false, true]) {
     testWidgets(
       'initial restore completion reports actual local read outcome: failure=$failHistory',

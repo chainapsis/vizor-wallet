@@ -162,6 +162,16 @@ impl Fixture {
 }
 
 #[test]
+fn has_pq_keys_finds_provisioned_accounts_only() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
+    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+    assert!(has_pq_keys(&conn, provisioned).unwrap());
+    assert!(!has_pq_keys(&conn, unknown).unwrap());
+}
+
+#[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
     let b =
@@ -721,7 +731,9 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     )
     .unwrap();
     let sent = server.count("/SendTransaction");
-    assert!(!refresh(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert!(!refresh_at(f.path(), &server.url, &f.uuid, None)
+        .await
+        .unwrap());
     assert_eq!(server.count("/SendTransaction"), sent);
     let after: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
@@ -755,7 +767,7 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
             }
         })
         .await;
-    let error = refresh(f.path(), &server.url, &f.uuid, None)
+    let error = refresh_at(f.path(), &server.url, &f.uuid, None)
         .await
         .unwrap_err();
     assert!(

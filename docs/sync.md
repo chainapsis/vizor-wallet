@@ -173,6 +173,12 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- On Bonsai Regtest, each sync runs Quantum-Safe discovery over its own channel
+  before `Completed`, for the active account only (every account with PQ keys
+  when no active account is known), so a new block costs the same however many
+  accounts the wallet holds. A cancelled sync stops it. An account switch
+  (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
+  account and re-reads its balance, without making the switch wait.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked
   active software account's PQ key window when its PQ balance is unknown.
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion

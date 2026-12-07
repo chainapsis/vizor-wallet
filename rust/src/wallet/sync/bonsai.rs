@@ -48,6 +48,18 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Whether `account` has any Quantum-Safe keys provisioned.
+pub(crate) fn has_pq_keys(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1)",
+        [account.expose_uuid()],
+        |r| r.get(0),
+    )
+}
+
 fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
     let conn = open_readonly_conn(path)?;
     conn.query_row("SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id WHERE a.uuid=?1 AND r.spent_by IS NULL",
@@ -284,21 +296,43 @@ pub(crate) fn should_route(
 
 pub(crate) async fn refresh(
     path: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+    uuid: &str,
+    seed: Option<SecretVec<u8>>,
+) -> Result<bool, String> {
+    within_refresh_limit(refresh_inner(path, client, uuid, seed)).await
+}
+
+/// [`refresh`] over a new channel to `url`. Opening the channel counts toward the same
+/// time limit as discovery.
+pub(crate) async fn refresh_at(
+    path: &str,
     url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        refresh_inner(path, url, uuid, seed),
-    )
+    within_refresh_limit(async {
+        let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        refresh_inner(path, &mut client, uuid, seed).await
+    })
     .await
-    .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
+}
+
+/// Fails `discovery` once it has run for a minute, so a stalled server can't hold the
+/// sync or a payment's preparation.
+async fn within_refresh_limit(
+    discovery: impl std::future::Future<Output = Result<bool, String>>,
+) -> Result<bool, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(60), discovery)
+        .await
+        .map_err(|_| "Quantum-Safe discovery timed out; retry after sync".to_string())?
 }
 
 async fn refresh_inner(
     path: &str,
-    url: &str,
+    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
@@ -308,20 +342,17 @@ async fn refresh_inner(
     let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
     account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
-    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
-        .await
-        .map_err(error)?;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
         proposal_locks::require_active_session()?;
         match db
-            .sync_pq_transparent_account(&mut client, id, crate::wallet::confirmations_policy())
+            .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
             .await
             .map_err(error)?
         {
             BonsaiSync::Complete(_) => {
                 legacy_recovery::enqueue(path, &mut db, id)?;
-                rebroadcast_pending(path, &mut client, &mut db, id).await?;
+                rebroadcast_pending(path, client, &mut db, id).await?;
                 return Ok(true);
             }
             BonsaiSync::Provision(range) => {
