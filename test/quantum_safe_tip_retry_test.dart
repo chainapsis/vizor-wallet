@@ -24,6 +24,7 @@ void main() {
       'chain changed during discovery',
       'wallet and index disagree on the current block',
       'chain changed during receiver history read',
+      'the chain or the wallet changed during the operation',
     ]) {
       expect(isQuantumSafeTipRace(Exception(message)), isTrue, reason: message);
     }

@@ -2,12 +2,15 @@
 bool isQuantumSafeTipRace(Object error) {
   final text = error.toString();
   return text.contains('wallet and address index are at different tips') ||
-      text.contains('Sync Quantum-Safe funds before sending') ||
+      text.contains(
+        'Sync Quantum-Safe funds before sending',
+      ) || // l10n-ignore: native protocol error
       text.contains('Quantum-Safe node and indexed wallet tips differ') ||
       text.contains('chain changed during discovery') ||
       text.contains('wallet scan changed during discovery') ||
       text.contains('wallet and index disagree on the current block') ||
-      text.contains('chain changed during receiver history read');
+      text.contains('chain changed during receiver history read') ||
+      text.contains('the chain or the wallet changed during the operation');
 }
 
 Future<T> retryAfterQuantumSafeTipRace<T>(
