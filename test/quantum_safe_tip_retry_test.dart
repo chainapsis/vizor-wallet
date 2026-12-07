@@ -54,6 +54,30 @@ void main() {
     expect(calls, 3);
   });
 
+  test('a DB locked by sync is retried only when the caller opts in', () async {
+    var calls = 0;
+    Future<String> step() async {
+      calls++;
+      if (calls == 1) throw Exception('database is locked');
+      return 'discovered';
+    }
+
+    await expectLater(
+      retryAfterQuantumSafeTipRace(step, catchUp: () async {}),
+      throwsException,
+    );
+    expect(calls, 1);
+
+    calls = 0;
+    final result = await retryAfterQuantumSafeTipRace(
+      step,
+      catchUp: () async {},
+      retryBusy: true,
+    );
+    expect(result, 'discovered');
+    expect(calls, 2);
+  });
+
   test('a throwing beforeRetry stops the retry', () async {
     var calls = 0;
     await expectLater(

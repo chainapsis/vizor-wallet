@@ -105,6 +105,7 @@ class ReceiveAddressService {
             .read(quantumSafeOperationLifecycleProvider)
             .run(() => _loadBonsaiReceiveAddress(accountUuid)),
         catchUp: () => _ref.read(syncProvider.notifier).catchUpToTip(),
+        retryBusy: true,
       );
 
   Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {

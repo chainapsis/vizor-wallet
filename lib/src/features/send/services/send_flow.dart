@@ -1306,6 +1306,7 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
   await retryAfterQuantumSafeTipRace(
     () => ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid),
     catchUp: ref.read(syncProvider.notifier).catchUpToTip,
+    retryBusy: true,
   );
   if (ref.context.mounted) {
     await ref.read(syncProvider.notifier).refreshAfterSend();
@@ -1332,21 +1333,25 @@ bool isQuantumSafeTipRace(Object error) {
 /// Quantum-Safe steps require the wallet and its address index at the node's
 /// tip, so on a chain with short block times a block mid-flow is routine.
 /// [beforeRetry] runs after each catch-up and can throw to stop the retry,
-/// for example when the user left while the sync ran.
+/// for example when the user left while the sync ran. With [retryBusy], a
+/// wallet DB locked by that sync is retried the same way; only discovery
+/// passes it, since its writes are safe to repeat.
 Future<T> retryAfterQuantumSafeTipRace<T>(
   Future<T> Function() step, {
   required Future<void> Function() catchUp,
   Future<void> Function()? beforeRetry,
   int attempts = 3,
+  bool retryBusy = false,
 }) async {
   for (var attempt = 1; ; attempt++) {
     try {
       return await step();
     } catch (e) {
-      if (attempt >= attempts || !isQuantumSafeTipRace(e)) rethrow;
-      log(
-        'Quantum-Safe: tip moved ($e); syncing before attempt ${attempt + 1}',
-      );
+      final retriable =
+          isQuantumSafeTipRace(e) ||
+          (retryBusy && e.toString().contains('database is locked'));
+      if (attempt >= attempts || !retriable) rethrow;
+      log('Quantum-Safe: $e; syncing before attempt ${attempt + 1}');
       await catchUp();
       await beforeRetry?.call();
     }
