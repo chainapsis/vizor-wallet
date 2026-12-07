@@ -612,6 +612,14 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
                       ],
                       selected: widget.source,
                       onChanged: widget.onSourceChanged ?? (_) {},
+                      selectedBackground:
+                          widget.source == QuantumVaultSource.shielded
+                          ? colors.background.inverse
+                          : colors.background.ground,
+                      selectedForeground:
+                          widget.source == QuantumVaultSource.shielded
+                          ? colors.text.inverse
+                          : colors.text.accent,
                       height: 36,
                     ),
                   ),

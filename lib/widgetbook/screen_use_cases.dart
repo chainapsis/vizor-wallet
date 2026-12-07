@@ -7920,17 +7920,26 @@ Widget buildQuantumVaultUseCase(BuildContext context) => _vaultPage(
 Widget buildQuantumVaultReceiveUseCase(BuildContext context) =>
     _vaultPage(const QuantumVaultReceiveView(address: _vaultAddress));
 
-Widget buildQuantumVaultMoveInUseCase(BuildContext context) => _vaultPage(
-  const QuantumVaultMoveInView(
-    source: QuantumVaultSource.shielded,
+Widget buildQuantumVaultMoveInUseCase(
+  BuildContext context, {
+  QuantumVaultSource source = QuantumVaultSource.shielded,
+}) => _vaultPage(
+  QuantumVaultMoveInView(
+    source: source,
     shieldedText: '12.00',
     transparentText: '0.45',
     totalText: '12.45',
-    amountText: '12.00',
-    fiatText: r'$3,961.56',
+    amountText: source == QuantumVaultSource.shielded ? '12.00' : '0.45',
+    fiatText: source == QuantumVaultSource.shielded ? r'$3,961.56' : r'$148.56',
     vaultAddress: _vaultAddress,
   ),
 );
+
+Widget buildQuantumVaultMoveInTransparentUseCase(BuildContext context) =>
+    buildQuantumVaultMoveInUseCase(
+      context,
+      source: QuantumVaultSource.transparent,
+    );
 
 Widget buildQuantumVaultBeforeMoveUseCase(BuildContext context) =>
     _vaultPage(const QuantumVaultBeforeMoveView(amountText: '12.00'));
