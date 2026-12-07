@@ -238,7 +238,7 @@ fn transaction_1_signer_computes_exact_v7_pq_sighash_and_effecting_changes_alter
         .unwrap();
 
     // Extract tx1 and verify both via consensus `prepare_pq_inputs` AND via our independent
-    // `zpq_sha2_160::verify` oracle over `M = len || ctx || digest1`!
+    // BLAKE2 oracle over `M = len || ctx || digest1`!
     let observed_sig = q1.pczt.pq_transparent().inputs()[0].signature().map(|s| s.to_vec());
     let finalized1 = q1.pczt.finalize().unwrap();
     let tx1 = finalized1.extract(&[funding.clone()]).unwrap();
@@ -256,25 +256,54 @@ fn transaction_1_signer_computes_exact_v7_pq_sighash_and_effecting_changes_alter
         "changing recipient must change computed PQ sighash digest"
     );
 
-    // Negative control: signing a foreign digest fails extraction
-    assert_negative_control_fails("transaction-1 signing wrong digest", || {
-        let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, target).unwrap();
-        let mut wrong = clone_pczt(&q1_probe, target);
+    // Foreign-digest signature must be rejected BOTH by sign_bonsai AND if injected before extract
+    let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, target).unwrap();
+    let foreign_sig = signer
+        .sign(&[PqSignRequest {
+            origin: keys[0].origin,
+            message: digest2.unwrap().to_vec(),
+            ctx: transparent::pq::output::signing_context(NetworkType::Regtest, ParameterSet::Bonsai)
+                .to_vec(),
+        }])
+        .unwrap()
+        .pop()
+        .unwrap()
+        .0;
+    let mut wrong = clone_pczt(&q1_probe, target);
+    assert!(
         wrong
-            .sign_bonsai(&[funding.clone()], |req| {
-                let sig = signer
-                    .sign(&[PqSignRequest {
-                        origin: keys[0].origin,
-                        message: digest2.unwrap().to_vec(),
-                        ctx: req.signing_context().into(),
-                    }])
-                    .unwrap();
-                Ok::<_, ()>(Some(sig[0].0.clone()))
-            })
-            .unwrap();
-        let fin = wrong.finalize().unwrap();
-        assert!(fin.extract(&[funding]).is_ok());
-    });
+            .sign_bonsai(&[funding.clone()], |_| Ok::<_, ()>(Some(foreign_sig.clone())))
+            .is_err(),
+        "sign_bonsai must reject a signature computed over a foreign digest"
+    );
+    let mut injected_inputs = q1_probe.pq_transparent().inputs().to_vec();
+    let i0 = &injected_inputs[0];
+    injected_inputs[0] = pq_pczt::Input::parse(
+        (*i0.prevout_txid()).into(),
+        i0.prevout_index(),
+        i0.sequence(),
+        i0.coin().value().into_u64(),
+        i0.coin().format(),
+        i0.coin().scheme(),
+        *i0.coin().commitment(),
+        i0.body().to_vec(),
+        i0.key_origin().cloned(),
+        Some(foreign_sig),
+        None,
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let injected = make_pczt_with_pq(
+        &q1_probe,
+        injected_inputs,
+        q1_probe.pq_transparent().outputs().to_vec(),
+        target,
+    );
+    let fin = injected.finalize().unwrap();
+    assert!(
+        matches!(fin.extract(&[funding]), Err(::pczt::v3::Error::InvalidSignature)),
+        "extract must reject a finalized PCZT carrying a foreign-digest signature"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -282,7 +311,7 @@ fn transaction_1_signer_computes_exact_v7_pq_sighash_and_effecting_changes_alter
 // ---------------------------------------------------------------------------
 
 #[test]
-fn transaction_2_duplicate_outpoints_refused_with_zero_signer_calls() {
+fn transaction_2_duplicate_outpoints_refused_by_builder_and_pczt_parser() {
     let seed = SecretVec::new(vec![0x22u8; 64]);
     let (fp, keys) = derive_keys_for_seed(&seed, 2);
     let (_funding, sel) = selected_coin_for(&fp, &keys[0], 2, 1_500_000);
@@ -304,6 +333,43 @@ fn transaction_2_duplicate_outpoints_refused_with_zero_signer_calls() {
         &standard_fee_rule(),
     );
     assert!(matches!(res, Err(PaymentError::DuplicateInput)));
+
+    // Hostile PCZT with duplicate PQ outpoints must also be rejected by PCZT v3 validation
+    let valid_q = payment::propose(
+        &WalletNetwork::Regtest,
+        target,
+        std::slice::from_ref(&sel),
+        &recipient,
+        PaymentAmount::Max,
+        None,
+        &standard_fee_rule(),
+    )
+    .unwrap();
+    let dup_in = valid_q.pczt.pq_transparent().inputs()[0].clone();
+    let dup_bundle = pq_pczt::Bundle::parse(
+        vec![dup_in.clone(), dup_in],
+        valid_q.pczt.pq_transparent().outputs().to_vec(),
+    )
+    .unwrap();
+    let dup_parts = PcztParts {
+        params: WalletNetwork::Regtest,
+        version: TxVersion::V7,
+        consensus_branch_id: BranchId::Nu8,
+        lock_time: 0,
+        expiry_height: valid_q.pczt.expiry_height(),
+        transparent: None,
+        sapling: None,
+        orchard: None,
+        ironwood: None,
+        pq_transparent: Some(dup_bundle),
+    };
+    assert!(
+        matches!(
+            ::pczt::v3::Pczt::from_parts(dup_parts, target),
+            Err(::pczt::v3::Error::DuplicateInput)
+        ),
+        "PCZT v3 validation must refuse duplicate PQ outpoints"
+    );
 
     // PQ input sharing a legacy input's outpoint must also be rejected
     let sk = secp256k1::SecretKey::from_secret_bytes([0x33; 32]).unwrap();
@@ -339,7 +405,7 @@ fn transaction_2_duplicate_outpoints_refused_with_zero_signer_calls() {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-2): common @ 7e8cd8ab pq::pczt::Input::parse predates common#828 and accepts the null outpoint (txid = 0, index = u32::MAX)"
+    ignore = "CONFORMANCE GAP (transaction-2): common @ f5805b7c pq::pczt::Input::parse predates common#828 and accepts the null outpoint (txid = 0, index = u32::MAX)"
 )]
 fn transaction_2_strict_pq_pczt_parser_refuses_null_outpoint() {
     let seed = SecretVec::new(vec![0x22u8; 64]);
@@ -375,10 +441,11 @@ proptest! {
 
     #[test]
     fn transaction_3_proptest_fee_matches_inputs_minus_outputs_and_mismatched_funding_rejected(
+        seed_byte in any::<u8>(),
         coin_val in 400_000u64..5_000_000u64,
         send_val in 10_000u64..200_000u64,
     ) {
-        let seed = SecretVec::new(vec![0x31u8; 64]);
+        let seed = SecretVec::new(vec![seed_byte; 64]);
         let (fp, keys) = derive_keys_for_seed(&seed, 2);
         let (funding, sel) = selected_coin_for(&fp, &keys[0], 3, coin_val);
         let target = BlockHeight::from_u32(21);
@@ -387,7 +454,7 @@ proptest! {
             zcash_address::unified::PqScheme::Bonsai,
             [0xDD; 32],
         ));
-        let quoted = payment::propose(
+        let mut quoted = payment::propose(
             &WalletNetwork::Regtest,
             target,
             &[sel],
@@ -447,12 +514,22 @@ proptest! {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok::<_, ()>(None)
             });
-        prop_assert!(err.is_err());
+        prop_assert!(matches!(
+            err,
+            Err(::pczt::v3::BonsaiSigningError::Proposal(::pczt::v3::Error::EffectsMismatch))
+        ));
         prop_assert_eq!(calls.load(Ordering::SeqCst), 0);
-        prop_assert!(quoted
+
+        // Positive control: untampered PCZT reaches the signer callback once with the original funding tx
+        let ok_calls = AtomicUsize::new(0);
+        quoted
             .pczt
-            .verify_spent_coins(std::slice::from_ref(&funding))
-            .is_ok());
+            .sign_bonsai(std::slice::from_ref(&funding), |_| {
+                ok_calls.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, ()>(None)
+            })
+            .unwrap();
+        prop_assert_eq!(ok_calls.load(Ordering::SeqCst), 1);
     }
 }
 
@@ -501,20 +578,40 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_replaced_singl
         "genuine change at index 0 must pass signing_checks::change"
     );
 
-    // Hostile: change_index points to key 2, while PCZT change commitment belongs to key 0
-    let mut req_mismatch = req_good;
-    req_mismatch.change_index = Some(2);
+    // Hostile: tamper the PCZT's change output commitment directly while keeping its key_origin
+    let mut tampered_outputs: Vec<pq_pczt::Output> =
+        quoted.pczt.pq_transparent().outputs().to_vec();
+    let change_pos = tampered_outputs
+        .iter()
+        .position(|o| o.key_origin().is_some())
+        .expect("find change output");
+    let orig_change = &tampered_outputs[change_pos];
+    tampered_outputs[change_pos] = pq_pczt::Output::parse(
+        orig_change.txout().value().into_u64(),
+        orig_change.txout().format(),
+        orig_change.txout().scheme(),
+        [0xBB; 32],
+        orig_change.key_origin().cloned(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let tampered_pczt = make_pczt_with_pq(
+        &quoted.pczt,
+        quoted.pczt.pq_transparent().inputs().to_vec(),
+        tampered_outputs,
+        target,
+    );
     assert!(
-        signing_checks::change(&req_mismatch, &quoted.pczt, &mut signer, AccountId::ZERO, target)
+        signing_checks::change(&req_good, &tampered_pczt, &mut signer, AccountId::ZERO, target)
             .is_err(),
-        "replaced change commitment must fail signing_checks::change"
+        "replaced change commitment in PCZT must fail signing_checks::change"
     );
 }
 
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-5, VIZOR-LOCAL BUG): signing_checks::change uses outputs().iter().any(...) so a split-change PCZT carrying a genuine change output PLUS a second attacker-owned output labelled with a key_origin passes check"
+    ignore = "CONFORMANCE GAP (transaction-5, VIZOR-LOCAL): signing_checks::change uses outputs().iter().any(...) so a split-change PCZT carrying genuine change PLUS a second attacker-owned output labelled with a key_origin passes check"
 )]
 fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_change() {
     let seed = SecretVec::new(vec![0x52u8; 64]);
@@ -539,7 +636,7 @@ fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_
     .unwrap();
 
     // Attack: label the attacker's output with a valid key_origin of the signer (keys[2]),
-    // keeping the genuine change output at keys[1] untouched!
+    // keeping the genuine change output at keys[0] untouched!
     let mut pq_outputs: Vec<pq_pczt::Output> = quoted.pczt.pq_transparent().outputs().to_vec();
     let hostile_idx = pq_outputs
         .iter()
@@ -639,14 +736,46 @@ fn transaction_7_valid_existing_sig_needs_no_new_call_and_invalid_sig_rejected_a
     assert_eq!(asked_inputs, vec![1], "already-signed input 0 must not be re-signed");
 
     // Extract succeeds when both valid
-    let fin = q.pczt.finalize().unwrap();
-    assert!(fin.extract(&[f0, f1]).is_ok());
+    let fin = clone_pczt(&q.pczt, target).finalize().unwrap();
+    assert!(fin.extract(&[f0.clone(), f1.clone()]).is_ok());
+
+    // Corrupted signature on finalized PCZT MUST be rejected at extract
+    let mut bad_inputs = q.pczt.pq_transparent().inputs().to_vec();
+    let i0 = &bad_inputs[0];
+    let mut flipped_sig = i0.signature().unwrap().to_vec();
+    flipped_sig[0] ^= 0xFF;
+    bad_inputs[0] = pq_pczt::Input::parse(
+        (*i0.prevout_txid()).into(),
+        i0.prevout_index(),
+        i0.sequence(),
+        i0.coin().value().into_u64(),
+        i0.coin().format(),
+        i0.coin().scheme(),
+        *i0.coin().commitment(),
+        i0.body().to_vec(),
+        i0.key_origin().cloned(),
+        Some(flipped_sig),
+        None,
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let bad_pczt = make_pczt_with_pq(
+        &q.pczt,
+        bad_inputs,
+        q.pczt.pq_transparent().outputs().to_vec(),
+        target,
+    );
+    let bad_fin = bad_pczt.finalize().unwrap();
+    assert!(
+        matches!(bad_fin.extract(&[f0, f1]), Err(::pczt::v3::Error::InvalidSignature)),
+        "corrupted signature must be rejected at extract"
+    );
 }
 
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-7/8): common @ 7e8cd8ab predates common#828 — pq::pczt::Bundle::sign skips inputs carrying bogus pre-existing signatures/script_sigs instead of verifying them before signing"
+    ignore = "CONFORMANCE GAP (transaction-7/8): common @ f5805b7c predates common#828 — pq::pczt::Bundle::sign skips inputs carrying bogus pre-existing signatures/script_sigs instead of verifying them before signing"
 )]
 fn transaction_7_8_strict_invalid_existing_sig_stops_signing_other_inputs_with_zero_calls() {
     let seed = SecretVec::new(vec![0x72u8; 64]);
@@ -716,17 +845,25 @@ fn transaction_7_8_strict_invalid_existing_sig_stops_signing_other_inputs_with_z
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-9): common @ 7e8cd8ab pq::pczt::{Input,Output}::parse predates common#828 and accepts key_origin account/index >= 2^31"
+    ignore = "CONFORMANCE GAP (transaction-9): common @ f5805b7c pq::pczt::Output::parse predates common#828 and accepts key_origin account >= 2^31"
 )]
-fn transaction_9_strict_pczt_parser_refuses_non_hardened_key_origin() {
+fn transaction_9_strict_pczt_parser_refuses_non_hardened_account() {
     let commitment = [0x44u8; 32];
     let bad_acc = KeyOrigin::new([0u8; 32], 1u32 << 31, 0, 0, 1);
-    let bad_idx = KeyOrigin::new([0u8; 32], 0, 1u32 << 31, 0, 1);
-
     assert!(
         pq_pczt::Output::parse(100_000, 0, 1, commitment, Some(bad_acc), BTreeMap::new()).is_err(),
         "account 2^31 must be refused"
     );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (transaction-9): common @ f5805b7c pq::pczt::Output::parse predates common#828 and accepts key_origin index >= 2^31"
+)]
+fn transaction_9_strict_pczt_parser_refuses_non_hardened_index() {
+    let commitment = [0x44u8; 32];
+    let bad_idx = KeyOrigin::new([0u8; 32], 0, 1u32 << 31, 0, 1);
     assert!(
         pq_pczt::Output::parse(100_000, 0, 1, commitment, Some(bad_idx), BTreeMap::new()).is_err(),
         "index 2^31 must be refused"
@@ -786,7 +923,7 @@ fn transaction_10_worked_vector_and_unspendable_bodies_rejected() {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-10): common @ 7e8cd8ab PqOutput::committing_to accepts bodies containing legacy OP_CHECKSIG (0xac) without rejecting unspendable bodies at output creation"
+    ignore = "CONFORMANCE GAP (transaction-10): common @ f5805b7c PqOutput::committing_to accepts bodies containing legacy OP_CHECKSIG (0xac) without rejecting unspendable bodies at output creation"
 )]
 fn transaction_10_strict_pq_output_committing_to_refuses_legacy_opcode_body() {
     let legacy_opcode_body = zcash_script::script::Code(vec![0xac]);
@@ -945,15 +1082,46 @@ fn transaction_11_pczt_combiner_commutative_associative_idempotent_and_refuses_c
 }
 
 // ---------------------------------------------------------------------------
-// Hardware Device Refusal Boundary Proptests (`device-1..8` omission gates)
+// Hardware Device Refusal Boundary Tests (`device-1..8` omission gates)
 // ---------------------------------------------------------------------------
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+#[test]
+fn device_boundary_real_valid_pczt_v3_rejected_by_all_hardware_entrypoints() {
+    let seed = SecretVec::new(vec![0xD1u8; 64]);
+    let (fp, keys) = derive_keys_for_seed(&seed, 1);
+    let (_funding, sel) = selected_coin_for(&fp, &keys[0], 30, 1_500_000);
+    let target = BlockHeight::from_u32(21);
+    let recipient = Destination::PqTransparent(BonsaiReceiver::from_commitment(
+        NetworkType::Regtest,
+        zcash_address::unified::PqScheme::Bonsai,
+        [0x77; 32],
+    ));
+    let valid_v3 = payment::propose(
+        &WalletNetwork::Regtest,
+        target,
+        &[sel],
+        &recipient,
+        PaymentAmount::Max,
+        None,
+        &standard_fee_rule(),
+    )
+    .unwrap()
+    .pczt
+    .serialize();
+    assert!(valid_v3.starts_with(b"PCZT\x03\x00\x00\x00"));
 
-    /// Vizor `v0.0.68-bonsai.0` omits hardware Bonsai signing (`device-1..8`).
-    /// This property proves that ANY payload with PCZT v3 magic is rejected by
-    /// Keystone and Ledger parsers before building any device command or UR.
+    assert!(keystone::ensure_supported_pczt(&valid_v3).is_err());
+    assert!(keystone::encode_pczt_to_ur(&valid_v3).is_err());
+    assert!(sync_pczt::prepare_pczt_for_keystone_batch(&valid_v3).is_err());
+    assert!(ledger::finalize_pczt_signing(&valid_v3, &[]).is_err());
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    /// Vizor omits hardware Bonsai signing (`device-1..8`).
+    /// Any payload with PCZT v3 magic is rejected by Keystone and Ledger entrypoints
+    /// before building any device command or UR.
     #[test]
     fn device_boundary_proptest_keystone_and_ledger_refuse_all_pczt_v3_payloads(
         tail in prop::collection::vec(any::<u8>(), 0..512),

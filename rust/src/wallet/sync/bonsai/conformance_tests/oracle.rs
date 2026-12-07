@@ -1,16 +1,16 @@
-//! Independent reference oracles, raw wire builders, and ZIP test interfaces
+//! Independent reference oracles, raw wire builders, and test helpers
 //! for `draft-valargroup-post-quantum-transparent-wallet` (valargroup/zips#45).
 //!
-//! Every oracle here is implemented from the ZIP specification using only
-//! low-level hash/encoding primitives (`blake2`, `blake2b_simd`, `sha2`, `bech32`,
-//! `zpq_blake2_160::verify`), independent of `zakura-pq-keys`, `zcash_address`,
-//! and Vizor's wallet code.
+//! Oracles implement ZIP primitives directly using `blake2`, `blake2b_simd`,
+//! `sha2`, and `bech32`, independent of `zakura-pq-keys`, `zcash_address`, and
+//! Vizor's wallet code. (`forge_second_counter_signature` uses
+//! `zpq_blake2_160::SigningKey` only to derive the baseline honest signature
+//! and public key before constructing the forged second-counter signature.)
 
 use bech32::Fe32IterExt;
 use blake2::{Blake2b512, Blake2s256};
 use blake2b_simd::Params as Blake2bParams;
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
 use zcash_protocol::consensus::NetworkType;
 
 use crate::wallet::network::{
@@ -50,7 +50,8 @@ pub(super) fn bonsai_test_runtime() -> tokio::runtime::Runtime {
 
 /// Independent implementation of ZIP 32 `RegKD` + `CKDreg` +
 /// `derive_child_cryptovalue` for provisional PQ transparent derivation:
-/// `m_ctx / zip_number' / coin_type' / account' / index'[version, scheme, profile, network]`.
+/// `m_ctx / zip_number' / coin_type' / account' / index'[tag]`
+/// (where `wallet-libraries#479` uses the 2-byte tag `[scheme, profile]`).
 ///
 /// Returns `(K[40], S[20])` = first 60 bytes of the 64-byte cryptovalue.
 pub(super) fn independent_derive_pq_key_material(
@@ -291,7 +292,7 @@ pub(super) struct IndependentVerifyReport {
     pub signed_nodes: [[u8; N]; 3],
 }
 
-/// Pure-SHA2 independent verifier AND smallest-counter (`is_canonical`) rescan
+/// Independent BLAKE2 verifier AND smallest-counter (`is_canonical`) rescan
 /// checker using only `(public_key, message, signature)` (`release-5`, `release-6`).
 pub(super) fn independent_verify_and_check_canonical(
     pk: &[u8],
@@ -446,8 +447,8 @@ pub(super) fn independent_verify_and_check_canonical(
 /// from raw key material `(sk_seed || sk_prf || pk_seed)` for negative controls
 /// and precursor exposure fixtures (`release-6`, `release-14`).
 ///
-/// The returned signature verifies under `zpq_sha2_160::verify` (ordinary verifier
-/// accepts it!), while `independent_verify_and_check_canonical` flags
+/// The returned signature verifies under `zpq_blake2_160::verify` (ordinary verifier
+/// accepts it by spec design), while `independent_verify_and_check_canonical` flags
 /// `layer_counters[target_layer].1 == false`.
 pub(super) fn forge_second_counter_signature(
     seed_60: &[u8; 60],
@@ -720,59 +721,8 @@ pub(super) fn mutate_bech32m_padding(
 }
 
 // ---------------------------------------------------------------------------
-// 6. ZIP Test Interfaces: EventTrace, CountingSink & Negative-Control Runner
+// 6. Negative-Control Runner
 // ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum TraceEvent {
-    ReservationRequested { pk_hash: [u8; 32], profile: u8 },
-    ReservationCommitted { pk_hash: [u8; 32], unit: u64 },
-    ReservationRefused { pk_hash: [u8; 32] },
-    SecretWorkStarted { pk_hash: [u8; 32] },
-    ComputationStarted { pass: u8 },
-    ComputationCompleted { pass: u8 },
-    ByteComparison { passed: bool },
-    FinalVerification { passed: bool },
-    CounterCheck { layer: u8, passed: bool },
-    BuffersErased,
-    Released { bytes: usize },
-}
-
-#[derive(Default, Clone)]
-pub(super) struct EventTrace {
-    events: Arc<Mutex<Vec<TraceEvent>>>,
-}
-
-impl EventTrace {
-    pub(super) fn record(&self, event: TraceEvent) {
-        self.events.lock().unwrap().push(event);
-    }
-
-    pub(super) fn snapshot(&self) -> Vec<TraceEvent> {
-        self.events.lock().unwrap().clone()
-    }
-
-    pub(super) fn secret_work_count(&self) -> usize {
-        self.events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|e| matches!(e, TraceEvent::SecretWorkStarted { .. }))
-            .count()
-    }
-
-    pub(super) fn total_released_bytes(&self) -> usize {
-        self.events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter_map(|e| match e {
-                TraceEvent::Released { bytes } => Some(*bytes),
-                _ => None,
-            })
-            .sum()
-    }
-}
 
 /// Runs a negative control closure that MUST panic (proving the property test
 /// catches the deliberately broken implementation or attack, per ZIP "Format").

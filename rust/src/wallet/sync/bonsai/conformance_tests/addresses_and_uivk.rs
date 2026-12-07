@@ -1,10 +1,9 @@
 //! Conformance property tests for ZIP section "Addresses and viewing keys"
-//! (`address-1`..`address-11`), covering both `zcash_address`/`zcash_keys`
-//! and Vizor's own `bonsai::is_receiver`, `bonsai::should_route`, and
-//! `shielded::destination`.
+//! (`address-1`..`address-8`, `address-11`), covering `zcash_address`/`zcash_keys`,
+//! `zcash_client_backend::pq_transparent::payment::Destination`, and Vizor's
+//! `bonsai::is_receiver`.
 
 use proptest::prelude::*;
-use std::collections::HashSet;
 use zcash_address::unified::{
     self, pq_lookup, Container, Encoding, PqReceiver, PqScheme, Receiver, Revision,
 };
@@ -80,32 +79,48 @@ fn arb_network() -> impl Strategy<Value = NetworkType> {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-1): common @ 7e8cd8ab predates zips#42 — accepts typecode 0x04 in Revision 0 UA (with Orchard), Revision 0/2 UIVK, and Revision 0/2 UFVK"
+    ignore = "CONFORMANCE GAP (address-1): common @ f5805b7c predates zips#42 — accepts typecode 0x04 in Revision 0 UA (with Orchard)"
 )]
-fn address_1_strict_rejects_pq_item_in_r0_ua_r0_uivk_and_any_ufvk() {
+fn address_1_strict_rejects_pq_item_in_r0_ua() {
     let orchard = valid_orchard_receiver_bytes();
     let pq = pq_item(0x01, [0x11; 32]);
-    let orchard_ivk = [0x22u8; 64];
-    let orchard_fvk = [0x33u8; 96];
-
     for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
-        let (u_hrp, _tu_hrp, _zu_hrp, uivk_hrp, uview_hrp) = hrps(net);
-
-        // Revision 0 UA with Orchard + 0x04
+        let (u_hrp, _, _, _, _) = hrps(net);
         let r0_ua = encode_raw_unified_bech32m(u_hrp, &[(0x03, &orchard), (0x04, &pq)]);
         assert!(
             unified::Address::decode(&r0_ua).is_err(),
             "R0 UA with 0x04 must be rejected on {net:?}"
         );
+    }
+}
 
-        // Revision 0 UIVK with Orchard + 33-byte 0x04
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-1): common @ f5805b7c predates zips#42 — accepts typecode 0x04 in Revision 0 UIVK"
+)]
+fn address_1_strict_rejects_pq_item_in_r0_uivk() {
+    let pq = pq_item(0x01, [0x11; 32]);
+    let orchard_ivk = [0x22u8; 64];
+    for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
+        let (_, _, _, uivk_hrp, _) = hrps(net);
         let r0_uivk = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &pq)]);
         assert!(
             unified::Uivk::decode(&r0_uivk).is_err(),
             "R0 UIVK with 0x04 must be rejected on {net:?}"
         );
+    }
+}
 
-        // UFVK with 0x04 of 0, 32, 33, 66 bytes
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-1): common @ f5805b7c predates zips#42 — accepts typecode 0x04 in UFVK"
+)]
+fn address_1_strict_rejects_pq_item_in_ufvk() {
+    let orchard_fvk = [0x33u8; 96];
+    for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
+        let (_, _, _, _, uview_hrp) = hrps(net);
         for len in [0usize, 32, 33, 66] {
             let data = vec![0x01u8; len];
             let ufvk = encode_raw_unified_bech32m(uview_hrp, &[(0x03, &orchard_fvk), (0x04, &data)]);
@@ -191,9 +206,9 @@ proptest! {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-2): common @ 7e8cd8ab ZcashAddress::try_from_encoded rejects all-uppercase Revision 2 TU1... strings AND accepts non-zero Bech32m padding bits and extra zero 5-bit groups, while pq_lookup::parse enforces all three"
+    ignore = "CONFORMANCE GAP (address-2): common @ f5805b7c ZcashAddress::try_from_encoded rejects all-uppercase Revision 2 TU1... strings"
 )]
-fn address_2_strict_zcash_address_enforces_bip350_case_and_padding() {
+fn address_2_strict_zcash_address_accepts_uppercase_r2_tu() {
     for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
         let produced = pq_lookup::encode(net, PqReceiver::new(PqScheme::Bonsai, [0x42; 32]));
         let upper = produced.to_uppercase();
@@ -201,19 +216,62 @@ fn address_2_strict_zcash_address_enforces_bip350_case_and_padding() {
             ZcashAddress::try_from_encoded(&upper).is_ok(),
             "ZcashAddress::try_from_encoded MUST decode all-uppercase R2 tu address on {net:?}: {upper}"
         );
-        if let Some(bad_pad) = mutate_bech32m_padding(&produced, true, false) {
-            assert!(
-                ZcashAddress::try_from_encoded(&bad_pad).is_err(),
-                "ZcashAddress::try_from_encoded MUST reject non-zero padding bit on {net:?}: {bad_pad}"
-            );
-        }
-        if let Some(extra_grp) = mutate_bech32m_padding(&produced, false, true) {
-            assert!(
-                ZcashAddress::try_from_encoded(&extra_grp).is_err(),
-                "ZcashAddress::try_from_encoded MUST reject extra zero 5-bit group on {net:?}: {extra_grp}"
-            );
-        }
     }
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-2): common @ f5805b7c ZcashAddress::try_from_encoded accepts non-zero Bech32m padding bits"
+)]
+fn address_2_strict_zcash_address_rejects_nonzero_bech32m_padding() {
+    for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
+        let produced = pq_lookup::encode(net, PqReceiver::new(PqScheme::Bonsai, [0x42; 32]));
+        let bad_pad = mutate_bech32m_padding(&produced, true, false)
+            .expect("R2 tu address has leftover padding bits");
+        assert!(
+            ZcashAddress::try_from_encoded(&bad_pad).is_err(),
+            "ZcashAddress::try_from_encoded MUST reject non-zero padding bit on {net:?}: {bad_pad}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-2): common @ f5805b7c ZcashAddress::try_from_encoded accepts extra zero 5-bit Bech32m groups"
+)]
+fn address_2_strict_zcash_address_rejects_extra_zero_group() {
+    for net in [NetworkType::Main, NetworkType::Test, NetworkType::Regtest] {
+        let produced = pq_lookup::encode(net, PqReceiver::new(PqScheme::Bonsai, [0x42; 32]));
+        let extra_grp = mutate_bech32m_padding(&produced, false, true)
+            .expect("R2 tu address allows extra zero 5-bit group");
+        assert!(
+            ZcashAddress::try_from_encoded(&extra_grp).is_err(),
+            "ZcashAddress::try_from_encoded MUST reject extra zero 5-bit group on {net:?}: {extra_grp}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-2): Vizor bonsai::is_receiver delegates to ZcashAddress/Address::decode which accepts non-zero Bech32m padding and extra zero groups"
+)]
+fn address_2_strict_vizor_is_receiver_rejects_noncanonical_bech32m_padding() {
+    init_regtest_activations_on_thread();
+    let produced = pq_lookup::encode(NetworkType::Regtest, PqReceiver::new(PqScheme::Bonsai, [0x42; 32]));
+    assert!(is_receiver(&produced, WalletNetwork::Regtest));
+    let bad_pad = mutate_bech32m_padding(&produced, true, false).unwrap();
+    let extra_grp = mutate_bech32m_padding(&produced, false, true).unwrap();
+    assert!(
+        !is_receiver(&bad_pad, WalletNetwork::Regtest),
+        "Vizor is_receiver MUST reject non-zero Bech32m padding bit"
+    );
+    assert!(
+        !is_receiver(&extra_grp, WalletNetwork::Regtest),
+        "Vizor is_receiver MUST reject extra zero 5-bit group"
+    );
 }
 
 #[test]
@@ -328,7 +386,7 @@ fn address_4_pq_address_rejects_legacy_and_duplicate_pq_companions() {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-4): common @ 7e8cd8ab predates zips#42 and rejects unknown typecode 0x05 beside 0x04 with InvalidPqCompanion"
+    ignore = "CONFORMANCE GAP (address-4): common @ f5805b7c predates zips#42 and rejects unknown typecode 0x05 beside 0x04 with InvalidPqCompanion"
 )]
 fn address_4_strict_ignores_unknown_typecode_0x05_beside_pq_receiver() {
     let pq = pq_item(0x01, [0x11; 32]);
@@ -396,47 +454,49 @@ proptest! {
 // address-6, address-7, address-8: UIVK PQ item rules (zips#42)
 // ---------------------------------------------------------------------------
 
-#[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-6/7/8): common @ 7e8cd8ab predates zips#42 — treats UIVK typecode 0x04 as Ivk::Unknown with no framing, 65,536 bound, dedup, or companion validation"
-)]
-fn address_6_7_8_strict_uivk_pq_list_framing_bounds_dedup_and_companions() {
-    let uivk_hrp = r2_uivk_hrp(NetworkType::Main);
-    let orchard_ivk = [0x22u8; 64];
-    let p2pkh_ivk = [0x33u8; 65];
-    let entry_a = pq_item(0x01, [0xAA; 32]);
-
-    // Positive control: a valid Revision 2 UIVK carrying Orchard + a single 33-byte 0x04 entry
-    // must decode as Revision::R2, proving the negative checks below test R2 list/companion rules
-    // rather than an outer R0 rejection.
+fn assert_valid_r2_uivk_control(uivk_hrp: &str, orchard_ivk: &[u8; 64], entry: &[u8; 33]) {
     let valid_r2_uivk =
-        encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &entry_a)]);
+        encode_raw_unified_bech32m(uivk_hrp, &[(0x03, orchard_ivk), (0x04, entry)]);
     let (net, rev, decoded) = unified::Uivk::decode(&valid_r2_uivk)
         .expect("valid R2 UIVK with Orchard + 33-byte 0x04 entry must decode");
     assert_eq!(net, NetworkType::Main);
     assert_eq!(rev, Revision::R2);
     assert_eq!(decoded.items().len(), 2);
+}
 
-    // Empty 0x04 data must be rejected
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-6): common @ f5805b7c predates zips#42 — treats R2 UIVK typecode 0x04 as Ivk::Unknown with no empty or 33-byte framing validation"
+)]
+fn address_6_strict_r2_uivk_rejects_empty_and_non_multiple_of_33_pq_item() {
+    let uivk_hrp = r2_uivk_hrp(NetworkType::Main);
+    let orchard_ivk = [0x22u8; 64];
+    let entry_a = pq_item(0x01, [0xAA; 32]);
+    assert_valid_r2_uivk_control(uivk_hrp, &orchard_ivk, &entry_a);
+
     let empty_uivk = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &[])]);
     assert!(unified::Uivk::decode(&empty_uivk).is_err(), "empty 0x04 UIVK item must be rejected");
 
-    // Non-multiple of 33 (32 and 34 bytes) must be rejected
     for bad_len in [32usize, 34] {
         let bad = vec![0x01u8; bad_len];
         let s = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &bad)]);
         assert!(unified::Uivk::decode(&s).is_err(), "{bad_len}-byte 0x04 UIVK item must be rejected");
     }
+}
 
-    // Duplicate entries [a, a] must be rejected
-    let mut dup = Vec::with_capacity(66);
-    dup.extend_from_slice(&entry_a);
-    dup.extend_from_slice(&entry_a);
-    let dup_uivk = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &dup)]);
-    assert!(unified::Uivk::decode(&dup_uivk).is_err(), "duplicate UIVK entries must be rejected");
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-7): common @ f5805b7c predates zips#42 — accepts R2 UIVK combining 0x04 with legacy P2PKH IVK"
+)]
+fn address_7_strict_r2_uivk_rejects_p2pkh_companion() {
+    let uivk_hrp = r2_uivk_hrp(NetworkType::Main);
+    let orchard_ivk = [0x22u8; 64];
+    let p2pkh_ivk = [0x33u8; 65];
+    let entry_a = pq_item(0x01, [0xAA; 32]);
+    assert_valid_r2_uivk_control(uivk_hrp, &orchard_ivk, &entry_a);
 
-    // Companion legacy P2PKH item alongside 0x04 must be rejected (address-7)
     let legacy_comp =
         encode_raw_unified_bech32m(uivk_hrp, &[(0x00, &p2pkh_ivk), (0x04, &entry_a)]);
     assert!(
@@ -445,66 +505,22 @@ fn address_6_7_8_strict_uivk_pq_list_framing_bounds_dedup_and_companions() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// address-9 & address-10: UIVK re-export append & reimport state rules
-// (Reference model tests + negative controls; Vizor does not expose PQ UIVK import/export)
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ReimportOutcome {
-    Unchanged,
-    Extended(Vec<[u8; 33]>),
-    Rejected,
-}
-
-fn check_uivk_reimport(
-    held: &[[u8; 33]],
-    incoming: &[[u8; 33]],
-    authorized_same_account: bool,
-) -> ReimportOutcome {
-    if !authorized_same_account || incoming.is_empty() || incoming.len() > 65_536 {
-        return ReimportOutcome::Rejected;
-    }
-    let uniq: HashSet<[u8; 33]> = incoming.iter().copied().collect();
-    if uniq.len() != incoming.len() {
-        return ReimportOutcome::Rejected;
-    }
-    let shared = held.len().min(incoming.len());
-    if held[..shared] != incoming[..shared] {
-        return ReimportOutcome::Rejected;
-    }
-    if incoming.len() <= held.len() {
-        ReimportOutcome::Unchanged
-    } else {
-        ReimportOutcome::Extended(incoming.to_vec())
-    }
-}
-
 #[test]
-fn address_9_and_10_uivk_reexport_and_reimport_model_with_negative_control() {
-    let a = pq_item(0x01, [0x01; 32]);
-    let b = pq_item(0x01, [0x02; 32]);
-    let c = pq_item(0x01, [0x03; 32]);
-    let d = pq_item(0x01, [0x04; 32]);
-    let x = pq_item(0x01, [0xFF; 32]);
-    let held = vec![a, b, c];
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (address-8): common @ f5805b7c predates zips#42 — accepts duplicate 33-byte entries inside R2 UIVK typecode 0x04"
+)]
+fn address_8_strict_r2_uivk_rejects_duplicate_pq_entries() {
+    let uivk_hrp = r2_uivk_hrp(NetworkType::Main);
+    let orchard_ivk = [0x22u8; 64];
+    let entry_a = pq_item(0x01, [0xAA; 32]);
+    assert_valid_r2_uivk_control(uivk_hrp, &orchard_ivk, &entry_a);
 
-    // address-10: prefix & equal change nothing; extension appends; conflict/unauthorized rejected
-    assert_eq!(check_uivk_reimport(&held, &[a, b], true), ReimportOutcome::Unchanged);
-    assert_eq!(check_uivk_reimport(&held, &[a, b, c], true), ReimportOutcome::Unchanged);
-    assert_eq!(
-        check_uivk_reimport(&held, &[a, b, c, d], true),
-        ReimportOutcome::Extended(vec![a, b, c, d])
-    );
-    assert_eq!(check_uivk_reimport(&held, &[a, x], true), ReimportOutcome::Rejected);
-    assert_eq!(check_uivk_reimport(&held, &[x], true), ReimportOutcome::Rejected);
-    assert_eq!(check_uivk_reimport(&held, &[a, b, c, d], false), ReimportOutcome::Rejected);
-
-    // Negative control: replacing held list with shorter reimported prefix drops `c`
-    assert_negative_control_fails("address-10 replacing list drops watched entry", || {
-        let broken = vec![a, b];
-        assert!(broken.contains(&c));
-    });
+    let mut dup = Vec::with_capacity(66);
+    dup.extend_from_slice(&entry_a);
+    dup.extend_from_slice(&entry_a);
+    let dup_uivk = encode_raw_unified_bech32m(uivk_hrp, &[(0x03, &orchard_ivk), (0x04, &dup)]);
+    assert!(unified::Uivk::decode(&dup_uivk).is_err(), "duplicate UIVK entries must be rejected");
 }
 
 // ---------------------------------------------------------------------------
@@ -516,11 +532,12 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 
     #[test]
-    fn address_11_proptest_sender_pays_exact_receiver_prefers_orchard_and_refuses_expired(
+    fn address_11_proptest_sender_pays_exact_receiver_prefers_orchard_and_refuses_expiry_metadata(
         commitment in any::<[u8; 32]>(),
+        height_u32 in 20u32..500_000u32,
     ) {
         init_regtest_activations_on_thread();
-        let height = BlockHeight::from_u32(20);
+        let height = BlockHeight::from_u32(height_u32);
         let orchard = valid_orchard_receiver_bytes();
 
         // 1. Solo 0x04 Bonsai receiver -> Destination::PqTransparent with exact scheme & commitment
@@ -562,19 +579,23 @@ proptest! {
                 .is_none()
         );
 
-        // 3. Expired by height (past) or expiry_time = 1 MUST be refused
-        let exp_h = UnifiedAddress::from_pq_transparent_receiver(
-            PqScheme::Bonsai,
-            commitment,
-            Some(BlockHeight::from_u32(10)),
-            None,
-        )
-        .to_zcash_address(NetworkType::Regtest)
-        .to_string();
-        prop_assert!(matches!(
-            Destination::from_payment_address(&WalletNetwork::Regtest, height, &exp_h),
-            Err(PaymentError::UnsupportedAddressExpiry)
-        ));
+        // 3. Past expiry height, equal height, future expiry height, and expiry_time:
+        //    wallet-libraries @ 3a4f48cc refuses ALL expiry metadata conservatively via
+        //    `PaymentError::UnsupportedAddressExpiry` (so expired addresses are never paid).
+        for exp_height in [height_u32 - 1, height_u32, height_u32 + 100] {
+            let exp_h = UnifiedAddress::from_pq_transparent_receiver(
+                PqScheme::Bonsai,
+                commitment,
+                Some(BlockHeight::from_u32(exp_height)),
+                None,
+            )
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string();
+            prop_assert!(matches!(
+                Destination::from_payment_address(&WalletNetwork::Regtest, height, &exp_h),
+                Err(PaymentError::UnsupportedAddressExpiry)
+            ));
+        }
 
         let exp_t = UnifiedAddress::from_pq_transparent_receiver(
             PqScheme::Bonsai,

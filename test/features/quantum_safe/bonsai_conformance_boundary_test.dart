@@ -10,8 +10,10 @@ import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 
-/// Deterministic property-style tests for the Flutter/Dart Bonsai conformance
-/// boundary (`key-4`, `key-7`, `settlement-5`, `device-*` omission gates).
+/// Deterministic property-style and widget boundary tests for the Flutter/Dart
+/// Bonsai layer: `QuantumSafeOperationLifecycle` concurrency invariants,
+/// default Regtest build-define gating, and hardware-account omission in
+/// `BonsaiReceiveButton`.
 void main() {
   group('QuantumSafeOperationLifecycle randomized concurrency invariants', () {
     test('50 randomized concurrent operation / quiesce / resume sequences never deadlock or leak leases', () async {
@@ -105,7 +107,7 @@ void main() {
     });
   });
 
-  group('Bonsai Regtest configuration & server boundary (key-4, settlement-5)', () {
+  group('Bonsai Regtest build-define & config gating', () {
     test('default test build does not claim bonsaiRegtestConfigured without defines', () {
       expect(bonsaiRegtestConfigured, isFalse);
       expect(kBonsaiNu71Height, -1);
@@ -117,14 +119,26 @@ void main() {
       addTearDown(container.dispose);
       expect(container.read(bonsaiRegtestConfiguredProvider), isFalse);
     });
-  });
 
-  group('Hardware account omission gate in UI (device-1..8)', () {
     testWidgets('BonsaiReceiveButton hides itself when bonsaiRegtestConfigured is false', (tester) async {
+      final swAccount = AccountInfo(
+        uuid: '00000000-0000-0000-0000-000000000001',
+        name: 'software',
+        order: 0,
+        isHardware: false,
+      );
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             bonsaiRegtestConfiguredProvider.overrideWithValue(false),
+            accountProvider.overrideWith(
+              () => _StaticAccountNotifier(
+                AccountState(
+                  accounts: [swAccount],
+                  activeAccountUuid: swAccount.uuid,
+                ),
+              ),
+            ),
           ],
           child: const MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -133,17 +147,47 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(TextButton), findsNothing);
-      expect(find.byType(SizedBox), findsWidgets);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsNothing);
+    });
+  });
+
+  group('Hardware account omission gate in UI (device-1..8)', () {
+    testWidgets('positive control: BonsaiReceiveButton renders for software account when Bonsai is enabled', (tester) async {
+      final swAccount = AccountInfo(
+        uuid: '00000000-0000-0000-0000-000000000001',
+        name: 'software',
+        order: 0,
+        isHardware: false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+            accountProvider.overrideWith(
+              () => _StaticAccountNotifier(
+                AccountState(
+                  accounts: [swAccount],
+                  activeAccountUuid: swAccount.uuid,
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: BonsaiReceiveButton()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsOneWidget);
     });
 
-    testWidgets('BonsaiReceiveButton hides itself for Keystone and Ledger hardware accounts even when Bonsai is enabled', (tester) async {
-      for (final kind in [
-        HardwareSignerKind.keystone,
-        HardwareSignerKind.ledger,
-      ]) {
+    for (final kind in HardwareSignerKind.values) {
+      testWidgets('BonsaiReceiveButton hides itself for ${kind.name} hardware account even when Bonsai is enabled', (tester) async {
         final hwAccount = AccountInfo(
-          uuid: '00000000-0000-0000-0000-000000000001',
+          uuid: '00000000-0000-0000-0000-000000000002',
           name: kind.name,
           order: 0,
           isHardware: true,
@@ -169,10 +213,10 @@ void main() {
             ),
           ),
         );
-        await tester.pump();
-        expect(find.byType(TextButton), findsNothing);
-      }
-    });
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsNothing);
+      });
+    }
   });
 }
 

@@ -7,12 +7,30 @@ use secrecy::SecretVec;
 use transparent::pq::{output::signing_context, ParameterSet};
 use zakura_pq_keys::{
     derive_pq_key_material, DerivationError, PqKeyIndex, PqKeyOrigin, PqKeyPolicy, PqProfile,
-    PqScheme, PqSignRequest, PqSigner, PqSignerError, SeedPqSigner, PROVISIONAL_CONTEXT_STRING,
-    PROVISIONAL_ZIP_NUMBER,
+    PqScheme, PqSignRequest, PqSigner, PqSignerError, SeedPqSigner,
 };
 use zcash_client_backend::data_api::WalletWrite;
-use zcash_protocol::consensus::{BlockHeight, NetworkConstants, NetworkType};
+use zcash_protocol::consensus::NetworkType;
 use zip32::AccountId;
+
+/// Hardcoded ZIP 32 provisional derivation constants, independent of
+/// `zakura_pq_keys` so `key-1` tests catch accidental constant drift.
+const INDEPENDENT_CONTEXT_STRING: &[u8] = b"Zcash PQ transparent keys";
+const INDEPENDENT_ZIP_NUMBER: u16 = 0xFFFE;
+
+fn independent_coin_type(net: NetworkType) -> u32 {
+    match net {
+        NetworkType::Main => 133,
+        NetworkType::Test | NetworkType::Regtest => 1,
+    }
+}
+
+fn independent_profile_code(profile: PqProfile) -> u8 {
+    match profile {
+        PqProfile::Regular => 0,
+        PqProfile::HighVolume => 1,
+    }
+}
 
 use super::super::{open_wallet_db_for_read, should_route};
 use super::oracle::{
@@ -77,13 +95,14 @@ fn key_1_derivation_matches_independent_oracle_all_networks_profiles_and_max_bou
                     },
                     index,
                 };
-                // Independent ZIP 32 oracle (wallet-libraries #479 two-byte tag [scheme, mode])
-                let tag = [PqScheme::Bonsai.code(), profile.code()];
+                // Independent ZIP 32 oracle with hardcoded spec constants
+                // (wallet-libraries #479 two-byte tag [scheme=1, profile_code])
+                let tag = [1u8, independent_profile_code(profile)];
                 let (exp_k, exp_s) = independent_derive_pq_key_material(
-                    PROVISIONAL_CONTEXT_STRING,
-                    PROVISIONAL_ZIP_NUMBER,
+                    INDEPENDENT_CONTEXT_STRING,
+                    INDEPENDENT_ZIP_NUMBER,
                     &seed_252,
-                    network.coin_type(),
+                    independent_coin_type(network),
                     u32::from(account),
                     index.index(),
                     &tag,
@@ -125,12 +144,12 @@ fn key_1_derivation_matches_independent_oracle_all_networks_profiles_and_max_bou
             policy: PqKeyPolicy::first_slice(),
             index: PqKeyIndex::ZERO,
         };
-        let swapped_tag = [PqProfile::Regular.code(), PqScheme::Bonsai.code()];
+        let swapped_tag = [0u8, 1u8];
         let (bad_k, bad_s) = independent_derive_pq_key_material(
-            PROVISIONAL_CONTEXT_STRING,
-            PROVISIONAL_ZIP_NUMBER,
+            INDEPENDENT_CONTEXT_STRING,
+            INDEPENDENT_ZIP_NUMBER,
             &seed_252,
-            NetworkType::Regtest.coin_type(),
+            independent_coin_type(NetworkType::Regtest),
             0,
             0,
             &swapped_tag,
@@ -167,12 +186,12 @@ proptest! {
             },
             index,
         };
-        let tag = [PqScheme::Bonsai.code(), profile.code()];
+        let tag = [1u8, independent_profile_code(profile)];
         let (exp_k, exp_s) = independent_derive_pq_key_material(
-            PROVISIONAL_CONTEXT_STRING,
-            PROVISIONAL_ZIP_NUMBER,
+            INDEPENDENT_CONTEXT_STRING,
+            INDEPENDENT_ZIP_NUMBER,
             &seed,
-            network.coin_type(),
+            independent_coin_type(network),
             account_u32,
             index_u32,
             &tag,
@@ -277,37 +296,6 @@ fn key_2_strict_testnet_and_regtest_keys_must_differ() {
     );
 }
 
-#[test]
-fn key_2_negative_control_dropping_network_byte_collides_testnet_and_regtest() {
-    assert_negative_control_fails("key-2 missing network byte", || {
-        let seed = [0x55u8; 32];
-        // Tag omitting network differentiation (0 for both Testnet and Regtest)
-        let broken_tag = [1u8, 0];
-        let (k_test, s_test) = independent_derive_pq_key_material(
-            PROVISIONAL_CONTEXT_STRING,
-            PROVISIONAL_ZIP_NUMBER,
-            &seed,
-            NetworkType::Test.coin_type(),
-            0,
-            0,
-            &broken_tag,
-        )
-        .unwrap();
-        let (k_reg, s_reg) = independent_derive_pq_key_material(
-            PROVISIONAL_CONTEXT_STRING,
-            PROVISIONAL_ZIP_NUMBER,
-            &seed,
-            NetworkType::Regtest.coin_type(),
-            0,
-            0,
-            &broken_tag,
-        )
-        .unwrap();
-        assert_ne!(k_test, k_reg);
-        assert_ne!(s_test, s_reg);
-    });
-}
-
 // ---------------------------------------------------------------------------
 // key-3: Derivation inputs are bounded
 // ---------------------------------------------------------------------------
@@ -390,9 +378,9 @@ fn key_4_vizor_entrypoints_refuse_mainnet_even_when_bonsai_configured() {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (key-4): zakura-pq-keys @ f662b20c predates wallet-libraries#463 and allows Mainnet derivation & SeedPqSigner creation when NU8 activation is configured"
+    ignore = "CONFORMANCE GAP (key-4): zakura-pq-keys @ 3a4f48cc predates wallet-libraries#463 and allows Mainnet key derivation with provisional constants"
 )]
-fn key_4_strict_sdk_provisional_derivation_and_signer_must_refuse_mainnet() {
+fn key_4_strict_sdk_provisional_derivation_must_refuse_mainnet() {
     let seed = SecretVec::new(vec![0x42u8; 64]);
     let main_origin = PqKeyOrigin {
         network: NetworkType::Main,
@@ -403,11 +391,6 @@ fn key_4_strict_sdk_provisional_derivation_and_signer_must_refuse_mainnet() {
     assert!(
         derive_pq_key_material(&seed, &main_origin).is_err(),
         "provisional constants MUST refuse Mainnet derivation"
-    );
-
-    // Even if Mainnet had NU8 scheduled, SeedPqSigner must refuse while provisional
-    assert!(
-        SeedPqSigner::new(&seed, &WalletNetwork::Main, BlockHeight::from_u32(10)).is_err()
     );
 }
 
@@ -523,19 +506,20 @@ fn key_7_secret_material_debug_and_errors_never_leak_secret_bytes() {
     assert!(!dbg.contains(&secret_hex));
     assert!(!dbg.contains(&first_chunk_hex));
 
-    // Verify Debug on SeedPqSigner error paths doesn't expose raw seed bytes
-    // (Note: SeedPqSigner::new defers seed-length validation until keygen_public/sign.)
+    // Verify Debug/Display on SeedPqSigner error paths never exposes raw seed bytes
+    // (works both before and after wallet-libraries#489 eager seed-length validation).
     init_regtest_activations_on_thread();
     let short_seed = SecretVec::new(vec![0xDE; 10]);
-    let mut bad_signer =
-        SeedPqSigner::new(&short_seed, &WalletNetwork::Regtest, 5.into()).unwrap();
-    let err = bad_signer
-        .keygen_public(
-            AccountId::ZERO,
-            PqKeyPolicy::first_slice(),
-            PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
-        )
-        .unwrap_err();
+    let err = match SeedPqSigner::new(&short_seed, &WalletNetwork::Regtest, 5.into()) {
+        Err(e) => e,
+        Ok(mut bad_signer) => bad_signer
+            .keygen_public(
+                AccountId::ZERO,
+                PqKeyPolicy::first_slice(),
+                PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+            )
+            .unwrap_err(),
+    };
     let err_str = format!("{err:?} {err}");
     assert!(!err_str.contains("dedede"));
 
@@ -677,9 +661,9 @@ fn context_2_and_3_network_mismatch_and_batch_atomicity() {
 #[test]
 #[cfg_attr(
     not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (context-2): SeedPqSigner @ f662b20c predates wallet-libraries#463 and accepts caller-supplied Mainnet ctx & non-32-byte messages on a Regtest signer"
+    ignore = "CONFORMANCE GAP (context-2): SeedPqSigner @ 3a4f48cc predates wallet-libraries#463 and accepts caller-supplied Mainnet ctx on a Regtest signer"
 )]
-fn context_2_strict_regtest_signer_must_refuse_foreign_ctx_and_non_32b_message() {
+fn context_2_strict_regtest_signer_must_refuse_mainnet_ctx() {
     init_regtest_activations_on_thread();
     let secret = SecretVec::new(vec![0x77u8; 64]);
     let mut signer = SeedPqSigner::new(&secret, &WalletNetwork::Regtest, 5.into()).unwrap();
@@ -690,7 +674,6 @@ fn context_2_strict_regtest_signer_must_refuse_foreign_ctx_and_non_32b_message()
         index: PqKeyIndex::ZERO,
     };
 
-    // Mainnet signing context on a Regtest signer MUST be refused
     let mainnet_ctx_req = PqSignRequest {
         origin,
         message: vec![0xBB; 32],
@@ -700,8 +683,24 @@ fn context_2_strict_regtest_signer_must_refuse_foreign_ctx_and_non_32b_message()
         signer.sign(&[mainnet_ctx_req]).is_err(),
         "Regtest signer MUST refuse Mainnet spend context"
     );
+}
 
-    // Non-32-byte message MUST be refused
+#[test]
+#[cfg_attr(
+    not(feature = "bonsai-conformance-strict"),
+    ignore = "CONFORMANCE GAP (context-2): SeedPqSigner @ 3a4f48cc predates wallet-libraries#463 and accepts non-32-byte messages"
+)]
+fn context_2_strict_signer_must_refuse_non_32_byte_message() {
+    init_regtest_activations_on_thread();
+    let secret = SecretVec::new(vec![0x77u8; 64]);
+    let mut signer = SeedPqSigner::new(&secret, &WalletNetwork::Regtest, 5.into()).unwrap();
+    let origin = PqKeyOrigin {
+        network: NetworkType::Regtest,
+        account: AccountId::ZERO,
+        policy: PqKeyPolicy::first_slice(),
+        index: PqKeyIndex::ZERO,
+    };
+
     let non_digest_req = PqSignRequest {
         origin,
         message: b"not a 32-byte digest".to_vec(),

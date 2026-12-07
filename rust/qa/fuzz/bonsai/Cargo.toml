@@ -11,9 +11,9 @@ cargo-fuzz = true
 # maps every fuzz target to its decoder version and ZIP conformance property IDs
 # from valargroup/zips#45.
 [package.metadata.zakura-machine.targets]
-pq_address_and_uivk = { decoder = 1, properties = ["address-1", "address-2", "address-3", "address-4", "address-5", "address-6", "address-7", "address-8", "address-11"] }
-pczt_v3_and_signing_checks = { decoder = 1, properties = ["transaction-2", "transaction-3", "transaction-11", "device-omission-gate"] }
-pq_derivation_and_contexts = { decoder = 1, properties = ["key-2", "key-3", "key-7", "transaction-10"] }
+pq_address_and_uivk = { decoder = 2, properties = ["address-2", "address-3", "address-4", "address-11"] }
+pczt_v3_and_signing_checks = { decoder = 2, properties = ["transaction-3", "transaction-11", "device-omission-gate"] }
+pq_derivation_and_contexts = { decoder = 2, properties = ["key-2", "key-3", "key-7", "transaction-10"] }
 pq_pool_state_machine = { decoder = 1, properties = ["settlement-3", "settlement-4"] }
 
 [dependencies]
