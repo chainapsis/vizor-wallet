@@ -714,8 +714,8 @@ String _broadcastStatusMessage(
   if (result.status == 'partial_broadcast') {
     return l10n.sendBroadcastPartial;
   }
-  // Rust sets this when the server answered with a rejection; the message
-  // text stays for logs.
+  // Rust sets this when the server answered with a rejection, and logs the
+  // server's reason.
   if (result.broadcastFailureKind == 'rejected') {
     return l10n.sendBroadcastRejectedLocal;
   }
