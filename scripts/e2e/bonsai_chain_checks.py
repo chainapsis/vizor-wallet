@@ -111,12 +111,19 @@ class Run:
         self.evidence: dict = {"case": self.case, "seed": seed}
         self.coins: List[str] = []
         self.funding_txid: Optional[str] = None
-        self.accepted_txids: List[str] = []
+        # Accepted spends, as txid -> the raw transaction pqnet-smoke built.
+        self.accepted: Dict[str, str] = {}
         self.status: Optional[str] = None
 
     def fail(self, message: str) -> None:
         self.evidence["error"] = message
         self.status = "fail"
+
+    def accept(self, submitted: dict, tx: dict) -> None:
+        """Records an accepted spend, which must be the transaction pqnet-smoke built."""
+        if submitted["txid"] != tx["txid"]:
+            raise CheckError(f"the node accepted {submitted['txid']}, not the built {tx['txid']}")
+        self.accepted[tx["txid"]] = tx["raw"]
 
 
 # Checks that fund the case's coins and confirm them before building.
@@ -137,16 +144,19 @@ def run_chain_checks(ctx: ChainContext, props: List[dict]) -> List[Run]:
             run.fail(str(exc))
         except Exception as exc:  # a harness error is a failure with its message
             run.fail(f"{type(exc).__name__}: {exc}")
-    # Accepted spends must also be valid in a block.
-    _confirm(ctx, [txid for r in runs if not r.status for txid in r.accepted_txids])
+    # Accepted spends must also be valid in a block, byte for byte as built.
+    _confirm(ctx, [txid for r in runs if not r.status for txid in r.accepted])
     for run in runs:
         if run.status:
             continue
         heights = {}
-        for txid in run.accepted_txids:
+        for txid, raw in run.accepted.items():
             state = ctx.chain.tx(txid)
             if not state.get("confirmations"):
                 run.fail(f"accepted {txid} was not mined in the next block")
+                break
+            if ctx.rpc("getrawtransaction", [txid, 0]) != raw:
+                run.fail(f"mined {txid} differs from the transaction pqnet-smoke built")
                 break
             heights[txid] = state["height"]
         if run.status:
@@ -200,8 +210,15 @@ def _build(ctx: ChainContext, run: Run, coins: List[str]) -> List[dict]:
     reply = ctx.smoke("--case", run.case, "--seed", str(run.seed), *[a for c in coins for a in ("--coins", c)])
     txs = reply["txs"]
     run.evidence["txs"] = [
-        {k: tx[k] for k in ("label", "txid", "bytes", "pq_input_script_bytes")} for tx in txs
+        {k: tx[k] for k in ("label", "txid", "bytes", "pq_input_script_bytes", "pq_output_values")}
+        for tx in txs
     ]
+    # The property's `test.tx` pins what the case must build, so a node answer is evidence
+    # about that exact transaction: its size, PQ input script sizes or PQ output values.
+    for key, wanted in run.prop["test"].get("tx", {}).items():
+        built = [tx[key] for tx in txs]
+        if any(value != wanted for value in built):
+            raise CheckError(f"pqnet-smoke built {key} {built}, expected {wanted}")
     return txs
 
 
@@ -212,7 +229,7 @@ def check_submit(ctx: ChainContext, run: Run) -> None:
     run.evidence["submitted"] = submitted
     check_expectation(run.prop, submitted)
     if submitted["accepted"]:
-        run.accepted_txids.append(submitted["txid"])
+        run.accept(submitted, tx)
 
 
 def check_double_spend_mempool(ctx: ChainContext, run: Run) -> None:
@@ -221,7 +238,7 @@ def check_double_spend_mempool(ctx: ChainContext, run: Run) -> None:
     one = ctx.submit(first["raw"])
     if not one["accepted"]:
         raise CheckError(f"the first spend was rejected: {one['error']}")
-    run.accepted_txids.append(one["txid"])
+    run.accept(one, first)
     two = ctx.submit(second["raw"])
     run.evidence["submitted"] = {"first": one, "second": two}
     check_expectation(run.prop, two)
@@ -233,6 +250,7 @@ def check_double_spend_mined(ctx: ChainContext, run: Run) -> None:
     one = ctx.submit(first["raw"])
     if not one["accepted"]:
         raise CheckError(f"the first spend was rejected: {one['error']}")
+    run.accept(one, first)
     ctx.chain.confirm(one["txid"], 1)
     two = ctx.submit(second["raw"])
     run.evidence["submitted"] = {"first": one, "second": two}
@@ -241,7 +259,8 @@ def check_double_spend_mined(ctx: ChainContext, run: Run) -> None:
 
 
 def check_chained_spend(ctx: ChainContext, run: Run) -> None:
-    """Spends a PQ coin whose funding is still in the mempool.
+    """Spends a PQ coin whose funding is still in the mempool, then sends the identical
+    spend again once the funding is mined, which must be accepted.
 
     It funds its coin here, after the batch's funding block, so the funding stays unmined."""
     _fund_all(ctx, [run])
@@ -255,8 +274,16 @@ def check_chained_spend(ctx: ChainContext, run: Run) -> None:
     # Mine the funding afterwards, so the chain does not keep an unmined claimed coin.
     ctx.chain.confirm(run.funding_txid, 1)
     check_expectation(run.prop, submitted)
-    if submitted["accepted"]:
-        run.accepted_txids.append(submitted["txid"])
+    # The rejection was about the unmined funding, not the spend: the same bytes now pass.
+    retried = ctx.submit(tx["raw"])
+    # The node resends every sent transaction on each new tip for a few blocks, so it may
+    # have admitted the identical spend before this resend. The mined bytes are checked later.
+    if not retried["accepted"] and tx["txid"] in ctx.rpc("getrawmempool"):
+        retried = {**retried, "accepted": True, "txid": tx["txid"], "admittedByNodeResend": True}
+    run.evidence["retriedAfterFunding"] = retried
+    if not retried["accepted"]:
+        raise CheckError(f"the identical spend was rejected after its funding was mined: {retried['error']}")
+    run.accept(retried, tx)
 
 
 def _coinbase_op_true_output(ctx: ChainContext, height: int) -> dict:
@@ -299,7 +326,7 @@ def check_coinbase_boundary(ctx: ChainContext, run: Run) -> None:
     if early["accepted"] or "immature" not in early["error"]:
         raise CheckError(f"at tip C+98 expected an immature-spend rejection, got {early}")
     check_expectation(run.prop, late)
-    run.accepted_txids.append(late["txid"])
+    run.accept(late, tx)
 
 
 CHECKS: Dict[str, Callable[[ChainContext, Run], None]] = {

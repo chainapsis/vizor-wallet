@@ -243,13 +243,20 @@ scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET --md report.md --html re
 ```
 
 Each run writes `results.jsonl` (one record per property: ID, status, profile,
-evidence such as txids, heights and error text, and the log path), `chain.log`, and a
-log directory per wallet scenario. The report lists every catalog property with its
+evidence such as txids, heights and error text, and the log path), `chain.log`, a
+log directory per wallet scenario, and `catalog.json`, each property's expectation and
+test as the run saw them. A report skips, and lists, results whose property has changed
+since, or whose run has no `catalog.json`, so an old pass never stands for a new check. The report lists every catalog property with its
 status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and failed
-in another), `skip`, `untested` (no result here, whether the property has no test yet
-or its test wasn't run for this column) or `n/a` (not for this profile).
+in another), `skip`, `pending` (has a test, but its network can't run it yet), `unit
+test` (no chain check, but covered by the Zakura or Common tests it names), `untested`
+(no result here, whether the property has no test yet or its test wasn't run for this
+column) or `n/a` (not for this profile).
 `C-CHAIN-01` and `C-CB-02` run only on `local`, since they need a chain nobody else
-mines. Chain properties need a `pqnet-smoke` with `--case` support.
+mines. Chain properties need a `pqnet-smoke` with `--case` support and PQ output values
+in its output. A chain property's `test.tx` pins the size, PQ input script sizes or PQ
+output values the case must build, and every accepted spend must be mined byte for byte as
+built.
 
 ### Network profiles
 
@@ -257,7 +264,7 @@ mines. Chain properties need a `pqnet-smoke` with `--case` support.
 | --- | --- | --- | --- |
 | `devnet` (default) | the shared devnet, `68.183.126.12` | anyone-can-spend coinbase | `generate`, at most 12 per request; it also mines every 25 s |
 | `local` | `scripts/bonsai-regtest`, the same parameters on this machine | anyone-can-spend coinbase | `generate` |
-| `testnet` | stub for the public Bonsai Testnet | funded key (not built yet) | waits for real blocks |
+| `testnet` | stub for the public Bonsai Testnet, pending until NU8 activates there | funded key (not built yet) | waits for real blocks |
 
 The devnet is shared with other teams. Never reset it, and mine only what a test
 needs. `BONSAI_DEVNET_LIGHTWALLETD` and `BONSAI_DEVNET_RPC` override its endpoints

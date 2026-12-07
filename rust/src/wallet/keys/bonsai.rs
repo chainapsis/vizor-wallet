@@ -47,9 +47,13 @@ pub(crate) fn receive_bonsai_address(
     match issued {
         IssuedReceiver::Fresh(a) | IssuedReceiver::Reused(a) => Ok(Some(a)),
         IssuedReceiver::RefillRequired | IssuedReceiver::SyncRequired => Ok(None),
+        IssuedReceiver::HeldByPayments => {
+            Err("Finish or cancel a pending payment before requesting another address".into())
+        }
         IssuedReceiver::AwaitingSettlement => {
             Err("Wait for the previous Bonsai payment to settle".into())
         }
+        _ => Err("A PQ transparent address is unavailable".into()),
     }
 }
 

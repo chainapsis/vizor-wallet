@@ -20,8 +20,8 @@ pub(super) fn enqueue(
             .prepare(
                 "SELECT DISTINCT p.txid,p.raw,p.mined_height
             FROM pq_transparent_transactions p JOIN pq_transparent_receipts r
-              USING(account_id,key_index,txid)
-            JOIN accounts a ON a.id=p.account_id
+              USING(txid)
+            JOIN accounts a ON a.id=r.account_id
             LEFT JOIN transactions t ON t.txid=p.txid
             WHERE a.uuid=?1 AND p.mined_height>0 AND t.raw IS NULL",
             )
