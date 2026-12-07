@@ -430,7 +430,10 @@ async fn rebroadcast_pending(
             .await
         {
             Ok(raw) => raw,
-            Err(_) => continue,
+            Err(e) => {
+                log::warn!("Quantum-Safe: payment not rebroadcast: {e}");
+                continue;
+            }
         };
         let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
@@ -441,16 +444,17 @@ async fn rebroadcast_pending(
         )
         .map_err(error)?;
         match crate::wallet::sync_engine::send_transaction_with_status(client, &raw).await {
-            Ok(response)
-                if super::broadcast::send_response_rejection_error(&response).is_none() =>
-            {
-                conn.execute(
-                    "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1",
-                    [proposal],
-                )
-                .map_err(error)?;
-            }
-            _ => {}
+            Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
+                None => {
+                    conn.execute(
+                        "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1",
+                        [proposal],
+                    )
+                    .map_err(error)?;
+                }
+                Some(rejection) => log::warn!("Quantum-Safe: rebroadcast failed: {rejection}"),
+            },
+            Err(e) => log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}"),
         }
     }
     Ok(())
@@ -1130,6 +1134,9 @@ pub(crate) async fn execute(
         },
         Err(e) => (Some(e.to_string()), Some("unknown")),
     };
+    if let Some(message) = &message {
+        log::warn!("Quantum-Safe: first broadcast failed: {message}");
+    }
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;
     REQUESTS.lock().map_err(error)?.remove(&handle);
