@@ -36,6 +36,8 @@ import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
 import 'quantum_safe_storage_screens.dart';
 import 'quantum_vault_screens.dart';
+import '../../receive/screens/receive_screen.dart';
+import '../../receive/widgets/receive_address_widgets.dart';
 
 const kQuantumVaultAddressRoute = '$kQuantumSafeStorageRoute/address';
 const kQuantumVaultMoveOutRoute = '$kQuantumSafeStorageRoute/move-out';
@@ -184,20 +186,12 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 }
 
 /// Vault › Show vault address.
-class QuantumVaultAddressRoute extends ConsumerWidget {
+class QuantumVaultAddressRoute extends StatelessWidget {
   const QuantumVaultAddressRoute({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    final address = account == null
-        ? null
-        : ref.watch(bonsaiReceiveAddressProvider(account)).value;
-    return QuantumVaultReceiveView(
-      address: address ?? '',
-      onCopy: address == null ? null : () => _copy(context, address),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const ReceiveScreen(initialType: ReceiveAddressType.transparent);
 }
 
 /// Move in: source, amount and Max; Continue opens "Before you move".

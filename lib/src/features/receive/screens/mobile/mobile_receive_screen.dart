@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' show Scaffold;
+import 'package:flutter/material.dart' show Scaffold, CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +24,8 @@ import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/receive_address_widgets.dart';
-import '../../widgets/bonsai_receive_button.dart';
+import '../../widgets/transparent_receive_selector.dart';
+import '../../../../core/widgets/untranslated_details.dart';
 import 'mobile_receive_request_screen.dart';
 
 bool _shouldRefreshTransparentAddressAfterSyncUpdate(
@@ -48,10 +49,12 @@ class MobileReceiveScreen extends ConsumerStatefulWidget {
 
   const MobileReceiveScreen({
     this.initialType = ReceiveAddressType.shielded,
+    this.initialTransparentKind = TransparentReceiveKind.quantumSafe,
     super.key,
   });
 
   final ReceiveAddressType initialType;
+  final TransparentReceiveKind initialTransparentKind;
 
   @override
   ConsumerState<MobileReceiveScreen> createState() =>
@@ -66,11 +69,45 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
   String? _shieldedAddress;
   String? _transparentAddress;
   bool _renewing = false;
+  String? _activeAccountUuid;
+  int _addressGeneration = 0;
+  TransparentReceiveKind _transparentKind = TransparentReceiveKind.quantumSafe;
+  bool get _supportsQuantumSafe =>
+      ref.read(quantumSafeReceiveAvailableProvider);
+  bool get _usesQuantumSafe =>
+      _supportsQuantumSafe &&
+      _transparentKind == TransparentReceiveKind.quantumSafe;
+  AsyncValue<String> get _quantumAddress {
+    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    return _usesQuantumSafe && account != null
+        ? ref.read(bonsaiReceiveAddressProvider(account))
+        : const AsyncLoading();
+  }
+
+  String get _transparentReceiver => _usesQuantumSafe
+      ? _quantumAddress.value ?? ''
+      : _transparentAddress ?? '';
+  bool get _quantumLoading =>
+      _usesQuantumSafe &&
+      _quantumAddress.isLoading &&
+      !_quantumAddress.hasValue;
+
+  Widget _buildTransparentSelector() => Visibility(
+    visible: !_isShielded,
+    maintainState: true,
+    maintainAnimation: true,
+    maintainSize: true,
+    child: TransparentReceiveSelector(
+      selected: _transparentKind,
+      onChanged: (kind) => setState(() => _transparentKind = kind),
+    ),
+  );
 
   @override
   void initState() {
     super.initState();
     _selectedType = widget.initialType;
+    _transparentKind = widget.initialTransparentKind;
     _pageController = PageController(initialPage: _selectedType.index);
     unawaited(_loadAddresses());
   }
@@ -84,8 +121,19 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
   Future<void> _loadAddresses() async {
     final accountState = ref.read(accountProvider).value;
     final accountUuid = accountState?.activeAccountUuid;
+    final generation = ++_addressGeneration;
+    _activeAccountUuid = accountUuid;
+    setState(() {
+      _renewing = false;
+      _shieldedAddress = accountState?.activeAddress;
+      _transparentAddress = null;
+    });
+    bool current() =>
+        mounted &&
+        generation == _addressGeneration &&
+        ref.read(accountProvider).value?.activeAccountUuid == accountUuid;
     if (accountUuid == null) {
-      if (!mounted) return;
+      if (!current()) return;
       setState(() {
         _shieldedAddress = '';
         _transparentAddress = '';
@@ -99,22 +147,22 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
         accountUuid: accountUuid,
         currentShieldedAddress: accountState?.activeAddress,
       );
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _shieldedAddress = shielded);
     } catch (e) {
       log('MobileReceive: ERROR loading shielded address: $e');
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _shieldedAddress = '');
     }
     try {
       final transparent = await service.loadTransparentReceiveAddress(
         accountUuid: accountUuid,
       );
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _transparentAddress = transparent);
     } catch (e) {
       log('MobileReceive: ERROR loading transparent address: $e');
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _transparentAddress = '');
     }
   }
@@ -141,14 +189,14 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
 
   String get _selectedAddress => switch (_selectedType) {
     ReceiveAddressType.shielded => _shieldedAddress ?? '',
-    ReceiveAddressType.transparent => _transparentAddress ?? '',
+    ReceiveAddressType.transparent => _transparentReceiver,
   };
 
   bool get _isShielded => _selectedType == ReceiveAddressType.shielded;
 
   String _addressFor(ReceiveAddressType type) => switch (type) {
     ReceiveAddressType.shielded => _shieldedAddress ?? '',
-    ReceiveAddressType.transparent => _transparentAddress ?? '',
+    ReceiveAddressType.transparent => _transparentReceiver,
   };
 
   void _selectType(ReceiveAddressType type) {
@@ -205,8 +253,14 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       position: _page,
       selectedType: _selectedType,
       addressFor: _addressFor,
-      onShowHelp: () =>
-          unawaited(showReceiveAddressInfoSheet(context, _selectedType)),
+      loading: !_isShielded && _quantumLoading,
+      onShowHelp: () => unawaited(
+        showReceiveAddressInfoSheet(
+          context,
+          _selectedType,
+          quantumSafe: !_isShielded && _usesQuantumSafe,
+        ),
+      ),
     ),
   );
 
@@ -223,19 +277,24 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     if (_renewing) return;
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     if (accountUuid == null) return;
+    final generation = _addressGeneration;
+    bool current() =>
+        mounted &&
+        generation == _addressGeneration &&
+        ref.read(accountProvider).value?.activeAccountUuid == accountUuid;
     setState(() => _renewing = true);
     try {
       final address = await ref
           .read(receiveAddressServiceProvider)
           .renewShieldedAddress(accountUuid: accountUuid);
-      if (!mounted) return;
+      if (!current()) return;
       setState(() => _shieldedAddress = address);
     } catch (e) {
       log('MobileReceive: ERROR renewing shielded address: $e');
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       showAppToast(context, context.l10n.receiveRenewAddressError);
     } finally {
-      if (mounted) setState(() => _renewing = false);
+      if (current()) setState(() => _renewing = false);
     }
   }
 
@@ -277,15 +336,30 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       }
     });
 
+    ref.listen(accountProvider, (_, next) {
+      if (next.value?.activeAccountUuid != _activeAccountUuid) {
+        _transparentKind = TransparentReceiveKind.quantumSafe;
+        unawaited(_loadAddresses());
+      }
+    });
+    final supportsQuantumSafe = ref.watch(quantumSafeReceiveAvailableProvider);
+    final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    if (supportsQuantumSafe && account != null) {
+      ref.watch(bonsaiReceiveAddressProvider(account));
+    }
     final colors = context.colors;
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
     final accountName = activeAccount?.name ?? '';
     final scanOptimizedQr = activeAccount?.isKeystone ?? false;
     final l10n = context.l10n;
-    final copyLabel = _isShielded
+    final copyLabel = !_isShielded && _usesQuantumSafe
+        ? l10n.commonCopyAddress
+        : _isShielded
         ? l10n.commonCopyShieldedAddress
         : l10n.receiveCopyTransparentAddress;
-    final shareLabel = _isShielded
+    final shareLabel = !_isShielded && _usesQuantumSafe
+        ? l10n.receiveShareQuantumSafeAddress
+        : _isShielded
         ? l10n.receiveShareShieldedAddress
         : l10n.receiveShareTransparentAddress;
 
@@ -315,18 +389,27 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     kMobilePageMargin,
-                    AppSpacing.s,
+                    supportsQuantumSafe ? 0 : AppSpacing.s,
                     kMobilePageMargin,
                     AppSpacing.md,
                   ),
                   children: [
-                    const SizedBox(height: _MobileReceiveMetrics.topGap),
+                    SizedBox(
+                      height: supportsQuantumSafe
+                          ? 0
+                          : _MobileReceiveMetrics.topGap,
+                    ),
                     Center(
                       child: _buildTabs(width: _MobileReceiveMetrics.tabsWidth),
                     ),
-                    const SizedBox(height: _MobileReceiveMetrics.tabsToQrGap),
+                    if (supportsQuantumSafe) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Center(child: _buildTransparentSelector()),
+                      const SizedBox(height: AppSpacing.s),
+                    ] else
+                      const SizedBox(height: _MobileReceiveMetrics.tabsToQrGap),
                     Center(
                       child: _buildQrPager(scanOptimizedQr: scanOptimizedQr),
                     ),
@@ -367,7 +450,6 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                               ),
                             ),
                             const SizedBox(height: AppSpacing.s),
-                            if (!_isShielded) const BonsaiReceiveButton(),
                             AppButton(
                               key: const ValueKey('mobile_receive_request'),
                               expand: true,
@@ -387,6 +469,12 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                         ),
                       ),
                     ),
+                    if (!_isShielded &&
+                        _usesQuantumSafe &&
+                        _quantumAddress.hasError)
+                      UntranslatedDetailsButton(
+                        details: _quantumAddress.error.toString(),
+                      ),
                   ],
                 ),
               ),
@@ -438,6 +526,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                 key: ValueKey('mobile_receive_qr_${type.name}'),
                 type: type,
                 address: _addressFor(type),
+                loading:
+                    type == ReceiveAddressType.transparent && _quantumLoading,
                 renewing: _renewing,
                 scanOptimizedQr: scanOptimizedQr,
                 onRenew: () => unawaited(_renewShieldedAddress()),
@@ -498,7 +588,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                     height: _MobileReceiveMetrics.topNavHeight,
                     onBack: () => context.pop(),
                     trailing: _ShareNavButton(
-                      label: _isShielded
+                      label: !_isShielded && _usesQuantumSafe
+                          ? context.l10n.receiveShareQuantumSafeAddress
+                          : _isShielded
                           ? context.l10n.receiveShareShieldedAddress
                           : context.l10n.receiveShareTransparentAddress,
                       onTap: _selectedAddress.isEmpty ? null : _shareAddress,
@@ -511,6 +603,10 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                       constraints.maxWidth - horizontalPadding * 2,
                     ),
                   ),
+                  if (_supportsQuantumSafe) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    _buildTransparentSelector(),
+                  ],
                   const SizedBox(height: AppSpacing.md),
                   if (split)
                     Row(
@@ -544,7 +640,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
 
   Widget _buildWideActions() {
     final l10n = context.l10n;
-    final copyLabel = _isShielded
+    final copyLabel = !_isShielded && _usesQuantumSafe
+        ? l10n.commonCopyAddress
+        : _isShielded
         ? l10n.commonCopyShieldedAddress
         : l10n.receiveCopyTransparentAddress;
     final enabled = _selectedAddress.isNotEmpty;
@@ -573,7 +671,6 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s),
-        if (!_isShielded) const BonsaiReceiveButton(),
         AppButton(
           key: const ValueKey('mobile_receive_request'),
           expand: true,
@@ -664,6 +761,7 @@ class _ReceiveQrPage extends StatelessWidget {
     required this.type,
     required this.address,
     required this.renewing,
+    this.loading = false,
     required this.scanOptimizedQr,
     required this.onRenew,
     super.key,
@@ -672,6 +770,7 @@ class _ReceiveQrPage extends StatelessWidget {
   final ReceiveAddressType type;
   final String address;
   final bool renewing;
+  final bool loading;
   final bool scanOptimizedQr;
   final VoidCallback onRenew;
 
@@ -682,33 +781,35 @@ class _ReceiveQrPage extends StatelessWidget {
     return SizedBox(
       width: _MobileReceiveMetrics.qrWrapWidth,
       height: _MobileReceiveMetrics.qrCodeHeight,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.topCenter,
-        children: [
-          Positioned(
-            top: 0,
-            child: ReceiveQrSurface(
-              address: address,
-              size: _MobileReceiveMetrics.qrSize,
-              paddingX: _MobileReceiveMetrics.qrPaddingX,
-              paddingY: _MobileReceiveMetrics.qrPaddingY,
-              type: type,
-              badgeSize: _MobileReceiveMetrics.qrBadgeSize,
-              scanOptimized: scanOptimizedQr,
+      child: loading
+          ? const Center(child: CircularProgressIndicator())
+          : Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.topCenter,
+              children: [
+                Positioned(
+                  top: 0,
+                  child: ReceiveQrSurface(
+                    address: address,
+                    size: _MobileReceiveMetrics.qrSize,
+                    paddingX: _MobileReceiveMetrics.qrPaddingX,
+                    paddingY: _MobileReceiveMetrics.qrPaddingY,
+                    type: type,
+                    badgeSize: _MobileReceiveMetrics.qrBadgeSize,
+                    scanOptimized: scanOptimizedQr,
+                  ),
+                ),
+                if (_isShielded)
+                  Positioned(
+                    top: _MobileReceiveMetrics.renewTop,
+                    child: ReceiveRenewButton(
+                      renewing: renewing,
+                      size: _MobileReceiveMetrics.renewSize,
+                      onTap: onRenew,
+                    ),
+                  ),
+              ],
             ),
-          ),
-          if (_isShielded)
-            Positioned(
-              top: _MobileReceiveMetrics.renewTop,
-              child: ReceiveRenewButton(
-                renewing: renewing,
-                size: _MobileReceiveMetrics.renewSize,
-                onTap: onRenew,
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
@@ -721,6 +822,7 @@ class _ReceiveAddressSummary extends StatelessWidget {
     required this.addressFor,
     required this.onShowHelp,
     this.adaptive = false,
+    this.loading = false,
   });
 
   final String accountName;
@@ -733,6 +835,7 @@ class _ReceiveAddressSummary extends StatelessWidget {
   final String Function(ReceiveAddressType type) addressFor;
   final VoidCallback onShowHelp;
   final bool adaptive;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -793,18 +896,24 @@ class _ReceiveAddressSummary extends StatelessWidget {
                   drift * offset * _MobileReceiveMotion.addressSlide,
                   0,
                 ),
-                child: ReceiveAddressLine(
-                  key: ValueKey('mobile_receive_address_line_${type.name}'),
-                  type: type,
-                  address: addressFor(type),
-                  secondaryTint: true,
-                  height: _MobileReceiveMetrics.addressLineHeight,
-                  helpButtonSize: _MobileReceiveMetrics.addressLineHeight,
-                  helpIconSize: 20,
-                  helpIconColor: colors.icon.muted,
-                  helpGap: 10,
-                  scaleToFit: true,
-                  onShowHelp: onShowHelp,
+                child: Visibility(
+                  visible: !loading,
+                  maintainSize: true,
+                  maintainState: true,
+                  maintainAnimation: true,
+                  child: ReceiveAddressLine(
+                    key: ValueKey('mobile_receive_address_line_${type.name}'),
+                    type: type,
+                    address: addressFor(type),
+                    secondaryTint: true,
+                    height: _MobileReceiveMetrics.addressLineHeight,
+                    helpButtonSize: _MobileReceiveMetrics.addressLineHeight,
+                    helpIconSize: 20,
+                    helpIconColor: colors.icon.muted,
+                    helpGap: 10,
+                    scaleToFit: true,
+                    onShowHelp: onShowHelp,
+                  ),
                 ),
               ),
             ),

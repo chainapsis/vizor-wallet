@@ -11457,6 +11457,10 @@
   "@receiveInfoTransparentSubtitle": {
     "description": "[security] Subtitle of the transparent address explainer; its activity is public."
   },
+  "receiveLegacy": "Legacy",
+  "@receiveLegacy": {
+    "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
+  },
   "receiveQrSaveFailed": "We couldn't save the QR image. Try another folder, or copy the request link instead.",
   "@receiveQrSaveFailed": {
     "description": "Error toast on the Receive screen when saving the payment-request QR image fails."
@@ -11550,6 +11554,10 @@
   "receiveShareFailed": "Couldn't share this address. Copy it instead.",
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
+  },
+  "receiveShareQuantumSafeAddress": "Share Quantum-Safe address",
+  "@receiveShareQuantumSafeAddress": {
+    "description": "Receive page. Share tooltip and accessibility label when the selected transparent receiver is Quantum-Safe."
   },
   "receiveShareShieldedAddress": "Share shielded address",
   "@receiveShareShieldedAddress": {

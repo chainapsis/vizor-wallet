@@ -14732,6 +14732,12 @@ abstract class AppLocalizations {
   /// **'Publicly visible'**
   String get receiveInfoTransparentSubtitle;
 
+  /// Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy'**
+  String get receiveLegacy;
+
   /// Error toast on the Receive screen when saving the payment-request QR image fails.
   ///
   /// In en, this message translates to:
@@ -14857,6 +14863,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
+
+  /// Receive page. Share tooltip and accessibility label when the selected transparent receiver is Quantum-Safe.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Quantum-Safe address'**
+  String get receiveShareQuantumSafeAddress;
 
   /// Tooltip and accessibility label of the button that shares the shielded address.
   ///

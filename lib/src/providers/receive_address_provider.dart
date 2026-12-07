@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
+import '../core/config/bonsai_regtest.dart';
 import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
@@ -15,6 +16,15 @@ import 'account_provider.dart';
 import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
+
+final quantumSafeReceiveAvailableProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(bonsaiRegtestConfiguredProvider) &&
+      ref.watch(
+            accountProvider.select((s) => s.value?.activeAccount?.isHardware),
+          ) ==
+          false,
+);
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);

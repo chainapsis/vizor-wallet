@@ -32,6 +32,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
     this.indicatorKey,
     this.selectedBackground,
     this.selectedForeground,
+    this.indicatorBorder = BorderSide.none,
     this.iconSize = AppIconSize.medium,
     this.iconGap = AppSpacing.xxs,
     this.labelStyle,
@@ -48,6 +49,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
   final Key? indicatorKey;
   final Color? selectedBackground;
   final Color? selectedForeground;
+  final BorderSide indicatorBorder;
   final double iconSize;
   final double iconGap;
   final TextStyle? labelStyle;
@@ -80,7 +82,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
           key: indicatorKey,
           decoration: ShapeDecoration(
             color: selectedBackground ?? colors.background.inverse,
-            shape: const StadiumBorder(),
+            shape: StadiumBorder(side: indicatorBorder),
           ),
           child: const SizedBox.expand(),
         ),

@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
@@ -34,6 +35,30 @@ class _Accounts extends AccountNotifier {
   @override
   Future<AccountState> build() async => accounts('a');
   void select(String uuid) => state = AsyncData(accounts(uuid));
+}
+
+class _ReceiveService implements ReceiveAddressService {
+  @override
+  String? getCachedTransparentAddress(String accountUuid) => null;
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => 't1fixture';
+  @override
+  Future<String> loadShieldedAddress({
+    required String accountUuid,
+    String? currentShieldedAddress,
+  }) async => 'u1fixture';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+String _receiveAddress(WidgetTester tester) {
+  final qr = find.descendant(
+    of: find.byKey(const ValueKey('receive_qr_transparent')),
+    matching: find.byType(ReceiveQrSurface),
+  );
+  return tester.any(qr) ? tester.widget<ReceiveQrSurface>(qr).address : '';
 }
 
 class _AddressDisplay extends BonsaiReceiveAddressNotifier {
@@ -170,6 +195,7 @@ void main() {
             () => sync ?? FakeSyncNotifier(initialSync ?? balance('a')),
           ),
           bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+          receiveAddressServiceProvider.overrideWithValue(_ReceiveService()),
           if (receiver != null)
             quantumVaultReceiverLoaderProvider.overrideWithValue(receiver),
           if (displayReceiver != null)
@@ -631,21 +657,11 @@ void main() {
     await tester.pump();
     old.complete('receiver-a');
     await tester.pump();
-    expect(
-      tester
-          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
-          .address,
-      isEmpty,
-    );
+    expect(_receiveAddress(tester), isEmpty);
     current.complete('receiver-b');
     await tester.pump();
     await tester.pump();
-    expect(
-      tester
-          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
-          .address,
-      'receiver-b',
-    );
+    expect(_receiveAddress(tester), 'receiver-b');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -659,22 +675,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(
-      tester
-          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
-          .address,
-      'receiver-a',
-    );
+    expect(_receiveAddress(tester), 'receiver-a');
     (container.read(bonsaiReceiveAddressProvider('a').notifier)
             as _AddressDisplay)
         .publish('receiver-next');
     await tester.pump();
-    expect(
-      tester
-          .widget<QuantumVaultReceiveView>(find.byType(QuantumVaultReceiveView))
-          .address,
-      'receiver-next',
-    );
+    expect(_receiveAddress(tester), 'receiver-next');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

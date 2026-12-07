@@ -215,6 +215,30 @@ void runFigmaCompareCaptureTest({
         }
       }
     }
+    if (const {
+      'receive-desktop-quantum-safe',
+      'receive-desktop-legacy',
+      'mobile-receive-quantum-safe',
+      'mobile-receive-legacy',
+    }.contains(scenario.id)) {
+      final card = find.byKey(
+        ValueKey(
+          expectedFormFactor == AppFormFactor.mobile
+              ? 'mobile_receive_qr_transparent'
+              : 'receive_qr_transparent',
+        ),
+      );
+      final bitmap = find.descendant(of: card, matching: find.byType(RawImage));
+      // Badge decoding/rasterization uses the real engine, while the live
+      // Receive pager can keep scheduling frames after its QR is ready.
+      for (var i = 0; i < 100 && bitmap.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(bitmap, findsOneWidget);
+    }
     if (beforeCapture != null) await beforeCapture(tester);
     expect(tester.takeException(), isNull);
 

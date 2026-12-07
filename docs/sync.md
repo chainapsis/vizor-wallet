@@ -194,6 +194,11 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   Scope changes/lock clear in-memory display state; late old-scope reads are
   ignored. QR, text and copy use the same address. Transactional Move in retains
   authoritative preparation, and Send quotes/proposals keep their live checks.
+  Receive's Transparent pool defaults to Quantum-Safe on eligible Bonsai software
+  accounts, with an explicit Legacy choice retained within that page. Home/Vault
+  address entries use the same Receive flow and preserve its originating route
+  stack, including mobile Back gestures. Unsupported builds and hardware accounts
+  retain ordinary transparent receive without a Quantum-Safe selector.
 - Bonsai Regtest balances remain separate from ordinary `WalletBalance.total`.
   `SyncState.hasQuantumSafeBalanceData` describes a complete live PQ read at the
   known tip. `quantumSafeSnapshot` independently retains a complete account-scoped
