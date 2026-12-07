@@ -339,13 +339,6 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
         .unwrap()
         .unwrap();
     let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
-    let change = Change::PqTransparent {
-        receiver: match &to {
-            Destination::PqTransparent(r) => r.clone(),
-            _ => panic!(),
-        },
-        origin: key_origin(&db, id, &source.pq_keys[0]).unwrap(),
-    };
     let quote = select_quote(&mut source, true, |coins| {
         payment::propose(
             &WalletNetwork::Regtest,
@@ -353,7 +346,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
             coins,
             &to,
             PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
-            Some(&change),
+            None,
             &rule,
         )
     })
@@ -666,7 +659,7 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     conn.execute("UPDATE ext_vizor_bonsai_payments SET last_attempt=0", [])
         .unwrap();
     conn.execute(
-        "UPDATE pq_transparent_key_pools SET highest_used=1,highest_settled=0",
+        "UPDATE pq_transparent_key_pools SET highest_used=0,highest_settled=0",
         [],
     )
     .unwrap();
@@ -709,7 +702,7 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("wallet scan changed during discovery"),
+        error.contains("the chain or the wallet changed during the operation"),
         "{error}"
     );
 }

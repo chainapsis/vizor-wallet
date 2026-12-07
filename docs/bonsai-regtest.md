@@ -18,7 +18,7 @@ The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a s
 
 After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
 
-The wallet-library Regtest test exercises legacy funding, spending with fresh Bonsai change, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
+The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
 ## Tested revisions
 
@@ -59,8 +59,9 @@ currently do not support messages. Old Orchard/Sapling notes must first follow
 the ordinary Ironwood migration; they are not automatically unshielded.
 
 Fee and Max quotes do not issue keys or reserve inputs. Review reserves the exact payment;
-canceling an unsigned review releases its inputs and returns an unexposed change key when
-no later issuance has advanced the key pool. Signed requests and their input reservations
+canceling an unsigned review releases its inputs. When a payment spends PQ transparent
+coins, change returns to the input key with the lowest index. Only legacy-only funding
+needs a fresh PQ transparent change key. Signed requests and their input reservations
 survive broadcast timeouts and are retried with identical bytes during indexed discovery.
 Discovery runs after foreground scan completion for provisioned accounts. An unlocked
 active software account with unknown PQ holdings also provisions and discovers its

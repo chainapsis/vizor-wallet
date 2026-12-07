@@ -722,7 +722,9 @@ fn plan(
             selected,
             &recipient,
             value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
-            Some(&change),
+            payment::spent_key_change(NetworkType::Regtest, selected)?
+                .is_none()
+                .then_some(&change),
             &rule,
         )
     })?;
@@ -756,7 +758,16 @@ fn plan(
         )
         .map_err(error)?;
     let mut change_index = None;
-    if quote.change_value.is_positive() {
+    if quote.change_value.is_positive() && !source.pq_keys.is_empty() {
+        // Verify the same input key the wallet chose for change before signing.
+        change_index = Some(
+            payment::spent_key_change(NetworkType::Regtest, &source.selected)
+                .map_err(|e| format!("Invalid PQ transparent input: {e:?}"))?
+                .ok_or("Missing PQ transparent change key")?
+                .1
+                .key_index(),
+        );
+    } else if quote.change_value.is_positive() {
         // The SDK holds this key when saving the draft and issues it only on signing.
         // A concurrent reservation of the same fresh key is rejected by the SDK.
         let (index, pk): (u32, [u8; 40]) = conn
