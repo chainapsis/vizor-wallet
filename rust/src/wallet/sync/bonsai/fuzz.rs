@@ -139,10 +139,11 @@ pub fn replay_pczt_v3_and_signing_checks(data: &[u8]) {
                 .expect("parsed PCZT v3 must round-trip serialize/parse");
             let _ = reparsed.fee();
             let _ = reparsed.ironwood_outputs();
-            // Self-combine idempotence
-            if let Ok(combined) = pczt.combine(reparsed) {
-                assert_eq!(combined.serialize(), reserialized);
-            }
+            // Self-combine idempotence: combining any parsed PCZT with an identical copy must succeed
+            let combined = pczt
+                .combine(reparsed)
+                .expect("self-combining an identical parsed PCZT v3 must succeed");
+            assert_eq!(combined.serialize(), reserialized);
         }
     }
 }
