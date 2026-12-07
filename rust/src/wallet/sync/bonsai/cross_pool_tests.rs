@@ -400,7 +400,6 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
         [tx.txid().as_ref()],
     )
     .unwrap();
-    conn.execute("INSERT INTO pq_transparent_transactions(account_id,key_index,txid,mined_height,raw) SELECT id,0,?2,20,?3 FROM accounts WHERE uuid=?1",params![keys::parse_account_uuid(&f.uuid).unwrap().expose_uuid(),tx.txid().as_ref(),raw]).unwrap();
     conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
         .unwrap();
     let detail = history::detail(f.path(), &f.uuid, &hex::encode(tx.txid().as_ref()))
