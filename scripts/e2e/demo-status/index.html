@@ -9,7 +9,7 @@
    PICTURE the board itself: every case, its lamp, checks, last run and open issues
    COLOUR white ground, black ink, signal green / amber / red, one grey for not recorded
    TYPE Archivo wide 800 for heads and numerals + Archivo text
-   LAYOUT title and finding over the full-width board; each case a band with video left, steps right; phone stacks */
+   LAYOUT title and filters over the full-width board; each case a band with video left, steps right; phone stacks */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#f2f2f2);--sub:light-dark(#5b5b5b,#a3a3a3);--rule:light-dark(#0b0b0b,#f2f2f2);--line:light-dark(#e3e3e3,#2a2a2a);--panel:light-dark(#f5f5f4,#181818);--pass:light-dark(#0a7a3d,#3ccf7a);--issues:light-dark(#b86b00,#ffb02e);--fail:light-dark(#e4002b,#ff4a5f);--planned:light-dark(#9a9a9a,#6d6d6d);--link:light-dark(#0b57d0,#8ab4ff)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -21,7 +21,6 @@ a{color:var(--link)}
 h1{font-size:clamp(32px,5vw,52px);font-stretch:112%;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0 0 12px}
 h2{font-size:clamp(22px,2.6vw,30px);font-stretch:110%;font-weight:800;line-height:1.1;letter-spacing:-.015em;margin:0}
 h3{font-size:16px;font-weight:700;margin:0 0 8px}
-.finding{font-size:19px;max-width:62ch;margin:0}
 .meta{color:var(--sub);font-size:14px}
 .top{border-top:6px solid var(--rule)}
 .scroll{overflow-x:auto}
@@ -85,8 +84,7 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 <div class="band"><div class="wrap">
   <h1>Vizor Bonsai demos</h1>
   <div class="filters" id="filters"></div>
-  <p class="finding" id="finding">Loading the latest runs…</p>
-  <p class="meta" id="generated"></p>
+  <p class="meta" id="generated">Loading the latest runs…</p>
   <div class="mix" id="mix"></div>
   <div class="legend" id="legend"></div>
 </div></div>
@@ -124,7 +122,6 @@ const safeUrl = u => /^https:\/\//.test(u || '') ? u : '';
 let data;
 const sel = {platform: 'mac', account: 'software'};
 const variantKey = (p = sel.platform, a = sel.account) => `${p}/${a}`;
-const nameOf = (list, id) => list.find(o => o.id === id)?.label ?? id;
 const variantOf = (c, k) => c.variants[k] || {status: 'planned'};
 
 // One case as the selected platform and account see it. render() leaves out cases that don't apply there.
@@ -186,20 +183,6 @@ function renderFilters() {
 function render() {
   const cases = data.cases.map(view).filter(c => c.status !== 'na');
   const count = s => cases.filter(c => c.status === s).length;
-  const recorded = cases.filter(c => c.run).length;
-  const passing = count('pass') + count('issues');
-  const openIssues = new Set(cases.flatMap(c => c.issues.map(i => i.title))).size;
-  const notRecorded = count('planned') + count('blocked');
-  const account = sel.account === 'software' ? 'a software account' : `a ${nameOf(data.accounts, sel.account)} account`;
-  const where = `${nameOf(data.platforms, sel.platform)} with ${account}`;
-  const blockedBy = cases.find(c => c.status === 'blocked' && c.reason)?.reason;
-  document.getElementById('finding').textContent = recorded
-    ? `On ${where}, ${passing} of ${recorded} recorded cases pass every check` +
-      (count('fail') ? `, ${count('fail')} fail` : '') +
-      `. ${openIssues} open ${openIssues === 1 ? 'issue' : 'issues'} seen in the videos, and ${notRecorded} ${notRecorded === 1 ? 'case' : 'cases'} not recorded yet.`
-    : `Nothing recorded on ${where} yet.` +
-      (count('blocked') ? ` ${count('blocked')} ${count('blocked') === 1 ? 'case is' : 'cases are'} blocked: ${blockedBy}` : '') +
-      (count('planned') ? ` ${count('planned')} planned.` : '');
   document.getElementById('generated').textContent = `Updated ${when(data.generatedAt)} · ${data.network}`;
   const order = ['pass', 'issues', 'fail', 'planned', 'blocked'];
   document.getElementById('mix').innerHTML = order.filter(count).map(s => `<span style="--c:${COLOR[s]};flex:${count(s)}" title="${LABEL[s]}"></span>`).join('');
@@ -245,7 +228,7 @@ function follow() {
 }
 window.addEventListener('hashchange', () => data && follow());
 fetch('status.json').then(r => r.json()).then(d => { data = d; follow(); }).catch(err => {
-  document.getElementById('finding').textContent = `Couldn't load status.json: ${err}`;
+  document.getElementById('generated').textContent = `Couldn't load status.json: ${err}`;
 });
 }
 </script>
