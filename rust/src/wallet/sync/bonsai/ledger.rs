@@ -194,14 +194,12 @@ struct SetUpKeys {
 impl PqSigner for SetUpKeys {
     type Error = String;
 
-    /// The one policy the device derives: Bonsai, regular profile, version 1.
+    /// The one policy the device derives: Bonsai, regular profile.
     fn capabilities(&self) -> PqSignerCapabilities {
-        let policy = PqKeyPolicy::first_slice();
         PqSignerCapabilities {
             network: NetworkType::Regtest,
             schemes: vec![PqScheme::Bonsai],
             profiles: vec![PqProfile::Regular],
-            derivation_versions: vec![policy.derivation_version],
             max_keygen_batch: None,
             max_sign_batch: None,
         }
