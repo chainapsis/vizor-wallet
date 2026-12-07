@@ -5936,22 +5936,26 @@ async fn run_sync_impl(
         && !should_exit()
     {
         let active = current_active_sync_account(active_account_target);
-        let tip = db
-            .chain_height()
-            .map_err(|e| SyncError::db(e.to_string()))?;
+        let tip = db.chain_height().unwrap_or_else(|e| {
+            log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+            None
+        });
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?
         {
             let uuid = id.expose_uuid().to_string();
             let conn = reader.connection().map_err(SyncError::db)?;
-            if active.as_ref().is_some_and(|active| *active != uuid)
-                && !tip
-                    .map_or(Ok(false), |tip| {
-                        sync::bonsai::awaiting_rebroadcast(conn, id, tip)
+            // Like a failed discovery, a failed check only defers this account.
+            let awaiting = || {
+                tip.is_some_and(|tip| {
+                    sync::bonsai::may_await_rebroadcast(conn, id, tip).unwrap_or_else(|e| {
+                        log::warn!("Quantum-Safe rebroadcast check failed: {e}");
+                        false
                     })
-                    .map_err(|e| SyncError::db(e.to_string()))?
-            {
+                })
+            };
+            if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
             let has_keys =

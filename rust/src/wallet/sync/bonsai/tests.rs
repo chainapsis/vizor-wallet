@@ -172,16 +172,18 @@ fn has_pq_keys_finds_provisioned_accounts_only() {
 }
 
 /// The sync refreshes an inactive account only while this holds, so it must find
-/// an unsent payment for its own account and drop it once it expires.
+/// an unsent payment for its own account until it expires or is seen mined, and
+/// distrust discovery's view after a rewind.
 #[tokio::test(flavor = "multi_thread")]
-async fn awaiting_rebroadcast_finds_an_unsent_payment_until_it_expires() {
+async fn may_await_rebroadcast_tracks_an_unsent_payment() {
     let f = Fixture::new();
     let account = keys::parse_account_uuid(&f.uuid).unwrap();
     let other = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let tip = db.chain_height().unwrap().unwrap();
-    assert!(!awaiting_rebroadcast(&conn, account, tip).unwrap());
+    let awaiting = |id| may_await_rebroadcast(&conn, id, tip).unwrap();
+    assert!(!awaiting(account));
 
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "unsent").unwrap();
     // Keep the signed payment unsent, as in `rebroadcast_skips_a_payment_that_has_expired`.
@@ -197,15 +199,44 @@ async fn awaiting_rebroadcast_finds_an_unsent_payment_until_it_expires() {
     .await
     .unwrap();
     conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
-    assert!(awaiting_rebroadcast(&conn, account, tip).unwrap());
-    assert!(!awaiting_rebroadcast(&conn, other, tip).unwrap());
+    assert!(awaiting(account));
+    assert!(!awaiting(other));
 
+    let expire = |height: u32| {
+        conn.execute(
+            "UPDATE pq_transparent_proposals SET expiry_height=?1",
+            [height],
+        )
+        .unwrap()
+    };
+    expire(u32::from(tip));
+    assert!(!awaiting(account));
+    expire(0);
+
+    let txid = [0xaa; 32];
     conn.execute(
-        "UPDATE pq_transparent_proposals SET expiry_height=?1",
-        [u32::from(tip)],
+        "UPDATE ext_vizor_bonsai_payments SET txid=?1",
+        [hex::encode(txid)],
     )
     .unwrap();
-    assert!(!awaiting_rebroadcast(&conn, account, tip).unwrap());
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES (?1,?2,x'00')",
+        params![txid, u32::from(tip)],
+    )
+    .unwrap();
+    assert!(!awaiting(account));
+    // As a rewind below the payment's block does.
+    conn.execute_batch(
+        "UPDATE pq_transparent_keys SET scanned_start=NULL,scanned_height=NULL,scanned_hash=NULL",
+    )
+    .unwrap();
+    assert!(awaiting(account));
+    conn.execute(
+        "INSERT INTO transactions(txid,mined_height,min_observed_height) VALUES (?1,?2,?2)",
+        params![txid, u32::from(tip)],
+    )
+    .unwrap();
+    assert!(!awaiting(account));
 }
 
 #[test]
@@ -992,7 +1023,9 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
             .is_none()
     );
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
-    assert!(refresh_at(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert!(refresh_at(f.path(), &server.url, &f.uuid, None)
+        .await
+        .unwrap());
     let first = keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
         .unwrap()
         .unwrap();
@@ -1004,7 +1037,9 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .unwrap()
     };
     let before = issued();
-    assert!(refresh_at(f.path(), &server.url, &f.uuid, None).await.unwrap());
+    assert!(refresh_at(f.path(), &server.url, &f.uuid, None)
+        .await
+        .unwrap());
     assert_eq!(
         keys::cached_bonsai_receive_address(f.path(), network, &f.uuid).unwrap(),
         Some(first)

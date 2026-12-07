@@ -61,18 +61,23 @@ pub(crate) fn has_pq_keys(
 }
 
 /// Account `?1`'s signed payments that can still be mined after block `?2`, were
-/// last tried over 20 s ago, and that discovery hasn't seen mined. A payment counts
-/// as mined once its txid is a discovered transaction or spends a receipt, since
-/// spending a receipt need not create another wallet-owned PQ output.
-/// [`rebroadcast_pending`] retries these.
-const AWAITING_REBROADCAST: &str = "FROM ext_vizor_bonsai_payments m
+/// last tried over 20 s ago, and that the ordinary wallet hasn't seen mined, as it
+/// does for those with Ironwood inputs.
+const UNMINED_PAYMENTS: &str = "FROM ext_vizor_bonsai_payments m
      JOIN pq_transparent_proposals p ON p.id=m.proposal_id
      WHERE m.account_uuid=?1 AND p.signed_tx IS NOT NULL AND (p.expiry_height=0 OR p.expiry_height>?2) AND m.last_attempt<unixepoch()-20
-       AND NOT EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)
-       AND NOT EXISTS(SELECT 1 FROM pq_transparent_receipts r WHERE lower(hex(r.spent_by))=m.txid)";
+       AND NOT EXISTS(SELECT 1 FROM transactions t WHERE lower(hex(t.txid))=m.txid AND t.mined_height IS NOT NULL)";
 
-/// Whether `account` has a payment [`rebroadcast_pending`] would retry at `tip`.
-pub(crate) fn awaiting_rebroadcast(
+/// Whether discovery has seen payment `m` mined: its txid is a discovered
+/// transaction or spends a receipt, since spending a receipt need not create
+/// another wallet-owned PQ output.
+const SEEN_MINED_BY_DISCOVERY: &str =
+    "(EXISTS(SELECT 1 FROM pq_transparent_transactions t WHERE lower(hex(t.txid))=m.txid)
+       OR EXISTS(SELECT 1 FROM pq_transparent_receipts r WHERE lower(hex(r.spent_by))=m.txid))";
+
+/// Whether `account` may have a payment for [`rebroadcast_pending`] to retry at
+/// `tip`, judged before its discovery runs.
+pub(crate) fn may_await_rebroadcast(
     conn: &rusqlite::Connection,
     account: AccountUuid,
     tip: BlockHeight,
@@ -86,8 +91,15 @@ pub(crate) fn awaiting_rebroadcast(
     if !has_payments {
         return Ok(false);
     }
+    // A rewind clears the checkpoints of keys that read past it but keeps what they
+    // found until they're read again, so discovery's view counts only while every
+    // checkpoint stands.
     conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 {AWAITING_REBROADCAST})"),
+        &format!(
+            "SELECT EXISTS(SELECT 1 {UNMINED_PAYMENTS} AND (NOT {SEEN_MINED_BY_DISCOVERY}
+             OR EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
+                       WHERE a.uuid=m.account_uuid AND k.scanned_height IS NULL)))"
+        ),
         params![account.expose_uuid(), u32::from(tip)],
         |r| r.get(0),
     )
@@ -473,7 +485,9 @@ async fn rebroadcast_pending(
     };
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     let mut stmt = conn
-        .prepare(&format!("SELECT m.proposal_id {AWAITING_REBROADCAST}"))
+        .prepare(&format!(
+            "SELECT m.proposal_id {UNMINED_PAYMENTS} AND NOT {SEEN_MINED_BY_DISCOVERY}"
+        ))
         .map_err(error)?;
     let pending = stmt
         .query_map(params![id.expose_uuid(), u32::from(tip)], |r| {
