@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns. A chain test's `tx` pins the built transaction's size, PQ input script sizes or PQ output values, and `unit_tests` names the Zakura or Common tests that cover a property no chain check runs. The testnet profile is pending until NU8 activates on public Testnet.",
+ "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware, and roles limits one to the latest release or the NU8 build. Error texts are what a Zakura node's sendrawtransaction returns. A chain test's `tx` pins the built transaction's size, PQ input script sizes or PQ output values, and `unit_tests` names the Zakura or Common tests that cover a property no chain check runs. The testnet profile is pending until NU8 activates on public Testnet.",
  "properties": [
   {
    "id": "C-SIG-01",
@@ -1322,19 +1322,22 @@
    "id": "W-HW-01",
    "layer": "hardware",
    "area": "errors",
-   "statement": "Hardware accounts refuse Quantum-Safe payments.",
+   "statement": "On release firmware, which can't sign Quantum-Safe inputs, a Quantum-Safe payment fails with a clear error and leaves the funds spendable.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "Quantum-Safe payments are not supported for hardware accounts"
+    "outcome": "behaves",
+    "text": "refused, funds still spendable"
    },
    "profiles": [],
    "signers": [
     "ledger",
     "keystone"
    ],
+   "roles": [
+    "release"
+   ],
    "test": {
     "kind": "none",
-    "reason": "Needs a hardware signer in the e2e (Keystone or Ledger simulator)."
+    "reason": "Needs the release firmware (Ledger 3.11.2, Keystone 3.2.2) in the Bonsai e2e."
    },
    "sources": [
     "vizor:rust/src/wallet/sync/bonsai.rs (account)"
@@ -1494,8 +1497,7 @@
     "check": "vizor-hardware-bonsai"
    },
    "sources": [
-    "vizor:rust/src/wallet/sync/bonsai.rs (account)",
-    "W-HW-01"
+    "vizor:rust/src/wallet/sync/bonsai.rs (account)"
    ]
   }
  ]

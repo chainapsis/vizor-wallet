@@ -1,0 +1,84 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c01ca8bc1..e5243340d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -412,7 +412,10 @@ else()
+         ${UTILS}
+         ${CRYPTO_SLIP39}
+     )
+-    add_dependencies(${PROJECT_NAME} rust_c)
++    # The runner builds the pinned Rust archive for this simulator.
++    enable_language(OBJC)
++    target_sources(${PROJECT_NAME} PRIVATE "${VIZOR_GUI_DRIVER}")
++    target_link_libraries(${PROJECT_NAME} PRIVATE "-framework AppKit" "-framework Vision")
+     target_link_libraries(${PROJECT_NAME} PRIVATE SDL2 ${CMAKE_SOURCE_DIR}/ui_simulator/lib/rust-builds/librust_c.a)
+     if(CMAKE_HOST_SYSTEM_NAME MATCHES "Linux")
+       target_link_libraries(${PROJECT_NAME} PRIVATE m dl pthread xcb )
+@@ -428,9 +431,7 @@ else()
+         target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreGraphics")
+         
+         # Pass -DCODESIGN_IDENTITY=- to sign ad hoc without a Keychain identity.
+-        set(CODESIGN_IDENTITY "keystone simulator" CACHE STRING "Simulator code signing identity")
+-        set(ENTITLEMENTS_FILE "${CMAKE_SOURCE_DIR}/entitlements.plist")
+-        set(CODESIGN_COMMAND codesign --force --options runtime --entitlements ${ENTITLEMENTS_FILE} --sign "${CODESIGN_IDENTITY}")
++        set(CODESIGN_COMMAND codesign --force --sign -)
+         add_custom_command(TARGET ${PROJECT_NAME}
+             POST_BUILD
+             COMMAND ${CODESIGN_COMMAND} ${PROJECT_NAME}
+diff --git a/ui_simulator/main.c b/ui_simulator/main.c
+index b08c57e48..d4128a6a5 100644
+--- a/ui_simulator/main.c
++++ b/ui_simulator/main.c
+@@ -91,6 +91,9 @@ static void OpenPqBenchView(lv_timer_t *timer)
+ }
+ #endif
+ 
++extern int ProvisionFixture(void);
++extern void DriveScan(const char *kind);
++
+ int main(int argc, char **argv)
+ {
+     (void)argc; /*Unused*/
+@@ -133,6 +136,7 @@ int main(int argc, char **argv)
+     GuiStyleInit();
+     LanguageInit();
+ 
++    if (argc == 2 && strcmp(argv[1], "--provision") == 0) return ProvisionFixture();
+     GuiFrameOpenView(&g_initView);
+ #ifdef FEATURE_PQ_BENCH
+     // PQ_BENCH_UI=1 opens the PQ Bench screen without setting up a wallet first. It waits for
+@@ -164,6 +168,7 @@ int main(int argc, char **argv)
+         /* Periodically call the lv_task handler.
+          * It could be done in a timer interrupt or an OS task too.*/
+         lv_timer_handler();
++        DriveScan(argc == 2 ? argv[1] : "");
+         if (g_reboot) {
+             SDL_Quit();
+             execvp(argv[0], argv);
+diff --git a/ui_simulator/simulator_model.c b/ui_simulator/simulator_model.c
+index 880dc664f..a96dc8c5f 100644
+--- a/ui_simulator/simulator_model.c
++++ b/ui_simulator/simulator_model.c
+@@ -604,7 +604,8 @@ static void reset_qr_state()
+ 
+ static bool on_qr_detected(const char *qrString)
+ {
+-    printf("qrString: %s\r\n", qrString);
++    extern void RecordGuiEvent(const char *label, const char *value);
++    RecordGuiEvent("request", qrString);
+     if (firstQrFlag) {
+         QRProtocol t = infer_qrcode_type(qrString);
+         switch (t) {
+diff --git a/ui_simulator/simulator_storage.c b/ui_simulator/simulator_storage.c
+index 80f736dd0..d4d58e0e7 100644
+--- a/ui_simulator/simulator_storage.c
++++ b/ui_simulator/simulator_storage.c
+@@ -141,6 +141,8 @@ int32_t StorageGetDataSize(uint32_t addr, uint8_t *buffer, uint32_t size)
+         lv_fs_close(&fd);
+         return -1;
+     }
++    // Device settings persist a trailing NUL outside the flash size header.
++    if (addr == SPI_FLASH_ADDR_NORMAL_PARAM && readBytes > 0 && tmpBuff[readBytes - 1] == 0) readBytes--;
+     *(uint32_t *)buffer = readBytes;
+     lv_fs_close(&fd);
+ 

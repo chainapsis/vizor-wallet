@@ -202,7 +202,15 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
 
 # A fresh install restores a seed and rediscovers its Quantum-Safe funds.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
+
+# A Keystone account shares Bonsai keys, receives, and signs a Quantum-Safe payment.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-keystone.sh
 ```
+
+The Keystone lane builds the Keystone simulator from the Bonsai firmware fork
+(`KEYSTONE_BONSAI_FIRMWARE_DIR`, cloned if missing) with a fresh random account,
+then shows the app window next to it so the simulator can read its QR codes. It
+needs Screen Recording permission, like the other Keystone signer lanes.
 
 Each run saves `driver.log` and `flutter.log` under
 `.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
@@ -240,10 +248,10 @@ log directory per wallet scenario, and `catalog.json`, each property's expectati
 test as the run saw them. A report skips, and lists, results whose property has changed
 since, or whose run has no `catalog.json`, so an old pass never stands for a new check. The report lists every catalog property with its
 status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and failed
-in another), `skip`, `not run` (has a test, not run here), `pending` (has a test, but
-its network can't run it yet), `unit test` (no chain check, but covered by the Zakura or
-Common tests it names), `untested` (no test yet, with the reason) or `n/a` (not for this
-profile).
+in another), `skip`, `pending` (has a test, but its network can't run it yet), `unit
+test` (no chain check, but covered by the Zakura or Common tests it names), `untested`
+(no result here, whether the property has no test yet or its test wasn't run for this
+column) or `n/a` (not for this profile).
 `C-CHAIN-01` and `C-CB-02` run only on `local`, since they need a chain nobody else
 mines. Chain properties need a `pqnet-smoke` with `--case` support and PQ output values
 in its output. A chain property's `test.tx` pins the size, PQ input script sizes or PQ

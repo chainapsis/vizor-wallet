@@ -21,8 +21,9 @@ with a column per network. Every property is listed, including the ones no run t
 
 Device runs write the same records with `signer` (ledger or keystone), `profile` set to
 the firmware label, `network` (local when absent), an optional `firmware` description,
-an optional `role` (old, new or fork), and `expected: fail` when that firmware is known not to
-support the property yet.
+an optional `role` (release or nu8), and `expected: fail` when a release is known not to
+support the property. An NU8 build is ours to finish, so its gaps report as fails even when
+its record says `expected: fail`.
 """
 import argparse
 import html
@@ -179,7 +180,7 @@ def run_wallet(
 
 NETWORKS = ("local", "devnet", "testnet")
 # Networks that cannot run the properties yet, and why. A property no run tested there is
-# pending rather than not run.
+# pending rather than untested.
 PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
 # A device record's `role`, in column order, and the label each column shows.
@@ -302,18 +303,18 @@ def runs_signer(prop: dict, signer: str) -> bool:
 
 
 def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, dict]) -> str:
-    if not runs_signer(prop, column.signer):
+    if not runs_signer(prop, column.signer) or column.role not in prop.get("roles", [column.role]):
         return "n/a"
     record = latest.get((prop["id"], column.signer, column.firmware, network))
     if record:
-        if record["status"] == "fail" and record.get("expected") == "fail":
+        if record["status"] == "fail" and record.get("expected") == "fail" and column.role != "nu8":
             return "expected fail"
         return record["status"]
     if "signers" not in prop and network not in prop["profiles"]:
         return "n/a"
-    if prop["test"]["kind"] == "none":
-        return "untested"
-    return "pending" if network in PENDING_NETWORKS else "not run"
+    if prop["test"]["kind"] != "none" and network in PENDING_NETWORKS:
+        return "pending"
+    return "untested"
 
 
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
@@ -324,7 +325,7 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
         return "n/a"
     if prop["test"]["kind"] == "none":
         return "unit test" if prop["test"].get("unit_tests") else "untested"
-    return "pending" if network in PENDING_NETWORKS else "not run"
+    return "pending" if network in PENDING_NETWORKS else "untested"
 
 
 def network_title(network: str) -> str:
@@ -346,9 +347,11 @@ def wallet_groups(props: List[dict]) -> List[tuple]:
 
 
 def count(statuses: List[str]) -> str:
+    """Summary totals; n/a cells stay in the tables but are left out here."""
     counts: Dict[str, int] = {}
     for s in statuses:
-        counts[s] = counts.get(s, 0) + 1
+        if s != "n/a":
+            counts[s] = counts.get(s, 0) + 1
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
 
 
@@ -399,7 +402,6 @@ COLORS = {
     "expected fail": "#8250df",
     "flaky": "#bc4c00",
     "skip": "#9a6700",
-    "not run": "#6e7781",
     "pending": "#0969da",
     "unit test": "#1b7c83",
     "untested": "#6e7781",
@@ -452,11 +454,13 @@ def html_wallet(props, network, columns, latest) -> str:
 
 
 def tally(props, column, network, latest) -> Dict[str, int]:
+    """One wallet column's status totals on a network, without n/a (see `count`)."""
     counts: Dict[str, int] = {}
     for _, group in wallet_groups(props):
         for prop in group:
             s = wallet_status(prop, column, network, latest)
-            counts[s] = counts.get(s, 0) + 1
+            if s != "n/a":
+                counts[s] = counts.get(s, 0) + 1
     return counts
 
 
@@ -477,7 +481,8 @@ def chain_card(props, network, latest) -> str:
     for p in props:
         if p["layer"] == "chain":
             status = chain_status(p, network, latest)
-            counts[status] = counts.get(status, 0) + 1
+            if status != "n/a":
+                counts[status] = counts.get(status, 0) + 1
     return ("<div class=card><h3>Chain rules</h3>"
             + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
 
@@ -556,7 +561,7 @@ details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
 </style>
 <h1>Bonsai property report</h1>
-<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a device or firmware that is known not to support the property yet. Generated {now()}.</p>
+<p>{html.escape('; '.join(headline))}. The catalog has {len(props)} properties, {tested} with a test here and {unit} more covered by Zakura or Common unit tests. Every property is listed, including ones no run tested yet. An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. Generated {now()}.</p>
 {f"<p class=note>Skipped {len(skipped)} results recorded against an older catalog: {html.escape(', '.join(skipped))}.</p>" if skipped else ""}
 {html_tabs(props, networks, columns, latest)}
 """
