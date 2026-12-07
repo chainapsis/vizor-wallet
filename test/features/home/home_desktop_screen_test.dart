@@ -2529,7 +2529,7 @@ Widget _appHarness(
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (quantumSafe)
         privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(

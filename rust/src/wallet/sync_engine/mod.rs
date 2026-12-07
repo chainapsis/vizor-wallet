@@ -5896,10 +5896,7 @@ async fn run_sync_impl(
         final_tip_height,
     );
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest
-        && crate::wallet::network::bonsai_activation().is_some()
-        && !should_exit()
-    {
+    if crate::wallet::network::bonsai_activation(network).is_some() && !should_exit() {
         for id in db
             .get_account_ids()
             .map_err(|e| SyncError::db(e.to_string()))?

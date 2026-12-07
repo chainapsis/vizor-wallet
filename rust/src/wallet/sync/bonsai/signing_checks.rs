@@ -48,7 +48,7 @@ pub(super) fn change(
         )
         .map_err(error)?;
     let expected = BonsaiReceiver::from_provisioned_key(
-        &WalletNetwork::Regtest,
+        &bonsai_network(),
         keys.first().ok_or("Missing change key")?,
         height,
     )

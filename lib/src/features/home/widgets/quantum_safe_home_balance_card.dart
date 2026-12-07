@@ -34,7 +34,7 @@ class _QuantumSafeHomeBalanceCardState
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider).value?.activeAccount;
-    if (!ref.watch(bonsaiRegtestConfiguredProvider) ||
+    if (!ref.watch(bonsaiConfiguredProvider) ||
         account == null ||
         account.isHardware) {
       return const SizedBox.shrink();

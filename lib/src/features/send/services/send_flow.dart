@@ -795,7 +795,7 @@ Future<SendBroadcastOutcome> runSendBroadcast({
   );
   if (ledger == null &&
       keystone == null &&
-      (args.addressType == 'quantum_safe' || bonsaiRegtestConfigured)) {
+      (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
     try {
       return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
     } catch (error) {
@@ -1302,7 +1302,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 
 /// Completes the public-key discovery window before quoting or reserving PQ inputs.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
-  if (!bonsaiRegtestConfigured) return;
+  if (!bonsaiConfigured) return;
   await retryAfterQuantumSafeTipRace(
     () => ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid),
     catchUp: ref.read(syncProvider.notifier).catchUpToTip,

@@ -1189,7 +1189,7 @@ pub(crate) fn get_transaction_history(
     account_uuid: &str,
 ) -> Result<Vec<TransactionInfo>, String> {
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+    if crate::wallet::network::bonsai_activation(network).is_some() {
         let account = parse_account_uuid(account_uuid)?;
         return history_pages::recent(db_path, network, account, limit.unwrap_or(u32::MAX));
     }
@@ -1604,7 +1604,7 @@ pub(crate) fn get_transaction_detail(
     tx_kind: &str,
 ) -> Result<TransactionDetail, String> {
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+    if crate::wallet::network::bonsai_activation(network).is_some() {
         if let Some(detail) = super::bonsai::history::detail(db_path, account_uuid, txid_hex)? {
             return Ok(detail);
         }

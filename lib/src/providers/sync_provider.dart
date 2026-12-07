@@ -4160,7 +4160,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: accountUuid,
         );
-        if (ref.read(bonsaiRegtestConfiguredProvider) &&
+        if (ref.read(bonsaiConfiguredProvider) &&
             event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&

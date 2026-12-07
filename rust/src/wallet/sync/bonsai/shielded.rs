@@ -17,12 +17,12 @@ pub(super) fn destination(
     to: &str,
     height: BlockHeight,
 ) -> Result<Destination, String> {
-    if let Some(d) = Destination::from_payment_address(&WalletNetwork::Regtest, height, to)
+    if let Some(d) = Destination::from_payment_address(&bonsai_network(), height, to)
         .map_err(|e| format!("Unsupported recipient: {e:?}"))?
     {
         return Ok(d);
     }
-    match zcash_keys::address::Address::decode(&WalletNetwork::Regtest, to) {
+    match zcash_keys::address::Address::decode(&bonsai_network(), to) {
         Some(zcash_keys::address::Address::Unified(a))
             if a.expiry_height().is_none() && a.expiry_time().is_none() =>
         {
@@ -31,7 +31,7 @@ pub(super) fn destination(
                 .copied()
                 .ok_or("This path requires an Ironwood receiver")?;
             Ok(Destination::Ironwood {
-                network: NetworkType::Regtest,
+                network: bonsai_network().network_type(),
                 address,
                 ovk: Some(fvk(db, id)?.to_ovk(Scope::External)),
             })
@@ -63,11 +63,8 @@ pub(super) fn pool(d: &Destination) -> &'static str {
 
 pub(super) fn rule(height: BlockHeight) -> Result<FeeRule, String> {
     FeeRule::non_standard(
-        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
-            &WalletNetwork::Regtest,
-            height,
-        ))
-        .map_err(error)?,
+        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
+            .map_err(error)?,
         2,
         150,
         34,
@@ -86,7 +83,7 @@ pub(super) fn tip(
 fn ironwood_coins(path: &str, id: AccountUuid) -> Result<(Vec<SelectedCoin>, Change), String> {
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         READ_DB_BUSY_TIMEOUT,
     )?;
     account(&db, id)?;
@@ -137,7 +134,7 @@ fn ironwood_coins(path: &str, id: AccountUuid) -> Result<(Vec<SelectedCoin>, Cha
     Ok((
         coins,
         Change::Ironwood {
-            network: NetworkType::Regtest,
+            network: bonsai_network().network_type(),
             address: fvk.address_at(0u32, Scope::Internal),
             ovk: Some(fvk.to_ovk(Scope::Internal)),
         },
@@ -153,7 +150,7 @@ pub(crate) fn quote(
     let id = keys::parse_account_uuid(uuid)?;
     let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         READ_DB_BUSY_TIMEOUT,
     )?;
     let height = target(&db)?;
@@ -171,7 +168,7 @@ pub(crate) fn quote(
     let mut best = None;
     for count in 1..=coins.len() {
         match payment::propose(
-            &WalletNetwork::Regtest,
+            &bonsai_network(),
             height,
             &coins[..count],
             &recipient,
@@ -212,7 +209,7 @@ pub(crate) fn propose(
         }
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
-        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
         account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
@@ -250,11 +247,11 @@ pub(super) fn register(
         handle: None,
         committed: false,
     };
-    let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+    let mut db = open_wallet_db_for_read(path, bonsai_network())?;
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         vec![],
         q.pczt.expiry_height(),
         flow,
@@ -301,7 +298,7 @@ pub(crate) fn shield(
         }
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
-        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
         account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
@@ -314,10 +311,10 @@ pub(crate) fn shield(
             None,
         )
         .ok_or("Invalid internal receiver")?
-        .to_zcash_address(NetworkType::Regtest)
+        .to_zcash_address(bonsai_network().network_type())
         .to_string();
         let recipient = Destination::Ironwood {
-            network: NetworkType::Regtest,
+            network: bonsai_network().network_type(),
             address,
             ovk: None,
         };
@@ -337,7 +334,7 @@ pub(crate) fn shield(
         let mut best = None;
         for count in 1..=selected.len() {
             match payment::propose(
-                &WalletNetwork::Regtest,
+                &bonsai_network(),
                 height,
                 &selected[..count],
                 &recipient,

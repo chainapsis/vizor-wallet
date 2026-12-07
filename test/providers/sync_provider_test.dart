@@ -55,7 +55,7 @@ void main() {
             walletBalanceCacheProvider.overrideWithValue(
               _TestBalanceCacheStore(),
             ),
-            bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+            bonsaiConfiguredProvider.overrideWithValue(true),
             quantumSafeDiscoveryProvider.overrideWith(
               (ref) => _Discovery(ref, () async {
                 discoveries++;

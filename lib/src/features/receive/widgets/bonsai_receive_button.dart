@@ -17,7 +17,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(bonsaiRegtestConfiguredProvider)) {
+    if (!ref.watch(bonsaiConfiguredProvider)) {
       return const SizedBox.shrink();
     }
     final wallet = ref.watch(accountProvider).value;

@@ -3965,7 +3965,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,
@@ -4125,7 +4125,7 @@ Widget _buildDesktopHomeUseCase({
 }) {
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,

@@ -101,7 +101,7 @@ pub(super) fn payments(
                 None,
                 None,
             )
-            .to_zcash_address(NetworkType::Regtest)
+            .to_zcash_address(bonsai_network().network_type())
             .to_string();
             outputs.push(TransactionDetailOutput {
                 address: Some(address),
@@ -216,7 +216,7 @@ fn legacy_payments(
                 None,
                 None,
             )
-            .to_zcash_address(NetworkType::Regtest)
+            .to_zcash_address(bonsai_network().network_type())
             .to_string();
             outputs.push(TransactionDetailOutput {
                 address: Some(address),

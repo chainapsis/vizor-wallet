@@ -4,7 +4,10 @@ use zcash_client_backend::data_api::testing::{
 };
 use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
 use zcash_primitives::block::BlockHash;
-use zcash_protocol::{consensus::Parameters, local_consensus::LocalNetwork};
+use zcash_protocol::{
+    consensus::{NetworkType, Parameters},
+    local_consensus::LocalNetwork,
+};
 
 fn ironwood_fixture() -> Fixture {
     use crate::wallet::network::{

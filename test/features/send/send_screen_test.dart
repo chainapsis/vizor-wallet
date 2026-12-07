@@ -2527,7 +2527,7 @@ Widget _sendHarness({
 
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
