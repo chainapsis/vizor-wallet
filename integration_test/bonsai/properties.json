@@ -1232,6 +1232,52 @@
    ]
   },
   {
+   "id": "W-SEND-06",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Send pays another wallet's Quantum-Safe address from Shielded (Ironwood) funds when From is set to Shielded, spending no transparent or PQ coins, and Activity lists the payment on both accounts.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; no legacy or PQ inputs; one PQ output of the exact amount; both Activity rows show it as Quantum-Safe"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cross-pool-send"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/widgets/quantum_safe_funding_control.dart",
+    "vizor:lib/src/features/send/screens/send_screen.dart (_fundingPool)"
+   ]
+  },
+  {
+   "id": "W-SEND-07",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Send pays a Shielded address from Quantum-Safe funds when From is set to Quantum-Safe, spending PQ coins and no legacy coins, and the recipient's Shielded balance grows by the exact amount.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; PQ inputs, no legacy inputs or outputs; the recipient's Shielded balance grows by the amount; both Activity rows show it as Shielded"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cross-pool-send"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/widgets/quantum_safe_funding_control.dart",
+    "vizor:lib/src/features/send/screens/send_screen.dart (_fundingPool)"
+   ]
+  },
+  {
    "id": "W-RESTORE-01",
    "layer": "wallet",
    "area": "restore",

@@ -65,8 +65,8 @@ Future<void> _tapLabelled(
   await e2eDemoPause(tester);
 }
 
-/// Txids of the active account's Activity rows, in display order.
-Future<Set<String>> _historyTxids(String accountUuid) async {
+/// Txids of [accountUuid]'s Activity rows, in the node's display order.
+Future<Set<String>> historyTxids(String accountUuid) async {
   final rows = await rust_sync.getTransactionHistory(
     dbPath: await getWalletDbPath(),
     network: kZcashDefaultNetworkName,
@@ -186,7 +186,7 @@ Future<String> moveOutOfVault(
   WidgetTester tester, {
   required String accountUuid,
 }) async {
-  final before = await _historyTxids(accountUuid);
+  final before = await historyTxids(accountUuid);
   await _tapLabelled(tester, 'Move out', within: QuantumVaultView);
   await pumpUntil(
     tester,
@@ -200,17 +200,29 @@ Future<String> moveOutOfVault(
     timeout: const Duration(minutes: 3),
   );
   await _waitForMoveSent(tester);
+  return waitForNewTxid(tester, accountUuid, before, 'move out');
+}
+
+/// Waits for [accountUuid]'s Activity to list one transaction not in
+/// [before] (see [historyTxids]), and returns its txid. [what] names it in
+/// the log and on failure.
+Future<String> waitForNewTxid(
+  WidgetTester tester,
+  String accountUuid,
+  Set<String> before,
+  String what,
+) async {
   final deadline = DateTime.now().add(const Duration(minutes: 2));
   while (DateTime.now().isBefore(deadline)) {
-    final added = (await _historyTxids(accountUuid)).difference(before);
+    final added = (await historyTxids(accountUuid)).difference(before);
     if (added.isNotEmpty) {
-      e2eLog('move out txid ${added.single}');
+      e2eLog('$what txid ${added.single}');
       return added.single;
     }
     await tester.pump(const Duration(milliseconds: 500));
     await Future<void>.delayed(const Duration(milliseconds: 500));
   }
-  fail('Activity never listed the move out.');
+  fail('Activity never listed the $what.');
 }
 
 /// Waits until the active account's spendable Shielded (Ironwood) balance

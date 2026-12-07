@@ -208,6 +208,9 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restart.sh
 
 # A Quantum-Safe send keeps going when blocks land mid-send.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-block-mid-send.sh
+
+# Send pays Shielded to Quantum-Safe and back, and Activity lists both.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cross-pool-send.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under

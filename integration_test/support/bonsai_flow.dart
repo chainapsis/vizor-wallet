@@ -473,15 +473,25 @@ Future<void> waitForQuantumSafeBalance(
 }
 
 /// Fills in Send with [address] and [amount] (a decimal ZEC string) and opens
-/// Review. Returns whether Review labels the payment Quantum-Safe.
+/// Review. With [from] (`ironwood` or `quantum_safe`), picks that pool on
+/// Send's From selector first. Returns whether Review labels the payment
+/// Quantum-Safe.
 Future<bool> openSendReview(
   WidgetTester tester, {
   required String address,
   required String amount,
+  String? from,
 }) async {
   e2eLog('reviewing $amount to $address');
   await tapAppWidget(tester, const ValueKey('home_desktop_send_button'));
   await enterAppText(tester, const ValueKey('send_address_field'), address);
+  if (from != null) {
+    await tapAppWidget(tester, ValueKey('send_funding_$from'));
+    await e2eDemoDetail(
+      tester,
+      from == 'ironwood' ? 'From: Shielded' : 'From: Quantum-Safe',
+    );
+  }
   await enterAppText(tester, const ValueKey('send_amount_field'), amount);
   await tapAppButton(tester, const ValueKey('send_review_button'));
   await pumpUntil(
@@ -501,18 +511,20 @@ Future<bool> openSendReview(
 }
 
 /// Sends [amount] (a decimal ZEC string) to [address] through Send, Review and
-/// the status screen. With [quantumSafeLabel], Review must label the payment
-/// Quantum-Safe.
+/// the status screen, paying from [from] as [openSendReview] does. With
+/// [quantumSafeLabel], Review must label the payment Quantum-Safe.
 Future<void> sendFromHome(
   WidgetTester tester, {
   required String address,
   required String amount,
+  String? from,
   bool quantumSafeLabel = true,
 }) async {
   final labelled = await openSendReview(
     tester,
     address: address,
     amount: amount,
+    from: from,
   );
   if (quantumSafeLabel) expect(labelled, isTrue, reason: 'Review label');
   await tapAppButton(tester, const ValueKey('send_confirm_button'));
