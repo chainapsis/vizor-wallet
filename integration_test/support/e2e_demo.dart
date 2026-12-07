@@ -133,12 +133,14 @@ void _showCaption(String step, String? detail) {
 }
 
 /// Captions the next step as "Step N: [title]" and holds it on screen for a
-/// moment. The first step also keeps the window above other windows, so a
-/// screen recording sees it, and switches to drawing every frame, so spinners
-/// move while the test waits on the chain.
+/// moment. The first step also logs the test's name for the video's title
+/// card, keeps the window above other windows, so a screen recording sees it,
+/// and switches to drawing every frame, so spinners move while the test waits
+/// on the chain.
 Future<void> e2eDemoStep(WidgetTester tester, String title) async {
   if (!e2eDemoMode) return;
   if (_stepCount == 0) {
+    _demoEvent({'event': 'test', 'name': tester.testDescription});
     (tester.binding as LiveTestWidgetsFlutterBinding).framePolicy =
         LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
     await windowManager.setAlwaysOnTop(true);

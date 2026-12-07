@@ -5,10 +5,11 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
 
   record  waits for Flutter to finish building the app, then records the main
           screen with ffmpeg until the stop file appears.
-  finish  crops the recording to the app window from the test's first step on,
-          checks and screenshots each transaction on the block explorer, adds
-          those screenshots to the end of the video, and writes summary.md and
-          summary.json.
+  finish  crops the recording to the app window from the test's first step to
+          just after its last, puts a title card with the test's name in
+          front, checks and screenshots each transaction on the block
+          explorer, adds those screenshots to the end of the video, and writes
+          summary.md and summary.json.
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
 lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
@@ -34,6 +35,9 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 BUILT_MARKER = re.compile(r"^✓ Built .*\.app", re.M)
 DEMO_LINE = re.compile(r"\[e2e-demo\] (\{.*\})\s*$")
 SLIDE_SECONDS = 5
+TITLE_SECONDS = 3
+# How long the video keeps showing the app after the last step's caption.
+TAIL_SECONDS = 4
 
 
 def log(message: str) -> None:
@@ -143,20 +147,22 @@ def screenshot(url: str, out: Path) -> None:
     chrome("--window-size=1280,900", "--virtual-time-budget=15000", f"--screenshot={out}", url)
 
 
-def slide(title: str, url: str, shot: Path, out: Path, size: tuple) -> None:
-    """Renders a title card with `shot` under it, at the video's frame size."""
+def slide(title: str, subtitle: str, shot, out: Path, size: tuple) -> None:
+    """Renders a card with `title` and `subtitle`, and `shot` under them if
+    given, at the video's frame size."""
     page = out.with_suffix(".html")
     width, height = size
     page.write_text(f"""<!doctype html><meta charset="utf-8">
 <style>
 body {{ margin:0; width:{width}px; height:{height}px; background:#0b0d10; color:#fff;
   font-family:-apple-system,Helvetica,sans-serif; display:flex; flex-direction:column;
-  align-items:center; }}
-h1 {{ font-size:{height // 24}px; margin:{height // 40}px 0 {height // 120}px; }}
+  align-items:center; {'' if shot else 'justify-content:center;'} }}
+h1 {{ font-size:{height // (24 if shot else 14)}px; margin:{height // 40}px 0 {height // 120}px; }}
 p {{ font-size:{height // 48}px; color:#f4b728; margin:0 0 {height // 60}px; }}
 img {{ flex:1; min-height:0; max-width:94%; object-fit:contain; border:2px solid #333; }}
 </style>
-<h1>{html.escape(title)}</h1><p>{html.escape(url)}</p><img src="{shot.name}">""")
+<h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p>
+{f'<img src="{shot.name}">' if shot else ''}""")
     chrome(f"--window-size={width},{height}", f"--screenshot={out}", page.as_uri())
 
 
@@ -170,10 +176,12 @@ def ffprobe_size(video: Path) -> tuple:
     return int(width), int(height)
 
 
-def make_video(raw: Path, start: float, steps: list, slides: list, out: Path) -> float:
-    """Crops `raw` to the app window from the first step on and appends `slides`.
+def make_video(raw: Path, start: float, steps: list, cards: list, out: Path) -> float:
+    """Crops `raw` to the app window from the first step to just after the last
+    and joins it with `cards`: (image, seconds) pairs, where None stands for
+    the recording.
 
-    Returns where the video starts, as seconds into `raw`.
+    Returns where the recording starts, as seconds into `raw`.
     """
     last = steps[-1]
     x, y, w, h = last["window"]
@@ -184,23 +192,27 @@ def make_video(raw: Path, start: float, steps: list, slides: list, out: Path) ->
     cw = min(int(w * scale), raw_w - cx) // 2 * 2
     ch = min(int(h * scale), raw_h - cy) // 2 * 2
     offset = max(0.0, steps[0]["t"] / 1000 - start - 1.0)
+    end = steps[-1]["t"] / 1000 - start + TAIL_SECONDS
     out_h = min(ch, 1080)
     out_w = int(cw * out_h / ch) // 2 * 2
     with tempfile.TemporaryDirectory() as tmp:
         body = Path(tmp) / "body.mp4"
         subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}",
-             "-i", str(raw), "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
+             "-i", str(raw), "-t", f"{end - offset:.2f}", "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={out_w}:{out_h}",
              "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
              "-pix_fmt", "yuv420p", str(body)],
             check=True,
         )
-        parts = [body]
-        for index, image in enumerate(slides):
-            clip = Path(tmp) / f"slide{index}.mp4"
+        parts = []
+        for index, (image, seconds) in enumerate(cards):
+            if image is None:
+                parts.append(body)
+                continue
+            clip = Path(tmp) / f"card{index}.mp4"
             subprocess.run(
                 ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-loop", "1",
-                 "-t", str(SLIDE_SECONDS), "-i", str(image),
+                 "-t", str(seconds), "-i", str(image),
                  "-vf", f"scale={out_w}:{out_h}:force_original_aspect_ratio=decrease,"
                         f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:color=0x0b0d10",
                  "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
@@ -223,6 +235,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
     log_dir = Path(args.log_dir)
     events = demo_events(log_dir / "flutter.log")
     steps = [e for e in events if e["event"] == "step"]
+    test_name = next((e["name"] for e in events if e["event"] == "test"), args.scenario)
     proofs = [e for e in events if e["event"] == "proof"]
     props = properties(Path(args.results))
     explorer = os.environ.get("BONSAI_EXPLORER_URL", EXPLORERS.get(args.profile, ""))
@@ -254,17 +267,20 @@ def cmd_finish(args: argparse.Namespace) -> int:
     if raw.exists() and steps:
         start = json.loads(raw.with_suffix(".json").read_text())["start"]
         size_probe = steps[-1]
-        slides = []
+        ch = min(int(size_probe["window"][3] * size_probe["devicePixelRatio"]), 1080) // 2 * 2
+        cw = int(size_probe["window"][2] * ch / size_probe["window"][3]) // 2 * 2
+        title = proof_dir / "00-title.png"
+        slide(test_name[:1].upper() + test_name[1:], f"Vizor Bonsai demo on {args.profile}",
+              None, title, (cw, ch))
+        cards = [(title, TITLE_SECONDS), (None, 0)]
         if links and explorer:
-            ch = min(int(size_probe["window"][3] * size_probe["devicePixelRatio"]), 1080) // 2 * 2
-            cw = int(size_probe["window"][2] * ch / size_probe["window"][3]) // 2 * 2
             for index, link in enumerate(links, 1):
                 card = proof_dir / f"{index:02d}-slide.png"
                 slide(f"On chain: {link['label']}", link["txUrl"],
                       log_dir / link["screenshot"], card, (cw, ch))
-                slides.append(card)
+                cards.append((card, SLIDE_SECONDS))
         video = log_dir / f"{args.scenario}-demo.mp4"
-        offset = make_video(raw, start, steps, slides, video)
+        offset = make_video(raw, start, steps, cards, video)
         if not args.keep_raw:
             raw.unlink()
         log(f"video {video}")
@@ -280,7 +296,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
         "video": str(video.relative_to(log_dir)) if video else None,
         "steps": [
             {"n": s["n"], "caption": s["caption"],
-             "at": max(0.0, s["t"] / 1000 - start - offset) if video else None}
+             "at": TITLE_SECONDS + max(0.0, s["t"] / 1000 - start - offset) if video else None}
             for s in steps
         ],
         "properties": [{"id": p.get("property"), "status": p.get("status")} for p in props],
