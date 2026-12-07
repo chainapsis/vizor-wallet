@@ -7244,6 +7244,14 @@ class _PreviewReceiveAddressService implements ReceiveAddressService {
   }
 
   @override
+  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) async =>
+      null;
+
+  @override
+  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
+      loadBonsaiReceiveAddress(accountUuid);
+
+  @override
   String? getCachedTransparentAddress(String accountUuid) =>
       't1WidgetbookTransparentAddress';
 

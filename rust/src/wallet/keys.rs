@@ -36,7 +36,7 @@ use crate::wallet::{
 #[cfg(feature = "bonsai-regtest")]
 mod bonsai;
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) use bonsai::receive_bonsai_address;
+pub(crate) use bonsai::{cached_bonsai_receive_address, receive_bonsai_address};
 
 pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
     "This account is already in your wallet.";
@@ -1196,6 +1196,8 @@ fn delete_account_rows(
             .map_err(|e| format!("Failed to delete account: {e}"))?;
     }
 
+    #[cfg(feature = "bonsai-regtest")]
+    bonsai::delete_cached_address(&tx, account_uuid_bytes)?;
     addresses::delete_account(&tx, account_uuid_bytes)?;
     crate::wallet::balance_cache::delete_account(&tx, account_uuid_bytes)?;
     crate::wallet::sync_engine::ledger_discovery::delete_account(&tx, account_uuid_bytes)?;

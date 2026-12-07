@@ -36,6 +36,8 @@ import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
 import 'quantum_safe_storage_screens.dart';
 import 'quantum_vault_screens.dart';
+import '../../receive/screens/receive_screen.dart';
+import '../../receive/widgets/receive_address_widgets.dart';
 
 const kQuantumVaultAddressRoute = '$kQuantumSafeStorageRoute/address';
 const kQuantumVaultMoveOutRoute = '$kQuantumSafeStorageRoute/move-out';
@@ -51,9 +53,10 @@ typedef QuantumVaultReceiverLoader =
 /// Test/capture seam for the existing discovery and Receive services.
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
-    return ref
-        .read(receiveAddressServiceProvider)
-        .loadBonsaiReceiveAddress(account);
+    final service = ref.read(receiveAddressServiceProvider);
+    return prepareForSend
+        ? service.prepareBonsaiReceiveAddress(account)
+        : service.loadBonsaiReceiveAddress(account);
   },
 );
 
@@ -183,49 +186,12 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 }
 
 /// Vault › Show vault address.
-class QuantumVaultAddressRoute extends ConsumerStatefulWidget {
+class QuantumVaultAddressRoute extends StatelessWidget {
   const QuantumVaultAddressRoute({super.key});
 
   @override
-  ConsumerState<QuantumVaultAddressRoute> createState() =>
-      _QuantumVaultAddressRouteState();
-}
-
-class _QuantumVaultAddressRouteState
-    extends ConsumerState<QuantumVaultAddressRoute> {
-  String? _address;
-  String? _account;
-
-  @override
-  void initState() {
-    super.initState();
-    _load(ref.read(accountProvider).value?.activeAccountUuid);
-    ref.listenManual(
-      accountProvider.select((value) => value.value?.activeAccountUuid),
-      (_, account) => setState(() => _load(account)),
-    );
-  }
-
-  void _load(String? account) {
-    _account = account;
-    _address = null;
-    if (account == null) return;
-    final loader = ref.read(quantumVaultReceiverLoaderProvider);
-    unawaited(
-      loader(ref, account, prepareForSend: false).then((address) {
-        if (mounted && _account == account) setState(() => _address = address);
-      }, onError: (_) {}),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final address = _address;
-    return QuantumVaultReceiveView(
-      address: address ?? '',
-      onCopy: address == null ? null : () => _copy(context, address),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const ReceiveScreen(initialType: ReceiveAddressType.transparent);
 }
 
 /// Move in: source, amount and Max; Continue opens "Before you move".

@@ -351,6 +351,14 @@ async fn refresh_inner(
             .map_err(error)?
         {
             BonsaiSync::Complete(_) => {
+                // Reconcile only after the SDK has completed receipt discovery.
+                // Keep the last published address if its successor is not yet
+                // issuable (held keys, settlement, or a tip race).
+                if let Err(e) =
+                    keys::receive_bonsai_address(path, WalletNetwork::Regtest, uuid, None)
+                {
+                    log::warn!("Quantum-Safe receive address preparation: {e}");
+                }
                 legacy_recovery::enqueue(path, &mut db, id)?;
                 rebroadcast_pending(path, client, &mut db, id).await?;
                 return Ok(true);

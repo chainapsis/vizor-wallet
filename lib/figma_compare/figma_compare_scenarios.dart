@@ -5156,6 +5156,47 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'receive-desktop-quantum-safe',
+    description:
+        'Live Receive with the subordinate selector and Quantum-Safe default',
+    builder: buildReceiveDesktopQuantumSafeUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-legacy',
+    description: 'Live Bonsai Receive after choosing Legacy',
+    builder: buildReceiveDesktopLegacyUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-subtype-transition',
+    description:
+        'Live Receive during the Quantum-Safe to Legacy label-mask transition',
+    builder: buildReceiveDesktopSubtypeTransitionUseCase,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-quantum-safe',
+    description: 'Live mobile Receive with the Quantum-Safe default',
+    builder: buildReceiveMobileQuantumSafeUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-legacy',
+    description: 'Live mobile Bonsai Receive after choosing Legacy',
+    builder: buildReceiveMobileLegacyUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-subtype-transition',
+    description:
+        'Live mobile Receive during the Quantum-Safe to Legacy label-mask transition',
+    builder: buildReceiveMobileSubtypeTransitionUseCase,
+    allowPointer: true,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'receive-desktop-live-shielded',
     description: 'Production desktop receive pane with a shielded address',
     builder: buildReceiveDesktopLiveShieldedUseCase,

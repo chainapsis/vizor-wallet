@@ -38,6 +38,7 @@ import '../../features/payment_links/providers/payment_link_cards_provider.dart'
 import '../../features/payment_links/screens/payment_links_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_screen.dart';
+import '../../features/receive/widgets/receive_address_widgets.dart';
 import '../../features/address_book/screens/mobile/mobile_address_book_screen.dart';
 import '../../features/activity/screens/mobile/mobile_swap_activity_detail_screen.dart';
 import '../../features/activity/screens/mobile/mobile_transaction_status_screen.dart';
@@ -619,7 +620,11 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         maxContentWidth: MobileReceiveScreen.maximumWideWidth,
-        child: const MobileReceiveScreen(),
+        child: MobileReceiveScreen(
+          initialType: state.uri.queryParameters['pool'] == 'transparent'
+              ? ReceiveAddressType.transparent
+              : ReceiveAddressType.shielded,
+        ),
       ),
     ),
     // Opened with the address it requests to, snapshotted by the caller.

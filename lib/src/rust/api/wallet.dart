@@ -500,7 +500,18 @@ Future<void> ensureWalletDbMigrated({
 bool validateMnemonic({required String mnemonic}) =>
     RustLib.instance.api.crateApiWalletValidateMnemonic(mnemonic: mnemonic);
 
-/// Issues a Bonsai Regtest address from stored public keys. A software wallet
+/// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
+Future<String?> getCachedBonsaiReceiveAddress({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiWalletGetCachedBonsaiReceiveAddress(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+);
+
+/// Prepares the current Bonsai receiver after discovery, retaining it until paid. A software wallet
 /// returns None when its unlocked seed is needed to replenish the key window.
 Future<String?> getBonsaiReceiveAddress({
   required String dbPath,

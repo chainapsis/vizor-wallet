@@ -8995,6 +8995,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveInfoTransparentSubtitle => 'Publicly visible';
 
   @override
+  String get receiveLegacy => 'Legacy';
+
+  @override
   String get receiveQrSaveFailed =>
       'We couldn\'t save the QR image. Try another folder, or copy the request link instead.';
 
@@ -9067,6 +9070,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiveShareFailed =>
       'Couldn\'t share this address. Copy it instead.';
+
+  @override
+  String get receiveShareQuantumSafeAddress => 'Share Quantum-Safe address';
 
   @override
   String get receiveShareShieldedAddress => 'Share shielded address';
