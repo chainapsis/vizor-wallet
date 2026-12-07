@@ -40,6 +40,7 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+pub(crate) mod keystone;
 mod legacy_recovery;
 pub(crate) mod shielded;
 mod signing_checks;
@@ -217,12 +218,14 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns the HD account index of a software or Keystone account. Ledger can't sign
+/// Bonsai inputs, so its accounts are refused.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    if keys::hardware_signer_kind(account.source()).is_some() {
+    if keys::hardware_signer_kind(account.source()) == Some(keys::HardwareSignerKind::Ledger) {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     account
@@ -230,6 +233,16 @@ fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, Str
         .key_derivation()
         .map(|d| d.account_index())
         .ok_or("Account has no software signer".into())
+}
+
+/// Like [`account`], but also refuses Keystone. Keystone's Bonsai review lists only
+/// transparent and Bonsai outputs, so payments that move Ironwood value stay software-only.
+fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
+    let index = account(db, id)?;
+    if keystone::is_keystone(db, id)? {
+        return Err("Quantum-Safe payments are not supported for hardware accounts".into());
+    }
+    Ok(index)
 }
 
 fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
@@ -288,6 +301,17 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
+    Ok(discover(path, url, uuid, seed).await?.is_none())
+}
+
+/// Runs discovery, provisioning keys from `seed` when it is given. Without a seed,
+/// returns the key range discovery stopped at, for another signer to provide.
+async fn discover(
+    path: &str,
+    url: &str,
+    uuid: &str,
+    seed: Option<SecretVec<u8>>,
+) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
     tokio::time::timeout(
         std::time::Duration::from_secs(60),
         refresh_inner(path, url, uuid, seed),
@@ -301,7 +325,7 @@ async fn refresh_inner(
     url: &str,
     uuid: &str,
     seed: Option<SecretVec<u8>>,
-) -> Result<bool, String> {
+) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
     proposal_locks::require_active_session()?;
     schema(path)?;
     let id = keys::parse_account_uuid(uuid)?;
@@ -322,13 +346,13 @@ async fn refresh_inner(
             BonsaiSync::Complete(_) => {
                 legacy_recovery::enqueue(path, &mut db, id)?;
                 rebroadcast_pending(path, &mut client, &mut db, id).await?;
-                return Ok(true);
+                return Ok(None);
             }
             BonsaiSync::Provision(range) => {
                 let Some(seed) = seed.as_ref() else {
                     // Partial coverage cannot establish that the inputs remain unspent.
                     // Retain signed bytes until the signer completes discovery.
-                    return Ok(false);
+                    return Ok(Some(range));
                 };
                 verify_seed(&db, id, seed)?;
                 let mut signer = SeedPqSigner::new(seed, &WalletNetwork::Regtest, target(&db)?)
@@ -676,6 +700,9 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
+    if matches!(recipient, Destination::Ironwood { .. }) {
+        software_account(&db, id)?;
+    }
     let mut source = inputs(path, &db, id, height)?;
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
@@ -974,6 +1001,80 @@ pub(crate) async fn execute(
     flow: &str,
     seed: SecretVec<u8>,
 ) -> Result<send::ExecuteProposalResult, String> {
+    authorize(
+        path,
+        url,
+        handle,
+        flow,
+        move |path, r, db, index, height| {
+            let signed = (|| {
+                verify_seed(db, r.account, &seed)?;
+                let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
+                    .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+                signing_checks::inputs(path, r, &pczt)?;
+                let mut signer =
+                    SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
+                signing_checks::change(r, &pczt, &mut signer, index, height)?;
+                let usk = UnifiedSpendingKey::from_seed(
+                    &WalletNetwork::Regtest,
+                    seed.expose_secret(),
+                    index,
+                )
+                .map_err(error)?;
+                pczt.finalize_io()
+                    .map_err(|e| format!("Finalize Ironwood inputs: {e:?}"))?;
+                pczt.prove(super::pczt::ironwood_orchard_proving_key())
+                    .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+                let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
+                pczt.sign_ironwood(&ask)
+                    .map_err(|e| format!("Ironwood signing failed: {e:?}"))?;
+                for (i, (scope, index)) in r.legacy.iter().enumerate() {
+                    let sk = usk
+                        .transparent()
+                        .derive_secret_key(*scope, *index)
+                        .map_err(error)?;
+                    pczt.sign_legacy(i, &sk, &r.funding)
+                        .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
+                }
+                pczt.sign_bonsai(&r.funding, |request| {
+                    let key = r
+                        .pq_keys
+                        .iter()
+                        .find(|k| k.public_key == *request.public_key())
+                        .ok_or(zakura_pq_keys::PqSignerError::InvalidRange)?;
+                    let sig = signer.sign(&[PqSignRequest {
+                        origin: key.origin,
+                        message: request.digest().to_vec(),
+                        ctx: request.signing_context().into(),
+                    }])?;
+                    Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
+                })
+                .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
+                Ok(pczt.serialize())
+            })();
+            drop(seed);
+            signed
+        },
+    )
+    .await
+}
+
+/// Authorizes a reviewed payment with `sign` after the account and chain checks every
+/// signer shares, then stores the signed payment and broadcasts it. `sign` returns the
+/// signed PCZT, which the SDK checks against the saved proposal before storing it.
+async fn authorize(
+    path: &str,
+    url: &str,
+    handle: u64,
+    flow: &str,
+    sign: impl FnOnce(
+        &str,
+        &Request,
+        &WalletDatabase,
+        zip32::AccountId,
+        BlockHeight,
+    ) -> Result<Vec<u8>, String>,
+) -> Result<send::ExecuteProposalResult, String> {
     proposal_locks::require_active_session()?;
     let r = REQUESTS
         .lock()
@@ -993,63 +1094,20 @@ pub(crate) async fn execute(
     let live = crate::wallet::sync_engine::get_latest_block(&mut client)
         .await
         .map_err(error)?;
-    let signing_path = path.to_owned();
-    let signing_request = r.clone();
-    let signing_flow = flow.to_owned();
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
-    let (signed, durable) = tokio::task::block_in_place(move || {
-        let path = signing_path.as_str();
-        let r = &signing_request;
-        let flow = signing_flow.as_str();
+    let (signed, durable) = tokio::task::block_in_place(|| {
+        let r = &r;
         let mut durable = None;
         let signed = (|| {
             let db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
             let index = account(&db, r.account)?;
-            verify_seed(&db, r.account, &seed)?;
             let height = target(&db)?;
             require_live_index(path, r.account, &live)?;
             if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
                 return Err("Sync Quantum-Safe funds before sending".into());
             }
-            let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-            signing_checks::inputs(path, r, &pczt)?;
-            let mut signer =
-                SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).map_err(error)?;
-            signing_checks::change(r, &pczt, &mut signer, index, height)?;
-            let usk =
-                UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), index)
-                    .map_err(error)?;
-            pczt.finalize_io()
-                .map_err(|e| format!("Finalize Ironwood inputs: {e:?}"))?;
-            pczt.prove(super::pczt::ironwood_orchard_proving_key())
-                .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-            let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
-            pczt.sign_ironwood(&ask)
-                .map_err(|e| format!("Ironwood signing failed: {e:?}"))?;
-            for (i, (scope, index)) in r.legacy.iter().enumerate() {
-                let sk = usk
-                    .transparent()
-                    .derive_secret_key(*scope, *index)
-                    .map_err(error)?;
-                pczt.sign_legacy(i, &sk, &r.funding)
-                    .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
-            }
-            pczt.sign_bonsai(&r.funding, |request| {
-                let key = r
-                    .pq_keys
-                    .iter()
-                    .find(|k| k.public_key == *request.public_key())
-                    .ok_or(zakura_pq_keys::PqSignerError::InvalidRange)?;
-                let sig = signer.sign(&[PqSignRequest {
-                    origin: key.origin,
-                    message: request.digest().to_vec(),
-                    ctx: request.signing_context().into(),
-                }])?;
-                Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
-            })
-            .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
+            let pczt = sign(path, r, &db, index, height)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
                 proposal_locks::require_active_session()?;
                 let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
@@ -1058,7 +1116,7 @@ pub(crate) async fn execute(
                 if !lock.inputs.is_empty() {
                     proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
                 }
-                db.store_signed_pq_transparent_payment(r.durable_id, &pczt.serialize(), &r.funding)
+                db.store_signed_pq_transparent_payment(r.durable_id, &pczt, &r.funding)
                     .map_err(error)?;
                 // Extraction creates a binding signature. Always use the first bytes
                 // committed by the SDK, including on this initial network attempt.
@@ -1078,7 +1136,6 @@ pub(crate) async fn execute(
                 Ok::<_, String>(raw)
             })
         })();
-        drop(seed);
         (signed, durable)
     });
     let raw = match signed {
