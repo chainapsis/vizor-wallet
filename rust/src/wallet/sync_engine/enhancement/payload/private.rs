@@ -26,6 +26,32 @@ use zcash_client_backend::data_api::enhance_pir::{
 use zcash_primitives::transaction::TxId;
 use zcash_protocol::consensus::BlockHeight;
 use zcash_protocol::zip318::BlockSpacing;
+/// PreparedWork yields unique positions in ascending order. Keep a row
+/// together so a batch boundary cannot repeat a private query or count
+/// one unreadable row twice. Drain this snapshot once, even when some
+/// positions are outside coverage and remain pending.
+fn position_batches(positions: impl Iterator<Item = u64>) -> impl Iterator<Item = Vec<u64>> {
+    const LIMIT: usize = transport::DEFAULT_MAX_BATCH_SIZE;
+    const _: () = assert!(RECORDS_PER_ROW <= LIMIT);
+    let mut positions = positions.peekable();
+    let mut pending = Vec::new();
+    std::iter::from_fn(move || {
+        let mut batch = std::mem::take(&mut pending);
+        batch.extend(positions.by_ref().take(LIMIT - batch.len()));
+        let last = *batch.last()?;
+        if let Some(&next) = positions.peek() {
+            let row = next / RECORDS_PER_ROW as u64;
+            if last / RECORDS_PER_ROW as u64 == row {
+                let split = batch.partition_point(|p| *p / (RECORDS_PER_ROW as u64) < row);
+                let tail = batch.split_off(split);
+                // Carry the partial row into the next batch.
+                pending = tail;
+            }
+        }
+        Some(batch)
+    })
+}
+
 /// The Enhance PIR endpoint: the selected wallet PIR server.
 ///
 /// With no server selected the endpoint is empty. Private Enhance stays
@@ -334,11 +360,13 @@ impl RoutedPayloadEnhancement {
             if work.query_count() == 0 {
                 break;
             }
-            // Rejected before any network I/O when the batch exceeds the
-            // client's input limit.
-            let stale_status = {
+            let mut stale_status = None;
+            for batch in position_batches(work.positions()) {
+                if should_exit() {
+                    return Err(EnhancePirRunError::ExitRequested);
+                }
                 let accepted_routing = self.accepted_routing.as_mut().expect("checked above");
-                match accepted_routing.query_batch(route, work.positions()) {
+                stale_status = match accepted_routing.query_batch(route, batch) {
                     Err(ClientError::HttpStatus(status)) if is_stale_routing_status(status) => {
                         Some(status)
                     }
@@ -423,8 +451,11 @@ impl RoutedPayloadEnhancement {
                         }
                         stale
                     }
+                };
+                if stale_status.is_some() {
+                    break;
                 }
-            };
+            }
             let Some(status) = stale_status else {
                 break;
             };
@@ -543,6 +574,25 @@ mod tests {
         atomic::{AtomicBool, Ordering},
         Arc,
     };
+
+    #[test]
+    fn position_batches_preserve_every_position_and_never_split_rows() {
+        const LIMIT: usize = transport::DEFAULT_MAX_BATCH_SIZE;
+        for count in [0, 1, LIMIT - 1, LIMIT, LIMIT + 1, 3 * LIMIT + 1] {
+            for stride in [1, 2, RECORDS_PER_ROW as u64] {
+                let positions = (0..count as u64).map(|i| i * stride + 1);
+                let batches: Vec<_> = position_batches(positions.clone()).collect();
+                assert!(batches.iter().all(|b| (1..=LIMIT).contains(&b.len())));
+                for pair in batches.windows(2) {
+                    assert_ne!(
+                        pair[0].last().unwrap() / RECORDS_PER_ROW as u64,
+                        pair[1][0] / RECORDS_PER_ROW as u64
+                    );
+                }
+                assert!(batches.into_iter().flatten().eq(positions));
+            }
+        }
+    }
 
     struct StaticTransport(Vec<u8>);
     impl transport::Transport for StaticTransport {
