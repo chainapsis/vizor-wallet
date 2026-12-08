@@ -365,6 +365,20 @@ impl RoutedPayloadEnhancement {
                 if should_exit() {
                     return Err(EnhancePirRunError::ExitRequested);
                 }
+                // The client rejects new work with a local 409 once its routing
+                // is 30s old. Renew it between batches so a long healthy drain
+                // keeps the stale retry for a server-reported 409 or 410.
+                if self
+                    .accepted_routing
+                    .as_ref()
+                    .is_some_and(|routing| routing.refresh_due())
+                {
+                    let refresh = self
+                        .refresh_routing(&*db, route, false, false, should_exit)
+                        .await
+                        .map(|_| ());
+                    retain_coverage_on_refresh_failure(refresh, true)?;
+                }
                 let accepted_routing = self.accepted_routing.as_mut().expect("checked above");
                 stale_status = match accepted_routing.query_batch(route, batch) {
                     Err(ClientError::HttpStatus(status)) if is_stale_routing_status(status) => {
