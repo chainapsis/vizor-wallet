@@ -450,6 +450,7 @@ class _QuantumVaultBeforeMoveRouteState
               draft.accountUuid) {
         return;
       }
+      Future<void>? reviewNavigation;
       await cleanup.trackCreation(draft.accountUuid, () async {
         final args = await ref.read(quantumVaultProposeMoveProvider)(
           ref,
@@ -462,8 +463,15 @@ class _QuantumVaultBeforeMoveRouteState
           await cleanup.release(args, syncNotifier);
           return;
         }
-        await context.push(kQuantumVaultReviewRoute, extra: args);
+        reviewNavigation = context.push<void>(
+          kQuantumVaultReviewRoute,
+          extra: args,
+        );
       });
+      // Review owns the proposal after publication. A Send completion or sidebar
+      // go() can remove it without completing push(), so its route lifetime must
+      // not keep the account's creation lease and block the next Vault move.
+      await reviewNavigation;
     } catch (error) {
       if (mounted) {
         setState(
