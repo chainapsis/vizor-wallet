@@ -119,8 +119,8 @@ pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
 }
 
 /// Activates NU8 and Bonsai payments together at `height` on a private fork of public
-/// Testnet. Public Testnet has no NU8, so a process that never calls this keeps Common's
-/// Testnet schedule.
+/// Testnet, in place of Common's Testnet NU8 height. A process that never calls this keeps
+/// Common's Testnet schedule and offers no Bonsai payments.
 #[cfg(feature = "bonsai-regtest")]
 pub(crate) fn configure_testnet_bonsai(height: u32) -> Result<(), String> {
     if Network::TestNetwork
@@ -254,9 +254,12 @@ mod regtest_tests {
 
     #[cfg(feature = "bonsai-regtest")]
     #[test]
-    fn testnet_bonsai_activates_nu8_only_when_configured() {
+    fn testnet_bonsai_activates_only_when_configured() {
         let network = WalletNetwork::Test;
-        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), None);
+        assert_eq!(
+            network.activation_height(NetworkUpgrade::Nu8),
+            Some(BlockHeight::from_u32(4_726_000))
+        );
         assert_eq!(bonsai_activation(network), None);
 
         assert!(configure_testnet_bonsai(4_465_026).is_err());

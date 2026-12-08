@@ -68,6 +68,7 @@ pub(super) fn change(
     if !labelled.iter().all(|(output, origin)| {
         origin.seed_fingerprint() == &expected_fp
             && origin.account() == expected_account
+            && origin.scope() == PqKeyScope::External.code()
             && origin.key_index() == index
             && origin.profile() == policy.profile.code()
             && origin.derivation_version() == 1
@@ -173,6 +174,7 @@ mod tests {
         let valid_origin = KeyOrigin::new(
             fp.to_bytes(),
             u32::from(account),
+            PqKeyScope::External.code(),
             2,
             policy.profile.code(),
             1,
@@ -217,6 +219,7 @@ mod tests {
                     Some(KeyOrigin::new(
                         fp.to_bytes(),
                         u32::from(account),
+                        PqKeyScope::External.code(),
                         3,
                         policy.profile.code(),
                         1,
@@ -243,14 +246,15 @@ mod tests {
                 .is_err()
         );
 
-        // 6. Wrong seed fingerprint, account, profile, or derivation version must be rejected.
+        // 6. Wrong seed fingerprint, account, scope, profile, or derivation version must be rejected.
         let mut wrong_fp = fp.to_bytes();
         wrong_fp[0] ^= 0xff;
         for bad_origin in [
-            KeyOrigin::new(wrong_fp, u32::from(account), 2, policy.profile.code(), 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account) + 1, 2, policy.profile.code(), 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account), 2, policy.profile.code() ^ 1, 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account), 2, policy.profile.code(), 2),
+            KeyOrigin::new(wrong_fp, u32::from(account), 0, 2, policy.profile.code(), 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account) + 1, 0, 2, policy.profile.code(), 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account), 1, 2, policy.profile.code(), 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account), 0, 2, policy.profile.code() ^ 1, 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account), 0, 2, policy.profile.code(), 2),
         ] {
             let pczt = make_pczt(
                 vec![pq_output(10_000, *expected_receiver.commitment(), Some(bad_origin))],

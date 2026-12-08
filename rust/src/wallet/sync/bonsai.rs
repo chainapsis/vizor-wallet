@@ -16,7 +16,7 @@ use transparent::{
     keys::{NonHardenedChildIndex, TransparentKeyScope},
 };
 use uuid::Uuid;
-use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
+use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqKeyScope, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{
         wallet::input_selection::{LockFilter, LockedInputPolicy},
@@ -159,6 +159,7 @@ fn key_origin(
     Ok(zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
         d.seed_fingerprint().to_bytes(),
         u32::from(d.account_index()),
+        key.origin.scope.code(),
         key.origin.index.index(),
         key.origin.policy.profile.code(),
         1, // Wallet-libraries uses version 1 for PQ transparent signing requests.

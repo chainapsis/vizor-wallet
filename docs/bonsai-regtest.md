@@ -18,7 +18,7 @@ The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a s
 
 ### Private Testnet fork
 
-A private fork of public Testnet activates NU8 and Bonsai together at one height, which changes whenever the fork is reset. Pass that height to a Testnet build; without it, Testnet keeps Common's schedule with no NU8:
+A private fork of public Testnet activates NU8 and Bonsai together at one height, which changes whenever the fork is reset. Pass that height to a Testnet build; without it, Testnet keeps Common's schedule (NU8 at 4,726,000) and offers no Bonsai payments:
 
 ```sh
 VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
@@ -81,10 +81,10 @@ background changed. Regenerate native PNG/ICO outputs on macOS with
 
 | Component | Revision |
 | --- | --- |
-| Common | `704335f4778d4054889c8dba18e9c24c8d1078fa` |
+| Common | `2fa25a91a675030609b2b9351dd604a5f6adcf87` |
 | Zakura node | `cdec8bf6d721bdcaaba4d2c69acee42f5bfb2efa` |
 | ztreamer | `37b2f5e95d99fe1fdf20f765cbecd23c83487c19` |
-| Wallet libraries used by Vizor and voting | `e2c304b41257a7b01c84ec1d4ee73d2fe9dd0c63` |
+| Wallet libraries used by Vizor and voting | `acad353a9cde0255ec1f6b15d36ae3cb134ceae0` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
