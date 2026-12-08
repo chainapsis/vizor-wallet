@@ -55,7 +55,9 @@ Future<QuantumSafeMoveIn> loadQuantumSafeMoveIn(
 ) async {
   final address = await ref
       .read(receiveAddressServiceProvider)
-      .prepareBonsaiReceiveAddress(accountUuid);
+      // The wallet pays its own receiver and shows it to no payer, so it
+      // needs no reuse consent.
+      .prepareBonsaiReceiveAddress(accountUuid, allowReuse: true);
   final estimate = await ref
       .read(syncProvider.notifier)
       .runWithAuthoritativeSpendable(

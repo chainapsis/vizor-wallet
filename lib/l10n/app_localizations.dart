@@ -14756,6 +14756,24 @@ abstract class AppLocalizations {
   /// **'QR unavailable'**
   String get receiveQrUnavailable;
 
+  /// [security] Receive screen, Quantum-Safe address, in place of the QR code once the account's only Quantum-Safe address has been paid. Explains that reusing it publicly links payments. Two or three short lines.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account has one Quantum-Safe address, and it has been paid before. Anyone can see that a new payment to it belongs with the earlier ones.'**
+  String get receiveQuantumSafeReuseBody;
+
+  /// [security] Receive screen, button under receiveQuantumSafeReuseBody that shows the already-paid Quantum-Safe address again.
+  ///
+  /// In en, this message translates to:
+  /// **'Show address anyway'**
+  String get receiveQuantumSafeReuseConfirm;
+
+  /// [security] Receive screen, heading above receiveQuantumSafeReuseBody when the account's only Quantum-Safe address has been paid before.
+  ///
+  /// In en, this message translates to:
+  /// **'This address has been paid'**
+  String get receiveQuantumSafeReuseTitle;
+
   /// Toast and inline error on the Receive screen when generating a new shielded address fails.
   ///
   /// In en, this message translates to:

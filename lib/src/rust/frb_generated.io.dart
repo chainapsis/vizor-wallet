@@ -261,6 +261,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BlockSpacingSchedule dco_decode_block_spacing_schedule(dynamic raw);
 
   @protected
+  BonsaiReceiveAddress dco_decode_bonsai_receive_address(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -296,6 +299,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiVotingRoundContext dco_decode_box_autoadd_api_voting_round_context(
+    dynamic raw,
+  );
+
+  @protected
+  BonsaiReceiveAddress dco_decode_box_autoadd_bonsai_receive_address(
     dynamic raw,
   );
 
@@ -1031,6 +1039,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiSyncCheckingProgress?
   dco_decode_opt_box_autoadd_api_sync_checking_progress(dynamic raw);
+
+  @protected
+  BonsaiReceiveAddress? dco_decode_opt_box_autoadd_bonsai_receive_address(
+    dynamic raw,
+  );
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -1833,6 +1846,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BonsaiReceiveAddress sse_decode_bonsai_receive_address(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -1874,6 +1892,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiVotingRoundContext sse_decode_box_autoadd_api_voting_round_context(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BonsaiReceiveAddress sse_decode_box_autoadd_bonsai_receive_address(
     SseDeserializer deserializer,
   );
 
@@ -2809,6 +2832,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiSyncCheckingProgress?
   sse_decode_opt_box_autoadd_api_sync_checking_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BonsaiReceiveAddress? sse_decode_opt_box_autoadd_bonsai_receive_address(
     SseDeserializer deserializer,
   );
 
@@ -3829,6 +3857,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bonsai_receive_address(
+    BonsaiReceiveAddress self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -3876,6 +3910,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_voting_round_context(
     ApiVotingRoundContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bonsai_receive_address(
+    BonsaiReceiveAddress self,
     SseSerializer serializer,
   );
 
@@ -5010,6 +5050,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_sync_checking_progress(
     ApiSyncCheckingProgress? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bonsai_receive_address(
+    BonsaiReceiveAddress? self,
     SseSerializer serializer,
   );
 

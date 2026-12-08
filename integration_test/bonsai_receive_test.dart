@@ -63,6 +63,7 @@ void main() {
             network: 'main',
             accountUuid: created.accountUuid,
             mnemonicBytes: mnemonic,
+            allowReuse: false,
           ),
         );
         final discovery = await _errorOf(

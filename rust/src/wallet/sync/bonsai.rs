@@ -424,10 +424,9 @@ async fn refresh_inner(
         {
             BonsaiSync::Complete(_) => {
                 // Reconcile only after the SDK has completed receipt discovery.
-                // Keep the last published address if its successor is not yet
-                // issuable (held keys, settlement, or a tip race).
+                // Never reissues a paid receiver: that needs the user's consent.
                 if let Err(e) =
-                    keys::receive_bonsai_address(path, WalletNetwork::Regtest, uuid, None)
+                    keys::receive_bonsai_address(path, WalletNetwork::Regtest, uuid, None, false)
                 {
                     log::warn!("Quantum-Safe receive address preparation: {e}");
                 }
@@ -621,13 +620,20 @@ impl Inputs {
     }
 }
 
+/// ZIP 333 returns change only to a spent PQ transparent key, never to a legacy address.
+const LEGACY_CHANGE: &str =
+    "Transparent funds alone cannot leave change. Send the whole transparent balance";
+
 fn select_quote(
     source: &mut Inputs,
     exact: bool,
     quote: impl Fn(&[SelectedCoin]) -> Result<QuotedPayment, payment::PaymentError>,
 ) -> Result<QuotedPayment, String> {
     if !exact {
-        return quote(&source.selected).map_err(|e| format!("Quantum-Safe payment: {e:?}"));
+        return quote(&source.selected).map_err(|e| match e {
+            payment::PaymentError::ChangeUnavailable => LEGACY_CHANGE.into(),
+            e => format!("Quantum-Safe payment: {e:?}"),
+        });
     }
     for end in 1..=source.selected.len() {
         match quote(&source.selected[..end]) {
@@ -636,6 +642,7 @@ fn select_quote(
                 return Ok(quote);
             }
             Err(payment::PaymentError::InsufficientFunds) => {}
+            Err(payment::PaymentError::ChangeUnavailable) => return Err(LEGACY_CHANGE.into()),
             Err(e) => return Err(format!("Quantum-Safe payment: {e:?}")),
         }
     }
@@ -817,12 +824,6 @@ fn plan(
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
     }
-    let payment_amount = || -> Result<PaymentAmount, String> {
-        Ok(match amount {
-            Some(a) => PaymentAmount::Exact(Zatoshis::from_u64(a).map_err(error)?),
-            None => PaymentAmount::Max,
-        })
-    };
     let rule = FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
             &WalletNetwork::Regtest,
@@ -834,38 +835,22 @@ fn plan(
         34,
     )
     .ok_or("Invalid fee rule")?;
-    // Same encoded output size, with no key issuance or reservation during fee and Max reads.
-    let conn = open_readonly_conn(path)?;
-    let pk:[u8;40] = conn.query_row("SELECT k.public_key FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 ORDER BY k.key_index LIMIT 1",[id.expose_uuid()],|r|r.get(0)).map_err(error)?;
-    let key = zakura_pq_keys::PqPublicKeyRecord {
-        public_key: pk,
-        origin: zakura_pq_keys::PqKeyOrigin {
-            network: NetworkType::Regtest,
-            account: account(&db, id)?,
-            policy: PqKeyPolicy::first_slice(),
-            index: PqKeyIndex::ZERO,
-        },
-    };
-    let mut change = if legacy_only {
+    // ZIP 333 pays change only back to a spent PQ transparent key, which the SDK
+    // chooses itself. A Vault move of legacy coins keeps its remainder on the
+    // already-discovered input receiver; no key is issued during a quote.
+    let change = if legacy_only {
         let Some(SelectedCoin::Legacy { public_key, .. }) = source.selected.first() else {
             return Err("Not enough Transparent funds".into());
         };
-        // An amount-selected Vault move must leave its remainder transparent.
-        // This is an already-discovered, account-owned input receiver; no new
-        // key or receiver is issued during a quote or cancellation.
-        Change::Legacy {
+        Some(Change::Legacy {
             network: NetworkType::Regtest,
             address: transparent::address::TransparentAddress::from_pubkey(public_key),
-        }
+        })
     } else {
-        Change::PqTransparent {
-            receiver: BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &key, height)
-                .map_err(|e| format!("Invalid change key: {e:?}"))?,
-            origin: key_origin(&db, id, &key)?,
-        }
+        None
     };
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let mut quote = select_quote(&mut source, amount.is_some(), |selected| {
+    let quote = select_quote(&mut source, amount.is_some(), |selected| {
         payment::propose(
             &WalletNetwork::Regtest,
             height,
@@ -874,7 +859,8 @@ fn plan(
             value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
             payment::spent_key_change(NetworkType::Regtest, selected)?
                 .is_none()
-                .then_some(&change),
+                .then_some(change.as_ref())
+                .flatten(),
             &rule,
         )
     })?;
@@ -908,7 +894,7 @@ fn plan(
         )
         .map_err(error)?;
     let mut change_index = None;
-    if quote.change_value.is_positive() && !legacy_only && !source.pq_keys.is_empty() {
+    if quote.change_value.is_positive() && !legacy_only {
         // Verify the same input key the wallet chose for change before signing.
         change_index = Some(
             payment::spent_key_change(NetworkType::Regtest, &source.selected)
@@ -917,49 +903,6 @@ fn plan(
                 .1
                 .key_index(),
         );
-    } else if quote.change_value.is_positive() && !legacy_only {
-        // The SDK holds this key when saving the draft and issues it only on signing.
-        // A concurrent reservation of the same fresh key is rejected by the SDK.
-        let (index, pk): (u32, [u8; 40]) = conn
-            .query_row(
-                "SELECT k.key_index, k.public_key FROM pq_transparent_key_pools p
-             JOIN accounts a ON a.id=p.account_id
-             JOIN pq_transparent_keys k ON k.account_id=p.account_id AND k.key_index=p.issued_end
-             WHERE a.uuid=?1 AND p.initial_scan_required=0 AND p.issued_end<p.provisioned_end
-               AND p.issued_end<COALESCE(p.highest_settled+1,0)+p.window_size",
-                [id.expose_uuid()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(error)?
-            .ok_or("Fresh Quantum-Safe change is unavailable")?;
-        change_index = Some(index);
-        let issued_key = zakura_pq_keys::PqPublicKeyRecord {
-            public_key: pk,
-            origin: zakura_pq_keys::PqKeyOrigin {
-                index: PqKeyIndex::new(index).ok_or("Invalid change index")?,
-                ..key.origin
-            },
-        };
-        change = Change::PqTransparent {
-            receiver: BonsaiReceiver::from_provisioned_key(
-                &WalletNetwork::Regtest,
-                &issued_key,
-                height,
-            )
-            .map_err(|e| format!("Invalid change key: {e:?}"))?,
-            origin: key_origin(&db, id, &issued_key)?,
-        };
-        quote = payment::propose(
-            &WalletNetwork::Regtest,
-            height,
-            &source.selected,
-            &recipient,
-            payment_amount()?,
-            Some(&change),
-            &rule,
-        )
-        .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?;
     }
     let durable_id = db
         .reserve_pq_transparent_payment(id, &quote.pczt)

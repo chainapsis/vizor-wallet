@@ -11478,6 +11478,18 @@
   "@receiveQrUnavailable": {
     "description": "Placeholder shown where a QR code would be when it cannot be drawn."
   },
+  "receiveQuantumSafeReuseBody": "Your account has one Quantum-Safe address, and it has been paid before. Anyone can see that a new payment to it belongs with the earlier ones.",
+  "@receiveQuantumSafeReuseBody": {
+    "description": "[security] Receive screen, Quantum-Safe address, in place of the QR code once the account's only Quantum-Safe address has been paid. Explains that reusing it publicly links payments. Two or three short lines."
+  },
+  "receiveQuantumSafeReuseConfirm": "Show address anyway",
+  "@receiveQuantumSafeReuseConfirm": {
+    "description": "[security] Receive screen, button under receiveQuantumSafeReuseBody that shows the already-paid Quantum-Safe address again."
+  },
+  "receiveQuantumSafeReuseTitle": "This address has been paid",
+  "@receiveQuantumSafeReuseTitle": {
+    "description": "[security] Receive screen, heading above receiveQuantumSafeReuseBody when the account's only Quantum-Safe address has been paid before."
+  },
   "receiveRenewAddressError": "We couldn't refresh your shielded address. Try again, or use your current one.",
   "@receiveRenewAddressError": {
     "description": "Toast and inline error on the Receive screen when generating a new shielded address fails."

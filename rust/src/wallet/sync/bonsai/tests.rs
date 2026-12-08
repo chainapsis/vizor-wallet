@@ -227,8 +227,7 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
         )
         .unwrap()
     };
-    // Key 1 receives from the payment, as another account's key would from an
-    // internal transfer.
+    // Key 0, the account's only key, receives the payment's change.
     conn.execute(
         "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES (?1,?2,x'00')",
         params![txid, u32::from(tip)],
@@ -236,12 +235,21 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
     .unwrap();
     conn.execute(
         "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat)
-         SELECT ?2,0,id,1,1000 FROM accounts WHERE uuid=?1",
+         SELECT ?2,1,id,0,1000 FROM accounts WHERE uuid=?1",
         params![account.expose_uuid(), txid],
     )
     .unwrap();
     assert!(!awaiting(account));
-    rewind(1);
+    rewind(0);
+    assert!(awaiting(account));
+    // Restore key 0's checkpoint without the change receipt.
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_start=MAX(2,(SELECT birthday_height FROM accounts WHERE accounts.id=account_id)),scanned_height=20,scanned_hash=?1 WHERE key_index=0",
+        [vec![0u8; 32]],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM pq_transparent_receipts WHERE txid=?1", [txid])
+        .unwrap();
     assert!(awaiting(account));
     // Key 0's checkpoint still stands, so its record of the spend counts.
     conn.execute(
@@ -576,6 +584,17 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         } else {
             1_500_000
         };
+        if legacy_only {
+            // ZIP 333: change from legacy coins alone goes to no PQ receiver,
+            // and the wallet never returns it to a legacy address.
+            assert_eq!(
+                propose(f.path(), &f.uuid, &f.address, amount, "legacy")
+                    .err()
+                    .as_deref(),
+                Some(super::LEGACY_CHANGE)
+            );
+            continue;
+        }
         let p = if explicit_transparent {
             propose_transparent(f.path(), &f.uuid, &f.address, amount, "legacy")
         } else {
@@ -1084,18 +1103,29 @@ async fn change_key_mismatch_stops_before_signing_or_submission() {
 async fn completed_discovery_publishes_one_persistent_receive_slot() {
     let f = Fixture::new();
     let network = WalletNetwork::Regtest;
-    assert!(
-        keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
-            .unwrap()
-            .is_none()
-    );
+    let cached = |allow| keys::cached_bonsai_receive_address(f.path(), network, &f.uuid, allow);
+    assert!(cached(false).unwrap().is_none());
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     assert!(refresh_at(f.path(), &server.url, &f.uuid, None)
         .await
         .unwrap());
-    let first = keys::cached_bonsai_receive_address(f.path(), network, &f.uuid)
-        .unwrap()
-        .unwrap();
+    // The fixture's key 0 is paid. Discovery never shows it again by itself.
+    assert!(cached(false).unwrap().is_none());
+    let keys::BonsaiReceive::Ready {
+        address: first,
+        reused: true,
+    } = keys::receive_bonsai_address(f.path(), network, &f.uuid, None, true).unwrap()
+    else {
+        panic!("the paid key 0 is reused with consent");
+    };
+    assert_eq!(
+        cached(false).unwrap(),
+        Some(keys::BonsaiReceive::ReuseConsentRequired)
+    );
+    let first = keys::BonsaiReceive::Ready {
+        address: first,
+        reused: true,
+    };
     let conn = open_readonly_conn(f.path()).unwrap();
     let issued = || {
         conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
@@ -1107,10 +1137,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
     assert!(refresh_at(f.path(), &server.url, &f.uuid, None)
         .await
         .unwrap());
-    assert_eq!(
-        keys::cached_bonsai_receive_address(f.path(), network, &f.uuid).unwrap(),
-        Some(first)
-    );
+    assert_eq!(cached(true).unwrap(), Some(first));
     assert_eq!(issued(), before);
     assert!(!server
         .requests()
