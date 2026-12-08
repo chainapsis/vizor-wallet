@@ -187,7 +187,7 @@ fn decode_single_part_ur(ur_string: &str) -> Result<Vec<u8>, String> {
 /// Physical Keystone firmware and QR approval have not been qualified for
 /// Bonsai PCZTs; reject them before building a request.
 pub(crate) fn ensure_supported_pczt(pczt_bytes: &[u8]) -> Result<(), String> {
-    if crate::wallet::sync::bonsai::is_bonsai_pczt(pczt_bytes) {
+    if crate::wallet::sync::is_bonsai_pczt(pczt_bytes) {
         return Err("Keystone Bonsai signing is not supported".into());
     }
     Ok(())
