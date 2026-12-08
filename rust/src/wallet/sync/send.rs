@@ -213,17 +213,67 @@ pub(super) struct LiveSendContext {
 pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
-    min_target_height: BlockHeight,
+    proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
 ) -> Result<LiveSendContext, String> {
+    let min_target_height = BlockHeight::from(proposal.min_target_height());
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
+    refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
     Ok(LiveSendContext {
         network: resolved.network,
         expiry_height,
     })
+}
+
+/// ZIP 219: from NU8, a transaction may not add value to the Sapling pool.
+/// Refuses a proposal when NU8 is active at its target height and a step pays
+/// more into Sapling (payments plus change) than it spends from Sapling.
+fn refuse_sapling_deposit_after_nu8<P: Parameters, FR, NoteRef>(
+    network: &P,
+    proposal: &Proposal<FR, NoteRef>,
+) -> Result<(), String> {
+    let target_height = BlockHeight::from(proposal.min_target_height());
+    if !network.is_nu_active(
+        zcash_protocol::consensus::NetworkUpgrade::Nu8,
+        target_height,
+    ) {
+        return Ok(());
+    }
+    let sapling = PoolType::Shielded(ShieldedPool::Sapling);
+    for step in proposal.steps() {
+        let spent: u64 = step
+            .shielded_inputs()
+            .into_iter()
+            .flat_map(|inputs| inputs.notes().iter())
+            .filter(|note| note.note().pool() == ShieldedPool::Sapling)
+            .map(|note| u64::from(note.note().value()))
+            .sum();
+        let paid: u64 = step
+            .payment_pools()
+            .iter()
+            .filter(|(_, pool)| **pool == sapling)
+            .filter_map(|(index, _)| step.transaction_request().payments().get(index))
+            .filter_map(|payment| payment.amount())
+            .map(u64::from)
+            .sum();
+        let change: u64 = step
+            .balance()
+            .proposed_change()
+            .iter()
+            .filter(|change| change.output_pool() == sapling)
+            .map(|change| u64::from(change.value()))
+            .sum();
+        if paid + change > spent {
+            return Err(
+                "Sapling addresses can't receive new funds after NU8. Ask the recipient for a Unified address."
+                    .into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 fn send_expiry_height_for_live_tip<P: Parameters>(
@@ -1821,7 +1871,7 @@ async fn execute_stored_proposal(
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_send = match live_send_context(lightwalletd_url, network, min_target_height).await {
+    let live_send = match live_send_context(lightwalletd_url, network, &stored.proposal).await {
         Ok(live_send) => live_send,
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {

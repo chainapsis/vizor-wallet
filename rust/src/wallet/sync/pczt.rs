@@ -504,23 +504,19 @@ pub async fn create_pczt_from_proposal(
             )),
         };
     }
-    let live_send = match super::send::live_send_context(
-        lightwalletd_url,
-        network,
-        zcash_protocol::consensus::BlockHeight::from(stored.proposal.min_target_height()),
-    )
-    .await
-    {
-        Ok(live_send) => live_send,
-        Err(error) => {
-            return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
-            };
-        }
-    };
+    let live_send =
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
+            Ok(live_send) => live_send,
+            Err(error) => {
+                return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true)
+                {
+                    Ok(()) => Err(error),
+                    Err(cleanup_error) => Err(format!(
+                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                    )),
+                };
+            }
+        };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 
@@ -619,19 +615,14 @@ pub async fn create_tex_pczts_from_proposal(
         let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
         return Err("Proposal belongs to a different wallet database or network".to_string());
     }
-    let live_send = match super::send::live_send_context(
-        lightwalletd_url,
-        network,
-        zcash_protocol::consensus::BlockHeight::from(stored.proposal.min_target_height()),
-    )
-    .await
-    {
-        Ok(live_send) => live_send,
-        Err(error) => {
-            let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
-            return Err(error);
-        }
-    };
+    let live_send =
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
+            Ok(live_send) => live_send,
+            Err(error) => {
+                let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
+                return Err(error);
+            }
+        };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 

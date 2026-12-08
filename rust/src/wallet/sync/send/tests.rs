@@ -2876,6 +2876,29 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
 }
 
 #[test]
+fn sapling_deposits_are_refused_once_nu8_is_active() {
+    use zcash_protocol::consensus::NetworkUpgrade;
+
+    let sapling = fabricated_proposal_with_payment_pool(PoolType::SAPLING);
+    let orchard = fabricated_proposal_with_payment_pool(PoolType::ORCHARD);
+    let target = BlockHeight::from(sapling.min_target_height());
+    let nu8_active = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target,
+    );
+    let nu8_pending = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target + 1,
+    );
+
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &sapling).is_err());
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_pending, &sapling).is_ok());
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &orchard).is_ok());
+}
+
+#[test]
 fn proposal_has_orchard_payment_detects_recipient_pool() {
     // Orchard recipient => Orchard payment.
     assert!(proposal_has_orchard_payment(
