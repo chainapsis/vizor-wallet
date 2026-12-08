@@ -254,9 +254,9 @@ has captions.
 
 `BONSAI_SIMULATOR=<udid>` runs a scenario on that booted iOS simulator with the phone
 layout. A demo then records the simulator's display with `simctl`, so it needs no
-Screen Recording permission, and its summary names the `iphone` platform. So far only
-`receive` supports the phone layout, since the other scenarios still tap desktop-only
-controls.
+Screen Recording permission, and its summary names the `iphone` platform. The phone's
+vault page always moves everything in a pool, so there `vault-in-shielded` moves all of
+its Shielded funds in rather than 0.1 TAZ.
 
 ```bash
 BONSAI_SIMULATOR=<udid> BONSAI_DEMO=1 BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-receive.sh
