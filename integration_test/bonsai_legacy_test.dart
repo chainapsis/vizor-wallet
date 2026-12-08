@@ -66,7 +66,7 @@ void main() {
       'add an account for Bob with an ordinary transparent address',
     );
     final bob = await addBonsaiAccount(tester);
-    await readQuantumSafeAddress(tester);
+    final bobPq = await readQuantumSafeAddress(tester);
     final bobLegacy = await readLegacyAddress(bob);
     await e2eDemoStep(tester, 'switch back to Alice');
     await switchBonsaiAccount(tester, alice);
@@ -128,33 +128,30 @@ void main() {
       expect(tx['legacyInputs'], greaterThan(0), reason: 'spends legacy coins');
       expect(tx['pqInputs'], 0, reason: 'spends no PQ coins');
       expect(tx['version'], 7);
+      expect(tx['pqOutputs'], 1);
+      expect(tx['legacyOutputs'], 1);
+      final change = await driver.waitForCoin(bobLegacy);
+      expect(change['txid'], coin['txid']);
+      await openBonsaiHome(tester);
+      await waitForLegacyBalance(
+        tester,
+        BigInt.from(change['satoshis']! as int),
+      );
     });
 
     await checkProperty(driver, 'W-SEND-04', (evidence) async {
-      // Bob now holds Quantum-Safe change below the payment. A legacy coin below
-      // it too makes the payment need both.
-      await e2eDemoStep(
-        tester,
-        "send Bob 0.2 TAZ more on his transparent address",
-      );
-      final legacy = await driver.fund(bobLegacy, BigInt.from(20_000_000));
-      await driver.confirm(
-        legacy['txid']! as String,
-        bonsaiSpendableConfirmations,
-      );
+      // The previous legacy-only spend returned legacy change. Fund the PQ
+      // side separately so neither input family alone can cover this payment.
+      await e2eDemoStep(tester, 'send Bob 0.2 TAZ on his Quantum-Safe address');
+      final pqAmount = BigInt.from(20_000_000);
+      final pq = await driver.fund(bobPq, pqAmount);
+      await driver.confirm(pq['txid']! as String, bonsaiSpendableConfirmations);
       await openBonsaiHome(tester);
-      await pumpUntil(
+      await waitForQuantumSafeBalance(
         tester,
-        () {
-          final balance = quantumSafeBalance(tester);
-          return balance != null &&
-              balance.spendable > BigInt.zero &&
-              balance.spendable < _mixed;
-        },
-        description: 'Bob Quantum-Safe change',
-        timeout: const Duration(minutes: 5),
+        total: pqAmount,
+        available: pqAmount,
       );
-      await waitForLegacyBalance(tester, BigInt.from(20_000_000));
       await e2eDemoStep(
         tester,
         'Bob pays Alice 0.25 TAZ, which needs both his Quantum-Safe and transparent funds',

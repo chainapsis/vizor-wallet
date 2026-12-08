@@ -1,4 +1,4 @@
-//! Offline issuance from the SDK's fixed recoverable PQ key window.
+//! Cache the single external PQ receiver issued by the SDK.
 use super::*;
 use rusqlite::{params, Connection};
 use zakura_pq_keys::SeedPqSigner;
@@ -43,7 +43,7 @@ pub(crate) fn receive_bonsai_address(
         }
     }
     // Serialize the recheck, SDK issuance and publication. Concurrent first reads
-    // or completion callbacks must not consume multiple keys for one display slot.
+    // or completion callbacks must publish the same address.
     with_wallet_db_write_lock("prepare current PQ receiver", || {
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
         conn.execute_batch(
@@ -53,7 +53,7 @@ pub(crate) fn receive_bonsai_address(
             PRIMARY KEY(account_uuid, network))",
         )
         .map_err(|e| e.to_string())?;
-        if let Some((address, false)) = current(&conn, network, id)? {
+        if let Some(address) = current(&conn, network, id)? {
             return Ok(Some(address));
         }
         let issued = db
@@ -62,14 +62,6 @@ pub(crate) fn receive_bonsai_address(
         let address = match issued {
             IssuedReceiver::Fresh(a) | IssuedReceiver::Reused(a) => a,
             IssuedReceiver::RefillRequired | IssuedReceiver::SyncRequired => return Ok(None),
-            IssuedReceiver::HeldByPayments => {
-                return Err(
-                    "Finish or cancel a pending payment before requesting another address".into(),
-                )
-            }
-            IssuedReceiver::AwaitingSettlement => {
-                return Err("Wait for the previous Bonsai payment to settle".into())
-            }
             _ => return Err("A PQ transparent address is unavailable".into()),
         };
         let Some(Address::Unified(ua)) = Address::decode(&network, &address) else {
@@ -112,7 +104,7 @@ fn current(
     conn: &Connection,
     network: WalletNetwork,
     id: AccountUuid,
-) -> Result<Option<(String, bool)>, String> {
+) -> Result<Option<String>, String> {
     let exists: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master
@@ -127,21 +119,20 @@ fn current(
     // Join the SDK key store as well: an account deletion or key-store reset
     // cannot resurrect an address left in application metadata.
     conn.query_row(
-        "SELECT c.address, EXISTS(SELECT 1 FROM pq_transparent_receipts r
-            WHERE r.account_id=k.account_id AND r.key_index=k.key_index)
+        "SELECT c.address
         FROM ext_vizor_bonsai_receive c
         JOIN accounts a ON a.uuid=c.account_uuid
-        JOIN pq_transparent_keys k ON k.account_id=a.id AND k.commitment=c.commitment
+        JOIN pq_transparent_keys k ON k.account_id=a.id AND k.scope=0 AND k.key_index=0 AND k.issued=1 AND k.commitment=c.commitment
         WHERE c.account_uuid=?1 AND c.network=?2",
         params![id.expose_uuid(), network_label(network)],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )
     .optional()
     .map_err(|e| e.to_string())
 }
 
 /// Display-only read. No migrations, key issuance, sync wait or network I/O.
-/// A paid address remains usable until a successful discovery can replace it.
+/// The displayed external receiver stays fixed after payment and discovery.
 pub(crate) fn cached_bonsai_receive_address(
     path: &str,
     network: WalletNetwork,
@@ -152,7 +143,7 @@ pub(crate) fn cached_bonsai_receive_address(
     }
     let id = parse_account_uuid(uuid)?;
     let conn = open_readonly_conn_with_timeout(path, Some(READ_DB_BUSY_TIMEOUT))?;
-    Ok(current(&conn, network, id)?.map(|(a, _)| a))
+    current(&conn, network, id)
 }
 
 pub(super) fn delete_cached_address(conn: &Connection, uuid: &[u8]) -> Result<(), String> {
@@ -239,7 +230,7 @@ mod tests {
                 .unwrap();
             let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
             conn.execute(
-                "UPDATE pq_transparent_key_pools SET initial_scan_required=0",
+                "UPDATE pq_transparent_accounts SET initial_scan_required=0",
                 [],
             )
             .unwrap();
@@ -286,7 +277,7 @@ mod tests {
         assert!(receive(Some(mnemonic.as_bytes())).unwrap().is_none());
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.execute(
-            "UPDATE pq_transparent_key_pools SET initial_scan_required=0",
+            "UPDATE pq_transparent_accounts SET initial_scan_required=0",
             [],
         )
         .unwrap();
@@ -300,7 +291,7 @@ mod tests {
             Some(first)
         );
         // Display reads succeed even while another connection holds a writer
-        // transaction, and never attempt SDK issuance or advance its counter.
+        // transaction, and never attempt SDK issuance or change the issued flag.
         conn.execute_batch("BEGIN IMMEDIATE").unwrap();
         for _ in 0..3 {
             assert_eq!(
@@ -316,47 +307,36 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        // Discovery of an unrelated key must not replace the displayed key.
+        // Payment and recovery of the next key must not rotate the displayed address.
         conn.execute(
             "INSERT INTO pq_transparent_transactions(txid,mined_height,raw)
             VALUES (?1,4,X'00')",
             [[1u8; 32].as_slice()],
         )
         .unwrap();
-        let receipt = |index| {
-            conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat)
-                SELECT ?1,?2,id,?2,1000 FROM accounts WHERE uuid=?3",
-                params![[1u8;32].as_slice(), index, parse_account_uuid(&uuid).unwrap().expose_uuid()]).unwrap();
-        };
-        receipt(5);
+        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+                SELECT ?1,0,id,0,0,1000 FROM accounts WHERE uuid=?2",
+                params![[1u8;32].as_slice(), parse_account_uuid(&uuid).unwrap().expose_uuid()]).unwrap();
         assert_eq!(receive(None).unwrap().as_deref(), Some(second.as_str()));
-        receipt(0);
-        // Even a paid display slot can be read without changing the issuing state.
-        assert_eq!(
-            cached_bonsai_receive_address(path, network, &uuid)
-                .unwrap()
-                .as_deref(),
-            Some(second.as_str())
-        );
-        let rotated = receive(None).unwrap().unwrap();
-        assert_ne!(rotated, second);
-        assert_eq!(receive(None).unwrap(), Some(rotated.clone()));
-        // A rewind/late receipt to the old address does not rewind the display slot.
-        conn.execute("DELETE FROM pq_transparent_receipts WHERE key_index=0", [])
+        conn.execute(
+            "UPDATE pq_transparent_keys SET settled=1 WHERE scope=0 AND key_index=0",
+            [],
+        )
+        .unwrap();
+        receive(Some(mnemonic.as_bytes())).unwrap();
+        assert!(!conn
+            .query_row(
+                "SELECT issued FROM pq_transparent_keys WHERE scope=0 AND key_index=1",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap());
+        assert_eq!(receive(None).unwrap(), Some(second.clone()));
+        conn.execute("DELETE FROM pq_transparent_receipts", [])
             .unwrap();
-        assert_eq!(receive(None).unwrap(), Some(rotated.clone()));
-        receipt(0);
-        assert_eq!(receive(None).unwrap(), Some(rotated.clone()));
-        assert!(receive_bonsai_address(path, WalletNetwork::Main, &uuid, None).is_err());
-        // The SDK may be unable to replace a paid receiver until settlement.
-        // Never clear the last success or bypass the recoverable window.
-        conn.execute("INSERT OR IGNORE INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat)
-            SELECT ?1,key_index,account_id,key_index,1000 FROM pq_transparent_keys",
-            [[1u8;32].as_slice()]).unwrap();
-        assert!(!matches!(receive(None), Ok(Some(_))));
         assert_eq!(
             cached_bonsai_receive_address(path, network, &uuid).unwrap(),
-            Some(rotated)
+            Some(second)
         );
         // Explicit deletion removes metadata in the same transaction as the account.
         delete_account(path, network, &uuid).unwrap();

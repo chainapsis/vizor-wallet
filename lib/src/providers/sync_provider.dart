@@ -4205,7 +4205,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.read(accountProvider).value?.activeAccount?.isHardware ==
                 false) {
           try {
-            await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+            await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
                 _requiresUnlock ||
                 epoch != _sensitiveStateEpoch ||
@@ -4683,10 +4683,31 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return refresh;
   }
 
+  // An account switch can overlap the last block write. Without a retry the
+  // newly selected account can stay unknown until another block arrives.
+  Future<void> _discoverWithLockRetry(String accountUuid) async {
+    final epoch = _sensitiveStateEpoch;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+        return;
+      } catch (error) {
+        if (attempt >= 3 || !_isDatabaseLockedError(error)) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 100 << attempt));
+        if (!ref.mounted ||
+            _requiresUnlock ||
+            epoch != _sensitiveStateEpoch ||
+            _getActiveAccountUuid() != accountUuid) {
+          rethrow;
+        }
+      }
+    }
+  }
+
   /// Sync keeps only the active account's Quantum-Safe funds current, so an
   /// account just selected starts discovery here rather than at the next
-  /// block, then re-reads its balance. Discovery that is already current makes
-  /// no requests. The caller does not wait for it.
+  /// block, then re-reads its balance. Discovery that is already current only
+  /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiRegtestConfiguredProvider) ||
@@ -4697,7 +4718,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final accountUuid = account.uuid;
     unawaited(() async {
       try {
-        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+        await _discoverWithLockRetry(accountUuid);
         if (ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid) {

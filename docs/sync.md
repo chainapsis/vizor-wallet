@@ -178,9 +178,15 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   when no active account is known), so a new block costs the same however many
   accounts the wallet holds. Another account with PQ keys also runs it while
   one of its signed payments waits to be rebroadcast, since only that account's
-  discovery retries the payment. A cancelled sync stops it. An account switch
+  discovery retries the payment. A cancelled sync stops it. Like the transparent
+  UTXO refresh, a discovery failure for the active account (any account, when
+  none is known) fails the sync, which retries and then shows Home's sync-failure
+  notice; another account's failure waits for a later sync. An account switch
   (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
-  account and re-reads its balance, without making the switch wait.
+  account and re-reads its balance, without making the switch wait. With Tor on,
+  each PQ send and rebroadcast, with its pre-broadcast check, uses its own circuit,
+  like legacy sends. A rebroadcast is best effort, like legacy resubmission: a
+  failure skips the payment until a later refresh and never fails the sync.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked
   active software account's PQ key window when its PQ balance is unknown.
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
