@@ -2452,6 +2452,13 @@ async fn ensure_pczt_submission_unexpired(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
+    if let Some(error) = pczt_fresh_submission_future_branch_error(
+        &resolved.network,
+        tx,
+        u64::from(resolved.tip_height),
+    ) {
+        return Err(PcztSubmissionError::TipUnavailable(error));
+    }
     match pczt_broadcast_branch_and_expiry_error(
         &resolved.network,
         tx,
@@ -2460,6 +2467,29 @@ async fn ensure_pczt_submission_unexpired(
         Some(error) => Err(PcztSubmissionError::Expired(error)),
         None => Ok(()),
     }
+}
+
+/// Refuses to submit a signed transaction whose consensus branch is not yet
+/// active at the server's fresh next block, so it is not broadcast into a node
+/// rejection that would be retained as an ambiguous spend.
+fn pczt_fresh_submission_future_branch_error<P: Parameters>(
+    network: &P,
+    tx: &Transaction,
+    current_height: u64,
+) -> Option<String> {
+    use zcash_protocol::consensus::{BlockHeight, BranchId};
+
+    let next_height = u32::try_from(current_height.saturating_add(1)).unwrap_or(u32::MAX);
+    let expected_branch = BranchId::for_height(network, BlockHeight::from_u32(next_height));
+    let tx_branch = tx.consensus_branch_id();
+    if tx_branch != expected_branch
+        && !crate::wallet::network::branch_precedes(tx_branch, expected_branch)
+    {
+        return Some(format!(
+            "Transaction consensus branch ({tx_branch:?}) is not yet active at next block {next_height} (expected {expected_branch:?}); try again after activation or switch server"
+        ));
+    }
+    None
 }
 
 /// Refuses a signed transaction whose consensus branch no longer matches the
@@ -2703,6 +2733,66 @@ mod tests {
             pczt_broadcast_branch_and_expiry_error(&pending_nu7, &newer_branch_tx, u64::from(tip))
                 .is_none()
         );
+        // The fresh pre-submission check must refuse that future-branch tx
+        // before calling SendTransaction.
+        assert!(pczt_fresh_submission_future_branch_error(
+            &pending_nu7,
+            &newer_branch_tx,
+            u64::from(tip)
+        )
+        .is_some());
+        assert!(pczt_fresh_submission_future_branch_error(
+            &pending_nu7,
+            &newer_branch_tx,
+            u64::from(tip + 1)
+        )
+        .is_none());
+    }
+
+    #[tokio::test]
+    async fn pczt_fresh_submission_refuses_future_branch_before_broadcast() {
+        use crate::network_privacy;
+        use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+        use zcash_protocol::consensus::BranchId;
+
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_600_000u32;
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(
+            u64::from(tip),
+        )
+        .await;
+        let scope = TipRequestScope::capture();
+        let transport = crate::wallet::sync_engine::open_isolated_lwd_transport(&server.url)
+            .await
+            .unwrap();
+        let nu8_tx = TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu8,
+            0,
+            BlockHeight::from_u32(tip + 40),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+
+        let error = ensure_pczt_submission_unexpired(
+            &transport,
+            &server.url,
+            WalletNetwork::Main,
+            scope,
+            &nu8_tx,
+        )
+        .await
+        .unwrap_err();
+        match error {
+            PcztSubmissionError::TipUnavailable(message) => {
+                assert!(message.contains("not yet active"), "{message}");
+            }
+            _ => panic!("future-branch tx must be refused before broadcast"),
+        }
     }
 
     #[test]

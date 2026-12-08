@@ -67,6 +67,7 @@ impl CapturingLwd {
         on_request: impl Fn(&str) + Send + Sync + 'static,
     ) -> Self {
         Self::start_inner(
+            WalletNetwork::Main,
             history_tx,
             tip_height,
             on_request,
@@ -90,6 +91,7 @@ impl CapturingLwd {
             .map(|(txid, bytes, height)| (txid, (bytes, height)))
             .collect();
         Self::start_inner(
+            WalletNetwork::Main,
             Vec::new(),
             tip_height,
             on_request,
@@ -101,9 +103,17 @@ impl CapturingLwd {
         .await
     }
 
-    /// A real successful broadcast response for durable operation recovery tests.
+    /// A real successful broadcast response for durable operation recovery tests
+    /// on mainnet.
     pub(crate) async fn start_for_broadcast(tip_height: u64) -> Self {
+        Self::start_for_broadcast_on(WalletNetwork::Main, tip_height).await
+    }
+
+    /// A real successful broadcast response for durable operation recovery tests
+    /// on `network`.
+    pub(crate) async fn start_for_broadcast_on(network: WalletNetwork, tip_height: u64) -> Self {
         Self::start_inner(
+            network,
             Vec::new(),
             tip_height,
             |_| {},
@@ -123,6 +133,7 @@ impl CapturingLwd {
     ) -> (Self, Arc<tokio::sync::Notify>) {
         let gate = Arc::new(tokio::sync::Notify::new());
         let lwd = Self::start_inner(
+            WalletNetwork::Main,
             Vec::new(),
             tip_height,
             |_| {},
@@ -140,6 +151,7 @@ impl CapturingLwd {
     /// through that block sees no reorg and a whole sync can complete.
     pub(crate) async fn start_at_tip(tip_height: u64, tip_hash: [u8; 32]) -> Self {
         Self::start_inner(
+            WalletNetwork::Main,
             Vec::new(),
             tip_height,
             |_| {},
@@ -153,6 +165,7 @@ impl CapturingLwd {
 
     #[allow(clippy::too_many_arguments)]
     async fn start_inner(
+        network: WalletNetwork,
         history_tx: Vec<u8>,
         tip_height: u64,
         on_request: impl Fn(&str) + Send + Sync + 'static,
@@ -245,9 +258,29 @@ impl CapturingLwd {
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
                                 } else if path.ends_with("/GetLightdInfo") {
+                                    let chain_name = match network {
+                                        WalletNetwork::Main => "main",
+                                        WalletNetwork::Test => "test",
+                                        WalletNetwork::Regtest => "regtest",
+                                    };
+                                    let consensus_branch_id = u32::try_from(tip_height)
+                                        .ok()
+                                        .filter(|&height| height > 0)
+                                        .map(|height| {
+                                            let branch = zcash_protocol::consensus::BranchId::for_height(
+                                                &network,
+                                                zcash_protocol::consensus::BlockHeight::from_u32(
+                                                    height,
+                                                ),
+                                            );
+                                            format!("{:08x}", u32::from(branch))
+                                        })
+                                        .unwrap_or_default();
                                     grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
                                         &LightdInfo {
-                                            chain_name: "main".to_string(),
+                                            chain_name: chain_name.to_string(),
+                                            block_height: tip_height,
+                                            consensus_branch_id,
                                             ..Default::default()
                                         },
                                     )))
