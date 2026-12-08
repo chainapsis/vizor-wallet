@@ -120,9 +120,9 @@ pub(super) struct ParsedPczt {
 }
 
 pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
-    // PCZT v3 is the Bonsai Regtest transport. The Ledger app cannot yet derive
-    // the registered ZIP 32 keys needed to recover these receivers from the seed.
-    if bytes.starts_with(b"PCZT\x03\x00\x00\x00") {
+    // The Ledger app cannot yet derive the registered ZIP 32 keys needed to
+    // recover Bonsai receivers from the seed.
+    if crate::wallet::sync::bonsai::is_bonsai_pczt(bytes) {
         return Err("Ledger Bonsai signing is unavailable for this wallet derivation".into());
     }
     let pczt = Pczt::parse(bytes).map_err(|e| format!("PCZT parse failed: {e:?}"))?;
@@ -951,7 +951,7 @@ mod tests {
     #[test]
     fn refuses_bonsai_before_building_device_commands() {
         assert_eq!(
-            parse_pczt(b"PCZT\x03\x00\x00\x00").unwrap_err(),
+            parse_pczt(b"PCZT\x04\x00\x00\x00").unwrap_err(),
             "Ledger Bonsai signing is unavailable for this wallet derivation"
         );
     }
