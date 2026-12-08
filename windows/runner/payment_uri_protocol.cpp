@@ -1,5 +1,12 @@
 #include "payment_uri_protocol.h"
 
+#ifdef VIZOR_BONSAI_BUILD
+// The preview must never claim or remove the production payment URI handler.
+void RegisterZcashProtocolHandler() {}
+void UnregisterZcashProtocolHandler() {}
+void RegisterZcashProtocolHandlerIfUnclaimed() {}
+#else
+
 #include <windows.h>
 
 #include <shellapi.h>
@@ -375,3 +382,5 @@ void RegisterZcashProtocolHandlerIfUnclaimed() {
   }
   RegisterZcashProtocolHandler();
 }
+
+#endif  // VIZOR_BONSAI_BUILD

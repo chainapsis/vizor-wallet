@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'network_config.dart';
+import 'app_version_config.dart';
 import '../l10n/l10n.dart';
 export 'network_config.dart';
 
@@ -215,18 +216,21 @@ final kRegtestRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
     url: ZcashNetwork.regtest.lightwalletdUrl,
     isDefault: true,
   ),
-  const RpcEndpointPreset(
-    id: kRegtestSlowRpcEndpointPresetId,
-    region: RpcEndpointRegion.regtest,
-    label: 'Slow Regtest', // l10n-ignore: provider name
-    url: 'http://127.0.0.1:19068',
-  ),
-  const RpcEndpointPreset(
-    id: kRegtestUnavailableRpcEndpointPresetId,
-    region: RpcEndpointRegion.regtest,
-    label: 'Unavailable Regtest', // l10n-ignore: provider name
-    url: 'http://127.0.0.1:19067',
-  ),
+  // The public preview must not construct debug-only plaintext fallbacks.
+  if (kVizorReleaseFlavor != 'bonsai') ...[
+    const RpcEndpointPreset(
+      id: kRegtestSlowRpcEndpointPresetId,
+      region: RpcEndpointRegion.regtest,
+      label: 'Slow Regtest', // l10n-ignore: provider name
+      url: 'http://127.0.0.1:19068',
+    ),
+    const RpcEndpointPreset(
+      id: kRegtestUnavailableRpcEndpointPresetId,
+      region: RpcEndpointRegion.regtest,
+      label: 'Unavailable Regtest', // l10n-ignore: provider name
+      url: 'http://127.0.0.1:19067',
+    ),
+  ],
 ]);
 
 List<RpcEndpointPreset> rpcEndpointPresetsForNetwork(String networkName) {
@@ -435,6 +439,12 @@ RpcEndpointConfig resolveStoredRpcEndpointConfig({
   }
 
   final url = storedUrl?.trim();
+  // Only the retired preview URL migrates; other custom selections remain intact.
+  if (kVizorReleaseFlavor == 'bonsai' &&
+      network == ZcashNetwork.regtest &&
+      url == 'http://68.183.126.12:9067') {
+    return defaultRpcEndpointConfig(network.name);
+  }
   if (url == null || url.isEmpty) {
     return defaultRpcEndpointConfig(network.name);
   }

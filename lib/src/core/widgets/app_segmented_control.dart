@@ -32,6 +32,8 @@ class AppSegmentedControl<T> extends StatelessWidget {
     this.indicatorKey,
     this.selectedBackground,
     this.selectedForeground,
+    this.unselectedForeground,
+    this.indicatorBorder = BorderSide.none,
     this.iconSize = AppIconSize.medium,
     this.iconGap = AppSpacing.xxs,
     this.labelStyle,
@@ -48,6 +50,8 @@ class AppSegmentedControl<T> extends StatelessWidget {
   final Key? indicatorKey;
   final Color? selectedBackground;
   final Color? selectedForeground;
+  final Color? unselectedForeground;
+  final BorderSide indicatorBorder;
   final double iconSize;
   final double iconGap;
   final TextStyle? labelStyle;
@@ -64,8 +68,9 @@ class AppSegmentedControl<T> extends StatelessWidget {
     final tracked = position?.clamp(0.0, segments.length - 1.0);
     final indicatorIndex = tracked ?? index.toDouble();
     final selectedColor = selectedForeground ?? colors.text.inverse;
+    final unselectedColor = unselectedForeground ?? colors.text.accent;
     Color labelColor(int i) =>
-        tracked == null && i == index ? selectedColor : colors.text.accent;
+        tracked == null && i == index ? selectedColor : unselectedColor;
     final alignment = AlignmentDirectional(
       segments.length == 1
           ? 0
@@ -80,7 +85,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
           key: indicatorKey,
           decoration: ShapeDecoration(
             color: selectedBackground ?? colors.background.inverse,
-            shape: const StadiumBorder(),
+            shape: StadiumBorder(side: indicatorBorder),
           ),
           child: const SizedBox.expand(),
         ),
@@ -110,7 +115,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
             _trackedLabels(
               context,
               tracked: tracked,
-              accent: colors.text.accent,
+              unselected: unselectedColor,
               selected: selectedColor,
               child: Row(
                 children: [
@@ -188,7 +193,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
   Widget _trackedLabels(
     BuildContext context, {
     required double? tracked,
-    required Color accent,
+    required Color unselected,
     required Color selected,
     required Widget child,
   }) {
@@ -205,7 +210,14 @@ class AppSegmentedControl<T> extends StatelessWidget {
         final left = ((start + 2) / bounds.width).clamp(0.0, 1.0);
         final right = ((start + segment - 2) / bounds.width).clamp(0.0, 1.0);
         return LinearGradient(
-          colors: [accent, accent, selected, selected, accent, accent],
+          colors: [
+            unselected,
+            unselected,
+            selected,
+            selected,
+            unselected,
+            unselected,
+          ],
           stops: [0, left, left, right, right, 1],
         ).createShader(bounds);
       },

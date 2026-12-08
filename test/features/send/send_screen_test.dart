@@ -135,6 +135,34 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Shielded to Quantum-Safe accepts a completed Ironwood snapshot',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          quantumSafe: true,
+          ironwoodBalance: BigInt.zero,
+          displayIronwoodBalance: BigInt.from(200000000),
+          displaySpendableBalance: BigInt.from(200000000),
+          displaySpendableFreshness:
+              SpendableBalanceFreshness.lastCompletedSync,
+          prefill: const SendPrefillArgs(
+            id: 'pq-cached-source',
+            source: 'test',
+            address: _quantumSafeAddress,
+            amountText: '0.25',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = tester.widget<AppButton>(
+        find.byKey(const ValueKey('send_review_button')),
+      );
+      expect(button.onPressed, isNotNull);
+    },
+  );
+
   testWidgets('Quantum-Safe funding choice reaches fee, Max and proposal', (
     tester,
   ) async {
@@ -949,6 +977,50 @@ void main() {
       expect(rustApi.lastProposeAmountZatoshi, BigInt.from(100000000));
     },
   );
+
+  testWidgets('a balance update while Review is prepared still opens it', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final gate = Completer<void>();
+    rustApi.proposalGate = gate;
+    final syncNotifier = _FakeSyncNotifier(
+      spendableBalance: BigInt.from(500000000),
+      displaySpendableBalance: null,
+      ironwoodBalance: BigInt.zero,
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    SendReviewArgs? reviewed;
+    await tester.pumpWidget(
+      _sendHarness(
+        syncNotifier: syncNotifier,
+        onReviewArgs: (args) => reviewed = args,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('send_review_button')));
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    expect(rustApi.proposeSendCalls, 1);
+
+    // A block lands while the proposal is being built.
+    syncNotifier.restoreSpendable(BigInt.from(400000000));
+    await tester.pump();
+    await tester.pump();
+    gate.complete();
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(reviewed, isNotNull);
+    expect(rustApi.discardCalls, 0);
+  });
 
   testWidgets('keeps rendering if Orchard warmup cannot start', (tester) async {
     await _setDesktopViewport(tester);
@@ -2527,7 +2599,7 @@ Widget _sendHarness({
 
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
@@ -2817,9 +2889,21 @@ class _FakeSyncNotifier extends SyncNotifier {
   );
 
   @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) async {
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    await waitForAuthoritativeSpendable(accountUuid: accountUuid);
+    return operation();
+  }
+
+  @override
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
   }) async {
     authoritativeSpendableWaitCalls++;
     await authoritativeSpendableReady;

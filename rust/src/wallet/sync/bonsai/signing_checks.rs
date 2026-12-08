@@ -58,7 +58,7 @@ pub(super) fn change(
         .keygen_public(account, policy, start..start.saturating_add(1))
         .map_err(error)?;
     let expected = BonsaiReceiver::from_provisioned_key(
-        &WalletNetwork::Regtest,
+        &bonsai_network(),
         keys.first().ok_or("Missing change key")?,
         height,
     )

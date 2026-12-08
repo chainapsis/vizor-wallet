@@ -236,6 +236,7 @@ class RequestResultCard extends StatelessWidget {
           RequestSummaryRow(
             amountText: summary,
             isShielded: request.isShielded,
+            isQuantumSafe: request.isQuantumSafe,
           ),
         ],
         const SizedBox(height: AppSpacing.sm),

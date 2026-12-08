@@ -541,26 +541,21 @@ class _AppButtonState extends State<AppButton> {
       ],
     );
 
-    // Build below our Focus so externally supplied and internally owned nodes
-    // follow the same pointer activation path without another node to manage.
-    final pointer = Builder(
-      builder: (focusContext) => MouseRegion(
-        cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: _enabled ? (_) => _setHovered(true) : null,
-        onExit: _enabled ? (_) => _setHovered(false) : null,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: _enabled ? (_) => _setPressed(true) : null,
-          onTapUp: _enabled
-              ? (_) {
-                  _setPressed(false);
-                  if (!_mobile) Focus.of(focusContext).requestFocus();
-                  widget.onPressed!.call();
-                }
-              : null,
-          onTapCancel: _enabled ? () => _setPressed(false) : null,
-          child: focusShell,
-        ),
+    final pointer = MouseRegion(
+      cursor: _enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: _enabled ? (_) => _setHovered(true) : null,
+      onExit: _enabled ? (_) => _setHovered(false) : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: _enabled ? (_) => _setPressed(true) : null,
+        onTapUp: _enabled
+            ? (_) {
+                _setPressed(false);
+                widget.onPressed!.call();
+              }
+            : null,
+        onTapCancel: _enabled ? () => _setPressed(false) : null,
+        child: focusShell,
       ),
     );
 

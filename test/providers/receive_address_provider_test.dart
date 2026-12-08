@@ -1,6 +1,8 @@
+import 'package:go_router/go_router.dart';
 import 'dart:io';
 
-import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
+import 'package:flutter/material.dart'
+    show MaterialApp, ThemeMode, Text, ValueKey, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -95,6 +97,51 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Quantum-Safe receive entry pushes the shared Receive route and can go back',
+    (tester) async {
+      final container = _container(null, bonsai: true);
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (_, _) => const BonsaiReceiveButton(),
+          ),
+          GoRoute(
+            path: '/receive',
+            builder: (_, state) =>
+                Text('receive:${state.uri.queryParameters['pool']}'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: appSupportedLocales(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('receive_quantum_safe_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('receive:transparent'), findsOneWidget);
+      expect(router.canPop(), isTrue);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(BonsaiReceiveButton), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final signer in [null, ...HardwareSignerKind.values]) {
     testWidgets('${signer?.name ?? "software"} Bonsai receive availability', (
       tester,
@@ -182,7 +229,7 @@ ProviderContainer _container(
   bool bonsai = false,
 }) => ProviderContainer(
   overrides: [
-    bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+    bonsaiConfiguredProvider.overrideWithValue(bonsai),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(
         initialLocation: '/home',

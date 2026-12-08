@@ -114,7 +114,9 @@ void main() {
         final carousel = tester.widget<AppCarousel>(find.byType(AppCarousel));
         expect(carousel.items, hasLength(sample.count));
         expect(
-          carousel.items.any((item) => item.message.startsWith('Back up')),
+          carousel.items.any(
+            (item) => item.title?.startsWith('Back up') ?? false,
+          ),
           sample.backup,
         );
       }

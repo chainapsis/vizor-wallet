@@ -33,7 +33,7 @@ fn legacy_quote(
     let mut best = None;
     for count in 1..=source.selected.len() {
         match payment::propose(
-            &WalletNetwork::Regtest,
+            &bonsai_network(),
             height,
             &source.selected[..count],
             recipient,
@@ -78,7 +78,7 @@ pub(crate) fn propose(
         }
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
-        let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
         account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
@@ -92,7 +92,7 @@ pub(crate) fn propose(
             None,
             None,
         )
-        .to_zcash_address(NetworkType::Regtest)
+        .to_zcash_address(bonsai_network().network_type())
         .to_string();
         let probe_recipient = shielded::destination(&db, id, &probe, height)?;
         let mut legacy = if source == "transparent" {

@@ -293,7 +293,7 @@ fn shielded_receipt_outputs(
     use orchard::keys::{Diversifier, Scope};
     let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         READ_DB_BUSY_TIMEOUT,
     )?;
     let fvk = shielded::fvk(&db, id)?;
@@ -334,7 +334,10 @@ fn shielded_receipt_outputs(
                     None,
                 )
             })
-            .map(|a| a.to_zcash_address(NetworkType::Regtest).to_string());
+            .map(|a| {
+                a.to_zcash_address(bonsai_network().network_type())
+                    .to_string()
+            });
         outputs.push(TransactionDetailOutput {
             address,
             amount_zatoshi: amount,
@@ -359,13 +362,13 @@ pub(crate) fn detail(
         return Ok(None);
     }
     let info =
-        super::super::transactions::get_transaction_rows(path, WalletNetwork::Regtest, uuid, txid)?
+        super::super::transactions::get_transaction_rows(path, bonsai_network(), uuid, txid)?
             .into_iter()
             .find(|r| r.txid_hex == txid)
             .ok_or("Quantum-Safe activity row is unavailable")?;
     let ordinary = super::super::transactions::get_ordinary_transaction_detail(
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         uuid,
         txid,
         &info.tx_kind,
@@ -424,7 +427,7 @@ pub(crate) fn detail(
                 None,
                 None,
             )
-            .to_zcash_address(NetworkType::Regtest)
+            .to_zcash_address(bonsai_network().network_type())
             .to_string();
             outputs.push(TransactionDetailOutput {
                 address: Some(address),

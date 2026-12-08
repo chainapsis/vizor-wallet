@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
@@ -48,6 +51,7 @@ import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.
 import 'package:zcash_wallet/src/features/pay/screens/mobile/mobile_pay_submitted_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_screen.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart';
 import 'package:zcash_wallet/src/features/settings/screens/mobile/mobile_settings_screen.dart';
@@ -71,6 +75,7 @@ import '../../fakes/fake_sync_notifier.dart';
 import '../../support/go_route_descendants.dart';
 import '../../features/swap/support/static_near_intents_swap_provider.dart';
 import '../../support/test_l10n.dart';
+import '../../support/app_test_fonts.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
 
 class _NativeGeometryFixture extends NativeMobileNavigationGeometry {
@@ -207,7 +212,111 @@ List<({Color? fill, Color? label})> _sidebarPaints(WidgetTester tester) => [
     ),
 ];
 
+void runQuantumVaultNavigationTests({
+  Future<void> Function(WidgetTester tester, String name)? capture,
+}) {
+  for (final origin in ['/home', '/settings']) {
+    testWidgets(
+      'Vault keeps $origin under completed and cancelled back swipes',
+      (tester) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(393, 852));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final router = _router(initialLocation: origin);
+        addTearDown(router.dispose);
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.pump(const Duration(milliseconds: 450));
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.pumpWidget(
+          _app(
+            router,
+            initialSyncState: SyncState(
+              accountUuid: 'account-1',
+              hasAccountScopedData: true,
+              hasQuantumSafeBalanceData: true,
+              isSyncComplete: true,
+              scannedHeight: 100,
+              chainTipHeight: 100,
+              transparentBalance: BigInt.from(100000000),
+              ironwoodBalance: BigInt.from(200000000),
+              quantumSafeTotalBalance: BigInt.from(50000000),
+              quantumSafeBalance: BigInt.from(50000000),
+            ),
+            overrides: [
+              bonsaiConfiguredProvider.overrideWithValue(true),
+              quantumSafeMoveInLoaderProvider.overrideWithValue(
+                (_, account) async => QuantumSafeMoveIn(
+                  accountUuid: account,
+                  address: 'turegtest1fixture',
+                  amountZatoshi: BigInt.from(99990000),
+                  feeZatoshi: BigInt.from(10000),
+                ),
+              ),
+            ],
+          ),
+        );
+        await advance();
+        unawaited(router.push<void>(kQuantumSafeStorageRoute));
+        await advance();
+        await capture?.call(tester, 'vault-${origin.substring(1)}');
+        final vaultState = tester.element(
+          find.byType(QuantumSafeStorageScreen),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('quantum_safe_storage_move_in_row')),
+        );
+        await advance();
+        final moveState = tester.state(find.byType(QuantumSafeMoveInScreen));
+        await tester.tap(
+          find.byKey(const ValueKey('quantum_safe_move_in_continue')),
+        );
+        await advance();
+        expect(find.byType(QuantumSafeBeforeMoveScreen), findsOneWidget);
+
+        // A cancelled edge swipe keeps both the current page and its draft.
+        final gesture = await tester.startGesture(const Offset(4, 300));
+        await gesture.moveBy(
+          const Offset(70, 0),
+          timeStamp: const Duration(seconds: 1),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await gesture.up(timeStamp: const Duration(seconds: 2));
+        await advance();
+        expect(find.byType(QuantumSafeBeforeMoveScreen), findsOneWidget);
+
+        await tester.dragFrom(const Offset(4, 300), const Offset(330, 0));
+        await advance();
+        expect(find.byType(QuantumSafeBeforeMoveScreen), findsNothing);
+        expect(
+          tester.state(find.byType(QuantumSafeMoveInScreen)),
+          same(moveState),
+        );
+        // Flow completion/cancellation clears only the flow above this Vault.
+        returnToQuantumSafeStorage(
+          tester.element(find.byType(QuantumSafeMoveInScreen)),
+        );
+        await advance();
+        expect(
+          tester.element(find.byType(QuantumSafeStorageScreen)),
+          same(vaultState),
+        );
+        await tester.binding.handlePopRoute();
+        await advance();
+        expect(find.byType(QuantumSafeStorageScreen), findsNothing);
+        expect(mobileVisiblePath(router), origin);
+        expect(router.canPop(), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+}
+
 void main() {
+  runQuantumVaultNavigationTests();
   testWidgets('native Duo side selection and branch state survive a return to '
       'bottom placement', (tester) async {
     final native = NativeTabBarFixture();
@@ -1718,6 +1827,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(
+        find.byKey(const ValueKey('home_balance_breakdown_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
         find.byKey(const ValueKey('mobile_home_shield_balance_button')),
       );
       await tester.pump();
@@ -2170,6 +2283,37 @@ void main() {
     expect(find.byType(MobileReceiveScreen), findsNothing);
     expect(find.byType(MobileHomeScreen), findsOneWidget);
   });
+
+  testWidgets(
+    'Transparent receive entry preserves the mobile page and swipe-back stack',
+    (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_app(router));
+      await tester.pumpAndSettle();
+      unawaited(router.push('/receive?pool=transparent'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final receive = find.byType(MobileReceiveScreen);
+      expect(
+        tester.widget<MobileReceiveScreen>(receive).initialType,
+        ReceiveAddressType.transparent,
+      );
+      expect(
+        ModalRoute.of(tester.element(receive)),
+        isA<MobilePageRoute<dynamic>>(),
+      );
+      final rect = tester.getRect(receive);
+      await tester.dragFrom(
+        Offset(rect.left + 4, rect.center.dy),
+        Offset(rect.width * .85, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(receive, findsNothing);
+      expect(find.byType(MobileHomeScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('payment submitted route pushes a mobile page', (tester) async {
     final router = _router();

@@ -64,6 +64,23 @@ class WindowsReleaseTest < Minitest::Test
     assert_equal "x64", windows_release_arch
   end
 
+  def test_bonsai_is_isolated_and_forced_by_tag
+    ENV["RELEASE_TAG"] = "release/v1.2.3-bonsai.0"
+    ENV["GITHUB_RELEASE_PRERELEASE"] = "true"
+    ENV["VIZOR_WINDOWS_FLAVORS"] = "mainnet,testnet"
+    assert_equal ["bonsai"], windows_release_flavors
+    m = windows_release_metadata(flavor: "bonsai")
+    assert_equal "com.keplr.vizor.bonsai", m[:pack_id]
+    assert_equal "win-x64-bonsai", m[:channel]
+    refute m[:update_enabled]
+    assert_equal "", windows_code_signing_params_for(m)
+    assert_raises(ArgumentError) { windows_release_metadata(flavor: "mainnet") }
+    assert_raises(ArgumentError) { VizorRelease.release_tag_info("mobile/v1.2.3-bonsai.0") }
+    ENV["RELEASE_TAG"] = "release/v1.2.3"
+    ENV["GITHUB_RELEASE_PRERELEASE"] = "false"
+    assert_raises(ArgumentError) { windows_release_metadata(flavor: "bonsai") }
+  end
+
   def test_unknown_architecture_is_rejected
     ENV["VIZOR_WINDOWS_ARCH"] = "x86"
     assert_raises(ArgumentError) { windows_release_metadata }

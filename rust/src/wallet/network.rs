@@ -64,21 +64,45 @@ fn regtest_nu7_activation_height() -> Option<BlockHeight> {
     (height != DEFAULT_REGTEST_NU7_ACTIVATION_HEIGHT).then(|| BlockHeight::from_u32(height))
 }
 
+/// The one Bonsai chain this process serves. Bonsai code reads its network from here; see
+/// [`bonsai_network`].
 #[cfg(feature = "bonsai-regtest")]
-fn with_bonsai_activation<T>(
-    read: impl FnOnce(&std::sync::OnceLock<(BlockHeight, BlockHeight)>) -> T,
-) -> T {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BonsaiActivation {
+    network: WalletNetwork,
+    /// Common's `NetworkUpgrade::Nu8`, which the Regtest defines call NU7.1.
+    nu8: BlockHeight,
+    /// The first height at which PQ transparent inputs and outputs are valid.
+    pq: BlockHeight,
+}
+
+#[cfg(feature = "bonsai-regtest")]
+fn with_bonsai_activation<T>(read: impl FnOnce(&std::sync::OnceLock<BonsaiActivation>) -> T) -> T {
     #[cfg(not(test))]
     {
-        static ACTIVATION: std::sync::OnceLock<(BlockHeight, BlockHeight)> =
-            std::sync::OnceLock::new();
+        static ACTIVATION: std::sync::OnceLock<BonsaiActivation> = std::sync::OnceLock::new();
         read(&ACTIVATION)
     }
     #[cfg(test)]
     {
-        thread_local! { static ACTIVATION: std::sync::OnceLock<(BlockHeight, BlockHeight)> = const { std::sync::OnceLock::new() }; }
+        thread_local! { static ACTIVATION: std::sync::OnceLock<BonsaiActivation> = const { std::sync::OnceLock::new() }; }
         ACTIVATION.with(read)
     }
+}
+
+/// Records the process's Bonsai chain once. Repeating the same schedule succeeds; any other
+/// schedule, including one for another network, is refused.
+#[cfg(feature = "bonsai-regtest")]
+fn set_bonsai_activation(activation: BonsaiActivation) -> Result<(), String> {
+    if with_bonsai_activation(|state| *state.get_or_init(|| activation)) != activation {
+        return Err("Bonsai activation already configured for another chain".into());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "bonsai-regtest")]
+fn configured_bonsai(network: WalletNetwork) -> Option<BonsaiActivation> {
+    with_bonsai_activation(|state| state.get().copied()).filter(|a| a.network == network)
 }
 
 #[cfg(feature = "bonsai-regtest")]
@@ -87,16 +111,43 @@ pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
     if nu7_1 < u32::from(nu7) || pq < nu7_1 {
         return Err("Regtest NU7.1 must activate between NU7 and Bonsai".into());
     }
-    let activation = (nu7_1.into(), pq.into());
-    if with_bonsai_activation(|state| *state.get_or_init(|| activation)) != activation {
-        return Err("Regtest activation already configured for another chain".into());
-    }
-    Ok(())
+    set_bonsai_activation(BonsaiActivation {
+        network: WalletNetwork::Regtest,
+        nu8: nu7_1.into(),
+        pq: pq.into(),
+    })
 }
 
+/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
+/// Testnet. Public Testnet has no NU8, so a process that never calls this keeps Common's
+/// Testnet schedule.
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) fn bonsai_activation() -> Option<BlockHeight> {
-    with_bonsai_activation(|state| state.get().map(|(_, pq)| *pq))
+pub(crate) fn configure_testnet_bonsai(height: u32) -> Result<(), String> {
+    if Network::TestNetwork
+        .activation_height(NetworkUpgrade::Nu7)
+        .is_none_or(|nu7| height <= u32::from(nu7))
+    {
+        return Err("Testnet Bonsai must activate after NU7".into());
+    }
+    set_bonsai_activation(BonsaiActivation {
+        network: WalletNetwork::Test,
+        nu8: height.into(),
+        pq: height.into(),
+    })
+}
+
+/// The height from which `network` accepts Bonsai payments, or `None` when this process
+/// did not configure Bonsai for that network.
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn bonsai_activation(network: WalletNetwork) -> Option<BlockHeight> {
+    configured_bonsai(network).map(|a| a.pq)
+}
+
+/// The network Bonsai was configured for, or Regtest when it was not configured. Bonsai
+/// entry points check [`bonsai_activation`] before relying on it.
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn bonsai_network() -> WalletNetwork {
+    with_bonsai_activation(|state| state.get().map(|a| a.network)).unwrap_or(WalletNetwork::Regtest)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -143,7 +194,15 @@ impl Parameters for WalletNetwork {
     fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
         match self {
             Self::Main => Network::MainNetwork.activation_height(nu),
-            Self::Test => Network::TestNetwork.activation_height(nu),
+            Self::Test => {
+                #[cfg(feature = "bonsai-regtest")]
+                if nu == NetworkUpgrade::Nu8 {
+                    if let Some(activation) = configured_bonsai(*self) {
+                        return Some(activation.nu8);
+                    }
+                }
+                Network::TestNetwork.activation_height(nu)
+            }
             Self::Regtest => match nu {
                 NetworkUpgrade::Overwinter
                 | NetworkUpgrade::Sapling
@@ -154,7 +213,7 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu6 | NetworkUpgrade::Nu6_1 | NetworkUpgrade::Nu6_2 => {
                     // The Bonsai demo chain activates NU6 through NU6.3 together.
                     #[cfg(feature = "bonsai-regtest")]
-                    if bonsai_activation().is_some() {
+                    if bonsai_activation(*self).is_some() {
                         return Some(regtest_nu6_3_activation_height());
                     }
                     Some(BlockHeight::from_u32(1))
@@ -162,9 +221,7 @@ impl Parameters for WalletNetwork {
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
                 #[cfg(feature = "bonsai-regtest")]
-                NetworkUpgrade::Nu8 => {
-                    with_bonsai_activation(|state| state.get().map(|(height, _)| *height))
-                }
+                NetworkUpgrade::Nu8 => configured_bonsai(*self).map(|a| a.nu8),
                 #[cfg(not(feature = "bonsai-regtest"))]
                 NetworkUpgrade::Nu8 => None,
             },
@@ -193,5 +250,29 @@ mod regtest_tests {
             network.activation_height(NetworkUpgrade::Nu7),
             Some(BlockHeight::from_u32(1200))
         );
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn testnet_bonsai_activates_nu8_only_when_configured() {
+        let network = WalletNetwork::Test;
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), None);
+        assert_eq!(bonsai_activation(network), None);
+
+        assert!(configure_testnet_bonsai(4_465_026).is_err());
+        configure_testnet_bonsai(4_708_038).unwrap();
+        let fork = Some(BlockHeight::from_u32(4_708_038));
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), fork);
+        assert_eq!(bonsai_activation(network), fork);
+        assert_eq!(bonsai_network(), network);
+        assert_eq!(bonsai_activation(WalletNetwork::Regtest), None);
+        assert_eq!(
+            WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8),
+            None
+        );
+
+        configure_testnet_bonsai(4_708_038).unwrap();
+        assert!(configure_testnet_bonsai(4_708_039).is_err());
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), fork);
     }
 }

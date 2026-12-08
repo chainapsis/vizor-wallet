@@ -173,20 +173,64 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- On Bonsai Regtest, each sync runs Quantum-Safe discovery over its own channel
+  before `Completed`, for the active account only (every account with PQ keys
+  when no active account is known), so a new block costs the same however many
+  accounts the wallet holds. Another account with PQ keys also runs it while
+  one of its signed payments waits to be rebroadcast, since only that account's
+  discovery retries the payment. A cancelled sync stops it. Like the transparent
+  UTXO refresh, a discovery failure for the active account (any account, when
+  none is known) fails the sync, which retries and then shows Home's sync-failure
+  notice; another account's failure waits for a later sync. An account switch
+  (`refreshAfterAccountSwitch`) starts discovery for the newly selected software
+  account and re-reads its balance, without making the switch wait. With Tor on,
+  each PQ send and rebroadcast, with its pre-broadcast check, uses its own circuit,
+  like legacy sends. A rebroadcast is best effort, like legacy resubmission: a
+  failure skips the payment until a later refresh and never fails the sync.
 - On Bonsai Regtest, a completed foreground scan also discovers the unlocked
   active software account's PQ key window when its PQ balance is unknown.
   `quantumSafeDiscoveryProvider` shares overlapping Receive, Send and completion
   requests for the same account/session/endpoint. It checks session, account and
   endpoint ownership after waits and before requesting signer credentials.
-  Receive keeps the mutation-drain lease through address issuance. Discovery
-  does not recursively refresh sync; its caller re-reads balances afterward.
-- Bonsai Regtest balances are separate from the ordinary `WalletBalance.total`.
-  `SyncState.hasQuantumSafeBalanceData` distinguishes a live account-scoped PQ read
-  from an unknown zero; cached ordinary balances never set it. Home's companion
-  card uses this flag and the active account, masks holdings through privacy mode,
-  and shows spendability only at the synced tip. Cache decoding rebuilds the
-  ordinary total from its pools so older preview caches cannot restore a combined
-  Bonsai total.
+  Initial Receive preparation keeps the mutation-drain lease through address
+  issuance. Discovery does not recursively refresh sync; its caller re-reads
+  balances afterward.
+- A successful PQ discovery reconciles the Rust-owned current receive address
+  in `ext_vizor_bonsai_receive` in the wallet DB. It asks the SDK to issue only
+  for the first address or after discovering a receipt at the current address;
+  repeated reads, syncs, unrelated receipts and reservations do not rotate it.
+  The SDK still controls the recoverable key window, held keys and settlement.
+  A failed replacement preserves the last published address. Account deletion
+  removes the slot transactionally; full reset removes it with the wallet DB.
+  The read-only `get_cached_bonsai_receive_address` does no migration, issuance,
+  discovery or scan/spendability waiting. Receive and Vault retain this address
+  during sync and reread after completion, follow-ups and foreground discovery.
+  Scope changes/lock clear in-memory display state; late old-scope reads are
+  ignored. QR, text and copy use the same address. Transactional Move in retains
+  authoritative preparation, and Send quotes/proposals keep their live checks.
+  Receive's Transparent pool defaults to Quantum-Safe on eligible Bonsai software
+  accounts, with an explicit Legacy choice retained within that page. Home/Vault
+  address entries use the same Receive flow and preserve its originating route
+  stack, including mobile Back gestures. Unsupported builds and hardware accounts
+  retain ordinary transparent receive without a Quantum-Safe selector.
+- Bonsai Regtest balances remain separate from ordinary `WalletBalance.total`.
+  `SyncState.hasQuantumSafeBalanceData` describes a complete live PQ read at the
+  known tip. `quantumSafeSnapshot` independently retains a complete account-scoped
+  PQ total and available amount for display during catch-up and unlock. Incomplete
+  or older-tip reads preserve it; a complete current zero replaces it. The optional
+  snapshot is stored in the existing version-1 cache payload, so older caches still
+  decode. It never restores live authority, sync completion or spendability. Home,
+  Vault and explicit-pool Send use display values and keep privacy masking.
+- Bonsai quotes and proposals force a fresh native scan/balance check, discover PQ
+  funds outside the sync-start lease, then check again inside the lease before the
+  native operation. This includes automatic PQ-to-legacy-transparent payments.
+  Address syntax validation does not wait for discovery. Known tip races retry at
+  most three times after catch-up; unrelated errors propagate. Scan waiting keeps
+  the existing 30-second bound and discovery its native 60-second bound. Timings
+  are logged separately as scan wait and discovery milliseconds. A signed payment's
+  broadcast check may wait up to 60 seconds for the foreground index to catch up;
+  the SDK's first stored transaction bytes remain the only bytes broadcast.
+  Ordinary non-PQ sends retain their existing readiness behavior.
 - Only completed-sync or explicit-release balance reads enqueue display-only
   snapshots through `walletBalanceCacheProvider`; intermediate reads leave the
   saved snapshot intact. Deletion/reset suspend and drain its writes.

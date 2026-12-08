@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../feedback/app_review.dart';
+import '../../features/quantum_safe/quantum_safe_move_in.dart';
+import '../../features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../../features/donation/donation_config.dart';
 import '../../features/donation/screens/donation_screen.dart';
 import '../../features/donation/screens/mobile/mobile_donation_review_screen.dart';
@@ -36,6 +38,7 @@ import '../../features/payment_links/providers/payment_link_cards_provider.dart'
 import '../../features/payment_links/screens/payment_links_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_screen.dart';
+import '../../features/receive/widgets/receive_address_widgets.dart';
 import '../../features/address_book/screens/mobile/mobile_address_book_screen.dart';
 import '../../features/activity/screens/mobile/mobile_swap_activity_detail_screen.dart';
 import '../../features/activity/screens/mobile/mobile_transaction_status_screen.dart';
@@ -229,6 +232,39 @@ List<RouteBase> _walletRoutes() {
       path: '/settings/explorer',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileExplorerScreen()),
+    ),
+    GoRoute(
+      path: kQuantumSafeStorageRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeStorageScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeHowItWorksRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeHowItWorksScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeMoveInRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeMoveInScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeBeforeMoveRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: switch (state.extra) {
+          final QuantumSafeMoveIn move => QuantumSafeBeforeMoveScreen(
+            move: move,
+          ),
+          _ => const QuantumSafeMoveInScreen(),
+        },
+      ),
     ),
     // The Set New Passcode frames also drop the tab bar — same
     // full-screen push pattern.
@@ -584,7 +620,11 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         maxContentWidth: MobileReceiveScreen.maximumWideWidth,
-        child: const MobileReceiveScreen(),
+        child: MobileReceiveScreen(
+          initialType: state.uri.queryParameters['pool'] == 'transparent'
+              ? ReceiveAddressType.transparent
+              : ReceiveAddressType.shielded,
+        ),
       ),
     ),
     // Opened with the address it requests to, snapshotted by the caller.
