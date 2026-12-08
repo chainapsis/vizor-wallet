@@ -1828,6 +1828,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Transaction expired before it could be signed.';
 
   @override
+  String get commonSkip => 'Skip';
+
+  @override
   String get commonSlippageTolerance => 'Slippage tolerance';
 
   @override
@@ -6435,6 +6438,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingBirthdayDateHint => 'mm/dd/yyyy';
 
   @override
+  String get onboardingBirthdayDiscoveryFailed =>
+      'Couldn\'t check for other accounts. Check your internet or VPN connection. Try again or skip this check.';
+
+  @override
+  String get onboardingBirthdayDiscoveryRetryOnly =>
+      'Couldn\'t check for other accounts. Try again or go back.';
+
+  @override
+  String get onboardingBirthdayDiscoverySkipHint =>
+      'If you skip, only the first account will be imported.';
+
+  @override
+  String get onboardingBirthdayDiscoverySlowHint =>
+      'This is taking a while. If you skip, only the first account will be imported.';
+
+  @override
+  String get onboardingBirthdayDiscoveryTimedOut =>
+      'Checking for other accounts timed out. Try again or skip this check.';
+
+  @override
+  String get onboardingBirthdayDiscoveryUnavailable =>
+      'Couldn\'t check for other accounts. Try again or skip this check.';
+
+  @override
   String get onboardingBirthdayDontRemember => 'I don’t remember';
 
   @override
@@ -6461,6 +6488,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get onboardingBirthdayHeightFuture =>
+      'This height is later than the current chain. Check the number.';
+
+  @override
+  String onboardingBirthdayHeightMinimum(String minimum) {
+    return 'Enter a block height of $minimum or higher.';
+  }
+
+  @override
   String get onboardingBirthdayInvalidHeight =>
       'Doesn\'t seem like a legit block height';
 
@@ -6474,6 +6510,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingBirthdayMonthHint => 'mm/yyyy';
+
+  @override
+  String get onboardingBirthdayNoAdditionalAccounts =>
+      'No other accounts were found. Try again or go back.';
 
   @override
   String get onboardingBirthdayPickDate => 'Pick a date';
@@ -6499,6 +6539,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get onboardingBirthdaySubtitleMobile =>
       'An estimate is enough — sync starts\nfrom there.';
+
+  @override
+  String get onboardingBirthdayTableLimited =>
+      'Vizor will start from an earlier block included in this version. Syncing may take longer.';
 
   @override
   String get onboardingBirthdayTitle =>

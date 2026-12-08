@@ -1,3 +1,4 @@
+import 'support/restore_birthday_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          restoreBirthdayBoundsProvider.overrideWithValue(
+            restoreBirthdayTestBounds,
+          ),
           appBootstrapProvider.overrideWithValue(
             AppBootstrapState(
               initialLocation: location,

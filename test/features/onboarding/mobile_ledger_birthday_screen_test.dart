@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import '../../support/restore_birthday_fixture.dart';
+import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_estimator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +90,10 @@ void main() {
 }
 
 Widget _harness(GoRouter router) => ProviderScope(
-  overrides: [appBootstrapProvider.overrideWithValue(_bootstrap())],
+  overrides: [
+    restoreBirthdayBoundsProvider.overrideWithValue(restoreBirthdayTestBounds),
+    appBootstrapProvider.overrideWithValue(_bootstrap()),
+  ],
   child: MaterialApp.router(
     localizationsDelegates: appLocalizationsDelegates,
     routerConfig: router,
