@@ -167,7 +167,7 @@ mod tests {
         );
         assert_eq!(
             next_activation_after(&network, BlockHeight::from_u32(activation)),
-            None
+            network.activation_height(NetworkUpgrade::Nu8)
         );
         assert_eq!(
             cap_expiry_at_branch_end(

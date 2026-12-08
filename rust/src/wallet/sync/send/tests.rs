@@ -474,7 +474,10 @@ fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
         network_upgrade::hold_heights(&network, activation - 1).map(|h| h.next_activation_height),
         Some(activation)
     );
-    assert!(network_upgrade::hold_heights(&network, activation).is_none());
+    assert_eq!(
+        network_upgrade::hold_heights(&network, activation).map(|h| h.next_activation_height),
+        network.activation_height(consensus::NetworkUpgrade::Nu8).map(u32::from)
+    );
 }
 
 #[test]

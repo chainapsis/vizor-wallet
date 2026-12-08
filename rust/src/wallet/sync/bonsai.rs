@@ -16,7 +16,7 @@ use transparent::{
     keys::{NonHardenedChildIndex, TransparentKeyScope},
 };
 use uuid::Uuid;
-use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqKeyScope, PqSignRequest, PqSigner, SeedPqSigner};
+use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
     data_api::{
         wallet::input_selection::{LockFilter, LockedInputPolicy},
