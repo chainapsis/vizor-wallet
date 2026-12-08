@@ -106,7 +106,7 @@
    "id": "C-SIG-05",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A signature whose hash type is not SIGHASH_ALL (0x02) is rejected.",
+   "statement": "A signature whose hash type byte is 0x02 rather than SIGHASH_ALL (0x01) is rejected.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "not SIGHASH_ALL"
@@ -173,7 +173,7 @@
     "check": "submit"
    },
    "sources": [
-    "PQ transparent ZIP draft §Signature digest of a PQ input, §Signed message",
+    "PQ transparent ZIP draft §Digests, §Signed message; ZIP 248 §S.7: Transparent Signature Context",
     "zakura:crates/zakura-chain/src/transaction.rs:878"
    ]
   },
@@ -475,7 +475,7 @@
     "check": "submit"
    },
    "sources": [
-    "PQ transparent ZIP draft §Signature checks",
+    "PQ transparent ZIP draft §Check budget",
     "common:zcash_script/src/pq.rs:118 (MAX_INPUT_CHECKS)",
     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_block_enforces_twenty_checks_per_pq_input)",
     "common:crates/zcash_script/src/pq/check_tests.rs (no_input_runs_more_than_twenty_checks_however_large)"
@@ -501,7 +501,7 @@
     "check": "submit"
    },
    "sources": [
-    "PQ transparent ZIP draft §Signature checks",
+    "PQ transparent ZIP draft §Check budget",
     "common:crates/zcash_script/src/pq/check_tests.rs (a_k_of_n_runs_exactly_k_checks_up_to_the_input_cap, empty_signatures_are_free)",
     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_threshold_is_charged_for_its_signatures_not_its_keys)"
    ]
@@ -782,7 +782,7 @@
    "id": "C-FEE-02",
    "layer": "chain",
    "area": "fees",
-   "statement": "A v7 transaction whose value deltas state more fee than it pays is rejected.",
+   "statement": "A v7 transaction whose transparent value pool delta exceeds its spent coins minus its outputs is rejected, even though its deltas sum to zero.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "transparent value pool delta"
@@ -799,7 +799,7 @@
     "check": "submit"
    },
    "sources": [
-    "ZIP 248 cross-bundle and chain-context rules",
+    "ZIP 248 §Transparent Bundle (transparent value pool delta)",
     "PQ transparent ZIP draft §Value pool delta",
     "zakura:crates/zakura-consensus/src/transaction/zip248.rs:245"
    ]
@@ -887,7 +887,7 @@
     "check": "submit"
    },
    "sources": [
-    "ZIP 248 cross-bundle rules",
+    "PQ transparent ZIP draft §Consensus rules 2; protocol spec §7.1.2 (outputs worth at most MAX_MONEY in total)",
     "common:crates/zcash_primitives/src/transaction/v7/rules.rs:487",
     "zakura:crates/zakura-consensus/src/transaction/zip248.rs:170"
    ]
@@ -962,7 +962,7 @@
     "check": "submit"
    },
    "sources": [
-    "ZIP 248 §Transparent Bundle",
+    "PQ transparent ZIP draft §Outpoints and coin kinds; protocol spec §7.1.2 (no coin spent twice)",
     "zakura:crates/zakura-consensus/src/transaction/check.rs:513",
     "zakura:crates/zakura-chain/src/transaction.rs:855 (spent_outpoints)"
    ]
@@ -1084,7 +1084,7 @@
     ]
    },
    "sources": [
-    "PQ transparent ZIP draft §Changes to the v7 transparent bundle",
+    "PQ transparent ZIP draft §The v7 transparent bundle",
     "zakura:crates/zakura-chain/src/transaction.rs:858"
    ]
   },
