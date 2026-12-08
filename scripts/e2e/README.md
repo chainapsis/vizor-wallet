@@ -272,6 +272,21 @@ leaves it out there) or can't be recorded on yet, the steps of the ones not reco
 case will cover, and issues seen in the videos. An issue's `at` is part of a step or detail caption that is on screen when the issue shows, or a map of one per case, and the page jumps each run's video to the first caption that contains it. Each run's `summary.json` records its commit, and runs without one are left out.
 A summary that names no `platform` or `account` counts as a Mac software run.
 
+### Release config check
+
+The demos build for the regtest devnet, but the Bonsai preview release builds from
+`scripts/release-config/bonsai.json`, which targets the NU8 Testnet fork. Before cutting
+a preview, run the release config itself on a booted iOS simulator:
+
+```bash
+BONSAI_SIMULATOR=<udid> scripts/e2e/flutter-ios-bonsai-release-receive.sh
+```
+
+It creates a wallet on the fork and checks that Receive shows a `tutest1` Quantum-Safe
+address and that transaction links go to the fork's explorer. It needs no funds and no
+driver. It runs only on a simulator, which gives each run a fresh install, since the
+regtest cleanup helpers refuse to delete a Testnet wallet.
+
 ### Properties and report
 
 `integration_test/bonsai/properties.json` lists every property the harness checks,
