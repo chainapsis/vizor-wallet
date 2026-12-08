@@ -1275,6 +1275,163 @@
    ]
   },
   {
+   "id": "W-MAINNET-01",
+   "layer": "wallet",
+   "area": "keys",
+   "statement": "A Mainnet wallet gets no Quantum-Safe address. In a build with Bonsai active, Receive and discovery refuse a Mainnet account while the PQ constants are placeholders.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "Bonsai payments require an activated Regtest"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "receive"
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) key-4",
+    "wallet-libraries PR 490 (draft): zakura/pq-keys/tests/signer_contract.rs and derivation_conformance.rs (key-4; the signer's own refusal needs wallet-libraries PR 463)",
+    "vizor:rust/src/wallet/keys/bonsai.rs (receive_bonsai_address)",
+    "vizor:rust/src/api/sync.rs (refresh_bonsai_account)"
+   ]
+  },
+  {
+   "id": "W-RESTART-02",
+   "layer": "wallet",
+   "area": "keys",
+   "statement": "After an app restart, the wallet receives and spends a coin paid to the Quantum-Safe address it showed before the restart, so it regenerates the key it first issued, and Receive keeps showing that address.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "a coin paid to the pre-restart address is found and spent; Receive shows the same address"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "restart"
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) key-6",
+    "wallet-libraries PR 490 (draft): zcash_client_sqlite/src/wallet/pq_transparent/tests/key_provisioning.rs::stored_keys_regenerate_after_a_restart (key-6)",
+    "vizor:rust/src/wallet/keys/bonsai.rs (receive_bonsai_address)"
+   ]
+  },
+  {
+   "id": "W-RESTART-03",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "A receiver is saved before Receive shows it: an app stop between issuing a receiver and showing it never lets the wallet hand that index to another payer.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "every shown receiver is in the saved state after the stop"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a hook that stops the app between issuing a receiver and showing it (the same kind of hook as W-RESTART-01). W-RESTART-02 covers a clean stop after showing."
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-4",
+    "wallet-libraries PR 490 (draft): zakura/pq-keys/tests/pool_model.rs::pool_traces_keep_the_window_rules (settlement-4)",
+    "vizor:lib/src/providers/receive_address_provider.dart"
+   ]
+  },
+  {
+   "id": "W-RECV-04",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "Pointed at a lightwalletd that can't report payments to Quantum-Safe receivers, Vizor shows no Quantum-Safe address and names the server as the reason.",
+   "expect": {
+    "outcome": "rejected",
+    "text": "no Quantum-Safe address; the error names the server"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a lightwalletd without PQ support in the local stack. Vizor gates Quantum-Safe on its build defines, not on the server, so this may fail."
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-5",
+    "wallet-libraries PR 490 (draft): zcash_client_sqlite/src/wallet/pq_transparent/tests/discovery_tip.rs::no_receiver_is_issued_while_the_index_cannot_report_payments (settlement-5)",
+    "vizor:lib/src/core/config/bonsai_regtest.dart"
+   ]
+  },
+  {
+   "id": "W-SETTLE-01",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "A Quantum-Safe payment settles, and moves the receive window, only once the wallet has scanned its block and the next 1,000 blocks linked by parent hash up to the server's tip.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "a spoofed tip or a gap in the scanned chain settles nothing"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a lightwalletd that lies about the tip. Expected to fail until wallet-libraries PR 470 (on hold) lands and Vizor bumps its pin. That PR's settlement tests (a_spoofed_tip_without_scanned_blocks_settles_nothing and siblings) cover it in the library."
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-1",
+    "wallet-libraries:librustzcash/zcash_client_sqlite/src/wallet/pq_transparent.rs (receipt_is_final)"
+   ]
+  },
+  {
+   "id": "W-SETTLE-02",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "A reorg that replaces blocks under a settled Quantum-Safe payment makes the wallet check settlement again.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "unsettled while the new branch is short; settled again once it meets the rule"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a reorg on the local Regtest stack, never the shared devnet. Expected to fail until wallet-libraries PR 470 lands and Vizor bumps its pin. Its a_reorganization_that_replaces_descendants_reruns_the_check covers it in the library."
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-2",
+    "wallet-libraries:librustzcash/zcash_client_sqlite/src/wallet/pq_transparent/coverage.rs (invalidate_above)"
+   ]
+  },
+  {
+   "id": "W-SETTLE-03",
+   "layer": "wallet",
+   "area": "receive",
+   "statement": "Informative: a server that states a payment's mined height 1,000 blocks too low doesn't settle a payment mined near the tip.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the payment stays unsettled"
+   },
+   "profiles": [
+    "local"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a lightwalletd that misstates mined heights. The ZIP marks this informative: no current wallet passes it until header proof of work is decided. Expected to fail until the ZIP decides header proof of work (WD-8(b))."
+   },
+   "sources": [
+    "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-6"
+   ]
+  },
+  {
    "id": "W-PENDING-01",
    "layer": "wallet",
    "area": "receive",

@@ -3,16 +3,78 @@ import 'dart:convert';
 import '../../rust/api/balance_cache.dart' as rust_cache;
 import '../../rust/api/sync.dart' as rust_sync;
 
+/// A complete PQ read retained for presentation, never spending authority.
+class QuantumSafeBalanceSnapshot {
+  const QuantumSafeBalanceSnapshot({
+    required this.total,
+    required this.spendable,
+    required this.tipHeight,
+  });
+  final BigInt total;
+  final BigInt spendable;
+  final int tipHeight;
+
+  static QuantumSafeBalanceSnapshot? fromBalance(
+    rust_sync.WalletBalance balance, {
+    int minimumTipHeight = 0,
+  }) {
+    final total = balance.quantumSafeTotal;
+    final spendable = balance.quantumSafeSpendable;
+    if (total == null ||
+        spendable == null ||
+        balance.pendingSpendableTipHeight < minimumTipHeight) {
+      return null;
+    }
+    return QuantumSafeBalanceSnapshot(
+      total: total,
+      spendable: spendable,
+      tipHeight: balance.pendingSpendableTipHeight,
+    );
+  }
+
+  Map<String, dynamic> encode() => {
+    'total': total.toString(),
+    'spendable': spendable.toString(),
+    'tipHeight': tipHeight,
+  };
+  static QuantumSafeBalanceSnapshot? decode(Object? value) {
+    if (value == null) return null;
+    try {
+      final map = value as Map<String, dynamic>;
+      final total = BigInt.parse(map['total'] as String);
+      final spendable = BigInt.parse(map['spendable'] as String);
+      final tip = map['tipHeight'] as int;
+      if (total.isNegative ||
+          spendable.isNegative ||
+          spendable > total ||
+          total > BigInt.from(2100000000000000) ||
+          tip < 0 ||
+          tip > 0xffffffff) {
+        return null;
+      }
+      return QuantumSafeBalanceSnapshot(
+        total: total,
+        spendable: spendable,
+        tipHeight: tip,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// A previous accepted read, for display only. Restoring this never establishes
 /// current spendability, sync completion, or transparent authority.
 class CachedWalletBalance {
-  const CachedWalletBalance(this.balance, this.savedAt);
+  const CachedWalletBalance(this.balance, this.savedAt, {this.quantumSafe});
 
   final rust_sync.WalletBalance balance;
   final DateTime savedAt;
+  final QuantumSafeBalanceSnapshot? quantumSafe;
 
   String encode() => jsonEncode({
     'version': 1,
+    if (quantumSafe != null) 'quantumSafe': quantumSafe!.encode(),
     'savedAt': savedAt.millisecondsSinceEpoch,
     'transparentAuthority': balance.transparentAuthority.name,
     'transparentLastKnown': balance.transparentLastKnown?.toString(),
@@ -101,6 +163,7 @@ class CachedWalletBalance {
           data['savedAt'] as int,
           isUtc: true,
         ),
+        quantumSafe: QuantumSafeBalanceSnapshot.decode(data['quantumSafe']),
       );
     } catch (_) {
       // A cache from a future version or a damaged row must not block unlock.

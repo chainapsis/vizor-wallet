@@ -61,7 +61,7 @@ fn ironwood_fixture() -> Fixture {
     db.provision_pq_transparent_keys(id, &mut signer, range)
         .unwrap();
     let conn = st.wallet().conn();
-    conn.execute("UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
+    conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
     conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=?1,scanned_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
     let address = match st
         .wallet_mut()
@@ -245,14 +245,14 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             .unwrap();
         write
             .execute(
-                "UPDATE pq_transparent_key_pools SET initial_scan_required=1",
+                "UPDATE pq_transparent_accounts SET initial_scan_required=1",
                 [],
             )
             .unwrap();
         assert!(history::rows(f.path(), &f.uuid).unwrap().is_empty());
         write
             .execute(
-                "UPDATE pq_transparent_key_pools SET initial_scan_required=0",
+                "UPDATE pq_transparent_accounts SET initial_scan_required=0",
                 [],
             )
             .unwrap();
@@ -349,17 +349,21 @@ fn unavailable_source_never_borrows_or_issues_a_conversion_receiver() {
     let f = Fixture::new();
     let conn = open_readonly_conn(f.path()).unwrap();
     let before: u32 = conn
-        .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     for source in ["transparent", "ironwood", "mixed", "invalid"] {
         assert!(conversion::propose(f.path(), &f.uuid, "no-source", source).is_err());
     }
     let after: u32 = conn
-        .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(before, after);
     assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);

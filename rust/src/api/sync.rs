@@ -1755,7 +1755,9 @@ fn require_bonsai_funding(
     pool: &str,
     memo: Option<&str>,
 ) -> Result<(), String> {
-    if network != WalletNetwork::Regtest || !matches!(pool, "ironwood" | "quantum_safe") {
+    if network != WalletNetwork::Regtest
+        || !matches!(pool, "ironwood" | "quantum_safe" | "transparent")
+    {
         return Err("Unsupported Quantum-Safe funding source".into());
     }
     if memo.is_some_and(|m| !m.is_empty()) {
@@ -1862,6 +1864,14 @@ pub fn propose_send(
                         amount_zatoshi,
                         &send_flow_id,
                     )?
+                } else if pool == "transparent" {
+                    wallet_sync::bonsai::propose_transparent(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        amount_zatoshi,
+                        &send_flow_id,
+                    )?
                 } else {
                     wallet_sync::bonsai::propose(
                         &db_path,
@@ -1934,6 +1944,13 @@ pub fn estimate_fee(
                         &to_address,
                         Some(amount_zatoshi),
                     )?
+                } else if pool == "transparent" {
+                    wallet_sync::bonsai::quote_transparent(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        Some(amount_zatoshi),
+                    )?
                 } else {
                     wallet_sync::bonsai::quote(
                         &db_path,
@@ -1973,6 +1990,13 @@ pub fn estimate_send_max(
             {
                 let (amount, fee) = if pool == "ironwood" {
                     wallet_sync::bonsai::shielded::quote(
+                        &db_path,
+                        &account_uuid,
+                        &to_address,
+                        None,
+                    )?
+                } else if pool == "transparent" {
+                    wallet_sync::bonsai::quote_transparent(
                         &db_path,
                         &account_uuid,
                         &to_address,
@@ -4349,7 +4373,7 @@ pub fn refresh_bonsai_account(
                 None
             };
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(wallet_sync::bonsai::refresh(
+            rt.block_on(wallet_sync::bonsai::refresh_at(
                 &db_path,
                 &lightwalletd_url,
                 &account_uuid,

@@ -1,3 +1,7 @@
+import '../../../home/widgets/home_balance_breakdown.dart'
+    show homeShowsQuantumSafe;
+import '../../../quantum_safe/quantum_safe_move_in.dart'
+    show kQuantumSafeStorageRoute;
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/layout/mobile/mobile_navigation_scope.dart';
 
@@ -196,6 +200,20 @@ class MobileSettingsScreen extends ConsumerWidget {
                             ? () => context.push('/settings/viewing-key')
                             : null,
                       ),
+                      if (homeShowsQuantumSafe(ref))
+                        MobileListRow(
+                          key: const ValueKey(
+                            'mobile_settings_quantum_safe_storage_row',
+                          ),
+                          leading: _RowIcon(AppIcons.transparentBalance),
+                          label: context.l10n.quantumSafeStorageTitle,
+                          minRowHeight: _settingsRowHeight,
+                          textStyle: settingsRowStyle,
+                          chevronColor: settingsChevronColor,
+                          chevronSize: _settingsChevronSize,
+                          showChevron: true,
+                          onTap: () => context.push(kQuantumSafeStorageRoute),
+                        ),
                       MobileListRow(
                         leading: _RowIcon(AppIcons.lock),
                         label: context.l10n.settingsRowChangePasscode,

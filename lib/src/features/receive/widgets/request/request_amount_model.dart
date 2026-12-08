@@ -99,6 +99,7 @@ class ZecRequestView {
   final RequestAmountError? amountError;
 
   bool get isShielded => !zip321AddressIsTransparent(address);
+  bool get isQuantumSafe => zip321AddressIsQuantumSafe(address);
 
   /// The message the request will carry, or null when there is none to carry.
   ///

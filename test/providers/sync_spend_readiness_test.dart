@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
@@ -200,20 +201,24 @@ class _NoPrivateQueries extends EnhancePirNotifier {
 }
 
 class _Sync extends SyncNotifier {
-  _Sync()
+  _Sync([this.initial])
     : super(
         walletDbPathResolver: () async => 'wallet.db',
         excludeCompanionsFromBackup: (_) async {},
       );
 
+  final SyncState? initial;
+
   @override
-  Future<SyncState> build() async => SyncState(
-    accountUuid: _accountUuid,
-    hasAccountScopedData: true,
-    isSyncComplete: true,
-    scannedHeight: 100,
-    chainTipHeight: 100,
-  );
+  Future<SyncState> build() async =>
+      initial ??
+      SyncState(
+        accountUuid: _accountUuid,
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        scannedHeight: 100,
+        chainTipHeight: 100,
+      );
 }
 
 rust_sync.ApiSyncProgressEvent _complete({
@@ -253,11 +258,13 @@ void main() {
 
   Future<({ProviderContainer container, _Sync sync})> setup({
     bool finish = true,
+    SyncState? initial,
   }) async {
-    final sync = _Sync();
+    final sync = _Sync(initial);
     final container = ProviderContainer(
       overrides: [
         appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+        bonsaiRegtestConfiguredProvider.overrideWithValue(true),
         accountProvider.overrideWith(_Account.new),
         rpcEndpointFailoverProvider.overrideWith(_Tip.new),
         chainUpgradeStatusProvider.overrideWith(_Upgrade.new),
@@ -285,6 +292,94 @@ void main() {
     }
     return (container: container, sync: sync);
   }
+
+  test(
+    'PQ scan readiness waits even without an ordinary cached balance',
+    () async {
+      final (:sync, :container) = await setup(
+        finish: false,
+        initial: SyncState(
+          accountUuid: _accountUuid,
+          hasBalanceData: false,
+          hasCachedBalance: false,
+          hasAccountScopedData: false,
+        ),
+      );
+      expect(
+        container
+            .read(syncProvider)
+            .requireValue
+            .isUsingCompletedSpendableSnapshot,
+        isFalse,
+      );
+      var ready = false;
+      final wait = sync
+          .waitForAuthoritativeSpendable(
+            accountUuid: _accountUuid,
+            requireScanComplete: true,
+            timeout: const Duration(seconds: 1),
+          )
+          .then((_) => ready = true);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(ready, isFalse);
+      api.syncs.single.add(_complete());
+      await pumpEventQueue();
+      unawaited(api.finish(0));
+      await wait;
+      expect(ready, isTrue);
+    },
+  );
+
+  test(
+    'automatic PQ-to-transparent path shares explicit PQ preparation',
+    () async {
+      final (:sync, :container) = await setup(
+        initial: SyncState(
+          accountUuid: _accountUuid,
+          hasAccountScopedData: true,
+          quantumSafeTotalBalance: BigInt.from(200),
+          quantumSafeBalance: BigInt.from(150),
+        ),
+      );
+      expect(
+        sync.requiresQuantumSafeReadiness(
+          accountUuid: _accountUuid,
+          addressType: 'transparent',
+        ),
+        isTrue,
+      );
+      expect(
+        sync.requiresQuantumSafeReadiness(
+          accountUuid: _accountUuid,
+          addressType: 'unified',
+        ),
+        isFalse,
+      );
+      expect(
+        sync.requiresQuantumSafeReadiness(
+          accountUuid: _accountUuid,
+          addressType: 'unified',
+          fundingPool: 'quantum_safe',
+        ),
+        isTrue,
+      );
+      expect(
+        sync.requiresQuantumSafeReadiness(
+          accountUuid: 'account-2',
+          addressType: 'transparent',
+        ),
+        isFalse,
+      );
+      expect(
+        sync.requiresQuantumSafeReadiness(
+          accountUuid: _accountUuid,
+          addressType: 'quantum_safe',
+          fundingPool: 'ironwood',
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test(
     'completed native scan permits spending while history and sync display stay pending',

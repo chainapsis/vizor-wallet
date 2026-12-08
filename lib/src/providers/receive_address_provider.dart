@@ -1,19 +1,30 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
-import '../features/send/services/send_flow.dart'
-    show retryAfterQuantumSafeTipRace;
 import 'dart:async';
+import '../core/zcash/quantum_safe_tip_retry.dart';
+import 'sync_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
+import '../core/config/bonsai_regtest.dart';
 import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_provider.dart';
+import 'app_security_provider.dart';
+import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
-import 'sync_provider.dart';
+
+final quantumSafeReceiveAvailableProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(bonsaiRegtestConfiguredProvider) &&
+      ref.watch(
+            accountProvider.select((s) => s.value?.activeAccount?.isHardware),
+          ) ==
+          false,
+);
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -96,15 +107,39 @@ class ReceiveAddressService {
     return transparentAddress;
   }
 
-  /// Loads the account's Quantum-Safe receive address after discovery. A block
-  /// that lands mid-discovery syncs the wallet and tries again, outside the
-  /// operation lifecycle so a wallet change need not wait for the sync.
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
+  /// Read the Rust-owned display slot before doing any preparation. Existing
+  /// addresses do not depend on spendability or the current foreground scan.
+  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) =>
+      _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
+        return rust_wallet.getCachedBonsaiReceiveAddress(
+          dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
+          network: _network,
+          accountUuid: accountUuid,
+        );
+      });
+
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+    final cached = await readCachedBonsaiReceiveAddress(accountUuid);
+    return cached ?? await prepareBonsaiReceiveAddress(accountUuid);
+  }
+
+  /// Transactional callers still prepare against authoritative discovery.
+  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
       retryAfterQuantumSafeTipRace(
-        () => _ref
-            .read(quantumSafeOperationLifecycleProvider)
-            .run(() => _loadBonsaiReceiveAddress(accountUuid)),
-        catchUp: () => _ref.read(syncProvider.notifier).catchUpToTip(),
+        () async {
+          await _ref
+              .read(syncProvider.notifier)
+              .waitForAuthoritativeSpendable(
+                accountUuid: accountUuid,
+                requireScanComplete: true,
+              );
+          return _ref
+              .read(quantumSafeOperationLifecycleProvider)
+              .run(() => _loadBonsaiReceiveAddress(accountUuid));
+        },
+        catchUp: () => _ref
+            .read(syncProvider.notifier)
+            .catchUpToTip(accountUuid: accountUuid),
       );
 
   Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
@@ -200,5 +235,88 @@ class ReceiveAddressService {
         message.contains('databaselocked') ||
         message.contains('sqlite_busy') ||
         message.contains('sqlite_locked');
+  }
+}
+
+/// Address display is independent of the spendable-balance state. The native
+/// slot is reconciled by PQ discovery; these notifications only read that slot.
+final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
+    .family<BonsaiReceiveAddressNotifier, AsyncValue<String>, String>(
+      BonsaiReceiveAddressNotifier.new,
+    );
+
+class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
+  BonsaiReceiveAddressNotifier(this.accountUuid);
+  final String accountUuid;
+  int _generation = 0;
+  bool _reading = false;
+  bool _pendingRead = false;
+
+  @override
+  AsyncValue<String> build() {
+    final account = ref.watch(
+      accountProvider.select(
+        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isHardware),
+      ),
+    );
+    final locked = ref.watch(
+      appSecurityProvider.select((s) => s.requiresUnlock),
+    );
+    final network = ref.watch(rpcEndpointProvider.select((s) => s.networkName));
+    final generation = ++_generation;
+    _reading = false;
+    _pendingRead = false;
+    ref.onDispose(() => _generation++);
+    if (locked ||
+        network != 'regtest' ||
+        account.$1 != accountUuid ||
+        account.$2 != false) {
+      return const AsyncLoading();
+    }
+    ref.listen(syncProvider.select((s) => s.value?.isSyncComplete), (
+      _,
+      complete,
+    ) {
+      if (complete == true) unawaited(_reload(generation, prepare: false));
+    });
+    ref.listen(syncFollowupProvider, (_, _) {
+      unawaited(_reload(generation, prepare: false));
+    });
+    ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
+      unawaited(_reload(generation, prepare: false));
+    });
+    unawaited(_reload(generation, prepare: true));
+    return const AsyncLoading();
+  }
+
+  Future<void> _reload(int generation, {required bool prepare}) async {
+    if (!ref.mounted || generation != _generation) return;
+    if (_reading) {
+      _pendingRead = true;
+      return;
+    }
+    _reading = true;
+    try {
+      final service = ref.read(receiveAddressServiceProvider);
+      final address = prepare
+          ? await service.loadBonsaiReceiveAddress(accountUuid)
+          : await service.readCachedBonsaiReceiveAddress(accountUuid);
+      if (!ref.mounted || generation != _generation) return;
+      // A successful miss means Rust no longer recognizes the SDK key. This
+      // differs from a transient read failure, which preserves the last success.
+      state = address == null ? const AsyncLoading() : AsyncData(address);
+    } catch (e, stack) {
+      if (ref.mounted && generation == _generation && !state.hasValue) {
+        state = AsyncError(e, stack);
+      }
+    } finally {
+      if (generation == _generation) {
+        _reading = false;
+        if (_pendingRead) {
+          _pendingRead = false;
+          unawaited(_reload(generation, prepare: false));
+        }
+      }
+    }
   }
 }

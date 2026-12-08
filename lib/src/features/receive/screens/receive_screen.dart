@@ -29,7 +29,8 @@ import '../../../providers/zec_price_change_provider.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
-import '../widgets/bonsai_receive_button.dart';
+import '../widgets/transparent_receive_selector.dart';
+import '../widgets/receive_selection_motion.dart';
 import '../widgets/request/request_amount_card.dart';
 import '../widgets/request/request_amount_model.dart';
 import '../../../core/widgets/app_tooltip.dart';
@@ -50,10 +51,12 @@ bool _shouldRefreshTransparentAddressAfterSyncUpdate(
 class ReceiveScreen extends ConsumerStatefulWidget {
   const ReceiveScreen({
     this.initialType = ReceiveAddressType.shielded,
+    this.initialTransparentKind = TransparentReceiveKind.quantumSafe,
     super.key,
   });
 
   final ReceiveAddressType initialType;
+  final TransparentReceiveKind initialTransparentKind;
 
   @override
   ConsumerState<ReceiveScreen> createState() => _ReceiveScreenState();
@@ -61,6 +64,17 @@ class ReceiveScreen extends ConsumerStatefulWidget {
 
 class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   ReceiveAddressType _selectedType = ReceiveAddressType.shielded;
+  TransparentReceiveKind _transparentKind = TransparentReceiveKind.quantumSafe;
+  bool get _usesQuantumSafe =>
+      ref.read(quantumSafeReceiveAvailableProvider) &&
+      _transparentKind == TransparentReceiveKind.quantumSafe;
+  String get _transparentReceiver {
+    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    return _usesQuantumSafe && account != null
+        ? ref.read(bonsaiReceiveAddressProvider(account)).value ?? ''
+        : _transparentAddress ?? '';
+  }
+
   String? _shieldedAddress;
   String? _transparentAddress;
   String? _activeAccountUuid;
@@ -84,6 +98,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
 
   String? _transparentLoadingAccountUuid;
   ReceiveAddressType? _infoDialogType;
+  bool _infoDialogQuantumSafe = false;
   ZecRequestDraft? _requestDraft;
   RequestModalStep _requestStep = RequestModalStep.compose;
 
@@ -116,6 +131,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   void initState() {
     super.initState();
     _selectedType = widget.initialType;
+    _transparentKind = widget.initialTransparentKind;
     _qrPageController.addListener(_loadTransparentWhenRevealed);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -130,6 +146,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     if (accountUuid == null) {
       if (!mounted) return;
       setState(() {
+        _activeAccountUuid = null;
+        _shieldedAddress = null;
+        _transparentAddress = null;
         _isLoading = false;
         _errorText = context.l10n.commonNoActiveAccount;
       });
@@ -348,8 +367,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       unawaited(
         _qrPageController.animateToPage(
           type.index,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeInOutCubic,
+          duration: ReceiveSelectionMotion.duration,
+          curve: ReceiveSelectionMotion.curve,
         ),
       );
     }
@@ -385,7 +404,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   String get _selectedAddress {
     return switch (_selectedType) {
       ReceiveAddressType.shielded => _shieldedAddress ?? '',
-      ReceiveAddressType.transparent => _transparentAddress ?? '',
+      ReceiveAddressType.transparent => _transparentReceiver,
     };
   }
 
@@ -552,7 +571,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   }
 
   void _showAddressInfo(ReceiveAddressType type) {
-    setState(() => _infoDialogType = type);
+    setState(() {
+      _infoDialogType = type;
+      _infoDialogQuantumSafe =
+          type == ReceiveAddressType.transparent && _usesQuantumSafe;
+    });
   }
 
   void _dismissAddressInfo() {
@@ -564,7 +587,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   Widget build(BuildContext context) {
     ref.listen(accountProvider, (previous, next) {
       final nextUuid = next.value?.activeAccountUuid;
-      if (nextUuid != null && nextUuid != _activeAccountUuid) {
+      if (nextUuid != _activeAccountUuid) {
+        _transparentKind = TransparentReceiveKind.quantumSafe;
         // The request modal covers only the trailing pane, so the sidebar's
         // account selector stays reachable behind it. A draft snapshotted
         // for the previous account would keep handing out that account's
@@ -588,14 +612,32 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       }
     });
 
+    final supportsQuantumSafe = ref.watch(quantumSafeReceiveAvailableProvider);
+    final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    final quantumAddress = supportsQuantumSafe && account != null
+        ? ref.watch(bonsaiReceiveAddressProvider(account))
+        : const AsyncValue<String>.loading();
+    final quantumSafe = _usesQuantumSafe;
     final address = _selectedAddress;
     final isShielded = _selectedType == ReceiveAddressType.shielded;
+    final transparentLoading = quantumSafe
+        ? quantumAddress.isLoading && !quantumAddress.hasValue
+        : _isLoadingTransparent ||
+              (_transparentAddress == null && _transparentErrorText == null);
     final isLoadingSelectedAddress = isShielded
         ? _isLoading
-        : _isLoadingTransparent;
-    final selectedErrorText = isShielded ? _errorText : _transparentErrorText;
+        : transparentLoading;
+    final selectedErrorText = isShielded
+        ? _errorText
+        : quantumSafe
+        ? (quantumAddress.hasError
+              ? context.l10n.receiveAddressLoadFailed
+              : null)
+        : _transparentErrorText;
     final selectedErrorDetails = isShielded
         ? _errorDetails
+        : quantumSafe
+        ? quantumAddress.error?.toString()
         : _transparentErrorDetails;
     final infoDialogType = _infoDialogType;
     final scanOptimizedQr =
@@ -618,16 +660,27 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
           children: [
             _ReceivePane(
               selectedType: _selectedType,
+              quantumSafe: quantumSafe,
+              transparentSelector: supportsQuantumSafe
+                  ? Visibility(
+                      visible: !isShielded,
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: true,
+                      child: TransparentReceiveSelector(
+                        selected: _transparentKind,
+                        onChanged: (kind) =>
+                            setState(() => _transparentKind = kind),
+                      ),
+                    )
+                  : null,
               qrPageController: _qrPageController,
               onQrPageChanged: _handleQrPageChanged,
               shieldedAddress: _shieldedAddress ?? '',
-              transparentAddress: _transparentAddress ?? '',
+              transparentAddress: _transparentReceiver,
               isLoadingShielded: _isLoading,
               // Not yet requested reads as loading, not as a failed load.
-              isLoadingTransparent:
-                  _isLoadingTransparent ||
-                  (_transparentAddress == null &&
-                      _transparentErrorText == null),
+              isLoadingTransparent: transparentLoading,
               address: address,
               errorText: selectedErrorText,
               errorDetails: selectedErrorDetails,
@@ -681,6 +734,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 onDismiss: _dismissAddressInfo,
                 child: _ReceiveInfoDialog(
                   type: infoDialogType,
+                  quantumSafe: _infoDialogQuantumSafe,
                   onClose: _dismissAddressInfo,
                 ),
               ),
@@ -694,6 +748,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
 class _ReceivePane extends StatelessWidget {
   const _ReceivePane({
     required this.selectedType,
+    required this.quantumSafe,
+    this.transparentSelector,
     required this.qrPageController,
     required this.onQrPageChanged,
     required this.shieldedAddress,
@@ -715,6 +771,8 @@ class _ReceivePane extends StatelessWidget {
   });
 
   final ReceiveAddressType selectedType;
+  final bool quantumSafe;
+  final Widget? transparentSelector;
   final PageController qrPageController;
   final ValueChanged<int> onQrPageChanged;
   final String shieldedAddress;
@@ -748,6 +806,8 @@ class _ReceivePane extends StatelessWidget {
         Expanded(
           child: _ReceiveContentLayout(
             selectedType: selectedType,
+            quantumSafe: quantumSafe,
+            transparentSelector: transparentSelector,
             qrPageController: qrPageController,
             onQrPageChanged: onQrPageChanged,
             shieldedAddress: shieldedAddress,
@@ -776,6 +836,8 @@ class _ReceivePane extends StatelessWidget {
 class _ReceiveContentLayout extends StatelessWidget {
   const _ReceiveContentLayout({
     required this.selectedType,
+    required this.quantumSafe,
+    this.transparentSelector,
     required this.qrPageController,
     required this.onQrPageChanged,
     required this.shieldedAddress,
@@ -809,16 +871,18 @@ class _ReceiveContentLayout extends StatelessWidget {
       _actionButtonWidth + AppSpacing.xs + _shareButtonWidth;
   static const _actionsLeft = (_contentWidth - _actionsWidth) / 2;
   // Panel inset (16) + QR block top (103.5) + tabs and their gap.
-  static const _qrTop =
+  double get _qrTop =>
       16 +
       _qrBlockTop +
       _ReceiveQrBlock._tabsHeight +
-      _ReceiveQrBlock._tabsToQrGap;
-  static const _qrBlockTop = 103.5;
+      (transparentSelector == null ? _ReceiveQrBlock._tabsToQrGap : 56);
+  double get _qrBlockTop => transparentSelector == null ? 103.5 : 72;
   // Narrower than the 79px margin beside a resting card.
   static const _qrEdgeFeather = 56.0;
 
   final ReceiveAddressType selectedType;
+  final bool quantumSafe;
+  final Widget? transparentSelector;
   final PageController qrPageController;
   final ValueChanged<int> onQrPageChanged;
   final String shieldedAddress;
@@ -878,7 +942,7 @@ class _ReceiveContentLayout extends StatelessWidget {
                               children: [
                                 Positioned(
                                   left: 70,
-                                  top: 38.5,
+                                  top: transparentSelector == null ? 38.5 : 18,
                                   width: 256,
                                   height: 33,
                                   child: Text(
@@ -896,9 +960,12 @@ class _ReceiveContentLayout extends StatelessWidget {
                                   left: 67,
                                   top: _qrBlockTop,
                                   width: 262,
-                                  height: 414,
+                                  height: transparentSelector == null
+                                      ? 414
+                                      : 450,
                                   child: _ReceiveQrBlock(
                                     type: selectedType,
+                                    transparentSelector: transparentSelector,
                                     address: address,
                                     isLoading: isLoading,
                                     qrPageController: qrPageController,
@@ -928,7 +995,9 @@ class _ReceiveContentLayout extends StatelessWidget {
                                               ? 'receive_copy_shielded_address_button'
                                               : 'receive_copy_transparent_address_button',
                                         ),
-                                        label: _isShielded
+                                        label: !_isShielded && quantumSafe
+                                            ? context.l10n.commonCopyAddress
+                                            : _isShielded
                                             ? context
                                                   .l10n
                                                   .commonCopyShieldedAddress
@@ -943,7 +1012,11 @@ class _ReceiveContentLayout extends StatelessWidget {
                                     ),
                                     const SizedBox(width: AppSpacing.xs),
                                     AppTooltip(
-                                      message: _isShielded
+                                      message: !_isShielded && quantumSafe
+                                          ? context
+                                                .l10n
+                                                .receiveShareQuantumSafeAddress
+                                          : _isShielded
                                           ? context
                                                 .l10n
                                                 .receiveShareShieldedAddress
@@ -952,7 +1025,11 @@ class _ReceiveContentLayout extends StatelessWidget {
                                                 .receiveShareTransparentAddress,
                                       child: Semantics(
                                         button: true,
-                                        label: _isShielded
+                                        label: !_isShielded && quantumSafe
+                                            ? context
+                                                  .l10n
+                                                  .receiveShareQuantumSafeAddress
+                                            : _isShielded
                                             ? context
                                                   .l10n
                                                   .receiveShareShieldedAddress
@@ -983,7 +1060,6 @@ class _ReceiveContentLayout extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
-                                if (!_isShielded) const BonsaiReceiveButton(),
                                 AppButton(
                                   key: const ValueKey('receive_request_button'),
                                   variant: AppButtonVariant.ghost,
@@ -1101,6 +1177,7 @@ class _ReceiveContentLayout extends StatelessWidget {
 class _ReceiveQrBlock extends StatelessWidget {
   const _ReceiveQrBlock({
     required this.type,
+    this.transparentSelector,
     required this.address,
     required this.isLoading,
     required this.qrPageController,
@@ -1109,13 +1186,14 @@ class _ReceiveQrBlock extends StatelessWidget {
   });
 
   static const _width = 262.0;
-  static const _height = 414.0;
+  static const _height = 450.0;
   static const _tabsHeight = 36.0;
   static const _tabsToQrGap = 32.0;
   static const _qrFrameHeight = 310.0;
   static const _addressGap = 12.0;
 
   final ReceiveAddressType type;
+  final Widget? transparentSelector;
   final String address;
   final bool isLoading;
   final PageController qrPageController;
@@ -1149,7 +1227,12 @@ class _ReceiveQrBlock extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(height: _tabsToQrGap),
+          if (transparentSelector != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            transparentSelector!,
+            const SizedBox(height: AppSpacing.s),
+          ] else
+            const SizedBox(height: _tabsToQrGap),
           // The pane-wide pager draws the QR over this space.
           const SizedBox(height: _qrFrameHeight),
           const SizedBox(height: _addressGap),
@@ -1242,9 +1325,14 @@ class _ReceiveQrCard extends StatelessWidget {
 }
 
 class _ReceiveInfoDialog extends StatelessWidget {
-  const _ReceiveInfoDialog({required this.type, required this.onClose});
+  const _ReceiveInfoDialog({
+    required this.type,
+    required this.onClose,
+    this.quantumSafe = false,
+  });
 
   final ReceiveAddressType type;
+  final bool quantumSafe;
   final VoidCallback onClose;
 
   bool get _isShielded => type == ReceiveAddressType.shielded;
@@ -1252,6 +1340,43 @@ class _ReceiveInfoDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (quantumSafe) {
+      return Container(
+        key: const ValueKey('receive_quantum_safe_info_modal'),
+        width: 312,
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: colors.background.ground,
+          borderRadius: BorderRadius.circular(AppRadii.large),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              context.l10n.receiveBonsaiTransparent,
+              style: AppTypography.bodyLarge.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s),
+            Text(
+              context.l10n.quantumVaultReceiveNote,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.text.secondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              onPressed: onClose,
+              expand: true,
+              variant: AppButtonVariant.secondary,
+              child: Text(context.l10n.commonClose),
+            ),
+          ],
+        ),
+      );
+    }
     final title = receiveAddressInfoTitle(context.l10n, type);
     final subtitle = receiveAddressInfoSubtitle(context.l10n, type);
     // Copy and icons come from the shared explainer content; the fixed

@@ -803,9 +803,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   void _handleCancel() => unawaited(
     _leaveReview(
-      () => context.go(
-        _reviewArgs.flowKind == SendFlowKind.donation ? '/donation' : '/send',
-      ),
+      () => context.go(switch (_reviewArgs.flowKind) {
+        SendFlowKind.donation => '/donation',
+        SendFlowKind.quantumSafeMoveIn => sendFlowExitLocation(
+          _reviewArgs.flowKind,
+        ),
+        SendFlowKind.send => '/send',
+      }),
     ),
   );
 

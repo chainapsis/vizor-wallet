@@ -852,6 +852,12 @@ std::unique_ptr<UpdateSession> CreateSession(const std::string& arch) {
 }
 
 bool EnsureManagerLocked() {
+  // Keep the ordinary implementation type-checked without leaving unused
+  // helpers under MSVC /W4 /WX; the separate preview identity never opens it.
+  if (std::string(VIZOR_WINDOWS_STORAGE_PREFIX) == "VizorBonsai") {
+    SetUnavailableLocked("Updates are disabled for the Bonsai preview.");
+    return false;
+  }
   if (g_session) return true;
   if (DecodeBase64(VIZOR_UPDATE_FEED_PUBLIC_KEY_B64).size() != 64) {
     SetUnavailableLocked("Signed update feed public key is not configured.");
