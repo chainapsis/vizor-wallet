@@ -19,7 +19,7 @@ import 'quantum_safe_discovery_provider.dart';
 
 final quantumSafeReceiveAvailableProvider = Provider<bool>(
   (ref) =>
-      ref.watch(bonsaiRegtestConfiguredProvider) &&
+      ref.watch(bonsaiConfiguredProvider) &&
       ref.watch(
             accountProvider.select((s) => s.value?.activeAccount?.isHardware),
           ) ==

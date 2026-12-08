@@ -394,7 +394,7 @@ if ($Network -eq "mainnet") {
   if ([string]::IsNullOrWhiteSpace($PackTitle)) { $PackTitle = "Vizor Bonsai" }
   if ([string]::IsNullOrWhiteSpace($Channel)) { $Channel = "win-$Arch-bonsai" }
   if ([string]::IsNullOrWhiteSpace($OutputDir)) { $OutputDir = "build\velopack\bonsai" }
-  $NetworkDartDefine = "regtest"
+  $NetworkDartDefine = "test"
   $WindowsStoragePrefix = "VizorBonsai"
 } else {
   if ([string]::IsNullOrWhiteSpace($PackId)) {

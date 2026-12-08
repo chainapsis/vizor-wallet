@@ -82,9 +82,12 @@ void main() {
         evidence.addAll({'receive': receive, 'discovery': discovery});
         expect(
           receive,
-          contains('Bonsai payments require an activated Regtest'),
+          contains('Bonsai payments are not activated on this network'),
         );
-        expect(discovery, contains('Quantum-Safe payments require Regtest'));
+        expect(
+          discovery,
+          contains('Quantum-Safe payments are not configured for this network'),
+        );
       } finally {
         await dir.delete(recursive: true);
       }

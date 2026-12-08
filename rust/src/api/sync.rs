@@ -1225,9 +1225,7 @@ pub fn get_balance(
         #[allow(unused_mut)]
         let mut quantum = None;
         #[cfg(feature = "bonsai-regtest")]
-        if network == WalletNetwork::Regtest
-            && crate::wallet::network::bonsai_activation().is_some()
-        {
+        if crate::wallet::network::bonsai_activation(network).is_some() {
             quantum = wallet_sync::bonsai::balance(&db_path, &account_uuid)?;
         }
         Ok(WalletBalance {
@@ -1755,19 +1753,19 @@ fn require_bonsai_funding(
     pool: &str,
     memo: Option<&str>,
 ) -> Result<(), String> {
-    if network != WalletNetwork::Regtest
-        || !matches!(pool, "ironwood" | "quantum_safe" | "transparent")
-    {
+    if !matches!(pool, "ironwood" | "quantum_safe" | "transparent") {
         return Err("Unsupported Quantum-Safe funding source".into());
     }
     if memo.is_some_and(|m| !m.is_empty()) {
         return Err("Cross-pool Quantum-Safe payments do not support memos".into());
     }
     #[cfg(feature = "bonsai-regtest")]
-    if crate::wallet::network::bonsai_activation().is_some() {
+    if crate::wallet::network::bonsai_activation(network).is_some() {
         return Ok(());
     }
-    Err("This build has no activated Quantum-Safe Regtest".into())
+    #[cfg(not(feature = "bonsai-regtest"))]
+    let _ = network;
+    Err("Quantum-Safe payments are not activated on this network".into())
 }
 
 pub struct QuantumSafeShieldProposal {
@@ -4355,11 +4353,11 @@ pub fn refresh_bonsai_account(
 ) -> Result<bool, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        if network != WalletNetwork::Regtest {
-            return Err("Quantum-Safe payments require Regtest".into());
-        }
         #[cfg(feature = "bonsai-regtest")]
         {
+            if network != crate::wallet::network::bonsai_network() {
+                return Err("Quantum-Safe payments are not configured for this network".into());
+            }
             let seed = if let Some(bytes) = mnemonic_bytes {
                 let bytes = Zeroizing::new(bytes);
                 Some(keys::mnemonic_bytes_to_seed(&bytes)?)
@@ -4382,7 +4380,13 @@ pub fn refresh_bonsai_account(
         }
         #[cfg(not(feature = "bonsai-regtest"))]
         {
-            let _ = (lightwalletd_url, account_uuid, mnemonic_bytes, password);
+            let _ = (
+                network,
+                lightwalletd_url,
+                account_uuid,
+                mnemonic_bytes,
+                password,
+            );
             Err("This build does not include Quantum-Safe Regtest".into())
         }
     })

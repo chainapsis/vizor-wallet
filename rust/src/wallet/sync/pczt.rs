@@ -2506,7 +2506,7 @@ mod tests {
 
     #[test]
     fn rejects_bonsai_before_preparing_keystone_signer_views() {
-        let bytes = b"PCZT\x03\x00\x00\x00";
+        let bytes = b"PCZT\x04\x00\x00\x00";
         let expected = "Keystone Bonsai signing is not supported";
         assert_eq!(
             prepare_pczt_for_keystone_batch(bytes).unwrap_err().message,

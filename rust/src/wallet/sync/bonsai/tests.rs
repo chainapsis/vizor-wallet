@@ -1104,6 +1104,74 @@ async fn change_key_mismatch_stops_before_signing_or_submission() {
     super::super::pczt::discard_proposal(p.proposal_id, "wrong-change").unwrap();
 }
 
+#[test]
+fn unknown_format_zero_pq_scheme_routes_through_bonsai() {
+    use zcash_address::unified::PqScheme;
+    use zcash_keys::address::UnifiedAddress;
+    use zcash_protocol::consensus::NetworkType;
+
+    let _ = crate::wallet::network::configure_regtest_nu6_3_activation_height(2);
+    let _ = crate::wallet::network::configure_regtest_nu7_activation_height(2);
+    let _ = crate::wallet::network::configure_bonsai(2, 5);
+
+    let commitment = [0x42u8; 32];
+    let unknown_scheme_ua = UnifiedAddress::from_pq_transparent_receiver(
+        PqScheme::Unknown(0x7f),
+        commitment,
+        None,
+        None,
+    )
+    .to_zcash_address(NetworkType::Regtest)
+    .to_string();
+
+    assert!(is_receiver(&unknown_scheme_ua, WalletNetwork::Regtest));
+    assert!(
+        should_route("", WalletNetwork::Regtest, "", &unknown_scheme_ua)
+            .expect("activated Regtest should route unknown PQ scheme"),
+    );
+
+    let bonsai_ua = UnifiedAddress::from_pq_transparent_receiver(
+        PqScheme::Bonsai,
+        commitment,
+        None,
+        None,
+    )
+    .to_zcash_address(NetworkType::Regtest)
+    .to_string();
+    assert!(is_receiver(&bonsai_ua, WalletNetwork::Regtest));
+    let dest = Destination::from_payment_address(
+        &WalletNetwork::Regtest,
+        BlockHeight::from_u32(25),
+        &bonsai_ua,
+    )
+    .expect("valid destination")
+    .expect("PQ destination");
+    match dest {
+        Destination::PqTransparent(r) => {
+            assert_eq!(r.scheme(), PqScheme::Bonsai);
+            assert_eq!(r.commitment(), &commitment);
+        }
+        other => panic!("expected PqTransparent destination, got {other:?}"),
+    }
+
+    let orchard_addr = orchard::keys::SpendingKey::from_bytes([0x11u8; 32])
+        .unwrap();
+    let fvk = orchard::keys::FullViewingKey::from(&orchard_addr);
+    let paired_ua = UnifiedAddress::from_receivers(
+        Some(fvk.address_at(0u32, orchard::keys::Scope::External)),
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap()
+    .with_pq_transparent_receiver(PqScheme::Unknown(0x7f), commitment)
+    .unwrap()
+    .to_zcash_address(NetworkType::Regtest)
+    .to_string();
+    assert!(!is_receiver(&paired_ua, WalletNetwork::Regtest));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn completed_discovery_publishes_one_persistent_receive_slot() {
     let f = Fixture::new();

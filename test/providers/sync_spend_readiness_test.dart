@@ -264,7 +264,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
-        bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+        bonsaiConfiguredProvider.overrideWithValue(true),
         accountProvider.overrideWith(_Account.new),
         rpcEndpointFailoverProvider.overrideWith(_Tip.new),
         chainUpgradeStatusProvider.overrideWith(_Upgrade.new),

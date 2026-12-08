@@ -374,7 +374,7 @@ fn quantum_rows(
     account: AccountUuid,
 ) -> Result<Vec<TransactionInfo>, String> {
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+    if crate::wallet::network::bonsai_activation(network).is_some() {
         let enabled: bool = conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='pq_transparent_receipts')",

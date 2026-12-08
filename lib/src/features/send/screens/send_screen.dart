@@ -745,7 +745,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   String? get _fundingPool {
     final account = ref.read(accountProvider).value?.activeAccount;
     final sync = ref.read(syncProvider).value;
-    if (!ref.read(bonsaiRegtestConfiguredProvider) ||
+    if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
         account.isHardware ||
         sync?.accountUuid != widget.activeAccountUuid ||

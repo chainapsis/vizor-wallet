@@ -466,7 +466,7 @@ void main() {
         _app(
           networkPrivacyState: const NetworkPrivacyState.off(),
           extraOverrides: [
-            bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+            bonsaiConfiguredProvider.overrideWithValue(bonsai),
           ],
         ),
       );

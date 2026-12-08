@@ -1089,7 +1089,7 @@ Widget _buildSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
-      if (bonsai) bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+      if (bonsai) bonsaiConfiguredProvider.overrideWithValue(true),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
       ),
@@ -4036,7 +4036,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,
@@ -4197,7 +4197,7 @@ Widget _buildDesktopHomeUseCase({
 }) {
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (vaultNotice) quantumVaultNoticeProvider.overrideWithValue(true),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
@@ -7763,7 +7763,7 @@ Widget _buildQuantumSafeUseCase(
   SyncState? syncState,
 }) => ProviderScope(
   overrides: [
-    bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+    bonsaiConfiguredProvider.overrideWithValue(true),
     quantumSafeMoveInLoaderProvider.overrideWithValue(
       (ref, account) async => _previewQuantumSafeMove,
     ),

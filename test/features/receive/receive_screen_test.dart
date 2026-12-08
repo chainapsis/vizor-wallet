@@ -210,7 +210,7 @@ void main() {
       await tester.pumpWidget(
         _receiveHarness(
           extraOverrides: [
-            bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+            bonsaiConfiguredProvider.overrideWithValue(true),
           ],
         ),
       );

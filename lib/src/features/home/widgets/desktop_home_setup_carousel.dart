@@ -19,7 +19,7 @@ final quantumVaultNoticeProvider = Provider<bool>((ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
   if (account == null ||
       account.isHardware ||
-      !ref.watch(bonsaiRegtestConfiguredProvider)) {
+      !ref.watch(bonsaiConfiguredProvider)) {
     return false;
   }
   // Home only: the importing page shares this carousel.

@@ -16,6 +16,19 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
 
+### Private Testnet fork
+
+A private fork of public Testnet activates NU8 and Bonsai together at one height, which changes whenever the fork is reset. Pass that height to a Testnet build; without it, Testnet keeps Common's schedule with no NU8:
+
+```sh
+VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
+  --dart-define=ZCASH_DEFAULT_NETWORK=test \
+  --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$FORK_ZTREAMER_URL" \
+  --dart-define=ZCASH_TESTNET_BONSAI_ACTIVATION_HEIGHT="$FORK_NU8_HEIGHT"
+```
+
+`ZCASH_E2E_LIGHTWALLETD_URL` applies only to debug builds. A release build needs the fork's endpoint set as a custom server in Settings. The fork's ztreamer must report `pqTransparentSupport` and Testnet's genesis as block one's parent. Use a fresh Testnet wallet for each fork generation, because a reset fork rewrites the history after its fork point.
+
 After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
@@ -28,16 +41,19 @@ GitHub variable or secret is required. Ordinary stable, RC and internal releases
 retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
-`scripts/release-config/bonsai.json`: Regtest, the shared HTTPS endpoint
-`https://bonsai-regtest.vizor.cash:443`, and activation heights of 2. This is a release-capable
-configuration; the debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override is not used.
-All builds keep the existing remote HTTPS requirement. The earlier plaintext
-preview URL migrates to the HTTPS endpoint without replacing other custom
-selections. TLS terminates on our isolated Lightsail Caddy gateway; the accepted
-gateway-to-origin hop remains plaintext HTTP/2 to `68.183.126.12:9067`.
-The public preview excludes the slow/unavailable localhost E2E presets, so its
-release startup never constructs plaintext fixture fallbacks. Ordinary local
-Regtest builds keep those presets.
+`scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
+`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4713977`.
+This targets `Nu8Testnet5` (generation 5), a fork of public Testnet. It is separate
+from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
+is not used. Startup configures the native Testnet schedule through #1347's API;
+the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
+Custom server selections retain their existing behavior.
+
+Deployment checks this file against its committed preview configuration before
+creating a release and again in each desktop builder. After a fork reset, update
+both configurations and build a new signed source tag; there is no runtime
+manifest lookup. Ordinary local Regtest builds retain their explicit height
+defines and localhost E2E presets.
 
 Vizor Bonsai has a green-background desktop icon and separate package, data,
 keychain and process identities. macOS uses `com.keplr.vizor.bonsai`; Windows

@@ -49,3 +49,17 @@ pub fn configure_bonsai_regtest(nu7_1_height: u32, pq_height: u32) -> Result<(),
         Err("This build does not include Bonsai Regtest".into())
     }
 }
+
+/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
+/// Testnet. Call once at startup; a different height later is refused.
+pub fn configure_bonsai_testnet(height: u32) -> Result<(), String> {
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        crate::wallet::network::configure_testnet_bonsai(height)
+    }
+    #[cfg(not(feature = "bonsai-regtest"))]
+    {
+        let _ = height;
+        Err("This build does not include Bonsai".into())
+    }
+}

@@ -2,9 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../core/layout/app_form_factor.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
+import '../../../core/widgets/mobile/mobile_review_row.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/review_list_row.dart';
 
@@ -376,12 +378,16 @@ class ReviewMemoRows extends StatelessWidget {
   }
 }
 
-/// 32px round ZEC coin image leading the Amount row.
+/// Round ZEC coin leading the Amount row. Phone builds don't bundle
+/// `assets/icons/desktop/`, so a phone shows the coin its own reviews use.
 class ReviewZecCoinImage extends StatelessWidget {
   const ReviewZecCoinImage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    if (kAppFormFactor == AppFormFactor.mobile) {
+      return const MobileReviewZecBadge();
+    }
     return ClipOval(
       child: Image.asset(
         'assets/icons/desktop/network_zec.png',

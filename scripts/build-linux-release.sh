@@ -139,7 +139,7 @@ load_flavor_metadata() {
       APP_DISPLAY_NAME="Vizor Bonsai"
       BINARY_NAME="vizor-bonsai"
       APPLICATION_ID="app.keplr.vizor.bonsai"
-      ZCASH_DEFAULT_NETWORK="regtest"
+      ZCASH_DEFAULT_NETWORK="test"
       ARTIFACT_NAME="Vizor-Bonsai-linux"
       ;;
     testnet)

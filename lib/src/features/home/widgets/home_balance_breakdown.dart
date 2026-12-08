@@ -23,7 +23,7 @@ import '../../quantum_safe/quantum_safe_move_in.dart'
 /// software account.
 bool homeShowsQuantumSafe(WidgetRef ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
-  return ref.watch(bonsaiRegtestConfiguredProvider) &&
+  return ref.watch(bonsaiConfiguredProvider) &&
       account != null &&
       !account.isHardware;
 }

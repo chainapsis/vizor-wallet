@@ -1793,7 +1793,7 @@ Widget _sidebarHarness(
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap),
-      bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+      bonsaiConfiguredProvider.overrideWithValue(bonsai),
       syncProvider.overrideWith(() => _FakeSyncNotifier(syncState)),
       networkPrivacyProvider.overrideWith(
         () => _FakeNetworkPrivacyNotifier(networkPrivacyState),

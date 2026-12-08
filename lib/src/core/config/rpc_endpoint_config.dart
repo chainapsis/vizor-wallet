@@ -193,11 +193,15 @@ final kMainnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
 ]);
 
 final kTestnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
-  const RpcEndpointPreset(
+  RpcEndpointPreset(
     id: 'default-testnet',
     region: RpcEndpointRegion.testnet,
-    label: 'Zec Rocks Testnet', // l10n-ignore: provider name
-    url: 'https://testnet.zec.rocks:443',
+    label: ZcashNetwork.testnet.isBonsaiReleaseNetwork
+        ? 'Bonsai Testnet' // l10n-ignore: provider name
+        : 'Zec Rocks Testnet', // l10n-ignore: provider name
+    url: ZcashNetwork.testnet.isBonsaiReleaseNetwork
+        ? ZcashNetwork.testnet.lightwalletdUrl
+        : 'https://testnet.zec.rocks:443',
     isDefault: true,
   ),
   const RpcEndpointPreset(
@@ -440,8 +444,8 @@ RpcEndpointConfig resolveStoredRpcEndpointConfig({
 
   final url = storedUrl?.trim();
   // Only the retired preview URL migrates; other custom selections remain intact.
-  if (kVizorReleaseFlavor == 'bonsai' &&
-      network == ZcashNetwork.regtest &&
+  if (network == ZcashNetwork.regtest &&
+      network.isBonsaiReleaseNetwork &&
       url == 'http://68.183.126.12:9067') {
     return defaultRpcEndpointConfig(network.name);
   }

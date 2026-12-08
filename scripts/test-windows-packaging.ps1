@@ -162,7 +162,7 @@ $global:LASTEXITCODE = 0
       $packArgs = @(Get-Content -Raw $env:VIZOR_TEST_VPK_LOG | ConvertFrom-Json)
       if ($case.Network -eq 'bonsai') {
         $buildArgs = @(Get-Content -Raw $env:VIZOR_TEST_FVM_LOG | ConvertFrom-Json)
-        Assert-Equal $buildArgs.Contains('--dart-define=ZCASH_DEFAULT_NETWORK=regtest') $true
+        Assert-Equal $buildArgs.Contains('--dart-define=ZCASH_DEFAULT_NETWORK=test') $true
         Assert-Equal $buildArgs.Contains('--dart-define-from-file=scripts/release-config/bonsai.json') $true
         Assert-Equal $packArgs[$packArgs.IndexOf('--packId') + 1] 'com.keplr.vizor.bonsai'
         Assert-Equal $packArgs[$packArgs.IndexOf('--channel') + 1] 'win-x64-bonsai'

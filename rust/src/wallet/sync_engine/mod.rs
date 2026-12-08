@@ -5943,7 +5943,7 @@ async fn run_sync_impl(
     // to be rebroadcast, since only that account's discovery retries it.
     // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
-    if network == WalletNetwork::Regtest && crate::wallet::network::bonsai_activation().is_some() {
+    if crate::wallet::network::bonsai_activation(network).is_some() {
         let active = current_active_sync_account(active_account_target);
         let tip = db.chain_height().unwrap_or_else(|e| {
             log::warn!("Quantum-Safe rebroadcast check failed: {e}");
