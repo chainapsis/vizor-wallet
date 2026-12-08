@@ -39,6 +39,9 @@ td.vid{width:1%;padding-right:16px}
 .thumb:hover .play,tr.row:hover .play{transform:scale(1.15)}
 .dur{position:absolute;right:5px;bottom:5px;background:rgb(0 0 0/.75);color:#fff;font-size:12px;font-weight:700;line-height:1;padding:3px 5px;border-radius:3px;font-variant-numeric:tabular-nums}
 .thumb.empty{display:grid;place-items:center;background:var(--panel);border:1px dashed var(--planned);color:var(--sub);font-size:12px;cursor:default}
+/* iPhone recordings are portrait, so that view's thumbnails and player are too. */
+.phone .thumb{width:84px;aspect-ratio:9/19.5}
+.phone .thumb.empty{text-align:center}
 .filters{display:flex;flex-wrap:wrap;gap:12px 28px;margin:8px 0 22px}
 .seg{display:flex;align-items:center;gap:10px}
 .seg-label{font-size:13px;font-weight:600;color:var(--sub)}
@@ -61,6 +64,7 @@ td.vid{width:1%;padding-right:16px}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px;margin-bottom:6px}
 .grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;margin-top:18px}
 video{width:100%;aspect-ratio:3/2;background:#000;display:block}
+.phone video{width:auto;height:min(72vh,680px);aspect-ratio:9/19.5;margin:0 auto}
 .steps{list-style:none;padding:0;margin:0 0 20px}
 .steps li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
 .steps button{all:unset;cursor:pointer;font-weight:700;font-variant-numeric:tabular-nums;color:var(--link)}
@@ -244,6 +248,7 @@ function renderFilters() {
 }
 
 function render() {
+  document.body.classList.toggle('phone', sel.platform === 'iphone');
   const cases = data.cases.map(view).filter(c => c.status !== 'na');
   const count = s => cases.filter(c => c.status === s).length;
   document.getElementById('generated').textContent = `Updated ${when(data.generatedAt)} · ${data.network}`;
