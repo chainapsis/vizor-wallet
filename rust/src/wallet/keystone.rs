@@ -184,10 +184,10 @@ fn decode_single_part_ur(ur_string: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// PCZT v3 is the Bonsai Regtest transport. Physical Keystone firmware and
-/// QR approval have not been qualified for it; reject before building a request.
+/// Physical Keystone firmware and QR approval have not been qualified for
+/// Bonsai PCZTs; reject them before building a request.
 pub(crate) fn ensure_supported_pczt(pczt_bytes: &[u8]) -> Result<(), String> {
-    if pczt_bytes.starts_with(b"PCZT\x03\x00\x00\x00") {
+    if crate::wallet::sync::bonsai::is_bonsai_pczt(pczt_bytes) {
         return Err("Keystone Bonsai signing is not supported".into());
     }
     Ok(())
@@ -1028,7 +1028,7 @@ mod tests {
 
     #[test]
     fn rejects_bonsai_before_encoding_any_keystone_request() {
-        let bytes = b"PCZT\x03\x00\x00\x00";
+        let bytes = b"PCZT\x04\x00\x00\x00";
         let expected = "Keystone Bonsai signing is not supported";
         assert_eq!(encode_pczt_to_ur(bytes).unwrap_err(), expected);
         assert_eq!(encode_pczt_ur_parts(bytes, 100).unwrap_err(), expected);

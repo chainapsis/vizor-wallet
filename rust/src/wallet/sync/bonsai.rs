@@ -49,6 +49,15 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Whether `bytes` carry a Bonsai PCZT header. wallet-libraries wrote these
+/// as PCZT v3 and now writes v4 (scoped key origins), so hardware signing
+/// paths refuse both.
+pub(crate) fn is_bonsai_pczt(bytes: &[u8]) -> bool {
+    [b"PCZT\x03\x00\x00\x00", b"PCZT\x04\x00\x00\x00"]
+        .iter()
+        .any(|header| bytes.starts_with(*header))
+}
+
 /// Whether `account` has any Quantum-Safe keys provisioned.
 pub(crate) fn has_pq_keys(
     conn: &rusqlite::Connection,
