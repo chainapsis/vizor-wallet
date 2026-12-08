@@ -454,6 +454,11 @@ Future<void> _waitForActiveAccount(WidgetTester tester, String accountUuid) =>
       timeout: const Duration(minutes: 1),
     );
 
+// A Quantum-Safe receiver is a `tu` Bech32m address for the build's network.
+final _quantumSafePrefix = kZcashDefaultNetworkName == ZcashNetwork.testnet.name
+    ? 'tutest1'
+    : 'turegtest1';
+
 /// Opens the shared Receive page on Transparent's Quantum-Safe default and
 /// reads the exact receiver used by its QR, without depending on truncation.
 Future<String> readQuantumSafeAddress(WidgetTester tester) async {
@@ -497,7 +502,7 @@ Future<String> readQuantumSafeAddress(WidgetTester tester) async {
         }
         if (tester.any(qr)) {
           final value = tester.widget<ReceiveQrSurface>(qr).address;
-          if (value.startsWith('turegtest1')) {
+          if (value.startsWith(_quantumSafePrefix)) {
             address = value;
             return true;
           }
