@@ -1,7 +1,7 @@
 // Bonsai interrupted, part 3: the app starts again after part 2
-// (bonsai_interrupted_resume_test.dart) stopped it right after it saved a new
-// Quantum-Safe address and before showing it. Receive shows that address, and a
-// payment to it is found (W-RESTART-03).
+// (bonsai_interrupted_resume_test.dart) stopped it right after a new account
+// saved its Quantum-Safe address and before showing it. Receive shows that
+// address, and a payment to it is found (W-RESTART-03).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -21,15 +21,12 @@ void main() {
 
   testWidgets('Receive shows the address saved before a stop', (tester) async {
     final driver = BonsaiDriver.fromEnvironment();
-    final saved =
-        (await driver.stashGet('interruptedReceive'))! as Map<String, Object?>;
     final stop = await takeAppStop();
 
     await checkProperty(driver, 'W-RESTART-03', (evidence) async {
       expect(stop.point, 'pq-receiver-issued');
       final [account, issued] = stop.detail.split(' ');
-      evidence.addAll({'issued': issued, 'paid': saved['paid']});
-      expect(issued, isNot(saved['paid']), reason: 'a new address was issued');
+      evidence['issued'] = issued;
       // No cleanup: this is the same install, started again.
       await tester.pumpWidget(
         withE2eDemoOverlay(await buildBootstrappedZcashWalletApp()),
@@ -39,18 +36,18 @@ void main() {
         'part 3: start the app again and unlock the same wallet',
       );
       await unlockDesktopRegtestWallet(tester);
-      expect((await bonsaiAccounts()).single.uuid, account);
+      expect((await bonsaiAccounts()).map((a) => a.uuid), contains(account));
 
       await e2eDemoStep(
         tester,
-        'Receive shows the address saved just before the app quit',
+        "the second account's Receive shows the address saved just before "
+        'the app quit',
       );
+      await switchBonsaiAccount(tester, account);
       final shown = await readQuantumSafeAddress(tester);
       evidence['shown'] = shown;
       expect(shown, issued, reason: 'Receive shows the saved address');
 
-      // Part 2's change plus its 0.2 TAZ payment to the address before this one.
-      final before = BigInt.parse(saved['balance']! as String);
       await e2eDemoStep(tester, 'pay 0.2 TAZ to it, and the wallet finds it');
       final funding = await driver.fund(issued, _funding);
       final funded = await driver.confirm(
@@ -65,8 +62,8 @@ void main() {
       );
       await waitForQuantumSafeBalance(
         tester,
-        total: before + _funding,
-        available: before + _funding,
+        total: _funding,
+        available: _funding,
       );
     });
     await e2eDemoStep(tester, 'all checks passed');

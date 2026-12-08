@@ -1,8 +1,8 @@
 // Bonsai interrupted, part 2: the app starts again after part 1
 // (bonsai_interrupted_send_test.dart) stopped it with a signed payment it never
-// broadcast. The wallet broadcasts that payment once (W-RESTART-01). Then a
-// payment to the wallet's Quantum-Safe address makes it issue the next one, and
-// the app stops right after saving that address, before showing it, for part 3
+// broadcast. The wallet broadcasts that payment once (W-RESTART-01). Then a new
+// account issues its Quantum-Safe address, and the app stops right after saving
+// that address, before showing it, for part 3
 // (bonsai_interrupted_receive_test.dart).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -14,7 +14,6 @@ import 'support/e2e_demo.dart';
 
 final _payment = BigInt.from(10_000_000);
 const _paymentText = '0.1';
-final _funding = BigInt.from(20_000_000);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +31,7 @@ void main() {
     final recipient = saved['recipient']! as String;
     final stop = await takeAppStop();
 
-    final change = await checkProperty(driver, 'W-RESTART-01', (
+    await checkProperty(driver, 'W-RESTART-01', (
       evidence,
     ) async {
       expect(stop.point, 'pq-payment-signed');
@@ -99,22 +98,18 @@ void main() {
         description: 'the change to be spendable',
         timeout: const Duration(minutes: 5),
       );
-      return quantumSafeBalance(tester)!.total;
     });
 
+    // Each account has one Quantum-Safe address, issued once, so a new account
+    // is the next place a receiver gets issued.
     await e2eDemoStep(
       tester,
-      'pay 0.2 TAZ to the Quantum-Safe address. The wallet issues the next '
-      'address, and the app quits right after saving it, before showing it',
+      'add a second account. The app quits right after saving its '
+      'Quantum-Safe address, before showing it',
     );
-    final address = await readQuantumSafeAddress(tester);
-    await driver.stashPut('interruptedReceive', {
-      'paid': address,
-      'balance': (change + _funding).toString(),
-    });
     await armAppStop(driver, 'pq-receiver-issued');
-    final funding = await driver.fund(address, _funding);
-    await driver.confirm(funding['txid']! as String, 1);
+    await addBonsaiAccount(tester);
+    await readQuantumSafeAddress(tester);
     await waitForAppStop(tester);
   });
 }
