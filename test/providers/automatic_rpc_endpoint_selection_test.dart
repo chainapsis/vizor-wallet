@@ -1,3 +1,5 @@
+import 'package:zcash_wallet/src/features/onboarding/import/restore_discovery_attempt.dart';
+import 'package:zcash_wallet/src/rust/api/restore.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,178 @@ Future<void> _flush() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final cancel in [false, true]) {
+    test(
+      'restore preparation ${cancel ? "cancels" : "times out"} only its wait while a shared selection continues',
+      () async {
+        final h = _Harness();
+        final pending = Completer<List<RpcEndpointCandidateSample>>();
+        h.respond = (_) => pending.future;
+        final attempt = RestoreDiscoveryAttempt.withToken(
+          BigInt.one,
+          const Duration(milliseconds: 80),
+          (_) {},
+        );
+        var enteredDiscovery = false;
+        final result = h.notifier.runWithRestoreEndpointFallback(
+          attempt: attempt,
+          operation: 'test restore',
+          shouldFallback: (_) => false,
+          action: (_) async {
+            enteredDiscovery = true;
+            return 1;
+          },
+        );
+        final expected = expectLater(
+          result,
+          throwsA(
+            isA<RestoreDiscoveryException>().having(
+              (e) => e.failure,
+              'failure',
+              cancel
+                  ? RestoreDiscoveryFailure.cancelled
+                  : RestoreDiscoveryFailure.timedOut,
+            ),
+          ),
+        );
+        await _flush();
+        expect(h.calls, isNotEmpty);
+        expect(
+          h.calls.first.totalTimeout,
+          greaterThan(const Duration(milliseconds: 80)),
+        );
+        final shared = h.notifier.ensureReady();
+        if (cancel) attempt.cancel();
+        await expected;
+        expect(h.cancelled, isEmpty);
+        expect(enteredDiscovery, isFalse);
+        pending.complete([for (final url in h.calls.first.urls) _sample(url)]);
+        await shared;
+        expect(
+          h.container.read(rpcEndpointFailoverProvider).automaticReady,
+          isTrue,
+        );
+      },
+    );
+  }
+  test(
+    'an explicit Retry bypasses selection backoff and performs a new probe',
+    () async {
+      final h = _Harness();
+      h.respond = (_) async => [];
+      await expectLater(h.notifier.ensureReady(), throwsA(anything));
+      final calls = h.calls.length;
+      h.respond = (call) async => [for (final url in call.urls) _sample(url)];
+      final attempt = RestoreDiscoveryAttempt.withToken(
+        BigInt.one,
+        const Duration(seconds: 1),
+        (_) {},
+      );
+      expect(
+        await h.notifier.runWithRestoreEndpointFallback(
+          attempt: attempt,
+          operation: 'retry test',
+          shouldFallback: (_) => false,
+          action: (_) async => 7,
+        ),
+        7,
+      );
+      expect(h.calls.length, greaterThan(calls));
+      attempt.close();
+    },
+  );
+  test(
+    'a Connection from a per-RPC deadline can use the remaining fallback budget',
+    () async {
+      final h = _Harness();
+      final attempt = RestoreDiscoveryAttempt.withToken(
+        BigInt.one,
+        const Duration(seconds: 1),
+        (_) {},
+      );
+      var calls = 0;
+      final result = await h.notifier.runWithRestoreEndpointFallback(
+        attempt: attempt,
+        operation: 'RPC deadline',
+        shouldFallback: (error) =>
+            error is RestoreDiscoveryException &&
+            error.failure == RestoreDiscoveryFailure.connection,
+        action: (_) async {
+          if (++calls == 1) {
+            throw const RestoreDiscoveryException(
+              RestoreDiscoveryFailure.connection,
+            );
+          }
+          return 9;
+        },
+      );
+      expect(result, 9);
+      expect(calls, 2);
+      attempt.close();
+    },
+  );
+  for (final failure in [
+    RestoreDiscoveryFailure.privateFailed,
+    RestoreDiscoveryFailure.privateUnavailable,
+    RestoreDiscoveryFailure.local,
+    RestoreDiscoveryFailure.panic,
+  ]) {
+    test('$failure does not cool down or switch a healthy endpoint', () async {
+      final h = _Harness();
+      final attempt = RestoreDiscoveryAttempt.withToken(
+        BigInt.one,
+        const Duration(seconds: 1),
+        (_) {},
+      );
+      await expectLater(
+        h.notifier.runWithRestoreEndpointFallback(
+          attempt: attempt,
+          operation: 'non transport failure',
+          shouldFallback: (error) =>
+              error is RestoreDiscoveryException &&
+              error.failure == RestoreDiscoveryFailure.connection,
+          action: (_) async => throw RestoreDiscoveryException(failure),
+        ),
+        throwsA(isA<RestoreDiscoveryException>()),
+      );
+      expect(h.container.read(rpcEndpointFailoverProvider).lastFailure, isNull);
+      expect(
+        h.container.read(rpcEndpointFailoverProvider).automaticReady,
+        isTrue,
+      );
+      attempt.close();
+    });
+  }
+  test('restore Tor route wait consumes the preparation budget', () async {
+    final h = _Harness(
+      route: const NetworkPrivacyState(
+        torEnabled: true,
+        status: NetworkPrivacyConnectionStatus.connecting,
+      ),
+    );
+    final attempt = RestoreDiscoveryAttempt.withToken(
+      BigInt.one,
+      const Duration(milliseconds: 30),
+      (_) {},
+    );
+    await expectLater(
+      h.notifier.runWithRestoreEndpointFallback(
+        attempt: attempt,
+        operation: 'test restore',
+        shouldFallback: (_) => false,
+        action: (_) async => 1,
+      ),
+      throwsA(
+        isA<RestoreDiscoveryException>().having(
+          (e) => e.failure,
+          'failure',
+          RestoreDiscoveryFailure.timedOut,
+        ),
+      ),
+    );
+    expect(h.calls, isEmpty);
+  });
 
   group('mandatory Gift Card birthdays', () {
     final activation = BigInt.from(3428143);

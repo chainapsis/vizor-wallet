@@ -14,6 +14,8 @@ import '../features/ledger/services/ledger_operation_lifecycle.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart' show log;
+import '../features/onboarding/import/restore_discovery_attempt.dart';
+import '../rust/api/restore.dart' as rust_restore;
 import '../core/input/app_password_input_source.dart';
 import '../app_bootstrap.dart';
 import '../core/account_name_policy.dart';
@@ -1494,6 +1496,56 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
       rethrow;
     }
   }
+
+  Future<rust_wallet.SoftwareWalletImportDiscoveryResult>
+  discoverAdditionalSoftwareAccountsForRestore({
+    required RestoreDiscoveryAttempt attempt,
+    required String mnemonic,
+    String bip39Passphrase = '',
+    int? birthdayHeight,
+  }) => attempt.run(() async {
+    final dbPath = await attempt.run(_getDbPath);
+    final accounts = state.value?.accounts ?? const <AccountInfo>[];
+    final isFirstWalletAccount = accounts.isEmpty;
+    final network = isFirstWalletAccount
+        ? null
+        : await attempt.run(_getNetwork);
+    return ref
+        .read(rpcEndpointFailoverProvider.notifier)
+        .runWithRestoreEndpointFallback(
+          attempt: attempt,
+          operation:
+              'restore account discovery', // l10n-ignore: operation label
+          shouldFallback: (error) =>
+              error is RestoreDiscoveryException &&
+              error.failure == rust_restore.RestoreDiscoveryFailure.connection,
+          action: (endpoint) async {
+            attempt.check();
+            final result = await rust_restore.discoverRestoreAccounts(
+              attemptId: attempt.id,
+              mnemonic: mnemonic,
+              bip39Passphrase: bip39Passphrase,
+              birthdayHeight: birthdayHeight == null
+                  ? null
+                  : BigInt.from(birthdayHeight),
+              network: network ?? endpoint.networkName,
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              isFirstWalletAccount: isFirstWalletAccount,
+            );
+            // The native failure knows whether the wallet already holds this
+            // phrase's first account, so it is reported before the budget is.
+            if (result.failure != null) {
+              throw RestoreDiscoveryException(
+                result.failure!,
+                primaryAccountAlreadyExists: result.primaryAccountAlreadyExists,
+              );
+            }
+            attempt.check();
+            return result.discovery!;
+          },
+        );
+  });
 
   Future<BigInt> previewSoftwareAccountTransparentBalance({
     required String mnemonic,

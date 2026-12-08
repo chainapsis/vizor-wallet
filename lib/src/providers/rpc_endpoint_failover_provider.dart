@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../core/config/rpc_endpoint_config.dart';
 import '../rust/api/wallet.dart' as rust_wallet;
+import '../features/onboarding/import/restore_discovery_attempt.dart';
 import 'rpc_endpoint_provider.dart';
 import 'gift_card_birthday_verifier.dart';
 import 'automatic_rpc_endpoint_selection.dart';
@@ -2321,9 +2322,69 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     bool allowFallback = true,
     bool Function(Object error) shouldFallback =
         shouldFallbackFromLightwalletdError,
+  }) => _runWithEndpointFallback(
+    operation: operation,
+    action: action,
+    allowFallback: allowFallback,
+    shouldFallback: shouldFallback,
+  );
+
+  Future<T> runWithRestoreEndpointFallback<T>({
+    required RestoreDiscoveryAttempt attempt,
+    required String operation,
+    required Future<T> Function(RpcEndpointConfig endpoint) action,
+    required bool Function(Object error) shouldFallback,
+  }) => attempt.run(() async {
+    // A user retry gets a real new selection instead of a cached backoff error.
+    _retryAt = null;
+    _cooldowns.clear();
+    while (true) {
+      attempt.check();
+      try {
+        await attempt.run(ensureReady);
+        break;
+      } catch (error) {
+        attempt.check();
+        if (_retryAt == null &&
+            error is! TimeoutException &&
+            error is! RestoreDiscoveryException) {
+          rethrow;
+        }
+        final backoff =
+            _retryAt?.difference(
+              ref.read(rpcEndpointFailoverClockProvider)(),
+            ) ??
+            const Duration(milliseconds: 250);
+        await attempt.run(
+          () => Future<void>.delayed(
+            backoff.isNegative ? const Duration(milliseconds: 250) : backoff,
+          ),
+        );
+      }
+    }
+    return _runWithEndpointFallback(
+      operation: operation,
+      action: action,
+      shouldFallback: shouldFallback,
+      attempt: attempt,
+      restoreReady: true,
+    );
+  });
+
+  Future<T> _runWithEndpointFallback<T>({
+    required String operation,
+    required Future<T> Function(RpcEndpointConfig endpoint) action,
+    bool allowFallback = true,
+    required bool Function(Object error) shouldFallback,
+    RestoreDiscoveryAttempt? attempt,
+    bool restoreReady = false,
   }) async {
-    await ensureReady();
-    await maybeProbePrimary();
+    if (restoreReady) {
+      attempt!.check();
+    } else {
+      await ensureReady();
+    }
+    await _maybeProbePrimary(attempt: attempt);
     final endpoint = state.current;
     final operationEpoch = _automaticEpoch;
     try {
@@ -2336,11 +2397,12 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         Error.throwWithStackTrace(e, st);
       }
       final switched = allowFallback
-          ? await switchToFallbackFor(
+          ? await _switchToFallbackFor(
               e,
               endpoint: endpoint,
               operation: operation,
               shouldFallback: shouldFallback,
+              attempt: attempt,
             )
           : false;
       if (!switched) {
@@ -2363,6 +2425,20 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
   Future<bool> switchToFallbackFor(
     Object error, {
     RpcEndpointConfig? endpoint,
+    required String operation,
+    bool Function(Object error) shouldFallback =
+        shouldFallbackFromLightwalletdError,
+  }) => _switchToFallbackFor(
+    error,
+    endpoint: endpoint,
+    operation: operation,
+    shouldFallback: shouldFallback,
+  );
+
+  Future<bool> _switchToFallbackFor(
+    Object error, {
+    RpcEndpointConfig? endpoint,
+    RestoreDiscoveryAttempt? attempt,
     required String operation,
     bool Function(Object error) shouldFallback =
         shouldFallbackFromLightwalletdError,
@@ -2409,7 +2485,9 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
           excludeUrl: attemptedUrl,
         );
         final selectionEpoch = _automaticEpoch;
-        final selected = await selection;
+        final selected = attempt == null
+            ? await selection
+            : await attempt.run(() => selection);
         return ref.mounted &&
             context.generation == _configGeneration &&
             selectionEpoch == _automaticEpoch &&
@@ -2459,7 +2537,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     Object? lastFallbackError;
     for (final candidate in fallbackCandidates) {
       try {
-        final health = await _checkHealth(candidate);
+        final health = await _checkHealth(candidate, attempt: attempt);
         fallback = candidate;
         fallbackHealth = health;
         break;
@@ -2519,7 +2597,13 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     return true;
   }
 
-  Future<bool> maybeProbePrimary({bool force = false}) async {
+  Future<bool> maybeProbePrimary({bool force = false}) =>
+      _maybeProbePrimary(force: force);
+
+  Future<bool> _maybeProbePrimary({
+    bool force = false,
+    RestoreDiscoveryAttempt? attempt,
+  }) async {
     if (isAutomaticRpcEndpointConfig(state.primary)) return false;
     if (!state.isUsingFallback) return false;
 
@@ -2538,7 +2622,7 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
     state = state.copyWith(lastPrimaryProbeAt: now);
     late final RpcEndpointHealth primaryHealth;
     try {
-      primaryHealth = await _checkHealth(primary);
+      primaryHealth = await _checkHealth(primary, attempt: attempt);
     } catch (e) {
       log('RpcEndpointFailover: primary ${primary.hostPort} probe failed: $e');
       return false;
@@ -2553,7 +2637,10 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
 
     var currentHeight = state.lastObservedHeight;
     try {
-      final currentHealth = await _checkHealth(currentEndpoint);
+      final currentHealth = await _checkHealth(
+        currentEndpoint,
+        attempt: attempt,
+      );
       if (!_isCurrentContext(context)) {
         log(
           'RpcEndpointFailover: ignored stale fallback probe for '
@@ -2846,7 +2933,36 @@ class RpcEndpointFailoverNotifier extends Notifier<RpcEndpointFailoverState> {
         winner.latency.inMicroseconds <= current.latency.inMicroseconds * ratio;
   }
 
-  Future<RpcEndpointHealth> _checkHealth(RpcEndpointConfig endpoint) {
+  Future<RpcEndpointHealth> _checkHealth(
+    RpcEndpointConfig endpoint, {
+    RestoreDiscoveryAttempt? attempt,
+  }) async {
+    if (attempt != null) {
+      attempt.check();
+      final id = 'restore-${attempt.id}-${_selectionSequence++}';
+      final cancel = ref.read(rpcEndpointSelectionCancelProvider);
+      final release = attempt.onClose(() => cancel(id));
+      try {
+        final samples = await ref.read(rpcEndpointCandidatesProbeProvider)(
+          urls: [endpoint.normalizedLightwalletdUrl],
+          network: endpoint.networkName,
+          selectionId: id,
+          probeTimeout: const Duration(seconds: 20),
+          totalTimeout: attempt.remaining,
+          maxConcurrency: 1,
+        );
+        attempt.check();
+        if (samples.isEmpty) {
+          throw StateError('Restore endpoint health check failed.');
+        }
+        return RpcEndpointHealth(
+          chainName: endpoint.networkName,
+          height: samples.first.height,
+        );
+      } finally {
+        release();
+      }
+    }
     return checkRpcEndpointHealth(
       endpoint: endpoint,
       getChainName: ref.read(rpcEndpointFailoverChainNameGetterProvider),
