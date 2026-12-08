@@ -13,6 +13,9 @@
 # <scenario>-demo.mp4, explorer screenshots and summary.md to the log directory.
 # Recording needs ffmpeg and Screen Recording permission for the app running
 # this script, so run it from Terminal rather than over SSH.
+#
+# BONSAI_SIMULATOR=<udid> runs the test on that booted iOS simulator with the
+# phone layout, and a demo records the simulator's display instead of the screen.
 set -euo pipefail
 
 BONSAI_E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,6 +27,13 @@ run_bonsai_macos_e2e() {
   local driver="$BONSAI_E2E_ROOT/scripts/e2e/bonsai-devnet-driver.py"
 
   local demo="${BONSAI_DEMO:-0}"
+  local device=macos platform=mac
+  local -a device_defines=() record_args=()
+  if [[ -n "${BONSAI_SIMULATOR:-}" ]]; then
+    device="$BONSAI_SIMULATOR" platform=iphone
+    device_defines=(--dart-define=VIZOR_FORM_FACTOR=mobile)
+    record_args=(--simulator "$BONSAI_SIMULATOR")
+  fi
   local -a needs=(fvm grpcurl python3 curl)
   [[ "$demo" == 1 ]] && needs+=(ffmpeg ffprobe)
   for cmd in "${needs[@]}"; do
@@ -111,7 +121,7 @@ run_bonsai_macos_e2e() {
     rm -f "$log_dir/demo.stop"
     python3 -u "$demo_script" record --flutter-log "$log_dir/flutter.log" \
       --out "$log_dir/screen-raw.mp4" --stop-file "$log_dir/demo.stop" \
-      >"$log_dir/recorder.log" 2>&1 &
+      ${record_args[@]+"${record_args[@]}"} >"$log_dir/recorder.log" 2>&1 &
     recorder_pid="$!"
     # shellcheck disable=SC2064 # expand the PIDs now
     trap "rm -rf '$lock'; touch '$log_dir/demo.stop'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
@@ -124,7 +134,7 @@ run_bonsai_macos_e2e() {
     echo "running $file on $profile; logs in $log_dir"
     # The app reads the NU8 height from the NU7_1 define. These profiles activate
     # NU8 and PQ outputs at the same height.
-    VIZOR_BONSAI_REGTEST=1 fvm flutter test "$file" -d macos \
+    VIZOR_BONSAI_REGTEST=1 fvm flutter test "$file" -d "$device" \
       --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
       --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
       --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$app_lightwalletd_url" \
@@ -135,6 +145,7 @@ run_bonsai_macos_e2e() {
       --dart-define=ZCASH_E2E_DRIVER_URL="$driver_url" \
       --dart-define=VIZOR_E2E_HIDDEN_WINDOW="$hidden_window" \
       ${demo_defines[@]+"${demo_defines[@]}"} \
+      ${device_defines[@]+"${device_defines[@]}"} \
       "$@" 2>&1 | tee -a "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
     if [[ "$status" -ne 0 ]]; then
       # A test file may end by quitting the app at a stop point it armed
@@ -154,7 +165,8 @@ run_bonsai_macos_e2e() {
     wait "$recorder_pid" || true
     python3 "$demo_script" finish --log-dir "$log_dir" --raw "$log_dir/screen-raw.mp4" \
       --results "${BONSAI_RESULTS:-$log_dir/results.jsonl}" --scenario "$scenario" \
-      --profile "$profile" --exit-status "$status" || echo "demo finish failed" >&2
+      --profile "$profile" --platform "$platform" --exit-status "$status" ||
+      echo "demo finish failed" >&2
   fi
   echo "$scenario on $profile exited $status; logs in $log_dir"
   return "$status"

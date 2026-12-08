@@ -4,7 +4,8 @@
 lib-bonsai.sh runs this when BONSAI_DEMO=1:
 
   record  waits for Flutter to finish building the app, then records the main
-          screen with ffmpeg until the stop file appears.
+          screen with ffmpeg, or with --simulator that iOS simulator's display,
+          until the stop file appears.
   finish  crops the recording to the app window from the test's first step to
           just after its last, puts a title card with the test's name in
           front, checks and screenshots each transaction on the block
@@ -18,7 +19,8 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
 lines in flutter.log (see integration_test/support/e2e_demo.dart). Recording
-needs macOS Screen Recording permission for the app that runs the script.
+the screen needs macOS Screen Recording permission for the app that runs the
+script.
 """
 
 import argparse
@@ -39,7 +41,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 EXPLORERS = {"devnet": "https://pqnet.zecblock.com"}
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-BUILT_MARKER = re.compile(r"^✓ Built .*\.app", re.M)
+# macOS prints the first, an iOS simulator build the second.
+BUILT_MARKER = re.compile(r"^(✓ Built .*\.app|Xcode build done)", re.M)
 DEMO_LINE = re.compile(r"\[e2e-demo\] (\{.*\})\s*$")
 SLIDE_SECONDS = 5
 TITLE_SECONDS = 3
@@ -67,7 +70,7 @@ def screen_device(ffmpeg: str) -> str:
 
 def cmd_record(args: argparse.Namespace) -> int:
     ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
+    if not ffmpeg and not args.simulator:
         raise SystemExit("ffmpeg is not installed; run `brew install ffmpeg`")
     stop = Path(args.stop_file)
     flutter_log = Path(args.flutter_log)
@@ -83,13 +86,19 @@ def cmd_record(args: argparse.Namespace) -> int:
     if stop.exists():
         return 0
     out = Path(args.out)
-    cmd = [
-        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning", "-y",
-        "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30",
-        "-i", f"{screen_device(ffmpeg)}:none",
-        "-c:v", "h264_videotoolbox", "-b:v", "16M", "-pix_fmt", "yuv420p",
-        str(out),
-    ]
+    if args.simulator:
+        # Records the simulator's own display, which needs no Screen Recording
+        # permission or unlocked screen.
+        cmd = ["xcrun", "simctl", "io", args.simulator, "recordVideo",
+               "--codec=h264", "--force", str(out)]
+    else:
+        cmd = [
+            ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning", "-y",
+            "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30",
+            "-i", f"{screen_device(ffmpeg)}:none",
+            "-c:v", "h264_videotoolbox", "-b:v", "16M", "-pix_fmt", "yuv420p",
+            str(out),
+        ]
     started = time.time()
     proc = subprocess.Popen(cmd, stderr=open(out.with_suffix(".ffmpeg.log"), "w"))
     out.with_suffix(".json").write_text(json.dumps({"start": started, "pid": proc.pid}))
@@ -97,13 +106,13 @@ def cmd_record(args: argparse.Namespace) -> int:
     while proc.poll() is None and not stop.exists():
         time.sleep(0.5)
     if proc.poll() is None:
-        # SIGINT makes ffmpeg finish the MP4 cleanly.
+        # SIGINT makes ffmpeg and simctl finish the MP4 cleanly.
         proc.send_signal(signal.SIGINT)
         try:
             proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
             proc.kill()
-    log(f"recording stopped, ffmpeg exited {proc.returncode}")
+    log(f"recording stopped, recorder exited {proc.returncode}")
     return 0
 
 
@@ -150,8 +159,10 @@ def check_page(url: str, must_show: str, timeout: float) -> bool:
         time.sleep(10)
 
 
-def screenshot(url: str, out: Path) -> None:
-    chrome("--window-size=1280,900", "--virtual-time-budget=15000", f"--screenshot={out}", url)
+def screenshot(url: str, out: Path, size: tuple = (1280, 900)) -> None:
+    width, height = size
+    chrome(f"--window-size={width},{height}", "--virtual-time-budget=15000",
+           f"--screenshot={out}", url)
 
 
 def slide(title: str, subtitle: str, shot, out: Path, size: tuple) -> None:
@@ -165,7 +176,8 @@ body {{ margin:0; width:{width}px; height:{height}px; background:#0b0d10; color:
   font-family:-apple-system,Helvetica,sans-serif; display:flex; flex-direction:column;
   align-items:center; {'' if shot else 'justify-content:center;'} }}
 h1 {{ max-width:90%; text-align:center; font-size:{height // (24 if shot else 14)}px; margin:{height // 40}px 0 {height // 120}px; }}
-p {{ font-size:{height // 48}px; color:#f4b728; margin:0 0 {height // 60}px; }}
+p {{ max-width:90%; text-align:center; overflow-wrap:anywhere; font-size:{height // 48}px;
+  color:#f4b728; margin:0 0 {height // 60}px; }}
 img {{ flex:1; min-height:0; max-width:94%; object-fit:contain; border:2px solid #333; }}
 </style>
 <h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p>
@@ -275,6 +287,9 @@ def cmd_finish(args: argparse.Namespace) -> int:
 
     proof_dir = log_dir / "explorer"
     proof_dir.mkdir(exist_ok=True)
+    # A phone recording is portrait, so its explorer slides use the phone layout.
+    portrait = bool(steps) and steps[-1]["window"][3] > steps[-1]["window"][2]
+    shot_size = (430, 932) if portrait else (1280, 900)
     links = []
     for index, proof in enumerate(proofs, 1):
         link = dict(proof)
@@ -284,11 +299,11 @@ def cmd_finish(args: argparse.Namespace) -> int:
                 link["blockUrl"] = f"{explorer}/block/{proof['height']}"
             link["loads"] = check_page(link["txUrl"], proof["txid"], args.explorer_timeout)
             shot = proof_dir / f"{index:02d}-tx-{proof['txid'][:12]}.png"
-            screenshot(link["txUrl"], shot)
+            screenshot(link["txUrl"], shot, shot_size)
             link["screenshot"] = str(shot.relative_to(log_dir))
             if "blockUrl" in link:
                 block_shot = proof_dir / f"{index:02d}-block-{proof['height']}.png"
-                screenshot(link["blockUrl"], block_shot)
+                screenshot(link["blockUrl"], block_shot, shot_size)
                 link["blockScreenshot"] = str(block_shot.relative_to(log_dir))
             log(f"{link['txUrl']} loads={link['loads']}")
         links.append(link)
@@ -324,6 +339,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
     summary = {
         "scenario": args.scenario,
         "profile": args.profile,
+        "platform": args.platform,
         "result": "pass" if passed else "fail",
         "testExitStatus": args.exit_status,
         # The checkout the run built, so a status page can link the exact code.
@@ -552,6 +568,7 @@ def main() -> int:
     record.add_argument("--out", required=True)
     record.add_argument("--stop-file", required=True)
     record.add_argument("--build-timeout", type=float, default=1800)
+    record.add_argument("--simulator", help="record this iOS simulator instead of the screen")
     finish = sub.add_parser("finish")
     finish.add_argument("--log-dir", required=True)
     finish.add_argument("--raw", required=True)
@@ -561,6 +578,7 @@ def main() -> int:
     finish.add_argument("--exit-status", type=int, required=True)
     finish.add_argument("--explorer-timeout", type=float, default=180)
     finish.add_argument("--keep-raw", action="store_true")
+    finish.add_argument("--platform", default="mac", help="the demos.json platform id")
     page = sub.add_parser("page")
     page.add_argument("--out", required=True)
     page.add_argument("--logs", default=str(ROOT / ".bonsai-e2e-logs"))

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 
 const e2eDemoMode = bool.fromEnvironment('VIZOR_E2E_DEMO');
 
@@ -143,12 +144,15 @@ Future<void> e2eDemoStep(WidgetTester tester, String title) async {
     _demoEvent({'event': 'test', 'name': tester.testDescription});
     (tester.binding as LiveTestWidgetsFlutterBinding).framePolicy =
         LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-    await windowManager.setAlwaysOnTop(true);
+    if (isDesktopLayoutPlatform) await windowManager.setAlwaysOnTop(true);
   }
   _stepCount++;
   final step = 'Step $_stepCount: $title';
   _showCaption(step, null);
-  final bounds = await windowManager.getBounds();
+  // A simulator recording holds only the app, so its window is the whole screen.
+  final bounds = isDesktopLayoutPlatform
+      ? await windowManager.getBounds()
+      : Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
   _demoEvent({
     'event': 'step',
     'n': _stepCount,

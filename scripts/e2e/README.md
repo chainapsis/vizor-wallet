@@ -252,6 +252,16 @@ overrides it. Scenarios mark steps with `e2eDemoStep` and transactions with
 `e2eDemoProof` from `integration_test/support/e2e_demo.dart`. Every devnet scenario
 has captions.
 
+`BONSAI_SIMULATOR=<udid>` runs a scenario on that booted iOS simulator with the phone
+layout. A demo then records the simulator's display with `simctl`, so it needs no
+Screen Recording permission, and its summary names the `iphone` platform. So far only
+`receive` supports the phone layout, since the other scenarios still tap desktop-only
+controls.
+
+```bash
+BONSAI_SIMULATOR=<udid> BONSAI_DEMO=1 BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-receive.sh
+```
+
 `scripts/e2e/bonsai-demo.py page --out DIR` builds the demo status page: the static
 page in `scripts/e2e/demo-status/`, plus `status.json`, the videos from each case's
 latest demo run on each platform and account type under `.bonsai-e2e-logs/`, and a
