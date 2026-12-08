@@ -4196,7 +4196,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: accountUuid,
         );
-        if (ref.read(bonsaiRegtestConfiguredProvider) &&
+        if (ref.read(bonsaiConfiguredProvider) &&
             event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&
@@ -4710,7 +4710,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
-    if (!ref.read(bonsaiRegtestConfiguredProvider) ||
+    if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
         account.isHardware) {
       return;
@@ -5127,7 +5127,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final scoped = _previousScopedState(state.value, accountUuid);
     return addressType == 'transparent' &&
         fundingPool == null &&
-        ref.read(bonsaiRegtestConfiguredProvider) &&
+        ref.read(bonsaiConfiguredProvider) &&
         ref.read(accountProvider).value?.activeAccount?.isHardware == false &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }

@@ -247,7 +247,7 @@ void runQuantumVaultNavigationTests({
               quantumSafeBalance: BigInt.from(50000000),
             ),
             overrides: [
-              bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+              bonsaiConfiguredProvider.overrideWithValue(true),
               quantumSafeMoveInLoaderProvider.overrideWithValue(
                 (_, account) async => QuantumSafeMoveIn(
                   accountUuid: account,

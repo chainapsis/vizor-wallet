@@ -197,7 +197,7 @@ void main() {
           syncProvider.overrideWith(
             () => sync ?? FakeSyncNotifier(initialSync ?? balance('a')),
           ),
-          bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+          bonsaiConfiguredProvider.overrideWithValue(true),
           receiveAddressServiceProvider.overrideWithValue(_ReceiveService()),
           if (receiver != null)
             quantumVaultReceiverLoaderProvider.overrideWithValue(receiver),

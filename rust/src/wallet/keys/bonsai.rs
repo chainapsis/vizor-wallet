@@ -11,8 +11,8 @@ pub(crate) fn receive_bonsai_address(
     uuid: &str,
     mnemonic: Option<&[u8]>,
 ) -> Result<Option<String>, String> {
-    if network != WalletNetwork::Regtest || crate::wallet::network::bonsai_activation().is_none() {
-        return Err("Bonsai payments require an activated Regtest".into());
+    if crate::wallet::network::bonsai_activation(network).is_none() {
+        return Err("Bonsai payments are not activated on this network".into());
     }
     let id = parse_account_uuid(uuid)?;
     ensure_db_migrated_once(path, network)?;
@@ -133,8 +133,8 @@ pub(crate) fn cached_bonsai_receive_address(
     network: WalletNetwork,
     uuid: &str,
 ) -> Result<Option<String>, String> {
-    if network != WalletNetwork::Regtest || crate::wallet::network::bonsai_activation().is_none() {
-        return Err("Bonsai payments require an activated Regtest".into());
+    if crate::wallet::network::bonsai_activation(network).is_none() {
+        return Err("Bonsai payments are not activated on this network".into());
     }
     let id = parse_account_uuid(uuid)?;
     let conn = open_readonly_conn_with_timeout(path, Some(READ_DB_BUSY_TIMEOUT))?;

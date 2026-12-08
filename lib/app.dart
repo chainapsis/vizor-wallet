@@ -254,6 +254,11 @@ Future<void> initializeZcashWalletRuntime() async {
       );
     }
   }
+  if (bonsaiTestnetConfigured) {
+    await rust_simple.configureBonsaiTestnet(
+      height: kTestnetBonsaiActivationHeight,
+    );
+  }
 
   // Order matters: window_manager creates and shows the NSWindow inside
   // `initializeDesktopWindow`; the acrylic setup is only effective once

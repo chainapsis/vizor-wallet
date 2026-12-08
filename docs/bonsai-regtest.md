@@ -16,6 +16,19 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a shared Regtest, use its reachable gRPC endpoint and its activation heights.
 
+### Private Testnet fork
+
+A private fork of public Testnet activates NU8 and Bonsai together at one height, which changes whenever the fork is reset. Pass that height to a Testnet build; without it, Testnet keeps Common's schedule with no NU8:
+
+```sh
+VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
+  --dart-define=ZCASH_DEFAULT_NETWORK=test \
+  --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$FORK_ZTREAMER_URL" \
+  --dart-define=ZCASH_TESTNET_BONSAI_ACTIVATION_HEIGHT="$FORK_NU8_HEIGHT"
+```
+
+`ZCASH_E2E_LIGHTWALLETD_URL` applies only to debug builds. A release build needs the fork's endpoint set as a custom server in Settings. The fork's ztreamer must report `pqTransparentSupport` and Testnet's genesis as block one's parent. Use a fresh Testnet wallet for each fork generation, because a reset fork rewrites the history after its fork point.
+
 After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified.
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.

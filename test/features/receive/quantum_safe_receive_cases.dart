@@ -152,7 +152,7 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
           syncProvider.overrideWith(
             () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
           ),
-          bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+          bonsaiConfiguredProvider.overrideWithValue(true),
           bonsaiReceiveAddressProvider.overrideWith2(
             (id) => _Address(
               id,

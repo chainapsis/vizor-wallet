@@ -395,7 +395,7 @@ Widget _app(
 
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       if (etaLabels != null)
         activityEtaLabelsProvider.overrideWithValue(etaLabels),
       if (participationGuards != null)

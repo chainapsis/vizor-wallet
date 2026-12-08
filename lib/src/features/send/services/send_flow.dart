@@ -824,7 +824,7 @@ Future<SendBroadcastOutcome> runSendBroadcast({
   );
   if (ledger == null &&
       keystone == null &&
-      (args.addressType == 'quantum_safe' || bonsaiRegtestConfigured)) {
+      (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
     try {
       return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
     } catch (error) {
@@ -1332,7 +1332,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 
 /// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
-  if (!bonsaiRegtestConfigured) return;
+  if (!bonsaiConfigured) return;
   await ref
       .read(syncProvider.notifier)
       .runWithAuthoritativeSpendable(

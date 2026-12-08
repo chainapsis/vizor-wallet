@@ -229,7 +229,7 @@ ProviderContainer _container(
   bool bonsai = false,
 }) => ProviderContainer(
   overrides: [
-    bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+    bonsaiConfiguredProvider.overrideWithValue(bonsai),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(
         initialLocation: '/home',

@@ -69,7 +69,7 @@ void main() {
             activeAccountUuid: 'account-1',
           ),
           extraOverrides: [
-            bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+            bonsaiConfiguredProvider.overrideWithValue(bonsai),
           ],
         ),
       );

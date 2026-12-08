@@ -1281,7 +1281,7 @@
    "statement": "A Mainnet wallet gets no Quantum-Safe address. In a build with Bonsai active, Receive and discovery refuse a Mainnet account while the PQ constants are placeholders.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "Bonsai payments require an activated Regtest"
+    "error_contains": "Bonsai payments are not activated on this network"
    },
    "profiles": [
     "local",

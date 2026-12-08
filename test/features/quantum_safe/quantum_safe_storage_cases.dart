@@ -82,7 +82,7 @@ Widget _harness(
   );
   return ProviderScope(
     overrides: [
-      bonsaiRegtestConfiguredProvider.overrideWithValue(bonsai),
+      bonsaiConfiguredProvider.overrideWithValue(bonsai),
       quantumSafeMoveInLoaderProvider.overrideWithValue(
         (ref, account) => load?.call() ?? Future.value(_move),
       ),
