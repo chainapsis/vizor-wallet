@@ -22,9 +22,7 @@
   {
    "scenario": "review-exits",
    "title": "Leave Review any way, then finish",
-   "notFor": {
-    "iphone": "A phone has no sidebar. Its Back gesture and tab bar exits aren't covered yet."
-   }
+   "note": "A Mac leaves by Cancel and Back, the sidebar and an account switch. An iPhone has no sidebar, so it leaves by Back, Cancel and tapping outside Move out's dialog."
   },
   {"scenario": "legacy", "title": "Pay across Quantum-Safe and transparent"},
   {"scenario": "cross-pool-send", "title": "Pay across Quantum-Safe and Shielded"},

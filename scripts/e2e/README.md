@@ -197,8 +197,8 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-pq-send.sh
 # Too large a payment is refused, and cancelling at Review releases the coins.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cancel.sh
 
-# Leaving Review by Cancel and Back, the sidebar, or an account switch, then
-# finishing the same Send, Move in or Move out. Mac only.
+# Leaving Review without confirming (Back, Cancel, the sidebar, an account
+# switch), then finishing the same Send, Move in or Move out.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-review-exits.sh
 
 # PQ to legacy, legacy to PQ, and a payment spending both kinds of coin.

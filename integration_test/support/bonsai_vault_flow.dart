@@ -156,6 +156,32 @@ Future<({String address, BigInt amount})> _movePhone(
   WidgetTester tester,
   String? source,
 ) async {
+  await tapPhoneButton(tester, await openPhoneMoveReview(tester, source));
+  await pumpUntil(
+    tester,
+    () => tester.any(find.byType(MobileSendStatusScreen)),
+    description: 'move status screen',
+    timeout: const Duration(minutes: 1),
+  );
+  final args = tester
+      .widget<MobileSendStatusScreen>(find.byType(MobileSendStatusScreen))
+      .args;
+  e2eLog(
+    'move ${args.amountZatoshi} fee ${args.feeZatoshi} '
+    'pool ${args.fundingPool} to ${args.address}',
+  );
+  await _waitForMoveSent(tester);
+  return (address: args.address, amount: args.amountZatoshi);
+}
+
+/// A phone's Move in from [source] (`transparent` or `ironwood`), or its Move
+/// out when null, from the storage page to Review without confirming. Move in
+/// from Transparent reviews on phone Send's review page, the others in a
+/// dialog. Returns the key of Review's confirm button.
+Future<ValueKey<String>> openPhoneMoveReview(
+  WidgetTester tester,
+  String? source,
+) async {
   if (source == null) {
     await tapAppWidget(
       tester,
@@ -204,7 +230,7 @@ Future<({String address, BigInt amount})> _movePhone(
       timeout: const Duration(minutes: 3),
     );
     await e2eDemoDetail(tester, 'Review shows the move into the vault');
-    await tapPhoneButton(tester, const ValueKey('mobile_send_confirm'));
+    return const ValueKey('mobile_send_confirm');
   } else {
     if (source == 'ironwood') {
       await tapAppWidget(
@@ -225,23 +251,8 @@ Future<({String address, BigInt amount})> _movePhone(
           ? 'Review shows everything moving out to Shielded'
           : 'Review shows everything in Shielded moving into the vault',
     );
-    await tapPhoneButton(tester, const ValueKey('send_confirm_button'));
+    return const ValueKey('send_confirm_button');
   }
-  await pumpUntil(
-    tester,
-    () => tester.any(find.byType(MobileSendStatusScreen)),
-    description: 'move status screen',
-    timeout: const Duration(minutes: 1),
-  );
-  final args = tester
-      .widget<MobileSendStatusScreen>(find.byType(MobileSendStatusScreen))
-      .args;
-  e2eLog(
-    'move ${args.amountZatoshi} fee ${args.feeZatoshi} '
-    'pool ${args.fundingPool} to ${args.address}',
-  );
-  await _waitForMoveSent(tester);
-  return (address: args.address, amount: args.amountZatoshi);
 }
 
 /// Moves funds from [source] into the vault: [amount] (a decimal ZEC string),

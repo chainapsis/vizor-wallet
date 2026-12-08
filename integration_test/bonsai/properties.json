@@ -1146,7 +1146,7 @@
    "id": "W-EXIT-01",
    "layer": "wallet",
    "area": "send",
-   "statement": "Leaving Send's Review through the sidebar, or by switching accounts, releases the coins it reserved, so the same single coin pays right after.",
+   "statement": "Leaving Send's Review without confirming (Back, the sidebar, or an account switch) releases the coins it reserved, so the same single coin pays right after.",
    "expect": {
     "outcome": "behaves",
     "text": "the next send of the same coin completes"
@@ -1168,7 +1168,7 @@
    "id": "W-EXIT-02",
    "layer": "wallet",
    "area": "vault",
-   "statement": "Leaving Move in's Review by Cancel and Back, through the sidebar, or by switching accounts leaves the vault usable: the next Move in reaches Review and moves every coin.",
+   "statement": "Leaving Move in's Review without confirming (Cancel, Back, the sidebar, or an account switch) leaves the vault usable: the next Move in reaches Review and moves every coin.",
    "expect": {
     "outcome": "behaves",
     "text": "the next Move in completes with the same Max amount; Transparent ends empty"
@@ -1190,7 +1190,7 @@
    "id": "W-EXIT-03",
    "layer": "wallet",
    "area": "vault",
-   "statement": "Leaving Move out by Cancel or through the sidebar leaves it usable: the next Move out becomes ready and moves everything.",
+   "statement": "Leaving Move out without confirming (Cancel, the sidebar, or tapping outside a phone's review dialog) leaves it usable: the next Move out becomes ready and moves everything.",
    "expect": {
     "outcome": "behaves",
     "text": "the next Move out completes; the vault ends empty"

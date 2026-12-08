@@ -1,12 +1,16 @@
-// Bonsai scenario: leaving Review without confirming, by Cancel and Back, the
-// sidebar, or an account switch, releases everything it held. After each way
-// out, the same Send, Move in or Move out opens Review again and completes with
-// the same coins. Desktop only, since a phone has no sidebar. Run with
+// Bonsai scenario: leaving Review without confirming releases everything it
+// held. After each way out, the same Send, Move in or Move out opens Review
+// again and completes with the same coins. Desktop leaves by Cancel and Back,
+// the sidebar and an account switch. A phone has no sidebar, so it leaves by
+// Back, Cancel and tapping outside Move out's dialog. Run with
 // scripts/e2e/flutter-macos-bonsai-review-exits.sh. Checks catalog properties
 // W-EXIT-01, W-EXIT-02 and W-EXIT-03.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 import 'support/bonsai_flow.dart';
@@ -28,7 +32,6 @@ void main() {
   testWidgets('leaving Review any way lets the next attempt complete', (
     tester,
   ) async {
-    expect(bonsaiOnPhone, isFalse, reason: 'needs the desktop sidebar');
     final driver = BonsaiDriver.fromEnvironment();
     e2eLog('profile ${(await driver.profile())['name']}');
     await cleanupBonsaiWallet();
@@ -63,16 +66,36 @@ void main() {
     await switchBonsaiAccount(tester, account);
 
     final change = await checkProperty(driver, 'W-EXIT-01', (evidence) async {
-      await e2eDemoStep(tester, 'open Review for 0.1 TAZ, then leave by Home');
-      await openSendReview(tester, address: recipient, amount: _paymentText);
-      await openBonsaiHome(tester);
-      await e2eDemoStep(
-        tester,
-        'open Review again, then switch accounts and back',
-      );
-      await openSendReview(tester, address: recipient, amount: _paymentText);
-      await switchBonsaiAccount(tester, other);
-      await switchBonsaiAccount(tester, account);
+      if (bonsaiOnPhone) {
+        await e2eDemoStep(tester, 'open Review for 0.1 TAZ, then go Back');
+        await openSendReview(tester, address: recipient, amount: _paymentText);
+        await tapPhoneBack(
+          tester,
+          arrived: () =>
+              !sendReviewShown(tester) &&
+              tester.any(
+                find.byKey(const ValueKey('mobile_send_review_button')),
+              ),
+          where: 'Send amount step',
+        );
+        await e2eDemoStep(tester, 'open Review again, then back out to Home');
+        await reviewSend(tester, _paymentText);
+        await openBonsaiHome(tester);
+      } else {
+        await e2eDemoStep(
+          tester,
+          'open Review for 0.1 TAZ, then leave by Home',
+        );
+        await openSendReview(tester, address: recipient, amount: _paymentText);
+        await openBonsaiHome(tester);
+        await e2eDemoStep(
+          tester,
+          'open Review again, then switch accounts and back',
+        );
+        await openSendReview(tester, address: recipient, amount: _paymentText);
+        await switchBonsaiAccount(tester, other);
+        await switchBonsaiAccount(tester, account);
+      }
       await e2eDemoStep(tester, 'send 0.1 TAZ with the same coin');
       await sendFromHome(tester, address: recipient, amount: _paymentText);
       await openBonsaiHome(tester);
@@ -106,35 +129,79 @@ void main() {
         height: legacyFunded['height'],
       );
       await waitForLegacyBalance(tester, _funding);
-      await e2eDemoStep(tester, 'open Move in Review, then Cancel and Back');
-      await openQuantumVault(tester);
-      final first = await openMoveInReview(
-        tester,
-        source: QuantumVaultSource.transparent,
-      );
-      await backOutOfMoveIn(tester);
-      // The sidebar ignores a tap on the section already open, so go via Home.
-      await openBonsaiHome(tester);
-      await e2eDemoStep(tester, 'open Review again, then leave by Home');
-      await openQuantumVault(tester);
-      await openMoveInReview(tester, source: QuantumVaultSource.transparent);
-      await openBonsaiHome(tester);
-      await e2eDemoStep(
-        tester,
-        'open Review again, then switch accounts and back',
-      );
-      await openQuantumVault(tester);
-      await openMoveInReview(tester, source: QuantumVaultSource.transparent);
-      await switchBonsaiAccount(tester, other);
-      await switchBonsaiAccount(tester, account);
+      BigInt? firstAmount;
+      if (bonsaiOnPhone) {
+        bool shows(Type screen) => tester.any(find.byType(screen));
+        await e2eDemoStep(
+          tester,
+          'open Move in Review, then go Back to the vault',
+        );
+        await openQuantumVault(tester);
+        await openPhoneMoveReview(tester, 'transparent');
+        await tapPhoneBack(
+          tester,
+          arrived: () =>
+              !sendReviewShown(tester) && shows(QuantumSafeBeforeMoveScreen),
+          where: 'Before you move',
+        );
+        await tapPhoneBack(
+          tester,
+          arrived: () =>
+              !shows(QuantumSafeBeforeMoveScreen) &&
+              shows(QuantumSafeMoveInScreen),
+          where: 'Move in page',
+        );
+        await tapPhoneBack(
+          tester,
+          arrived: () =>
+              !shows(QuantumSafeMoveInScreen) &&
+              shows(QuantumSafeStorageScreen),
+          where: 'vault page',
+        );
+        await e2eDemoStep(tester, 'open Review again, then Cancel');
+        await openPhoneMoveReview(tester, 'transparent');
+        await tapPhoneButton(tester, const ValueKey('mobile_send_cancel'));
+        await pumpUntil(
+          tester,
+          () => !sendReviewShown(tester) && shows(QuantumSafeStorageScreen),
+          description: 'vault page after cancelling Review',
+          timeout: const Duration(minutes: 1),
+        );
+      } else {
+        await e2eDemoStep(tester, 'open Move in Review, then Cancel and Back');
+        await openQuantumVault(tester);
+        firstAmount = (await openMoveInReview(
+          tester,
+          source: QuantumVaultSource.transparent,
+        )).amount;
+        await backOutOfMoveIn(tester);
+        // The sidebar ignores a tap on the section already open, so go via
+        // Home.
+        await openBonsaiHome(tester);
+        await e2eDemoStep(tester, 'open Review again, then leave by Home');
+        await openQuantumVault(tester);
+        await openMoveInReview(tester, source: QuantumVaultSource.transparent);
+        await openBonsaiHome(tester);
+        await e2eDemoStep(
+          tester,
+          'open Review again, then switch accounts and back',
+        );
+        await openQuantumVault(tester);
+        await openMoveInReview(tester, source: QuantumVaultSource.transparent);
+        await switchBonsaiAccount(tester, other);
+        await switchBonsaiAccount(tester, account);
+        await openQuantumVault(tester);
+      }
       await e2eDemoStep(tester, 'move all transparent funds in');
-      await openQuantumVault(tester);
       final move = await moveIntoVault(
         tester,
         source: QuantumVaultSource.transparent,
       );
-      // Max still takes every coin, so no exit kept any of them reserved.
-      expect(move.amount, first.amount, reason: 'Max after the exits');
+      // Max still takes every coin, so no exit kept any of them reserved. The
+      // empty Transparent balance below checks the same on a phone.
+      if (firstAmount != null) {
+        expect(move.amount, firstAmount, reason: 'Max after the exits');
+      }
       await openBonsaiHome(tester);
       final coin = await driver.waitForCoinOf(move.address, move.amount);
       final tx = await driver.confirm(
@@ -143,7 +210,7 @@ void main() {
       );
       evidence.addAll({'txid': coin['txid'], 'height': tx['height']});
       e2eDemoProof(
-        'Move in after leaving Review three ways',
+        'Move in after leaving Review',
         coin['txid']! as String,
         height: tx['height'],
       );
@@ -159,13 +226,42 @@ void main() {
     await checkProperty(driver, 'W-EXIT-03', (evidence) async {
       await e2eDemoStep(tester, 'open Move out, then Cancel');
       await openQuantumVault(tester);
-      await openMoveOut(tester);
-      await cancelMoveOut(tester);
-      await e2eDemoStep(tester, 'open Move out again, then leave by Home');
-      await openMoveOut(tester);
-      await openBonsaiHome(tester);
+      if (bonsaiOnPhone) {
+        const confirm = ValueKey('send_confirm_button');
+        final row = find.descendant(
+          of: find.byKey(const ValueKey('quantum_safe_storage_move_out_row')),
+          matching: find.byType(MobileListRow),
+        );
+        // The row stays disabled until the dialog's proposal is released.
+        Future<void> waitForClosedDialog(String how) => pumpUntil(
+          tester,
+          () =>
+              !tester.any(find.byKey(confirm)) &&
+              tester.widget<MobileListRow>(row).enabled,
+          description: 'Move out row after $how',
+          timeout: const Duration(minutes: 1),
+        );
+        await openPhoneMoveReview(tester, null);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Cancel'),
+          ),
+        );
+        await waitForClosedDialog('Cancel');
+        await e2eDemoStep(tester, 'open Move out again, then tap outside it');
+        await openPhoneMoveReview(tester, null);
+        await tester.tapAt(const Offset(8, 200));
+        await waitForClosedDialog('tapping outside');
+      } else {
+        await openMoveOut(tester);
+        await cancelMoveOut(tester);
+        await e2eDemoStep(tester, 'open Move out again, then leave by Home');
+        await openMoveOut(tester);
+        await openBonsaiHome(tester);
+        await openQuantumVault(tester);
+      }
       await e2eDemoStep(tester, 'move everything out to Shielded');
-      await openQuantumVault(tester);
       final txid = await moveOutOfVault(tester, accountUuid: account);
       await openBonsaiHome(tester);
       final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);

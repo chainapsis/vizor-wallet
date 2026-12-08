@@ -887,6 +887,28 @@ Future<void> openBonsaiHome(WidgetTester tester) async {
   await waitForBonsaiHome(tester);
 }
 
+/// Phone only: taps the top bar's Back and waits until [arrived] holds.
+/// [where] names the screen Back should reach, for the failure message.
+Future<void> tapPhoneBack(
+  WidgetTester tester, {
+  required bool Function() arrived,
+  required String where,
+}) async {
+  await tester.tap(find.bySemanticsLabel('Back').first, warnIfMissed: false);
+  await mobile.settle(tester, const Duration(milliseconds: 800));
+  await pumpUntil(
+    tester,
+    arrived,
+    description: '$where after Back',
+    timeout: const Duration(minutes: 1),
+  );
+  await e2eDemoPause(tester);
+}
+
+/// Whether Send's Review is on screen, on either layout.
+bool sendReviewShown(WidgetTester tester) =>
+    tester.any(find.byKey(_sendConfirmKey));
+
 /// A phone reaches Home through the send status screen's Done button, Back
 /// from a pushed page, or the Home tab, whichever the screen offers.
 Future<void> _openPhoneHome(WidgetTester tester) async {
