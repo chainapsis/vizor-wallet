@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/formatting/zec_amount.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/review_buttons_stack.dart';
@@ -874,28 +875,37 @@ Future<void> openBonsaiHome(WidgetTester tester) async {
   await waitForBonsaiHome(tester);
 }
 
-/// A phone reaches Home through the send status screen's Done button, the
-/// Home tab, or Back from a pushed page, whichever the screen offers.
+/// A phone reaches Home through the send status screen's Done button, Back
+/// from a pushed page, or the Home tab, whichever the screen offers.
 Future<void> _openPhoneHome(WidgetTester tester) async {
   final deadline = DateTime.now().add(const Duration(minutes: 1));
   final done = find.byKey(const ValueKey('mobile_send_status_button'));
-  final homeTab = find.bySemanticsLabel('Home');
   final back = find.bySemanticsLabel('Back');
   while (!tester.any(find.byKey(_homeKey))) {
     if (DateTime.now().isAfter(deadline)) {
       fail('Could not return to Home. Screen: ${_visibleText(tester)}');
     }
-    final target = tester.any(done)
-        ? done
-        : tester.any(homeTab)
-        ? homeTab
-        : back;
-    if (tester.any(target)) {
-      await tester.tap(target.first, warnIfMissed: false);
+    if (tester.any(done)) {
+      await tester.tap(done.first, warnIfMissed: false);
+    } else if (tester.any(back)) {
+      await tester.tap(back.first, warnIfMissed: false);
+    } else {
+      await _selectPhoneTab(tester, '/home');
     }
     await mobile.settle(tester, const Duration(milliseconds: 800));
   }
   await e2eDemoPause(tester);
+}
+
+/// Selects the phone tab at [path] (`/home` or `/activity`) through the
+/// handler a tap on the iOS tab bar runs. That bar is a native UIKit view,
+/// which Flutter test taps can't reach.
+Future<void> _selectPhoneTab(WidgetTester tester, String path) async {
+  final bar = find.byType(IosNativeTabBar, skipOffstage: false);
+  await pumpUntil(tester, () => tester.any(bar), description: 'tab bar');
+  tester.widget<IosNativeTabBar>(bar.first).configuration.onSelect(path);
+  await mobile.settle(tester, const Duration(milliseconds: 600));
+  e2eLog('selected tab $path');
 }
 
 /// Opens Activity and waits for the active account's row for [txid] (as the
@@ -908,7 +918,7 @@ Future<String> waitForActivityRow(
   Duration timeout = const Duration(minutes: 2),
 }) async {
   bonsaiOnPhone
-      ? await mobile.openActivityTab(tester)
+      ? await _selectPhoneTab(tester, '/activity')
       : await tapAppWidget(tester, const ValueKey('sidebar_activity_button'));
   // Rows are keyed by `txidHex`, the txid bytes in internal order. The node
   // reports txids in display order, which reverses the bytes.
