@@ -27,6 +27,9 @@ final _txidPlaceholderPattern = RegExp(
 
 String defaultZcashExplorerHost(String networkName) {
   final network = zcashNetworkFromName(networkName);
+  if (network == ZcashNetwork.testnet && network.isBonsaiReleaseNetwork) {
+    return 'pqtestnet.zecblock.com';
+  }
   return switch (network) {
     ZcashNetwork.mainnet => 'zecblock.com',
     ZcashNetwork.testnet => 'testnet.zecblock.com',

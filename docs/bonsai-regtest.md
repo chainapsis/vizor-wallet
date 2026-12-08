@@ -47,6 +47,7 @@ This targets `Nu8Testnet5` (generation 5), a fork of public Testnet. It is separ
 from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
 is not used. Startup configures the native Testnet schedule through #1347's API;
 the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
+Its default transaction explorer is `https://pqtestnet.zecblock.com`.
 Custom server selections retain their existing behavior.
 
 Deployment checks this file against its committed preview configuration before
