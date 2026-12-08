@@ -449,7 +449,7 @@ fn send_checks_by_tip_around_the_upgrade() {
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
     let network = WalletNetwork::Test;
     let activation = network
-        .activation_height(consensus::NetworkUpgrade::Nu7)
+        .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
     for tip in activation - 30..activation + 5 {
