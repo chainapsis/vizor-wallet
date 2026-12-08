@@ -2,6 +2,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/material.dart' show ThemeMode;
 
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -29,6 +31,36 @@ void main() {
   late Directory support;
   late ProviderContainer c;
   final originalPaths = PathProviderPlatform.instance;
+  ProviderContainer containerFor(String network, {bool bonsai = true}) =>
+      ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(
+            AppBootstrapState(
+              initialLocation: '/home',
+              initialAccountState: const AccountState(),
+              initialSyncSnapshot: AppSyncSnapshot.empty,
+              network: network,
+              rpcEndpointConfig: defaultRpcEndpointConfig(network),
+              themeMode: ThemeMode.system,
+              privacyModeEnabled: false,
+              isPasswordConfigured: true,
+              isUnlocked: true,
+              passwordRotationRecoveryFailed: false,
+            ),
+          ),
+          bonsaiConfiguredProvider.overrideWithValue(bonsai),
+          syncProvider.overrideWith(
+            () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
+          ),
+          quantumSafeWalletDbPathProvider.overrideWithValue(
+            () async => '${support.path}/qa.db',
+          ),
+          accountProvider.overrideWith(_Accounts.new),
+          appSecurityProvider.overrideWith(_Security.new),
+          rpcEndpointProvider.overrideWith(_Endpoint.new),
+          rpcEndpointFailoverProvider.overrideWith(_Failover.new),
+        ],
+      );
   setUpAll(() => RustLib.initMock(api: api));
   tearDownAll(RustLib.dispose);
   setUp(() async {
@@ -38,21 +70,7 @@ void main() {
     });
     support = Directory.systemTemp.createTempSync('vizor-pq-discovery-');
     PathProviderPlatform.instance = _Paths(support.path);
-    c = ProviderContainer(
-      overrides: [
-        appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
-        syncProvider.overrideWith(
-          () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
-        ),
-        quantumSafeWalletDbPathProvider.overrideWithValue(
-          () async => '${support.path}/qa.db',
-        ),
-        accountProvider.overrideWith(_Accounts.new),
-        appSecurityProvider.overrideWith(_Security.new),
-        rpcEndpointProvider.overrideWith(_Endpoint.new),
-        rpcEndpointFailoverProvider.overrideWith(_Failover.new),
-      ],
-    );
+    c = containerFor('regtest');
     await c.read(accountProvider.future);
   });
   tearDown(() async {
@@ -61,6 +79,71 @@ void main() {
     await support.delete(recursive: true);
     PathProviderPlatform.instance = originalPaths;
   });
+
+  for (final network in ['regtest', 'test']) {
+    test(
+      '$network receive provider displays a cached address during sync',
+      () async {
+        c.dispose();
+        c = containerFor(network);
+        await c.read(accountProvider.future);
+        (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+          SyncState(accountUuid: 'a', isSyncing: true),
+        );
+        api.cachedAddress = 'cached-$network';
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).value, 'cached-$network');
+        expect(api.networks, [network]);
+        expect(api.calls, 0);
+        expect(api.addressCalls, 0);
+      },
+    );
+
+    test(
+      '$network receive provider prepares its first address after sync',
+      () async {
+        c.dispose();
+        c = containerFor(network);
+        await c.read(accountProvider.future);
+        (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+          SyncState(accountUuid: 'a', isSyncComplete: true),
+        );
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          c.read(provider).value,
+          network == 'test' ? 'tutest-disposable' : 'turegtest-disposable',
+        );
+        expect(api.calls, 1);
+        expect(api.addressCalls, 1);
+        expect(api.networks, everyElement(network));
+      },
+    );
+  }
+
+  for (final network in ['main', 'test', 'regtest']) {
+    test(
+      '$network receive provider does not read without Bonsai support',
+      () async {
+        c.dispose();
+        c = containerFor(network, bonsai: false);
+        await c.read(accountProvider.future);
+        api.cachedAddress = 'must-not-display';
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).value, isNull);
+        expect(api.cachedReads, 0);
+        expect(api.addressCalls, 0);
+      },
+    );
+  }
 
   test(
     'Receive and concurrent discovery share one complete provisioning pass',
@@ -339,7 +422,7 @@ class _Security extends AppSecurityNotifier {
 
 class _Endpoint extends RpcEndpointNotifier {
   @override
-  RpcEndpointConfig build() => defaultRpcEndpointConfig('regtest');
+  RpcEndpointConfig build() => ref.read(appBootstrapProvider).rpcEndpointConfig;
 }
 
 class _Failover extends RpcEndpointFailoverNotifier {
@@ -362,6 +445,7 @@ class _Failover extends RpcEndpointFailoverNotifier {
 
 class _Api implements RustLibApi {
   int calls = 0, secretCalls = 0, addressCalls = 0;
+  final networks = <String>[];
   String? cachedAddress;
   int cachedReads = 0;
   bool failCachedRead = false;
@@ -372,6 +456,7 @@ class _Api implements RustLibApi {
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
+    networks.clear();
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;
@@ -395,6 +480,7 @@ class _Api implements RustLibApi {
     Uint8List? mnemonicBytes,
     String? password,
   }) async {
+    networks.add(network);
     calls++;
     if (!started.isCompleted) started.complete();
     if (mnemonicBytes != null || password != null) {
@@ -410,6 +496,7 @@ class _Api implements RustLibApi {
     required String network,
     required String accountUuid,
   }) async {
+    networks.add(network);
     cachedReads++;
     if (!cachedReadStarted.isCompleted) cachedReadStarted.complete();
     if (failCachedRead) throw StateError('cached read failed');
@@ -425,9 +512,14 @@ class _Api implements RustLibApi {
     required String accountUuid,
     Uint8List? mnemonicBytes,
   }) async {
+    networks.add(network);
     addressCalls++;
     if (!addressStarted.isCompleted) addressStarted.complete();
-    return addressGate?.future ?? 'turegtest-disposable';
+    final address = addressGate == null
+        ? (network == 'test' ? 'tutest-disposable' : 'turegtest-disposable')
+        : await addressGate!.future;
+    cachedAddress = address;
+    return address;
   }
 
   @override

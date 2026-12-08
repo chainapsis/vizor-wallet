@@ -262,13 +262,14 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     final locked = ref.watch(
       appSecurityProvider.select((s) => s.requiresUnlock),
     );
-    final network = ref.watch(rpcEndpointProvider.select((s) => s.networkName));
+    // Rebuild to discard pending reads when the active network changes.
+    ref.watch(rpcEndpointProvider.select((s) => s.networkName));
     final generation = ++_generation;
     _reading = false;
     _pendingRead = false;
     ref.onDispose(() => _generation++);
     if (locked ||
-        network != 'regtest' ||
+        !ref.watch(bonsaiConfiguredProvider) ||
         account.$1 != accountUuid ||
         account.$2 != false) {
       return const AsyncLoading();
