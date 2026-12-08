@@ -7,13 +7,13 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-zakura-pq-keys = { version = "0.0.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0", optional = true }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0", version = "=0.2.0-alpha.1", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0" }
-zakura-service-config = { version = "=0.1.0", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0", version = "=0.2.0-alpha.1", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
-zakura-one-time-ivk = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0" }
-zakura-near-intents = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0" }
+zakura-pq-keys = { version = "0.0.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d", optional = true }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d", version = "=0.2.0-alpha.1", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d" }
+zakura-service-config = { version = "=0.1.0", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d", version = "=0.2.0-alpha.1", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-one-time-ivk = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d" }
+zakura-near-intents = { version = "=0.2.0-alpha.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.0-alpha.5" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
@@ -139,7 +139,7 @@ version = "=7.0.0-alpha.5"
 
 [dependencies.zcash_client_backend]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 package = "zakura-client-backend"
 version = "=0.2.0-alpha.1"
 features = [
@@ -154,7 +154,7 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 package = "zakura-client-sqlite"
 version = "=0.2.0-alpha.1"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
@@ -175,7 +175,7 @@ features = ["local-prover"]
 
 [dependencies.pczt]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 package = "zakura-pczt"
 version = "=0.2.0-alpha.1"
 features = [
@@ -235,14 +235,14 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 package = "zakura-client-sqlite"
 version = "=0.2.0-alpha.1"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 package = "zakura-client-backend"
 version = "=0.2.0-alpha.1"
 features = ["test-dependencies"]
@@ -256,20 +256,20 @@ features = ["test-fixtures"]
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 version = "=0.2.0-alpha.1"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 version = "=0.2.0-alpha.1"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
 git = "https://github.com/zakura-core/wallet-libraries.git"
-rev = "acad353a9cde0255ec1f6b15d36ae3cb134ceae0"
+rev = "cf1caba6abddebebaca56a72e9ceda3cd615dc9d"
 version = "=0.2.0-alpha.1"
 features = ["receiver-crypto"]
 
