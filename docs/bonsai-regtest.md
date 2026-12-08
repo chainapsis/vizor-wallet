@@ -42,8 +42,8 @@ retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
 `scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
-`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4713977`.
-This targets `Nu8Testnet5` (generation 5), a fork of public Testnet. It is separate
+`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4714777`.
+This targets `Nu8PowTestnet1` (generation 1), a fork of public Testnet. It is separate
 from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
 is not used. Startup configures the native Testnet schedule through #1347's API;
 the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
@@ -161,6 +161,12 @@ review, an account-scoped cleanup owner retains the pending release; subsequent 
 Max, Continue and Move out attempts drain in-flight proposal creators and reconcile
 late results before preparing another move. Programmatic pops register cleanup before
 the exit transition, and Move out cancellation also waits for its pending creator.
+A Move in creation lease ends when its proposal is handed to Review; it does not
+wait for the review route to pop. Completing Send or leaving through the sidebar
+cannot leave later Move in or Move out attempts waiting for a removed route.
+The amount and Before you move screens finish their navigation waits on either
+normal Back/Cancel return or their own route removal. Removing a screen does not
+short-circuit native proposal creation or input-release cleanup.
 When a payment spends PQ transparent
 coins, change returns to the input key with the lowest index. Only legacy-only funding
 needs a fresh PQ transparent change key. Signed requests and their input reservations
