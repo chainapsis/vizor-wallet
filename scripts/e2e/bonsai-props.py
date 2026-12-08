@@ -11,13 +11,17 @@ one layer:
 
   bonsai-props.py list
   bonsai-props.py run --profile local [--layer chain] [--only C-V7-01,W-RECV-01]
-  bonsai-props.py report OUT_DIR [OUT_DIR ...] [--html report.html]
+  bonsai-props.py report OUT_DIR [OUT_DIR ...] [--html report.html] [--chain-only]
 
 `run` writes OUT_DIR/results.jsonl (one record per property), OUT_DIR/chain.log, a
 log directory per wallet scenario, and OUT_DIR/report.md. `report` merges several
 runs, for example one per profile, into one wallet table per network, with a column
 per signer (Software, Keystone old and new, Ledger old and new), and one chain table
 with a column per network. Every property is listed, including the ones no run tested.
+`--chain-only` leaves out the wallet and device properties.
+
+Chain records carry the node's build (`node.build`), and `BONSAI_NODE_LABEL`, when set,
+describes it (`node.label`), so the report shows which build each network ran.
 
 Device runs write the same records with `signer` (ledger or keystone), `profile` set to
 the firmware label, `network` (local when absent), an optional `firmware` description,
@@ -81,6 +85,8 @@ class Results:
     def __init__(self, out: Path, profile: str):
         self.path = out / "results.jsonl"
         self.profile = profile
+        # The node the chain checks ran against, set once its identity is checked.
+        self.node: Optional[dict] = None
 
     def add(self, prop: dict, status: str, evidence: dict, log: str, scenario: str = "") -> None:
         assert status in STATUSES
@@ -94,6 +100,8 @@ class Results:
             "log": log,
             "time": now(),
         }
+        if self.node:
+            record["node"] = self.node
         with open(self.path, "a") as out:
             out.write(json.dumps(record, sort_keys=True) + "\n")
         print(f"[{prop['id']}] {status} {json.dumps(evidence)[:300]}", flush=True)
@@ -117,7 +125,11 @@ def run_chain(props: List[dict], profile: str, out: Path, results: Results, fund
     )
     log_path = out / "chain.log"
     ctx = chain_checks.ChainContext(chain, funder, log_path)
-    ctx.log(f"identity {json.dumps(chain.check_identity())}")
+    identity = chain.check_identity()
+    ctx.log(f"identity {json.dumps(identity)}")
+    results.node = {"build": identity["nodeBuild"]}
+    if os.environ.get("BONSAI_NODE_LABEL"):
+        results.node["label"] = os.environ["BONSAI_NODE_LABEL"]
     unknown = [p for p in props if p["test"]["check"] not in chain_checks.CHECKS]
     for prop in unknown:
         results.add(prop, "skip", {"reason": f"check {prop['test']['check']} is not implemented"}, str(log_path))
@@ -177,10 +189,14 @@ def run_wallet(
 # --- report -----------------------------------------------------------------------
 
 
-NETWORKS = ("local", "devnet", "testnet")
+NETWORKS = ("local", "devnet", "nu8fork", "testnet")
 # Networks that cannot run the properties yet, and why. A property no run tested there is
 # pending rather than not run.
 PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
+# How each network's tab is labeled.
+NETWORK_LABELS = {"local": "Local Regtest", "devnet": "Devnet", "nu8fork": "NU8 fork", "testnet": "Testnet"}
+# Where the wallet and device properties are reported when this report is chain-only.
+WALLET_REPORT = "https://claude.ai/artifact/NS27Q7B2kju9nt5FN7CKGC"
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
 # A device record's `role`, in column order, and the label each column shows.
 ROLES = {"release": "latest release", "nu8": "NU8"}
@@ -317,8 +333,13 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
 
 
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
+    """A property's status on one network. A fail on a shared network, of a property whose
+    rule `needs` a build that network does not run yet, awaits a redeploy rather than being a
+    bug; the local network runs the build under test, so a fail there stays a fail."""
     record = latest.get((prop["id"], "software", "", network))
     if record:
+        if record["status"] == "fail" and prop.get("needs") and network != "local":
+            return "awaits redeploy"
         return record["status"]
     if network not in prop["profiles"]:
         return "n/a"
@@ -331,6 +352,18 @@ def log_path(path: str) -> str:
     """The log path from its `.bonsai-e2e-logs` run directory on, so the page shows no local paths."""
     marker = ".bonsai-e2e-logs/"
     return path[path.index(marker):] if marker in path else Path(path).name
+
+
+def network_node(network: str, latest: Dict[tuple, dict]) -> str:
+    """The node build the network's latest chain records ran on, with its label when set."""
+    records = [
+        r for key, r in latest.items()
+        if key[3] == network and r["layer"] == "chain" and r.get("node")
+    ]
+    if not records:
+        return ""
+    node = max(records, key=lambda r: r["time"])["node"]
+    return f"{node['label']} (reports {node['build']})" if node.get("label") else node["build"]
 
 
 def network_title(network: str) -> str:
@@ -358,7 +391,7 @@ def count(statuses: List[str]) -> str:
     return ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
 
 
-def markdown_report(props, latest, dirs, skipped) -> str:
+def markdown_report(props, latest, dirs, skipped, chain_only=False) -> str:
     lines = ["# Bonsai property report", ""]
     lines.append(f"Generated {now()} from {', '.join(str(d) for d in dirs)}.")
     if skipped:
@@ -371,13 +404,18 @@ def markdown_report(props, latest, dirs, skipped) -> str:
         if p["test"].get("unit_tests")
     ]
     for network in report_networks(props, latest):
-        lines += ["", f"## Chain rules on {network_title(network)}", "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        lines += ["", f"## Chain rules on {network_title(network)}", ""]
+        if network_node(network, latest):
+            lines += [f"Node: {network_node(network, latest)}", ""]
+        lines += ["| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
         for prop in chain:
             lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
             record = latest.get((prop["id"], "software", "", network))
             if record:
                 evidence.append(f"- **{prop['id']}** on {network}: {record['status']}. " + evidence_text(record)
                                 + (f" (log `{record['log']}`)" if record.get("log") else ""))
+        if chain_only:
+            continue
         lines += ["", f"## Wallet on {network_title(network)}", ""]
         for column in columns:
             label = column.title + (f" ({column.subtitle})" if column.subtitle else "")
@@ -403,6 +441,7 @@ COLORS = {
     "pass": "#1a7f37",
     "fail": "#cf222e",
     "expected fail": "#8250df",
+    "awaits redeploy": "#8250df",
     "flaky": "#bc4c00",
     "skip": "#9a6700",
     "not run": "#6e7781",
@@ -427,9 +466,12 @@ def html_cell(status: str, record: Optional[dict]) -> str:
 def html_prop(prop: dict) -> str:
     how = prop["test"].get("check") or prop["test"].get("scenario") or prop["test"].get("reason", "")
     tests = prop["test"].get("unit_tests", [])
+    if prop["test"].get("cases"):
+        how = f"{how} on cases {', '.join(prop['test']['cases'])}"
     return (
         f"<td class=id>{prop['id']}</td>"
         f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
+        + (f"<div class=how>needs {html.escape(prop['needs'])}</div>" if prop.get("needs") else "")
         + (f"<div class=how>unit tests: {html.escape('; '.join(tests))}</div>" if tests else "")
         + f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
         f"<td>{html.escape(expected_text(prop))}</td>"
@@ -466,8 +508,10 @@ def tally(props, column, network, latest) -> Dict[str, int]:
     return counts
 
 
-def html_cards(props, network, columns, latest) -> str:
+def html_cards(props, network, columns, latest, chain_only=False) -> str:
     """One network's summary cards: its chain rules, then each wallet column."""
+    if chain_only:
+        return f"<div class=cards>{chain_card(props, network, latest)}</div>"
     cards = "".join(
         f"<div class=card><h3>{html.escape(c.title)}</h3>"
         + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(tally(props, c, network, latest).items()))
@@ -501,17 +545,21 @@ def html_chain(props, network, latest) -> str:
     )
 
 
-def html_tabs(props, networks, columns, latest) -> str:
+def html_tabs(props, networks, columns, latest, chain_only=False) -> str:
     """CSS-only tabs: radio inputs, then the label bar, then one panel per network."""
     inputs = "".join(
         f'<input type=radio name=net id="t-{n}" aria-controls="p-{n}"{" checked" if i == 0 else ""}>'
         for i, n in enumerate(networks)
     )
-    labels = "".join(f'<label for="t-{n}">{n}</label>' for n in networks)
+    labels = "".join(f'<label for="t-{n}">{NETWORK_LABELS.get(n, n)}</label>' for n in networks)
     panels = "".join(
         f'<section class=panel id="p-{n}">'
         + (f"<p>Pending: {html.escape(PENDING_NETWORKS[n])}.</p>" if n in PENDING_NETWORKS else "")
-        + f'{html_cards(props, n, columns, latest)}{html_chain(props, n, latest)}{html_wallet(props, n, columns, latest)}</section>'
+        + (f"<p class=node>Node: {html.escape(network_node(n, latest))}</p>" if network_node(n, latest) else "")
+        + html_cards(props, n, columns, latest, chain_only)
+        + html_chain(props, n, latest)
+        + ("" if chain_only else html_wallet(props, n, columns, latest))
+        + "</section>"
         for n in networks
     )
     return f"<div class=tabs>{inputs}<div class=bar>{labels}</div>{panels}</div>"
@@ -527,7 +575,8 @@ def tab_css(networks) -> str:
     )
 
 
-def html_report(props, latest, dirs, skipped) -> str:
+def html_report(props, latest, dirs, skipped, chain_only=False) -> str:
+    """The HTML page. Chain-only, it lists the chain properties and points to the wallet report."""
     columns = wallet_columns(latest)
     networks = report_networks(props, latest)
     tested = sum(1 for p in props if p["test"]["kind"] != "none")
@@ -553,25 +602,47 @@ tr.group td{{background:var(--band);font-weight:600}}
 details{{margin-top:4px}} summary{{cursor:pointer;font-size:12px;opacity:.7}}
 .id{{font-family:ui-monospace,monospace;white-space:nowrap}} .cards{{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 16px}}
 .card{{border:1px solid var(--rule);border-radius:8px;padding:8px 16px;max-width:320px}} .card h3{{margin:4px 0}}
+.node{{font-family:ui-monospace,monospace;font-size:13px;margin:12px 0 0}} a{{color:#0969da}}
 </style>
-<h1>Bonsai property report</h1>
-<p>The catalog has {len(props)} properties. {tested} have a test here and {unit} more are covered by Zakura or Common unit tests. Every property is listed below, including ones no run tested yet.</p>
-<p>An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. Generated {now()}.</p>
-{html_tabs(props, networks, columns, latest)}
+<h1>Bonsai {"chain " if chain_only else ""}property report</h1>
+{intro(props, tested, unit, chain_only)}
+{html_tabs(props, networks, columns, latest, chain_only)}
 """
 
 
-def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path]) -> None:
+def intro(props, tested, unit, chain_only) -> str:
+    """The report's two opening paragraphs."""
+    if chain_only:
+        return (
+            f"<p>The catalog has {len(props)} chain properties: consensus and mempool rules, checked against the node. "
+            f"{tested} have a test here and {unit} more are covered by Zakura or Common unit tests. "
+            "Every one is listed below, including ones no run tested yet.</p>\n"
+            f'<p>Wallet and device checks are on the <a href="{WALLET_REPORT}">Vizor status page</a>. '
+            "Each tab names the node build it ran. Awaits redeploy marks a rule that network's node doesn't run yet. "
+            f"Generated {now()}.</p>"
+        )
+    return (
+        f"<p>The catalog has {len(props)} properties. {tested} have a test here and {unit} more are covered by Zakura or Common unit tests. "
+        "Every property is listed below, including ones no run tested yet.</p>\n"
+        "<p>An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. "
+        f"Generated {now()}.</p>"
+    )
+
+
+def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path], chain_only: bool = False) -> None:
     props = load_catalog()
     latest, skipped = latest_records(dirs, props)
+    if chain_only:
+        props = [p for p in props if p["layer"] == "chain"]
+        latest = {key: r for key, r in latest.items() if r["layer"] == "chain"}
     if skipped:
         print(f"skipped {len(skipped)} results recorded against an older catalog:", flush=True)
         for entry in skipped:
             print(f"  {entry}", flush=True)
-    md_path.write_text(markdown_report(props, latest, dirs, skipped))
+    md_path.write_text(markdown_report(props, latest, dirs, skipped, chain_only))
     print(f"wrote {md_path}")
     if html_path:
-        html_path.write_text(html_report(props, latest, dirs, skipped))
+        html_path.write_text(html_report(props, latest, dirs, skipped, chain_only))
         print(f"wrote {html_path}")
 
 
@@ -596,7 +667,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     run = sub.add_parser("run")
-    run.add_argument("--profile", required=True, choices=["local", "devnet", "testnet"])
+    run.add_argument("--profile", required=True, choices=list(NETWORKS))
     run.add_argument("--layer", choices=["chain", "wallet"])
     run.add_argument("--only", help="comma-separated property IDs")
     run.add_argument("--out", type=Path)
@@ -605,6 +676,7 @@ def main() -> None:
     report.add_argument("dirs", type=Path, nargs="+")
     report.add_argument("--md", type=Path)
     report.add_argument("--html", type=Path)
+    report.add_argument("--chain-only", action="store_true", help="leave out wallet and device properties")
     args = parser.parse_args()
 
     props = load_catalog()
@@ -615,7 +687,7 @@ def main() -> None:
             print(f"{p['id']:<12} {p['layer']:<6} {','.join(p['profiles']):<20} {how:<28} {p['statement']}")
         return
     if args.command == "report":
-        write_report(args.dirs, args.md or args.dirs[0] / "report.md", args.html)
+        write_report(args.dirs, args.md or args.dirs[0] / "report.md", args.html, args.chain_only)
         return
 
     chosen = select(props, args)

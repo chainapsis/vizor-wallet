@@ -62,6 +62,8 @@ class Profile:
     max_generate: int
     # Whether the node's genesis must be Regtest's.
     regtest: bool = True
+    # Whether the lightwalletd-protocol service is behind TLS rather than plaintext.
+    lightwalletd_tls: bool = False
 
     @property
     def lightwalletd_url(self) -> str:
@@ -85,7 +87,8 @@ def _profiles() -> Dict[str, Profile]:
             nu7_height=2,
             bonsai_height=2,
             funding="op-true",
-            blocks="generate",
+            # BONSAI_DEVNET_BLOCKS=wait leaves the devnet's mining to its own timer.
+            blocks=env("BONSAI_DEVNET_BLOCKS", "generate"),
             max_generate=12,
         ),
         # scripts/bonsai-regtest: zakurad and ztreamerd on this machine, mirroring the devnet.
@@ -101,6 +104,24 @@ def _profiles() -> Dict[str, Profile]:
             funding="op-true",
             blocks="generate",
             max_generate=200,
+        ),
+        # The NU8 fork of public Testnet (Zakura's deploy/nu8-fork): Testnet state from its
+        # fork point, NU8 a few blocks later, a block every 25 s from the fork's own timer and
+        # an anyone-can-spend coinbase. Its public RPC has no generate, so tests wait.
+        "nu8fork": Profile(
+            name="nu8fork",
+            lightwalletd=env("BONSAI_NU8FORK_LIGHTWALLETD", "nu8.valargroup.dev:443"),
+            rpc_url=env("BONSAI_NU8FORK_RPC", "http://nu8.valargroup.dev:18232"),
+            chain_name="test",
+            branch_id=NU8_BRANCH_ID,
+            ironwood_height=int(env("BONSAI_NU8FORK_IRONWOOD_HEIGHT", "4134000")),
+            nu7_height=int(env("BONSAI_NU8FORK_NU7_HEIGHT", "4465026")),
+            bonsai_height=int(env("BONSAI_NU8FORK_BONSAI_HEIGHT", "4710889")),
+            funding="op-true",
+            blocks="wait",
+            max_generate=0,
+            regtest=False,
+            lightwalletd_tls=True,
         ),
         # Stub for the future public Bonsai Testnet: real blocks and a funded key. Only
         # the values here and the funded-key funder need filling in.
@@ -165,7 +186,14 @@ class Chain:
 
     def lightd_info(self) -> dict:
         output = run_command(
-            ["grpcurl", "-plaintext", "-max-time", "15", self.profile.lightwalletd, LIGHTD_INFO],
+            [
+                "grpcurl",
+                *([] if self.profile.lightwalletd_tls else ["-plaintext"]),
+                "-max-time",
+                "15",
+                self.profile.lightwalletd,
+                LIGHTD_INFO,
+            ],
             timeout=30,
         )
         return json.loads(output)

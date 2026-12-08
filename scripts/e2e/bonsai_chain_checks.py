@@ -1,7 +1,8 @@
 """Chain-layer checks for scripts/e2e/bonsai-props.py.
 
 Each chain property in integration_test/bonsai/properties.json names a pqnet-smoke case
-(`test.case`) and a check (`test.check`). Zakura's pqnet-smoke builds the case's
+(`test.case`), or several (`test.cases`) that must each meet its `expect`, and a check
+(`test.check`). Zakura's pqnet-smoke builds the case's
 transactions offline (`--case NAME`); these checks fund the case's coins with claimed
 coinbase coins, submit the transactions with `sendrawtransaction`, and compare the node's
 answer with the property's `expect`.
@@ -19,6 +20,10 @@ from typing import Callable, Dict, List, Optional
 
 OP_TRUE_ADDRESS = "t2SRyAR26tXTnZHfpa3jPqeyYmxCbAZxUnh"
 COINBASE_MATURITY = 100
+# The v7 version group ID, 0x8787A320, and the draft placeholder 0xFFFFFFF7 it replaced, as
+# serialized: little-endian, after the 4-byte header.
+V7_GROUP_ID = bytes.fromhex("20a38787")
+DRAFT_V7_GROUP_ID = bytes.fromhex("f7ffffff")
 
 
 class CheckError(RuntimeError):
@@ -49,6 +54,8 @@ class ChainContext:
     def smoke(self, *args: str) -> dict:
         """Runs pqnet-smoke and returns the JSON object on its last stdout line."""
         command = [str(self.funder), "--rpc", self.chain.profile.rpc_url, *args]
+        if not self.chain.profile.regtest:
+            command.append("--testnet")
         self.log("$ " + " ".join(command))
         result = subprocess.run(command, text=True, capture_output=True, timeout=600)
         if result.returncode != 0:
@@ -103,9 +110,9 @@ def check_expectation(prop: dict, submitted: dict) -> None:
 class Run:
     """One chain property's state across the phases."""
 
-    def __init__(self, prop: dict, seed: int):
+    def __init__(self, prop: dict, case: str, seed: int):
         self.prop = prop
-        self.case = prop["test"]["case"]
+        self.case = case
         self.check = prop["test"]["check"]
         self.seed = seed
         self.evidence: dict = {"case": self.case, "seed": seed}
@@ -127,11 +134,34 @@ class Run:
 
 
 # Checks that fund the case's coins and confirm them before building.
-FUNDED = {"submit", "double-spend-mempool", "double-spend-mined"}
+FUNDED = {"submit", "double-spend-mempool", "double-spend-mined", "group-id"}
+
+
+def cases_of(prop: dict) -> List[str]:
+    """The pqnet-smoke cases a property runs: `test.cases`, or its one `test.case`."""
+    return prop["test"].get("cases") or [prop["test"]["case"]]
+
+
+def _merge(runs: List[Run]) -> Run:
+    """One property's result from its cases' runs: a pass only if every case passed."""
+    if len(runs) == 1:
+        return runs[0]
+    merged = Run(runs[0].prop, "+".join(r.case for r in runs), runs[0].seed)
+    merged.evidence = {"cases": {r.case: r.evidence for r in runs}}
+    failed = [r for r in runs if r.status != "pass"]
+    if failed:
+        merged.fail("; ".join(f"{r.case}: {r.evidence.get('error')}" for r in failed))
+    else:
+        merged.status = "pass"
+    return merged
 
 
 def run_chain_checks(ctx: ChainContext, props: List[dict]) -> List[Run]:
-    runs = [Run(prop, ctx.seed + 100 * i) for i, prop in enumerate(props)]
+    """Runs every property's cases in phases and returns one merged run per property."""
+    runs = []
+    for prop in props:
+        for case in cases_of(prop):
+            runs.append(Run(prop, case, ctx.seed + 100 * len(runs)))
     _fund_all(ctx, [r for r in runs if r.check in FUNDED])
     _confirm(ctx, [r.funding_txid for r in runs if r.check in FUNDED and r.funding_txid])
     for run in runs:
@@ -164,7 +194,10 @@ def run_chain_checks(ctx: ChainContext, props: List[dict]) -> List[Run]:
         if heights:
             run.evidence["minedHeights"] = heights
         run.status = "pass"
-    return runs
+    by_prop: Dict[str, List[Run]] = {}
+    for run in runs:
+        by_prop.setdefault(run.prop["id"], []).append(run)
+    return [_merge(group) for group in by_prop.values()]
 
 
 def _mature_unclaimed_coins(ctx: ChainContext) -> int:
@@ -230,6 +263,24 @@ def check_submit(ctx: ChainContext, run: Run) -> None:
     check_expectation(run.prop, submitted)
     if submitted["accepted"]:
         run.accept(submitted, tx)
+
+
+def check_group_id(ctx: ChainContext, run: Run) -> None:
+    """The case's spend carries the final v7 version group ID. The same bytes with the draft
+    ID are rejected (compared with `expect`), and the spend as built is accepted."""
+    tx = _build(ctx, run, run.coins)[0]
+    raw = bytes.fromhex(tx["raw"])
+    run.evidence["groupId"] = raw[4:8][::-1].hex()
+    if raw[4:8] != V7_GROUP_ID:
+        raise CheckError(f"pqnet-smoke built version group ID 0x{raw[4:8][::-1].hex()}, not 0x8787a320")
+    draft = ctx.submit((raw[:4] + DRAFT_V7_GROUP_ID + raw[8:]).hex())
+    run.evidence["draftIdSubmitted"] = draft
+    check_expectation(run.prop, draft)
+    submitted = ctx.submit(tx["raw"])
+    run.evidence["submitted"] = submitted
+    if not submitted["accepted"]:
+        raise CheckError(f"the spend with the final ID was rejected: {submitted['error']}")
+    run.accept(submitted, tx)
 
 
 def check_double_spend_mempool(ctx: ChainContext, run: Run) -> None:
@@ -331,6 +382,7 @@ def check_coinbase_boundary(ctx: ChainContext, run: Run) -> None:
 
 CHECKS: Dict[str, Callable[[ChainContext, Run], None]] = {
     "submit": check_submit,
+    "group-id": check_group_id,
     "double-spend-mempool": check_double_spend_mempool,
     "double-spend-mined": check_double_spend_mined,
     "chained-spend": check_chained_spend,

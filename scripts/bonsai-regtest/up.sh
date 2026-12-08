@@ -11,6 +11,7 @@ if ! bonsai_pid_alive zakurad; then
   sed -e "s#@STATE_DIR@#$BONSAI_REGTEST_DIR/zakura-state#" \
     -e "s#@RPC_PORT@#$BONSAI_LOCAL_RPC_PORT#" \
     -e "s#@P2P_PORT@#$BONSAI_LOCAL_P2P_PORT#" \
+    -e "s#@ZAKURA_PORT@#$BONSAI_LOCAL_ZAKURA_PORT#" \
     "$BONSAI_ROOT_DIR/scripts/bonsai-regtest/zakurad.toml.in" >"$BONSAI_REGTEST_DIR/zakurad.toml"
   "$BONSAI_ZAKURAD" -c "$BONSAI_REGTEST_DIR/zakurad.toml" start \
     >>"$BONSAI_REGTEST_DIR/zakurad.log" 2>&1 &
