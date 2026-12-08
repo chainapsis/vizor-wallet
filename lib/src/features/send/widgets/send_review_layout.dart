@@ -6,6 +6,7 @@ import '../../../core/layout/app_form_factor.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
+import '../../../core/widgets/mobile/mobile_review_row.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/review_list_row.dart';
 
@@ -378,30 +379,14 @@ class ReviewMemoRows extends StatelessWidget {
 }
 
 /// Round ZEC coin leading the Amount row. Phone builds don't bundle
-/// `assets/icons/desktop/`, so a phone draws the Zcash glyph on the brand
-/// yellow instead, as phone Send's own review does.
+/// `assets/icons/desktop/`, so a phone shows the coin its own reviews use.
 class ReviewZecCoinImage extends StatelessWidget {
   const ReviewZecCoinImage({super.key});
 
   @override
   Widget build(BuildContext context) {
     if (kAppFormFactor == AppFormFactor.mobile) {
-      return Container(
-        width: AppAssetSize.size,
-        height: AppAssetSize.size,
-        decoration: const BoxDecoration(
-          // Zcash brand yellow, a fixed brand color rather than a theme token.
-          color: Color(0xFFF4B728),
-          shape: BoxShape.circle,
-        ),
-        child: const Center(
-          child: AppIcon(
-            AppIcons.zcashCurrency,
-            size: 22,
-            color: Color(0xFFFFFFFF),
-          ),
-        ),
-      );
+      return const MobileReviewZecBadge();
     }
     return ClipOval(
       child: Image.asset(

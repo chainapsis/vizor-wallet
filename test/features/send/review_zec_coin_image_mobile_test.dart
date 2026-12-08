@@ -4,7 +4,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_review_row.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_review_layout.dart';
 
 void main() {
@@ -23,7 +23,6 @@ void main() {
       ),
     );
 
-    expect(find.byType(Image), findsNothing);
-    expect(find.byType(AppIcon), findsOneWidget);
+    expect(find.byType(MobileReviewZecBadge), findsOneWidget);
   });
 }
