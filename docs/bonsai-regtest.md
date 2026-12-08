@@ -41,16 +41,19 @@ GitHub variable or secret is required. Ordinary stable, RC and internal releases
 retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
-`scripts/release-config/bonsai.json`: Regtest, the shared HTTPS endpoint
-`https://bonsai-regtest.vizor.cash:443`, and activation heights of 2. This is a release-capable
-configuration; the debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override is not used.
-All builds keep the existing remote HTTPS requirement. The earlier plaintext
-preview URL migrates to the HTTPS endpoint without replacing other custom
-selections. TLS terminates on our isolated Lightsail Caddy gateway; the accepted
-gateway-to-origin hop remains plaintext HTTP/2 to `68.183.126.12:9067`.
-The public preview excludes the slow/unavailable localhost E2E presets, so its
-release startup never constructs plaintext fixture fallbacks. Ordinary local
-Regtest builds keep those presets.
+`scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
+`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4713977`.
+This targets `Nu8Testnet5` (generation 5), a fork of public Testnet. It is separate
+from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
+is not used. Startup configures the native Testnet schedule through #1347's API;
+the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
+Custom server selections retain their existing behavior.
+
+Deployment checks this file against its committed preview configuration before
+creating a release and again in each desktop builder. After a fork reset, update
+both configurations and build a new signed source tag; there is no runtime
+manifest lookup. Ordinary local Regtest builds retain their explicit height
+defines and localhost E2E presets.
 
 Vizor Bonsai has a green-background desktop icon and separate package, data,
 keychain and process identities. macOS uses `com.keplr.vizor.bonsai`; Windows

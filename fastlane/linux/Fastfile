@@ -17,7 +17,7 @@ LINUX_RELEASE_FLAVOR_CONFIGS = {
   "bonsai" => {
     app_name: "Vizor Bonsai", artifact_name: "Vizor-Bonsai-linux",
     app_id: "app.keplr.vizor.bonsai", binary_name: "vizor-bonsai",
-    zcash_default_network: "regtest"
+    zcash_default_network: "test"
   },
   "testnet" => {
     app_name: "Vizor Testnet",
