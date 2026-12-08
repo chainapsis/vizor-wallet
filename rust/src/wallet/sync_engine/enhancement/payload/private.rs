@@ -373,11 +373,17 @@ impl RoutedPayloadEnhancement {
                     .as_ref()
                     .is_some_and(|routing| routing.refresh_due())
                 {
-                    let refresh = self
-                        .refresh_routing(&*db, route, false, false, should_exit)
-                        .await
-                        .map(|_| ());
-                    retain_coverage_on_refresh_failure(refresh, true)?;
+                    self.refresh_routing(&*db, route, false, false, should_exit)
+                        .await?;
+                    // Not renewed (waiting for scanning or an older generation):
+                    // leave the rest queued for the next checkpoint.
+                    if self
+                        .accepted_routing
+                        .as_ref()
+                        .is_none_or(|routing| routing.refresh_due())
+                    {
+                        return Ok(());
+                    }
                 }
                 let accepted_routing = self.accepted_routing.as_mut().expect("checked above");
                 stale_status = match accepted_routing.query_batch(route, batch) {
