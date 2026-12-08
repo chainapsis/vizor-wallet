@@ -49,7 +49,7 @@ pub(super) fn owned(
     Ok(match d {
         Destination::Ironwood {address,..}=>fvk(db,id)?.scope_for_address(address).is_some(),
         Destination::Legacy{address,..}=>db.get_transparent_receivers(id,true,true).map_err(error)?.contains_key(address),
-        Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,
+        Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,
     })
 }
 
@@ -76,7 +76,7 @@ pub(super) fn tip(
     path: &str,
     id: AccountUuid,
 ) -> Result<zcash_client_backend::proto::service::BlockId, String> {
-    open_readonly_conn(path)?.query_row("SELECT p.target_height,p.target_hash FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",[id.expose_uuid()],|r|Ok(zcash_client_backend::proto::service::BlockId{height:r.get(0)?,hash:r.get(1)?})).map_err(error)
+    open_readonly_conn(path)?.query_row("SELECT p.target_height,p.target_hash FROM pq_transparent_accounts p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",[id.expose_uuid()],|r|Ok(zcash_client_backend::proto::service::BlockId{height:r.get(0)?,hash:r.get(1)?})).map_err(error)
 }
 
 /// Read-only note selection and witnesses. No keys, input locks, or change are issued.
@@ -214,7 +214,7 @@ pub(crate) fn propose(
         let height = target(&db)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
-        let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
+        let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
         let (durable, q) = db
             .propose_ironwood_payment(
                 id,

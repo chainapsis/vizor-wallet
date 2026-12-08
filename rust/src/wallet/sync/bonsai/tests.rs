@@ -94,7 +94,7 @@ impl Fixture {
         db.provision_pq_transparent_keys(id, &mut signer, range)
             .unwrap();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
-        conn.execute("UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=20,target_hash=?1",[vec![0u8;32]]).unwrap();
+        conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",[vec![0u8;32]]).unwrap();
         let address = match db.issue_pq_transparent_receiver(id).unwrap() {
             IssuedReceiver::Fresh(a) => a,
             _ => panic!(),
@@ -151,7 +151,7 @@ impl Fixture {
             params![funding.txid().as_ref(), raw],
         )
         .unwrap();
-        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat) SELECT ?2,0,id,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,0,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
         Self {
             file,
             uuid,
@@ -227,6 +227,17 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
         )
         .unwrap()
     };
+    conn.execute(
+        "UPDATE pq_transparent_keys SET settled=1 WHERE scope=0 AND key_index=0",
+        [],
+    )
+    .unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let mut signer = SeedPqSigner::new(&f.seed, &WalletNetwork::Regtest, tip + 1).unwrap();
+    let range = db.pq_transparent_refill_range(account).unwrap().unwrap();
+    db.provision_pq_transparent_keys(account, &mut signer, range)
+        .unwrap();
+    conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=20,scanned_hash=zeroblob(32) WHERE scope=0 AND key_index=1", []).unwrap();
     // Key 1 receives from the payment, as another account's key would from an
     // internal transfer.
     conn.execute(
@@ -235,8 +246,8 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat)
-         SELECT ?2,0,id,1,1000 FROM accounts WHERE uuid=?1",
+        "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+         SELECT ?2,0,id,0,1,1000 FROM accounts WHERE uuid=?1",
         params![account.expose_uuid(), txid],
     )
     .unwrap();
@@ -275,9 +286,11 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
     let f = Fixture::new();
     let conn = open_readonly_conn(f.path()).unwrap();
     let before: u32 = conn
-        .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
@@ -285,9 +298,12 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
     assert_eq!(max + max_fee, 1_000_000);
     assert_eq!(
-        conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| r
-            .get::<_, u32>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get::<_, u32>(0)
+        )
+        .unwrap(),
         before
     );
     assert_eq!(
@@ -309,21 +325,26 @@ fn cancelled_review_releases_inputs_and_unexposed_change() {
     assert!(request_context(p.proposal_id, "other").is_err());
     super::super::pczt::discard_proposal(p.proposal_id, "flow").unwrap();
     let conn = open_readonly_conn(f.path()).unwrap();
-    // A sequence longer than the entire fresh window must leave change available.
+    // Repeated cancellations must leave the spent key available for change.
     for _ in 0..12 {
         let next = propose(f.path(), &f.uuid, &f.address, 100_000, "next").unwrap();
         let issued: u32 = conn
-            .query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(issued, 1, "an unsigned draft must not issue its change key");
         super::super::pczt::discard_proposal(next.proposal_id, "next").unwrap();
     }
     assert_eq!(
-        conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| r
-            .get::<_, u32>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get::<_, u32>(0)
+        )
+        .unwrap(),
         1
     );
 }
@@ -522,9 +543,12 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
         0
     );
     assert_eq!(
-        conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| r
-            .get::<_, u32>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get::<_, u32>(0)
+        )
+        .unwrap(),
         1
     );
     conn.execute_batch("DROP TRIGGER reject_draft_commit")
@@ -861,7 +885,7 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     conn.execute("UPDATE ext_vizor_bonsai_payments SET last_attempt=0", [])
         .unwrap();
     conn.execute(
-        "UPDATE pq_transparent_key_pools SET highest_used=0,highest_settled=0",
+        "UPDATE pq_transparent_keys SET issued=1,settled=1 WHERE scope=0 AND key_index=0",
         [],
     )
     .unwrap();
@@ -1098,9 +1122,11 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .unwrap();
     let conn = open_readonly_conn(f.path()).unwrap();
     let issued = || {
-        conn.query_row("SELECT issued_end FROM pq_transparent_key_pools", [], |r| {
-            r.get::<_, u32>(0)
-        })
+        conn.query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get::<_, u32>(0),
+        )
         .unwrap()
     };
     let before = issued();

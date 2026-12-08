@@ -20,9 +20,11 @@ pub(super) fn payments(
     // Until the recoverable key window is provisioned and initially searched,
     // absence of a commitment does not establish an external recipient.
     let keys_known: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id
+        "SELECT EXISTS(SELECT 1 FROM pq_transparent_accounts p JOIN accounts a ON a.id=p.account_id
          WHERE a.uuid=?1 AND p.initial_scan_required=0
-         AND p.provisioned_end>=COALESCE(p.highest_settled+1,0)+p.window_size)",
+         AND EXISTS (SELECT 1 FROM pq_transparent_keys k WHERE k.account_id=p.account_id
+           AND k.scope=0 AND k.settled=0 AND k.key_index=(SELECT COUNT(*) FROM pq_transparent_keys prior
+             WHERE prior.account_id=p.account_id AND prior.scope=0 AND prior.key_index<k.key_index AND prior.settled=1)))",
         [account.expose_uuid()], |r|r.get(0),
     ).map_err(error)?;
     if !keys_known {
@@ -87,7 +89,7 @@ pub(super) fn payments(
                 .checked_add(value)
                 .ok_or("Recovered payment overflow")?;
             let owned: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",
+                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",
                 params![account.expose_uuid(),output.commitment().as_slice()], |r|r.get(0)
             ).map_err(error)?;
             if owned {
@@ -204,7 +206,7 @@ fn legacy_payments(
             amount = amount
                 .checked_add(value)
                 .ok_or("Recovered payment overflow")?;
-            let owned:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.commitment=?2)",params![account.expose_uuid(),output.commitment().as_slice()],|r|r.get(0)).map_err(error)?;
+            let owned:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![account.expose_uuid(),output.commitment().as_slice()],|r|r.get(0)).map_err(error)?;
             if owned {
                 owned_amount = owned_amount
                     .checked_add(value)
