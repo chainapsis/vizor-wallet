@@ -2,6 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/zcash_explorer.dart';
 import 'support/test_l10n.dart';
 
+const _testnetExplorerHost =
+    String.fromEnvironment('VIZOR_RELEASE_FLAVOR') == 'bonsai' &&
+        String.fromEnvironment('ZCASH_DEFAULT_NETWORK') == 'test'
+    ? 'pqtestnet.zecblock.com'
+    : 'testnet.zecblock.com';
+
 void main() {
   test('formats protocol-order txids for display and copying', () {
     expect(
@@ -34,7 +40,7 @@ void main() {
             '6088ad5facf418b825ab83b421af13a444173627b56d626f586976b9a9c8733b',
         txidOrder: ZcashExplorerTxidOrder.protocol,
       ).toString(),
-      'https://testnet.zecblock.com/tx/'
+      'https://$_testnetExplorerHost/tx/'
       '3b73c8a9b97669586f626db527361744a413af21b483ab25b818f4ac5fad8860',
     );
   });
@@ -172,7 +178,7 @@ void main() {
           txidOrder: ZcashExplorerTxidOrder.display,
           customTemplate: kZecBlockPrivateExplorerTemplate,
         ).toString(),
-        'https://testnet.zecblock.com/tx/$displayTxid',
+        'https://$_testnetExplorerHost/tx/$displayTxid',
       );
     });
 
@@ -208,15 +214,17 @@ void main() {
   test('substitutes {txid} and {txHash} placeholders', () {
     const txid =
         '477ad578e081ea56a0af6ad2eec208e3f33d025dc69e305e6873eb2b5480911f';
-    expect(
-      zcashExplorerTransactionUri(
-        networkName: 'main',
-        txidHex: txid,
-        txidOrder: ZcashExplorerTxidOrder.display,
-        customTemplate: 'https://alternate.example/zcash/{txHash}',
-      ).toString(),
-      'https://alternate.example/zcash/$txid',
-    );
+    for (final network in ['main', 'test', 'regtest']) {
+      expect(
+        zcashExplorerTransactionUri(
+          networkName: network,
+          txidHex: txid,
+          txidOrder: ZcashExplorerTxidOrder.display,
+          customTemplate: 'https://alternate.example/zcash/{txHash}',
+        ).toString(),
+        'https://alternate.example/zcash/$txid',
+      );
+    }
   });
 
   test('replaces a concrete 64-hex path tail with {txid}', () {
