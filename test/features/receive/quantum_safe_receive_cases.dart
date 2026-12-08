@@ -27,6 +27,7 @@ import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
+import '../../support/test_l10n.dart';
 
 const _quantum = 'turegtest1qexamplequantumsafereceiver00000000000000000';
 const _legacy = 'tmExampleLegacyReceiver000000000000';
@@ -79,9 +80,15 @@ class _ReceiveService implements ReceiveAddressService {
 class _Address extends BonsaiReceiveAddressNotifier {
   _Address(super.accountUuid, this.initial);
   final AsyncValue<String> initial;
+  int consents = 0;
   @override
   AsyncValue<String> build() => initial;
   void publish(String address) => state = AsyncData(address);
+  @override
+  void allowReuse() {
+    consents++;
+    state = AsyncData('$_quantum$accountUuid');
+  }
 }
 
 void defineQuantumSafeReceiveTests({required bool mobile}) {
@@ -94,6 +101,7 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
     WidgetTester tester, {
     bool hardware = false,
     bool loading = false,
+    bool reusePaid = false,
     bool reducedMotion = false,
     bool transparent = true,
     bool wide = false,
@@ -156,7 +164,14 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
           bonsaiReceiveAddressProvider.overrideWith2(
             (id) => _Address(
               id,
-              loading ? const AsyncLoading() : AsyncData('$_quantum$id'),
+              reusePaid
+                  ? const AsyncError(
+                      BonsaiReuseConsentRequired(),
+                      StackTrace.empty,
+                    )
+                  : loading
+                  ? const AsyncLoading()
+                  : AsyncData('$_quantum$id'),
             ),
           ),
           receiveAddressServiceProvider.overrideWithValue(
@@ -235,6 +250,39 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('a paid Quantum-Safe address is shown again only after consent', (
+    tester,
+  ) async {
+    final (container, _) = await pump(tester, reusePaid: true);
+    final consent = find.byKey(
+      const ValueKey('receive_quantum_safe_reuse_consent'),
+    );
+    expect(consent, findsOneWidget);
+    expect(find.text(testL10n.receiveQuantumSafeReuseTitle), findsOneWidget);
+    expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+    expect(
+      find.descendant(
+        of: transparentCard(),
+        matching: find.byWidgetPredicate(
+          (w) => w is ReceiveQrSurface && w.address.isNotEmpty,
+        ),
+      ),
+      findsNothing,
+    );
+    final confirm = find.byKey(
+      const ValueKey('receive_quantum_safe_reuse_confirm'),
+    );
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await settle(tester);
+    final notifier =
+        container.read(bonsaiReceiveAddressProvider('a').notifier) as _Address;
+    expect(notifier.consents, 1);
+    expect(consent, findsNothing);
+    expect(address(tester), '${_quantum}a');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'Quantum-Safe rotation updates QR, address text and copy together',

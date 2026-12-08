@@ -8338,6 +8338,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveQrUnavailable => '二维码不可用';
 
   @override
+  String get receiveQuantumSafeReuseBody =>
+      '你的账户只有一个 Quantum-Safe 地址，且已收到过付款。任何人都能看出新付款与之前的付款属于同一地址。';
+
+  @override
+  String get receiveQuantumSafeReuseConfirm => '仍然显示地址';
+
+  @override
+  String get receiveQuantumSafeReuseTitle => '此地址已收到过付款';
+
+  @override
   String get receiveRenewAddressError => '无法刷新你的隐私地址。请重试，或继续使用当前地址。';
 
   @override

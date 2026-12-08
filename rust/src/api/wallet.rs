@@ -1565,12 +1565,50 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
+/// An account's Quantum-Safe (PQ transparent) receive address, as the receive screen may show it.
+///
+/// Each account has one PQ receiver. Once it has been paid, every further payment to it is
+/// publicly linked to the earlier ones, so it is shown again only with `allow_reuse`.
+pub struct BonsaiReceiveAddress {
+    /// The address to show, when one may be shown.
+    pub address: Option<String>,
+    /// The address has been paid before and is shown again with the user's consent.
+    pub reused: bool,
+    /// The address has been paid before. Ask the user, then request again with `allow_reuse`.
+    pub reuse_consent_required: bool,
+}
+
+#[cfg(feature = "bonsai-regtest")]
+impl From<keys::BonsaiReceive> for BonsaiReceiveAddress {
+    fn from(value: keys::BonsaiReceive) -> Self {
+        match value {
+            keys::BonsaiReceive::Ready { address, reused } => Self {
+                address: Some(address),
+                reused,
+                reuse_consent_required: false,
+            },
+            keys::BonsaiReceive::ReuseConsentRequired => Self {
+                address: None,
+                reused: false,
+                reuse_consent_required: true,
+            },
+            keys::BonsaiReceive::RefillRequired => Self {
+                address: None,
+                reused: false,
+                reuse_consent_required: false,
+            },
+        }
+    }
+}
+
 /// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
+/// Returns None when no address has been issued.
 pub fn get_cached_bonsai_receive_address(
     db_path: String,
     network: String,
     account_uuid: String,
-) -> Result<Option<String>, String> {
+    allow_reuse: bool,
+) -> Result<Option<BonsaiReceiveAddress>, String> {
     #[cfg(feature = "bonsai-regtest")]
     {
         catch(|| {
@@ -1578,24 +1616,27 @@ pub fn get_cached_bonsai_receive_address(
                 &db_path,
                 keys::parse_network(&network)?,
                 &account_uuid,
+                allow_reuse,
             )
+            .map(|r| r.map(Into::into))
         })
     }
     #[cfg(not(feature = "bonsai-regtest"))]
     {
-        let _ = (db_path, network, account_uuid);
+        let _ = (db_path, network, account_uuid, allow_reuse);
         Err("This build does not include Bonsai Regtest".into())
     }
 }
 
-/// Prepares the current Bonsai receiver after discovery, retaining it until paid. A software wallet
-/// returns None when its unlocked seed is needed to replenish the key window.
+/// Prepares the account's Bonsai receiver after discovery. The result has no address and no
+/// consent request when the unlocked seed must first provide key 0.
 pub fn get_bonsai_receive_address(
     db_path: String,
     network: String,
     account_uuid: String,
     mnemonic_bytes: Option<Vec<u8>>,
-) -> Result<Option<String>, String> {
+    allow_reuse: bool,
+) -> Result<BonsaiReceiveAddress, String> {
     let mnemonic = mnemonic_bytes.map(zeroize::Zeroizing::new);
     #[cfg(feature = "bonsai-regtest")]
     {
@@ -1605,12 +1646,14 @@ pub fn get_bonsai_receive_address(
                 keys::parse_network(&network)?,
                 &account_uuid,
                 mnemonic.as_ref().map(|bytes| bytes.as_slice()),
+                allow_reuse,
             )
+            .map(Into::into)
         })
     }
     #[cfg(not(feature = "bonsai-regtest"))]
     {
-        let _ = (db_path, network, account_uuid, mnemonic);
+        let _ = (db_path, network, account_uuid, mnemonic, allow_reuse);
         Err("This build does not include Bonsai Regtest".into())
     }
 }

@@ -36,7 +36,7 @@ use crate::wallet::{
 #[cfg(feature = "bonsai-regtest")]
 mod bonsai;
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) use bonsai::{cached_bonsai_receive_address, receive_bonsai_address};
+pub(crate) use bonsai::{cached_bonsai_receive_address, receive_bonsai_address, BonsaiReceive};
 
 pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
     "This account is already in your wallet.";

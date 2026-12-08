@@ -9010,6 +9010,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveQrUnavailable => 'QR unavailable';
 
   @override
+  String get receiveQuantumSafeReuseBody =>
+      'Your account has one Quantum-Safe address, and it has been paid before. Anyone can see that a new payment to it belongs with the earlier ones.';
+
+  @override
+  String get receiveQuantumSafeReuseConfirm => 'Show address anyway';
+
+  @override
+  String get receiveQuantumSafeReuseTitle => 'This address has been paid';
+
+  @override
   String get receiveRenewAddressError =>
       'We couldn\'t refresh your shielded address. Try again, or use your current one.';
 

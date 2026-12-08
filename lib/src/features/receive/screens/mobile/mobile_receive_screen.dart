@@ -23,6 +23,7 @@ import '../../../../providers/account_provider.dart';
 import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
+import '../../widgets/quantum_safe_reuse_consent.dart';
 import '../../widgets/receive_address_widgets.dart';
 import '../../widgets/transparent_receive_selector.dart';
 import '../../widgets/receive_selection_motion.dart';
@@ -85,9 +86,17 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
         : const AsyncLoading();
   }
 
+  void _allowQuantumSafeReuse() {
+    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    if (account == null) return;
+    ref.read(bonsaiReceiveAddressProvider(account).notifier).allowReuse();
+  }
+
   String get _transparentReceiver => _usesQuantumSafe
       ? _quantumAddress.value ?? ''
       : _transparentAddress ?? '';
+  bool get _quantumNeedsReuseConsent =>
+      _usesQuantumSafe && _quantumAddress.error is BonsaiReuseConsentRequired;
   bool get _quantumLoading =>
       _usesQuantumSafe &&
       _quantumAddress.isLoading &&
@@ -418,7 +427,13 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                       height: _MobileReceiveMetrics.qrToAddressGap,
                     ),
                     Center(
-                      child: _buildAddressSummary(accountName: accountName),
+                      // A paid Quantum-Safe address waits for consent where
+                      // its address line would be.
+                      child: !_isShielded && _quantumNeedsReuseConsent
+                          ? QuantumSafeReuseConsent(
+                              onShowAddress: _allowQuantumSafeReuse,
+                            )
+                          : _buildAddressSummary(accountName: accountName),
                     ),
                     const SizedBox(height: AppSpacing.base),
                     Center(
@@ -472,7 +487,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                     ),
                     if (!_isShielded &&
                         _usesQuantumSafe &&
-                        _quantumAddress.hasError)
+                        _quantumAddress.hasError &&
+                        !_quantumNeedsReuseConsent)
                       UntranslatedDetailsButton(
                         details: _quantumAddress.error.toString(),
                       ),
@@ -529,6 +545,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                 address: _addressFor(type),
                 loading:
                     type == ReceiveAddressType.transparent && _quantumLoading,
+                showLoadFailure:
+                    type != ReceiveAddressType.transparent ||
+                    !_quantumNeedsReuseConsent,
                 renewing: _renewing,
                 scanOptimizedQr: scanOptimizedQr,
                 onRenew: () => unawaited(_renewShieldedAddress()),
@@ -758,11 +777,13 @@ class _ReceiveQrPage extends StatelessWidget {
     required this.address,
     required this.renewing,
     this.loading = false,
+    this.showLoadFailure = true,
     required this.scanOptimizedQr,
     required this.onRenew,
     super.key,
   });
 
+  final bool showLoadFailure;
   final ReceiveAddressType type;
   final String address;
   final bool renewing;
@@ -793,6 +814,7 @@ class _ReceiveQrPage extends StatelessWidget {
                     type: type,
                     badgeSize: _MobileReceiveMetrics.qrBadgeSize,
                     scanOptimized: scanOptimizedQr,
+                    showLoadFailure: showLoadFailure,
                   ),
                 ),
                 if (_isShielded)

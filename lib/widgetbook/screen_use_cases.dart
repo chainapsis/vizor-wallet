@@ -7239,17 +7239,24 @@ class _PreviewReceiveAddressService implements ReceiveAddressService {
   const _PreviewReceiveAddressService();
 
   @override
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+  Future<String> loadBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) async {
     throw UnsupportedError('Bonsai Regtest is unavailable in this fixture.');
   }
 
   @override
-  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) async =>
-      null;
+  Future<String?> readCachedBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) async => null;
 
   @override
-  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
-      loadBonsaiReceiveAddress(accountUuid);
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) => loadBonsaiReceiveAddress(accountUuid);
 
   @override
   String? getCachedTransparentAddress(String accountUuid) =>

@@ -501,28 +501,33 @@ bool validateMnemonic({required String mnemonic}) =>
     RustLib.instance.api.crateApiWalletValidateMnemonic(mnemonic: mnemonic);
 
 /// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
-Future<String?> getCachedBonsaiReceiveAddress({
+/// Returns None when no address has been issued.
+Future<BonsaiReceiveAddress?> getCachedBonsaiReceiveAddress({
   required String dbPath,
   required String network,
   required String accountUuid,
+  required bool allowReuse,
 }) => RustLib.instance.api.crateApiWalletGetCachedBonsaiReceiveAddress(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
+  allowReuse: allowReuse,
 );
 
-/// Prepares the current Bonsai receiver after discovery, retaining it until paid. A software wallet
-/// returns None when its unlocked seed is needed to replenish the key window.
-Future<String?> getBonsaiReceiveAddress({
+/// Prepares the account's Bonsai receiver after discovery. The result has no address and no
+/// consent request when the unlocked seed must first provide key 0.
+Future<BonsaiReceiveAddress> getBonsaiReceiveAddress({
   required String dbPath,
   required String network,
   required String accountUuid,
   Uint8List? mnemonicBytes,
+  required bool allowReuse,
 }) => RustLib.instance.api.crateApiWalletGetBonsaiReceiveAddress(
   dbPath: dbPath,
   network: network,
   accountUuid: accountUuid,
   mnemonicBytes: mnemonicBytes,
+  allowReuse: allowReuse,
 );
 
 /// Get the next transparent receive address for a specific account.
@@ -690,6 +695,40 @@ class BlockSpacingSchedule {
           nu7ActivationHeight == other.nu7ActivationHeight &&
           preNu7BlockSeconds == other.preNu7BlockSeconds &&
           nu7BlockSeconds == other.nu7BlockSeconds;
+}
+
+/// An account's Quantum-Safe (PQ transparent) receive address, as the receive screen may show it.
+///
+/// Each account has one PQ receiver. Once it has been paid, every further payment to it is
+/// publicly linked to the earlier ones, so it is shown again only with `allow_reuse`.
+class BonsaiReceiveAddress {
+  /// The address to show, when one may be shown.
+  final String? address;
+
+  /// The address has been paid before and is shown again with the user's consent.
+  final bool reused;
+
+  /// The address has been paid before. Ask the user, then request again with `allow_reuse`.
+  final bool reuseConsentRequired;
+
+  const BonsaiReceiveAddress({
+    this.address,
+    required this.reused,
+    required this.reuseConsentRequired,
+  });
+
+  @override
+  int get hashCode =>
+      address.hashCode ^ reused.hashCode ^ reuseConsentRequired.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BonsaiReceiveAddress &&
+          runtimeType == other.runtimeType &&
+          address == other.address &&
+          reused == other.reused &&
+          reuseConsentRequired == other.reuseConsentRequired;
 }
 
 /// Chain upgrade activation state computed from a known chain tip height.

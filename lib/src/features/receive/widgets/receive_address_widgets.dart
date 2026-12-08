@@ -125,10 +125,15 @@ class ReceiveQrSurface extends StatelessWidget {
     required this.type,
     this.badgeSize = 48,
     this.scanOptimized = false,
+    this.showLoadFailure = true,
     super.key,
   });
 
   static const _wrapperRadius = 32.0;
+
+  /// Without an address, say that it could not be loaded. False while the
+  /// address is held back on purpose, such as until the user agrees to reuse it.
+  final bool showLoadFailure;
 
   final String address;
   final double size;
@@ -189,6 +194,8 @@ class ReceiveQrSurface extends StatelessWidget {
               embeddedImageScale: badgeSize / size,
               scanOptimized: scanOptimized,
             )
+          : !showLoadFailure
+          ? const SizedBox.shrink()
           : Center(
               child: Text(
                 context.l10n.receiveAddressLoadFailed,

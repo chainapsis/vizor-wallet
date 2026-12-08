@@ -28,6 +28,7 @@ import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
+import '../widgets/quantum_safe_reuse_consent.dart';
 import '../widgets/receive_address_widgets.dart';
 import '../widgets/transparent_receive_selector.dart';
 import '../widgets/receive_selection_motion.dart';
@@ -627,10 +628,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final isLoadingSelectedAddress = isShielded
         ? _isLoading
         : transparentLoading;
+    final needsReuseConsent =
+        !isShielded &&
+        quantumSafe &&
+        quantumAddress.error is BonsaiReuseConsentRequired;
     final selectedErrorText = isShielded
         ? _errorText
         : quantumSafe
-        ? (quantumAddress.hasError
+        ? (quantumAddress.hasError && !needsReuseConsent
               ? context.l10n.receiveAddressLoadFailed
               : null)
         : _transparentErrorText;
@@ -683,7 +688,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               isLoadingTransparent: transparentLoading,
               address: address,
               errorText: selectedErrorText,
-              errorDetails: selectedErrorDetails,
+              errorDetails: needsReuseConsent ? null : selectedErrorDetails,
+              reuseConsent: needsReuseConsent && account != null
+                  ? QuantumSafeReuseConsent(
+                      onShowAddress: () => ref
+                          .read(bonsaiReceiveAddressProvider(account).notifier)
+                          .allowReuse(),
+                    )
+                  : null,
               isLoading: isLoadingSelectedAddress,
               isRenewingShielded: _isRenewingShielded,
               scanOptimizedQr: scanOptimizedQr,
@@ -759,6 +771,7 @@ class _ReceivePane extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
+    this.reuseConsent,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -782,6 +795,10 @@ class _ReceivePane extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
+
+  /// Shown in place of an error when the Quantum-Safe address needs the
+  /// user's consent before it is shown again.
+  final Widget? reuseConsent;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -817,6 +834,7 @@ class _ReceivePane extends StatelessWidget {
             address: address,
             errorText: errorText,
             errorDetails: errorDetails,
+            reuseConsent: reuseConsent,
             isLoading: isLoading,
             isRenewingShielded: isRenewingShielded,
             scanOptimizedQr: scanOptimizedQr,
@@ -847,6 +865,7 @@ class _ReceiveContentLayout extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
+    this.reuseConsent,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -892,6 +911,10 @@ class _ReceiveContentLayout extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
+
+  /// Shown in place of an error when the Quantum-Safe address needs the
+  /// user's consent before it is shown again.
+  final Widget? reuseConsent;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -907,7 +930,7 @@ class _ReceiveContentLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final contentHeight = errorText == null
+    final contentHeight = errorText == null && reuseConsent == null
         ? _contentHeight
         : _contentHeightWithError;
 
@@ -1130,6 +1153,10 @@ class _ReceiveContentLayout extends StatelessWidget {
                                         renewing: isRenewingShielded,
                                         scanOptimizedQr: scanOptimizedQr,
                                         onRenew: onRenewShielded,
+                                        showLoadFailure:
+                                            type ==
+                                                ReceiveAddressType.shielded ||
+                                            reuseConsent == null,
                                       ),
                                     ),
                                 ],
@@ -1141,7 +1168,17 @@ class _ReceiveContentLayout extends StatelessWidget {
                     ),
                     // In flow below the fixed layout, so the scroll extent
                     // grows when larger text needs more than the slot.
-                    if (errorText != null)
+                    if (reuseConsent case final consent?)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: _contentHeightWithError - _contentHeight,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: consent,
+                        ),
+                      )
+                    else if (errorText != null)
                       ConstrainedBox(
                         constraints: const BoxConstraints(
                           minHeight: _contentHeightWithError - _contentHeight,
@@ -1261,8 +1298,11 @@ class _ReceiveQrCard extends StatelessWidget {
     required this.renewing,
     required this.scanOptimizedQr,
     required this.onRenew,
+    this.showLoadFailure = true,
     super.key,
   });
+
+  final bool showLoadFailure;
 
   static const _qrSurfaceSize = 230.0;
   static const _qrPaddingX = 16.0;
@@ -1303,6 +1343,7 @@ class _ReceiveQrCard extends StatelessWidget {
                       paddingY: _qrPaddingY,
                       type: type,
                       scanOptimized: scanOptimizedQr,
+                      showLoadFailure: showLoadFailure,
                     ),
                   ),
                   if (type == ReceiveAddressType.shielded)

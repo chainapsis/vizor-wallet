@@ -54,9 +54,11 @@ typedef QuantumVaultReceiverLoader =
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
+    // Moving into the vault pays the account's own receiver; the address is
+    // never shown to a payer, so it needs no reuse consent.
     return prepareForSend
-        ? service.prepareBonsaiReceiveAddress(account)
-        : service.loadBonsaiReceiveAddress(account);
+        ? service.prepareBonsaiReceiveAddress(account, allowReuse: true)
+        : service.loadBonsaiReceiveAddress(account, allowReuse: true);
   },
 );
 

@@ -109,48 +109,81 @@ class ReceiveAddressService {
 
   /// Read the Rust-owned display slot before doing any preparation. Existing
   /// addresses do not depend on spendability or the current foreground scan.
-  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) =>
-      _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
-        return rust_wallet.getCachedBonsaiReceiveAddress(
-          dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
-          network: _network,
-          accountUuid: accountUuid,
-        );
-      });
-
-  Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
-    final cached = await readCachedBonsaiReceiveAddress(accountUuid);
-    return cached ?? await prepareBonsaiReceiveAddress(accountUuid);
-  }
-
-  /// Transactional callers still prepare against authoritative discovery.
-  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
-      retryAfterQuantumSafeTipRace(
-        () async {
-          await _ref
-              .read(syncProvider.notifier)
-              .waitForAuthoritativeSpendable(
-                accountUuid: accountUuid,
-                requireScanComplete: true,
-              );
-          return _ref
-              .read(quantumSafeOperationLifecycleProvider)
-              .run(() => _loadBonsaiReceiveAddress(accountUuid));
-        },
-        catchUp: () => _ref
-            .read(syncProvider.notifier)
-            .catchUpToTip(accountUuid: accountUuid),
-      );
-
-  Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
-    await _ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
-    final address = await rust_wallet.getBonsaiReceiveAddress(
+  ///
+  /// Throws [BonsaiReuseConsentRequired] when the account's one Quantum-Safe
+  /// receiver has been paid and [allowReuse] is false.
+  Future<String?> readCachedBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) => _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
+    final result = await rust_wallet.getCachedBonsaiReceiveAddress(
       dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
       network: _network,
       accountUuid: accountUuid,
+      allowReuse: allowReuse,
     );
-    if (address == null) throw StateError('Bonsai key refill is incomplete.');
-    return address;
+    if (result == null) return null;
+    return _bonsaiAddressOrThrow(result);
+  });
+
+  Future<String> loadBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) async {
+    final cached = await readCachedBonsaiReceiveAddress(
+      accountUuid,
+      allowReuse: allowReuse,
+    );
+    return cached ??
+        await prepareBonsaiReceiveAddress(accountUuid, allowReuse: allowReuse);
+  }
+
+  /// Transactional callers still prepare against authoritative discovery.
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    bool allowReuse = false,
+  }) => retryAfterQuantumSafeTipRace(
+    () async {
+      await _ref
+          .read(syncProvider.notifier)
+          .waitForAuthoritativeSpendable(
+            accountUuid: accountUuid,
+            requireScanComplete: true,
+          );
+      return _ref
+          .read(quantumSafeOperationLifecycleProvider)
+          .run(
+            () =>
+                _loadBonsaiReceiveAddress(accountUuid, allowReuse: allowReuse),
+          );
+    },
+    catchUp: () =>
+        _ref.read(syncProvider.notifier).catchUpToTip(accountUuid: accountUuid),
+  );
+
+  Future<String> _loadBonsaiReceiveAddress(
+    String accountUuid, {
+    required bool allowReuse,
+  }) async {
+    // Discovery provisions key 0 from the unlocked seed when the account
+    // needs it. If issuance still asks for the key, provision and retry once.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await _ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+      final result = await rust_wallet.getBonsaiReceiveAddress(
+        dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
+        network: _network,
+        accountUuid: accountUuid,
+        allowReuse: allowReuse,
+      );
+      final address = _bonsaiAddressOrThrow(result);
+      if (address != null) return address;
+    }
+    throw StateError('Bonsai key refill is incomplete.');
+  }
+
+  String? _bonsaiAddressOrThrow(rust_wallet.BonsaiReceiveAddress result) {
+    if (result.reuseConsentRequired) throw const BonsaiReuseConsentRequired();
+    return result.address;
   }
 
   Future<String> renewShieldedAddress({required String accountUuid}) async {
@@ -238,6 +271,16 @@ class ReceiveAddressService {
   }
 }
 
+/// The account's one Quantum-Safe receiver has been paid. Under ZIP 333 every
+/// payment to it is publicly linked to the earlier ones, so the wallet shows it
+/// again only after the user agrees.
+class BonsaiReuseConsentRequired implements Exception {
+  const BonsaiReuseConsentRequired();
+
+  @override
+  String toString() => 'BonsaiReuseConsentRequired'; // l10n-ignore: diagnostic only
+}
+
 /// Address display is independent of the spendable-balance state. The native
 /// slot is reconciled by PQ discovery; these notifications only read that slot.
 final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
@@ -249,6 +292,10 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   BonsaiReceiveAddressNotifier(this.accountUuid);
   final String accountUuid;
   int _generation = 0;
+
+  /// Whether the user agreed to show the paid receiver again. Held for this
+  /// screen visit only, so every later visit asks again.
+  bool _reuseAllowed = false;
   bool _reading = false;
   bool _pendingRead = false;
 
@@ -267,6 +314,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = false;
     _pendingRead = false;
     ref.onDispose(() => _generation++);
+    _reuseAllowed = false;
     if (locked ||
         network != 'regtest' ||
         account.$1 != accountUuid ||
@@ -289,6 +337,15 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     return const AsyncLoading();
   }
 
+  /// The user agreed that payments to the reused receiver are publicly
+  /// linked to the earlier ones. Show it.
+  void allowReuse() {
+    if (_reuseAllowed) return;
+    _reuseAllowed = true;
+    state = const AsyncLoading();
+    unawaited(_reload(_generation, prepare: true));
+  }
+
   Future<void> _reload(int generation, {required bool prepare}) async {
     if (!ref.mounted || generation != _generation) return;
     if (_reading) {
@@ -298,13 +355,26 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = true;
     try {
       final service = ref.read(receiveAddressServiceProvider);
+      final allowReuse = _reuseAllowed;
       final address = prepare
-          ? await service.loadBonsaiReceiveAddress(accountUuid)
-          : await service.readCachedBonsaiReceiveAddress(accountUuid);
+          ? await service.loadBonsaiReceiveAddress(
+              accountUuid,
+              allowReuse: allowReuse,
+            )
+          : await service.readCachedBonsaiReceiveAddress(
+              accountUuid,
+              allowReuse: allowReuse,
+            );
       if (!ref.mounted || generation != _generation) return;
       // A successful miss means Rust no longer recognizes the SDK key. This
       // differs from a transient read failure, which preserves the last success.
       state = address == null ? const AsyncLoading() : AsyncData(address);
+    } on BonsaiReuseConsentRequired catch (e, stack) {
+      // Hide an address shown before it was paid: from now on it is shown
+      // only with the user's consent.
+      if (ref.mounted && generation == _generation) {
+        state = AsyncError(e, stack);
+      }
     } catch (e, stack) {
       if (ref.mounted && generation == _generation && !state.hasValue) {
         state = AsyncError(e, stack);

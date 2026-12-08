@@ -21,6 +21,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import '../fakes/fake_sync_notifier.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
+import 'package:zcash_wallet/src/rust/api/wallet.dart' show BonsaiReceiveAddress;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 void main() {
@@ -177,6 +178,56 @@ void main() {
     api.cachedReadGate!.complete('obsolete-a');
     await Future<void>.delayed(Duration.zero);
     expect(c.read(provider).value, 'current-a');
+  });
+
+  test('a paid receiver is shown again only after consent', () async {
+    api.cachedAddress = 'paid-a';
+    api.paid = true;
+    final provider = bonsaiReceiveAddressProvider('a');
+    final subscription = c.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).error, isA<BonsaiReuseConsentRequired>());
+    expect(c.read(provider).hasValue, isFalse);
+    // A discovery update does not show it either.
+    c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).error, isA<BonsaiReuseConsentRequired>());
+
+    c.read(provider.notifier).allowReuse();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'paid-a');
+    c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'paid-a');
+  });
+
+  test('a receiver paid while shown is hidden until consent', () async {
+    api.cachedAddress = 'shown-a';
+    final provider = bonsaiReceiveAddressProvider('a');
+    final subscription = c.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'shown-a');
+    api.paid = true;
+    c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).error, isA<BonsaiReuseConsentRequired>());
+  });
+
+  test('Move in reuses the paid receiver without asking', () async {
+    api.paid = true;
+    expect(
+      await c
+          .read(receiveAddressServiceProvider)
+          .prepareBonsaiReceiveAddress('a', allowReuse: true),
+      'turegtest-disposable',
+    );
+    expect(api.reuseAllowedOnIssue, [true]);
+    await expectLater(
+      c.read(receiveAddressServiceProvider).prepareBonsaiReceiveAddress('a'),
+      throwsA(isA<BonsaiReuseConsentRequired>()),
+    );
   });
 
   test(
@@ -365,6 +416,8 @@ class _Api implements RustLibApi {
   String? cachedAddress;
   int cachedReads = 0;
   bool failCachedRead = false;
+  bool paid = false;
+  List<bool> reuseAllowedOnIssue = [];
   Completer<String?>? cachedReadGate;
   Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
@@ -375,6 +428,8 @@ class _Api implements RustLibApi {
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;
+    paid = false;
+    reuseAllowedOnIssue = [];
     cachedReadGate = null;
     cachedReadStarted = Completer<void>();
     calls = 0;
@@ -405,30 +460,49 @@ class _Api implements RustLibApi {
   }
 
   @override
-  Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({
+  Future<BonsaiReceiveAddress?> crateApiWalletGetCachedBonsaiReceiveAddress({
     required String dbPath,
     required String network,
     required String accountUuid,
+    required bool allowReuse,
   }) async {
     cachedReads++;
     if (!cachedReadStarted.isCompleted) cachedReadStarted.complete();
     if (failCachedRead) throw StateError('cached read failed');
-    return cachedReads == 1 && cachedReadGate != null
-        ? cachedReadGate!.future
+    final address = cachedReads == 1 && cachedReadGate != null
+        ? await cachedReadGate!.future
         : cachedAddress;
+    return address == null ? null : _result(address, allowReuse);
   }
 
   @override
-  Future<String?> crateApiWalletGetBonsaiReceiveAddress({
+  Future<BonsaiReceiveAddress> crateApiWalletGetBonsaiReceiveAddress({
     required String dbPath,
     required String network,
     required String accountUuid,
     Uint8List? mnemonicBytes,
+    required bool allowReuse,
   }) async {
     addressCalls++;
+    reuseAllowedOnIssue.add(allowReuse);
     if (!addressStarted.isCompleted) addressStarted.complete();
-    return addressGate?.future ?? 'turegtest-disposable';
+    final address =
+        await (addressGate?.future ??
+            Future<String?>.value('turegtest-disposable'));
+    return address == null
+        ? const BonsaiReceiveAddress(reused: false, reuseConsentRequired: false)
+        : _result(address, allowReuse);
   }
+
+  /// The fake's receiver has been paid when [paid] is set.
+  BonsaiReceiveAddress _result(String address, bool allowReuse) =>
+      paid && !allowReuse
+      ? const BonsaiReceiveAddress(reused: false, reuseConsentRequired: true)
+      : BonsaiReceiveAddress(
+          address: address,
+          reused: paid,
+          reuseConsentRequired: false,
+        );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
