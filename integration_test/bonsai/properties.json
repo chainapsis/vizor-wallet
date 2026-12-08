@@ -557,6 +557,55 @@
    "needs": "Zakura 2958 (320,000-byte mempool default)"
   },
   {
+   "id": "C-MS-13",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-200 threshold, whose 200 checking opcodes and NUMEQUAL are the 201 operations a body may run, is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of200-valid",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation rule 1, §Single-key body (201-operation limit)",
+    "common:crates/zcash_script/src/pq.rs (pq_checks_count_against_the_operation_limit_even_when_skipped)"
+   ]
+  },
+  {
+   "id": "C-MS-14",
+   "layer": "chain",
+   "area": "multisig",
+   "statement": "A 2-of-201 threshold is rejected: its body runs 202 operations, one over the limit, though only two signatures are checked.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "operation count exceeded"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "multi-2of201-too-many-ops",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation rule 1, §Check budget",
+    "common:crates/zcash_script/src/pq.rs (pq_checks_count_against_the_operation_limit_even_when_skipped, executed_pq_checks_stop_at_the_operation_limit)"
+   ]
+  },
+  {
    "id": "C-SIZE-01",
    "layer": "chain",
    "area": "sizes",
@@ -750,6 +799,82 @@
    "sources": [
     "PQ transparent ZIP draft §Outpoints and coin kinds",
     "zakura:crates/zakura-consensus/src/transaction.rs:1127"
+   ]
+  },
+  {
+   "id": "C-KIND-03",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A v7 transaction that spends a legacy coin and a PQ coin together is accepted and mined: the PQ signature commits to the legacy coin, and its input index counts only PQ inputs.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "mixed-legacy-and-pq",
+    "check": "mixed-inputs"
+   },
+   "sources": [
+    "ZIP 248 §S.7: Transparent Signature Context (P.8 PQ input index)",
+    "PQ transparent ZIP draft §Outpoints and coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (signed_legacy_and_pq_inputs_verify_only_in_their_signed_order, every_legacy_and_pq_signature_is_checked)"
+   ]
+  },
+  {
+   "id": "C-LOCK-01",
+   "layer": "chain",
+   "area": "lock time",
+   "statement": "A PQ spend with a far-future lock time is not final while its PQ input's sequence number is below the maximum, so it is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "is locked until after block height"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "locktime-pq-nonfinal",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Transaction lock time",
+    "ZIP 248 §Transaction lock time",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_pq_input_sequence_number_turns_the_lock_time_on, a_pq_input_enforces_a_lock_time)"
+   ]
+  },
+  {
+   "id": "C-LOCK-02",
+   "layer": "chain",
+   "area": "lock time",
+   "statement": "The same spend with the maximum sequence number is final, so its lock time is ignored and it is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "locktime-pq-final",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Transaction lock time",
+    "ZIP 248 §Transaction lock time",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_pq_input_sequence_number_turns_the_lock_time_on)"
    ]
   },
   {
@@ -1419,6 +1544,36 @@
     "common:crates/zcash_script/src/interpreter.rs"
    ],
    "needs": "Common 854–859 (Zakura 2959)"
+  },
+  {
+   "id": "C-OP-09",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "CHECKSIG, CHECKSIGVERIFY, CHECKMULTISIG and CHECKMULTISIGVERIFY are invalid anywhere in a PQ body, even in a branch that never runs.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "are invalid in PQ scripts; use OP_CHECKPQSIG"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "cases": [
+     "refused-checksig",
+     "refused-checksigverify",
+     "refused-checkmultisig",
+     "refused-checkmultisigverify"
+    ],
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation rule 2",
+    "common:crates/zcash_script/src/pq.rs (legacy_signature_checks_are_invalid_anywhere_in_a_pq_script, multisig_is_invalid_anywhere_in_a_pq_script)"
+   ]
   },
   {
    "id": "W-RECV-01",

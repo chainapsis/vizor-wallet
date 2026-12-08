@@ -134,7 +134,7 @@ class Run:
 
 
 # Checks that fund the case's coins and confirm them before building.
-FUNDED = {"submit", "double-spend-mempool", "double-spend-mined", "group-id"}
+FUNDED = {"submit", "double-spend-mempool", "double-spend-mined", "group-id", "mixed-inputs"}
 
 
 def cases_of(prop: dict) -> List[str]:
@@ -337,6 +337,20 @@ def check_chained_spend(ctx: ChainContext, run: Run) -> None:
     run.accept(retried, tx)
 
 
+def check_mixed_inputs(ctx: ChainContext, run: Run) -> None:
+    """Spends the case's PQ coin together with its funding transaction's legacy change,
+    output 0 to the OP_TRUE address, in one transaction."""
+    change = ctx.rpc("getrawtransaction", [run.funding_txid, 1])["vout"][0]
+    if OP_TRUE_ADDRESS not in (change.get("scriptPubKey", {}).get("addresses") or []):
+        raise CheckError(f"output 0 of funding {run.funding_txid} does not pay the OP_TRUE address")
+    tx = _build(ctx, run, run.coins + [f"{run.funding_txid}:0:{change['valueZat']}"])[0]
+    submitted = ctx.submit(tx["raw"])
+    run.evidence["submitted"] = submitted
+    check_expectation(run.prop, submitted)
+    if submitted["accepted"]:
+        run.accept(submitted, tx)
+
+
 def _coinbase_op_true_output(ctx: ChainContext, height: int) -> dict:
     """The OP_TRUE output of the coinbase at `height`, as {outpoint, value}."""
     block = ctx.rpc("getblock", [ctx.rpc("getblockhash", [height]), 1])
@@ -386,6 +400,7 @@ CHECKS: Dict[str, Callable[[ChainContext, Run], None]] = {
     "double-spend-mempool": check_double_spend_mempool,
     "double-spend-mined": check_double_spend_mined,
     "chained-spend": check_chained_spend,
+    "mixed-inputs": check_mixed_inputs,
     "coinbase-immature": check_coinbase_immature,
     "coinbase-boundary": check_coinbase_boundary,
 }
