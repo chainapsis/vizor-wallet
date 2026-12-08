@@ -1,7 +1,8 @@
 // Bonsai scenario: the Quantum vault's Move in from Transparent. A wallet with
-// only legacy transparent funds moves all of them into its own vault. Run with
+// only legacy transparent funds moves all of them into its own vault, then
+// moves them straight back out. Run with
 // scripts/e2e/flutter-macos-bonsai-vault-in-transparent.sh. Checks catalog
-// property W-VAULT-01.
+// properties W-VAULT-01 and W-VAULT-03.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -75,6 +76,24 @@ void main() {
         available: move.amount,
       );
       await waitForLegacyBalance(tester, BigInt.zero);
+    });
+
+    // A finished Move in once left its proposal lease held, so Move out hung.
+    await checkProperty(driver, 'W-VAULT-03', (evidence) async {
+      await e2eDemoStep(tester, 'in the same session, move it all back out');
+      await openQuantumVault(tester);
+      final txid = await moveOutOfVault(tester, accountUuid: account);
+      await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
+      await openBonsaiHome(tester);
+      final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
+      evidence.addAll({'txid': txid, 'height': tx['height']});
+      e2eDemoProof(
+        'Move out right after the Move in',
+        txid,
+        height: tx['height'],
+      );
+      await e2eDemoStep(tester, 'Home shows the vault empty again');
+      await waitForQuantumSafeBalance(tester, total: BigInt.zero);
     });
     await e2eDemoStep(tester, 'all checks passed');
     await finishBonsaiScenario(tester);

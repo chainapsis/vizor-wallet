@@ -19,6 +19,13 @@
   {"scenario": "receive", "title": "Receive Quantum-Safe funds"},
   {"scenario": "pq-send", "title": "Send between Quantum-Safe wallets"},
   {"scenario": "cancel", "title": "Refuse an overspend, cancel at Review"},
+  {
+   "scenario": "review-exits",
+   "title": "Leave Review any way, then finish",
+   "notFor": {
+    "iphone": "A phone has no sidebar. Its Back gesture and tab bar exits aren't covered yet."
+   }
+  },
   {"scenario": "legacy", "title": "Pay across Quantum-Safe and transparent"},
   {"scenario": "cross-pool-send", "title": "Pay across Quantum-Safe and Shielded"},
   {
@@ -67,9 +74,9 @@
    ]
   },
   {"scenario": "interrupted", "title": "Recover when the app stops at a bad moment"},
-  {"scenario": "vault-in-transparent", "title": "Vault: move in from Transparent"},
+  {"scenario": "vault-in-transparent", "title": "Vault: move in from Transparent, then out"},
   {"scenario": "vault-out", "title": "Vault: move out to Shielded"},
-  {"scenario": "vault-in-shielded", "title": "Vault: move in from Shielded"},
+  {"scenario": "vault-in-shielded", "title": "Vault: move in from Shielded, then again"},
   {
    "id": "no-pq-server",
    "title": "Server without Quantum-Safe support",

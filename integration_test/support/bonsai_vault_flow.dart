@@ -60,9 +60,9 @@ Future<void> openQuantumVault(WidgetTester tester) async {
   );
 }
 
-/// Taps the [AppButton] labelled [label] once it is enabled, looking only
-/// inside [within] when given.
-Future<void> _tapLabelled(
+/// Waits until the [AppButton] labelled [label] is enabled, looking only
+/// inside [within] when given, and returns its finder.
+Future<Finder> _enabledButton(
   WidgetTester tester,
   String label, {
   Type? within,
@@ -83,7 +83,23 @@ Future<void> _tapLabelled(
     description: '"$label" to be enabled',
     timeout: timeout,
   );
-  final target = button().first;
+  return button();
+}
+
+/// Taps the [AppButton] labelled [label] once it is enabled, looking only
+/// inside [within] when given.
+Future<void> _tapLabelled(
+  WidgetTester tester,
+  String label, {
+  Type? within,
+  Duration timeout = const Duration(minutes: 2),
+}) async {
+  final target = (await _enabledButton(
+    tester,
+    label,
+    within: within,
+    timeout: timeout,
+  )).first;
   await tester.ensureVisible(target);
   await tester.pump(const Duration(milliseconds: 50));
   await tester.tap(target);
@@ -244,6 +260,19 @@ Future<({String address, BigInt amount})> moveIntoVault(
       source == QuantumVaultSource.shielded ? 'ironwood' : 'transparent',
     );
   }
+  final review = await openMoveInReview(tester, source: source, amount: amount);
+  await _tapLabelled(tester, 'Confirm & move', within: QuantumVaultReviewView);
+  await _waitForMoveSent(tester);
+  return review;
+}
+
+/// Desktop only: fills in Move in from [source] as [moveIntoVault] does and
+/// stops on Review without confirming. Returns what Review proposes.
+Future<({String address, BigInt amount})> openMoveInReview(
+  WidgetTester tester, {
+  required QuantumVaultSource source,
+  String? amount,
+}) async {
   if (tester.any(find.byType(QuantumVaultEmptyView))) {
     await _tapLabelled(tester, 'Move funds in');
   } else {
@@ -313,9 +342,31 @@ Future<({String address, BigInt amount})> moveIntoVault(
     'pool ${args.fundingPool} to ${args.address}',
   );
   await e2eDemoDetail(tester, 'Review shows the move into the vault');
-  await _tapLabelled(tester, 'Confirm & move', within: QuantumVaultReviewView);
-  await _waitForMoveSent(tester);
   return (address: args.address, amount: args.amountZatoshi);
+}
+
+/// Desktop only: leaves Move in's Review with Cancel, then Before you move
+/// with Back, ending on the amount page.
+Future<void> backOutOfMoveIn(WidgetTester tester) async {
+  await _tapLabelled(tester, 'Cancel', within: QuantumVaultReviewView);
+  // Routes under the top one stay in the tree, so wait for Review to go.
+  await pumpUntil(
+    tester,
+    () =>
+        !tester.any(find.byType(QuantumVaultReviewView)) &&
+        tester.any(find.byType(QuantumVaultBeforeMoveView)),
+    description: 'Before you move after cancelling Review',
+    timeout: const Duration(minutes: 1),
+  );
+  await _tapLabelled(tester, 'Back', within: QuantumVaultBeforeMoveView);
+  await pumpUntil(
+    tester,
+    () =>
+        !tester.any(find.byType(QuantumVaultBeforeMoveView)) &&
+        tester.any(find.byType(QuantumVaultMoveInView)),
+    description: 'Move in page after Back',
+    timeout: const Duration(minutes: 1),
+  );
 }
 
 /// Moves everything in the vault back out to Shielded. Starts on the vault
@@ -329,20 +380,46 @@ Future<String> moveOutOfVault(
     await _movePhone(tester, null);
     return waitForNewTxid(tester, accountUuid, before, 'move out');
   }
+  await openMoveOut(tester);
+  await _tapLabelled(
+    tester,
+    'Confirm & move out',
+    within: QuantumVaultMoveOutView,
+  );
+  await _waitForMoveSent(tester);
+  return waitForNewTxid(tester, accountUuid, before, 'move out');
+}
+
+/// Desktop only: opens Move out from the vault page and waits until it can be
+/// confirmed, without confirming.
+Future<void> openMoveOut(WidgetTester tester) async {
   await _tapLabelled(tester, 'Move out', within: QuantumVaultView);
   await pumpUntil(
     tester,
     () => tester.any(find.byType(QuantumVaultMoveOutView)),
     description: 'Move out page',
   );
-  await _tapLabelled(
+  // It shows "Preparing the move…" until the move is ready.
+  await _enabledButton(
     tester,
     'Confirm & move out',
     within: QuantumVaultMoveOutView,
     timeout: const Duration(minutes: 3),
   );
-  await _waitForMoveSent(tester);
-  return waitForNewTxid(tester, accountUuid, before, 'move out');
+  await e2eDemoDetail(tester, 'Move out is ready to confirm');
+}
+
+/// Desktop only: leaves Move out with Cancel, back to the vault page.
+Future<void> cancelMoveOut(WidgetTester tester) async {
+  await _tapLabelled(tester, 'Cancel', within: QuantumVaultMoveOutView);
+  await pumpUntil(
+    tester,
+    () =>
+        !tester.any(find.byType(QuantumVaultMoveOutView)) &&
+        tester.any(find.byType(QuantumVaultView)),
+    description: 'vault page after cancelling Move out',
+    timeout: const Duration(minutes: 1),
+  );
 }
 
 /// Waits for [accountUuid]'s Activity to list one transaction not in

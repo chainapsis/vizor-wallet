@@ -1,0 +1,182 @@
+// Bonsai scenario: leaving Review without confirming, by Cancel and Back, the
+// sidebar, or an account switch, releases everything it held. After each way
+// out, the same Send, Move in or Move out opens Review again and completes with
+// the same coins. Desktop only, since a phone has no sidebar. Run with
+// scripts/e2e/flutter-macos-bonsai-review-exits.sh. Checks catalog properties
+// W-EXIT-01, W-EXIT-02 and W-EXIT-03.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:zcash_wallet/app.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
+
+import 'support/bonsai_flow.dart';
+import 'support/bonsai_vault_flow.dart';
+import 'support/desktop_regtest_flow.dart';
+import 'support/e2e_demo.dart';
+
+final _funding = BigInt.from(30_000_000);
+final _payment = BigInt.from(10_000_000);
+const _paymentText = '0.1';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await initializeZcashWalletRuntime();
+  });
+
+  testWidgets('leaving Review any way lets the next attempt complete', (
+    tester,
+  ) async {
+    expect(bonsaiOnPhone, isFalse, reason: 'needs the desktop sidebar');
+    final driver = BonsaiDriver.fromEnvironment();
+    e2eLog('profile ${(await driver.profile())['name']}');
+    await cleanupBonsaiWallet();
+    await tester.pumpWidget(
+      withE2eDemoOverlay(await buildBootstrappedZcashWalletApp()),
+    );
+
+    await e2eDemoStep(tester, 'create a wallet');
+    await createBonsaiWallet(tester);
+    final account = (await bonsaiAccounts()).single.uuid;
+    final pq = await readQuantumSafeAddress(tester);
+    // One coin, so a reservation left behind leaves nothing to pay with.
+    await e2eDemoStep(tester, 'fund it with a single 0.3 TAZ coin');
+    final funding = await driver.fund(pq, _funding);
+    final funded = await driver.confirm(
+      funding['txid']! as String,
+      bonsaiSpendableConfirmations,
+    );
+    e2eDemoProof(
+      'Funding with one 0.3 TAZ Quantum-Safe coin',
+      funding['txid']! as String,
+      height: funded['height'],
+    );
+    await waitForQuantumSafeBalance(
+      tester,
+      total: _funding,
+      available: _funding,
+    );
+    await e2eDemoStep(tester, 'add a second account, then switch back');
+    final other = await addBonsaiAccount(tester);
+    final recipient = await readQuantumSafeAddress(tester);
+    await switchBonsaiAccount(tester, account);
+
+    final change = await checkProperty(driver, 'W-EXIT-01', (evidence) async {
+      await e2eDemoStep(tester, 'open Review for 0.1 TAZ, then leave by Home');
+      await openSendReview(tester, address: recipient, amount: _paymentText);
+      await openBonsaiHome(tester);
+      await e2eDemoStep(
+        tester,
+        'open Review again, then switch accounts and back',
+      );
+      await openSendReview(tester, address: recipient, amount: _paymentText);
+      await switchBonsaiAccount(tester, other);
+      await switchBonsaiAccount(tester, account);
+      await e2eDemoStep(tester, 'send 0.1 TAZ with the same coin');
+      await sendFromHome(tester, address: recipient, amount: _paymentText);
+      await openBonsaiHome(tester);
+      final coin = await driver.waitForCoinOf(recipient, _payment);
+      final tx = await driver.confirm(
+        coin['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      evidence.addAll({'txid': coin['txid'], 'height': tx['height']});
+      e2eDemoProof(
+        'Payment of 0.1 TAZ after leaving Review twice',
+        coin['txid']! as String,
+        height: tx['height'],
+      );
+      // Change returns to the input key, so this is what the vault keeps.
+      final index = await driver.address(pq);
+      return BigInt.from((index['balance']! as Map)['balance']! as int);
+    });
+
+    await checkProperty(driver, 'W-EXIT-02', (evidence) async {
+      await e2eDemoStep(tester, 'fund the transparent address with 0.3 TAZ');
+      final legacy = await readLegacyAddress(account);
+      final legacyFunding = await driver.fund(legacy, _funding);
+      final legacyFunded = await driver.confirm(
+        legacyFunding['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      e2eDemoProof(
+        'Funding 0.3 TAZ of transparent funds',
+        legacyFunding['txid']! as String,
+        height: legacyFunded['height'],
+      );
+      await waitForLegacyBalance(tester, _funding);
+      await e2eDemoStep(tester, 'open Move in Review, then Cancel and Back');
+      await openQuantumVault(tester);
+      final first = await openMoveInReview(
+        tester,
+        source: QuantumVaultSource.transparent,
+      );
+      await backOutOfMoveIn(tester);
+      await e2eDemoStep(tester, 'open Review again, then leave by Home');
+      await openQuantumVault(tester);
+      await openMoveInReview(tester, source: QuantumVaultSource.transparent);
+      await openBonsaiHome(tester);
+      await e2eDemoStep(
+        tester,
+        'open Review again, then switch accounts and back',
+      );
+      await openQuantumVault(tester);
+      await openMoveInReview(tester, source: QuantumVaultSource.transparent);
+      await switchBonsaiAccount(tester, other);
+      await switchBonsaiAccount(tester, account);
+      await e2eDemoStep(tester, 'move all transparent funds in');
+      await openQuantumVault(tester);
+      final move = await moveIntoVault(
+        tester,
+        source: QuantumVaultSource.transparent,
+      );
+      // Max still takes every coin, so no exit kept any of them reserved.
+      expect(move.amount, first.amount, reason: 'Max after the exits');
+      await openBonsaiHome(tester);
+      final coin = await driver.waitForCoinOf(move.address, move.amount);
+      final tx = await driver.confirm(
+        coin['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      evidence.addAll({'txid': coin['txid'], 'height': tx['height']});
+      e2eDemoProof(
+        'Move in after leaving Review three ways',
+        coin['txid']! as String,
+        height: tx['height'],
+      );
+      await e2eDemoStep(tester, 'Home shows the move in the vault');
+      await waitForLegacyBalance(tester, BigInt.zero);
+      await waitForQuantumSafeBalance(
+        tester,
+        total: change + move.amount,
+        available: change + move.amount,
+      );
+    });
+
+    await checkProperty(driver, 'W-EXIT-03', (evidence) async {
+      await e2eDemoStep(tester, 'open Move out, then Cancel');
+      await openQuantumVault(tester);
+      await openMoveOut(tester);
+      await cancelMoveOut(tester);
+      await e2eDemoStep(tester, 'open Move out again, then leave by Home');
+      await openMoveOut(tester);
+      await openBonsaiHome(tester);
+      await e2eDemoStep(tester, 'move everything out to Shielded');
+      await openQuantumVault(tester);
+      final txid = await moveOutOfVault(tester, accountUuid: account);
+      await openBonsaiHome(tester);
+      final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
+      evidence.addAll({'txid': txid, 'height': tx['height']});
+      e2eDemoProof(
+        'Move out after leaving it twice',
+        txid,
+        height: tx['height'],
+      );
+      await e2eDemoStep(tester, 'Home shows the vault empty');
+      await waitForQuantumSafeBalance(tester, total: BigInt.zero);
+    });
+    await e2eDemoStep(tester, 'all checks passed');
+    await finishBonsaiScenario(tester);
+  });
+}

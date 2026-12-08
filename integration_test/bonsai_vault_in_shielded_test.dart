@@ -1,7 +1,8 @@
 // Bonsai scenario: the Quantum vault's Move in from Shielded. The wallet gets
 // Shielded (Ironwood) funds by moving its vault out, then moves part of them
-// back in. Run with scripts/e2e/flutter-macos-bonsai-vault-in-shielded.sh.
-// Checks catalog property W-VAULT-02.
+// back in, then moves new transparent funds in too. Run with
+// scripts/e2e/flutter-macos-bonsai-vault-in-shielded.sh. Checks catalog
+// properties W-VAULT-02 and W-VAULT-04.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -14,6 +15,7 @@ import 'support/e2e_demo.dart';
 
 final _funding = BigInt.from(30_000_000);
 final _moveIn = BigInt.from(10_000_000);
+final _transparent = BigInt.from(20_000_000);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -62,7 +64,7 @@ void main() {
       description: 'spendable Shielded funds',
     );
 
-    await checkProperty(driver, 'W-VAULT-02', (evidence) async {
+    final inVault = await checkProperty(driver, 'W-VAULT-02', (evidence) async {
       // A phone's Move in takes everything in the pool.
       await e2eDemoStep(
         tester,
@@ -98,6 +100,49 @@ void main() {
         tester,
         total: move.amount,
         available: move.amount,
+      );
+      return move.amount;
+    });
+
+    // A finished Move in once left its proposal lease held, so the next Move
+    // in stuck at Continue. Transparent is the one pool a phone has left.
+    await checkProperty(driver, 'W-VAULT-04', (evidence) async {
+      await e2eDemoStep(tester, 'fund the transparent address with 0.2 TAZ');
+      final legacy = await readLegacyAddress(account);
+      final funding = await driver.fund(legacy, _transparent);
+      final funded = await driver.confirm(
+        funding['txid']! as String,
+        bonsaiSpendableConfirmations,
+      );
+      e2eDemoProof(
+        'Funding 0.2 TAZ of transparent funds',
+        funding['txid']! as String,
+        height: funded['height'],
+      );
+      await waitForLegacyBalance(tester, _transparent);
+      await e2eDemoStep(tester, 'in the same session, move it all in too');
+      await openQuantumVault(tester);
+      final move = await moveIntoVault(
+        tester,
+        source: QuantumVaultSource.transparent,
+      );
+      await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
+      await openBonsaiHome(tester);
+      final coin = await driver.waitForCoinOf(move.address, move.amount);
+      final txid = coin['txid']! as String;
+      final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
+      evidence.addAll({'txid': txid, 'height': tx['height']});
+      e2eDemoProof(
+        'Second Move in, from Transparent',
+        txid,
+        height: tx['height'],
+      );
+      await e2eDemoStep(tester, 'Home shows both moves in the vault');
+      await waitForLegacyBalance(tester, BigInt.zero);
+      await waitForQuantumSafeBalance(
+        tester,
+        total: inVault + move.amount,
+        available: inVault + move.amount,
       );
     });
     await e2eDemoStep(tester, 'all checks passed');
