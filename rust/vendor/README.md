@@ -1,7 +1,7 @@
 # Common 7 compatibility snapshots
 
 The app's Bonsai Regtest paths require wallet-libraries
-`95771f47bb16cd88546b404fe338b760658213ec` and Common
+`1a63ae2d5dac1ce8e9cca596290bd6f9e39c826c` and Common
 `704335f4778d4054889c8dba18e9c24c8d1078fa` (7.0.0-alpha.5 plus the final v7 version group ID and S.4b).
 Upstream voting does not yet publish a matching dependency family. These local
 Cargo patches keep one cryptographic type family throughout the app, including

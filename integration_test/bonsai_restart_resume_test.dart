@@ -32,11 +32,10 @@ void main() {
         final before = saved['address']! as String;
         final account = saved['account']! as String;
         expect((await bonsaiAccounts()).single.uuid, account);
-        // Receive issues a fresh index each time, so the restarted wallet must not
-        // hand out the one it showed before the restart.
+        // ZIP 333 launch policy keeps the same external receiver across restarts.
         final after = await readQuantumSafeAddress(tester);
         evidence.addAll({'before': before, 'after': after});
-        expect(after, isNot(before), reason: 'the shown index stays issued');
+        expect(after, before, reason: 'the external receiver must not rotate');
 
         // Spending a coin paid to the pre-restart address needs the key the
         // wallet regenerates for it to match the one that address committed to.
