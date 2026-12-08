@@ -122,7 +122,7 @@ pub(super) struct ParsedPczt {
 pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
     // The Ledger app cannot yet derive the registered ZIP 32 keys needed to
     // recover Bonsai receivers from the seed.
-    if crate::wallet::sync::bonsai::is_bonsai_pczt(bytes) {
+    if crate::wallet::sync::is_bonsai_pczt(bytes) {
         return Err("Ledger Bonsai signing is unavailable for this wallet derivation".into());
     }
     let pczt = Pczt::parse(bytes).map_err(|e| format!("PCZT parse failed: {e:?}"))?;
