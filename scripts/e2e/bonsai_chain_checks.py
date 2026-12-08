@@ -134,7 +134,15 @@ class Run:
 
 
 # Checks that fund the case's coins and confirm them before building.
-FUNDED = {"submit", "double-spend-mempool", "double-spend-mined", "group-id", "mixed-inputs"}
+FUNDED = {
+    "submit",
+    "double-spend-mempool",
+    "double-spend-mined",
+    "group-id",
+    "mixed-inputs",
+    "witness-retry",
+    "lock-boundary",
+}
 
 
 def cases_of(prop: dict) -> List[str]:
@@ -239,8 +247,10 @@ def _confirm(ctx: ChainContext, txids: List[str]) -> None:
         ctx.chain.confirm(txid, 1)
 
 
-def _build(ctx: ChainContext, run: Run, coins: List[str]) -> List[dict]:
-    reply = ctx.smoke("--case", run.case, "--seed", str(run.seed), *[a for c in coins for a in ("--coins", c)])
+def _build(ctx: ChainContext, run: Run, coins: List[str], *extra: str) -> List[dict]:
+    reply = ctx.smoke(
+        "--case", run.case, "--seed", str(run.seed), *[a for c in coins for a in ("--coins", c)], *extra
+    )
     txs = reply["txs"]
     run.evidence["txs"] = [
         {k: tx[k] for k in ("label", "txid", "bytes", "pq_input_script_bytes", "pq_output_values")}
@@ -351,6 +361,45 @@ def check_mixed_inputs(ctx: ChainContext, run: Run) -> None:
         run.accept(submitted, tx)
 
 
+def check_witness_retry(ctx: ChainContext, run: Run) -> None:
+    """Submits a spend with a corrupted signature, then the correct spend with the same
+    transaction ID, which must be compared with `expect`."""
+    bad, good = _build(ctx, run, run.coins)
+    if bad["txid"] != good["txid"]:
+        raise CheckError(f"the two spends have different IDs: {bad['txid']} and {good['txid']}")
+    first = ctx.submit(bad["raw"])
+    if first["accepted"]:
+        raise CheckError("the spend with the corrupted signature was accepted")
+    second = ctx.submit(good["raw"])
+    run.evidence["submitted"] = {"bad": first, "good": second}
+    check_expectation(run.prop, second)
+    if second["accepted"]:
+        run.accept(second, good)
+
+
+def check_lock_boundary(ctx: ChainContext, run: Run) -> None:
+    """With a non-final sequence, lock height tip+1 (the next block's height) is rejected and
+    lock height tip is compared with `expect`. A block found between reading the tip and
+    submitting moves the boundary, so the pair is retried once."""
+    for _ in range(2):
+        tip = ctx.chain.height()
+        early = _build(ctx, run, run.coins, "--lock-height", str(tip + 1))[0]
+        locked = ctx.submit(early["raw"])
+        moved = ctx.chain.height() != tip
+        if not moved:
+            break
+    run.evidence["tip"] = tip
+    run.evidence["atNextHeight"] = locked
+    if locked["accepted"] or "is locked until" not in locked["error"]:
+        raise CheckError(f"lock height {tip + 1} at tip {tip} expected a lock time rejection, got {locked}")
+    tx = _build(ctx, run, run.coins, "--lock-height", str(tip))[0]
+    submitted = ctx.submit(tx["raw"])
+    run.evidence["submitted"] = submitted
+    check_expectation(run.prop, submitted)
+    if submitted["accepted"]:
+        run.accept(submitted, tx)
+
+
 def _coinbase_op_true_output(ctx: ChainContext, height: int) -> dict:
     """The OP_TRUE output of the coinbase at `height`, as {outpoint, value}."""
     block = ctx.rpc("getblock", [ctx.rpc("getblockhash", [height]), 1])
@@ -401,6 +450,8 @@ CHECKS: Dict[str, Callable[[ChainContext, Run], None]] = {
     "double-spend-mined": check_double_spend_mined,
     "chained-spend": check_chained_spend,
     "mixed-inputs": check_mixed_inputs,
+    "witness-retry": check_witness_retry,
+    "lock-boundary": check_lock_boundary,
     "coinbase-immature": check_coinbase_immature,
     "coinbase-boundary": check_coinbase_boundary,
 }

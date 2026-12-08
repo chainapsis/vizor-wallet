@@ -181,7 +181,7 @@
    "id": "C-SIG-08",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A spend that pushes a body the coin does not commit to is rejected with a commitment mismatch, in the mempool as in a block.",
+   "statement": "A spend that pushes a body the coin does not commit to is rejected from the mempool with a commitment mismatch.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "PQ output commitment mismatch"
@@ -316,6 +316,85 @@
     "PQ transparent ZIP draft §Signature checks",
     "common:crates/zcash_transparent/src/pq/script.rs:45",
     "common:crates/zcash_script/src/pq.rs:291"
+   ]
+  },
+  {
+   "id": "C-SIG-13",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A correct signature made with another network's signing context (Mainnet's, on Regtest or Testnet) is rejected: the signed message binds the network.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "single-other-network",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signed message",
+    "common:zcash_transparent/src/pq/output.rs:67",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_signature_for_another_network_or_digest_fails"
+   ]
+  },
+  {
+   "id": "C-SIG-14",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "In a transaction spending two PQ coins under one key, input 0's correct signature reused for input 1 is rejected: each signature commits to its own input.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "non-empty PQ signature failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pq-reused-signature",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signed message",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1507"
+   ]
+  },
+  {
+   "id": "C-SIG-15",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "In a v7 transaction every nonempty signature given to a legacy OP_CHECKSIG, OP_CHECKSIGVERIFY, OP_CHECKMULTISIG or OP_CHECKMULTISIGVERIFY must be SIGHASH_ALL, even one a multisig never reaches, while v5 keeps the other hash types.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a legacy key-locked coin; the chain cases spend only OP_TRUE legacy coins.",
+    "unit_tests": [
+     "zakura:crates/zakura-script/src/tests.rs::v7_unreached_multisig_signature_requires_sighash_all",
+     "zakura:crates/zakura-script/src/tests.rs::sighash_divergence_v5_sighash_single_with_corresponding_output_accepted",
+     "common:crates/zcash_script/src/pq/check_tests.rs::every_checking_opcode_requires_sighash_all_before_the_signer_runs"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Transparent signature hash types",
+    "zakura:crates/zakura-script/src/lib.rs:364"
    ]
   },
   {
@@ -841,6 +920,32 @@
    ]
   },
   {
+   "id": "C-SIZE-07",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "The mempool counts legacy and PQ signature operations together against its 4,000 per transaction: 4,000 P2PKH outputs plus one single-key PQ input make 4,001, which is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "4001 signature operations"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "sigops-4001",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:923",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::the_mempool_sigop_total_counts_legacy_p2sh_and_pq_checks_once"
+   ]
+  },
+  {
    "id": "C-KIND-01",
    "layer": "chain",
    "area": "coin kinds",
@@ -973,6 +1078,31 @@
    ]
   },
   {
+   "id": "C-KIND-06",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A v5 transaction whose legacy input names a PQ coin is rejected, as a v7 one is.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "spends a post-quantum coin"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "v5-spends-pq",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1047"
+   ]
+  },
+  {
    "id": "C-LOCK-01",
    "layer": "chain",
    "area": "lock time",
@@ -1021,6 +1151,31 @@
     "PQ transparent ZIP draft §Transaction lock time",
     "ZIP 248 §Transaction lock time",
     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (a_pq_input_sequence_number_turns_the_lock_time_on)"
+   ]
+  },
+  {
+   "id": "C-LOCK-03",
+   "layer": "chain",
+   "area": "lock time",
+   "statement": "With a non-final sequence, a PQ spend locked to the next block's height is rejected, and the same spend locked to the current tip is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "locktime-at-height",
+    "check": "lock-boundary"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Lock time",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:91",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_pq_input_enforces_a_lock_height"
    ]
   },
   {
@@ -1102,6 +1257,83 @@
    "sources": [
     "PQ transparent ZIP draft §Fees",
     "zakura:crates/zakura-chain/src/transaction/unmined/zip317.rs:156"
+   ]
+  },
+  {
+   "id": "C-FEE-04",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "A v7 transaction whose transparent value pool delta understates its spent coins minus its outputs is rejected, even though its deltas sum to zero.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "transparent value pool delta"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "fee-understated",
+    "check": "submit"
+   },
+   "sources": [
+    "ZIP 248 §Value pool deltas",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:259"
+   ]
+  },
+  {
+   "id": "C-FEE-05",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "A v7 transaction whose value pool deltas do not sum to zero is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "MUST sum to zero"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "deltas-unbalanced",
+    "check": "submit"
+   },
+   "sources": [
+    "ZIP 248 §Value pool deltas",
+    "common:zcash_primitives/src/transaction/v7/rules.rs:411",
+    "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::deltas_must_sum_to_zero"
+   ]
+  },
+  {
+   "id": "C-FEE-06",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "An ordinary v7 transaction cannot collect fees: outputs worth more than its coins, with deltas that move the difference in from the fee pool, are rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "MUST NOT add value"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "fee-delta-positive",
+    "check": "submit"
+   },
+   "sources": [
+    "ZIP 248 §Value pool deltas",
+    "common:zcash_primitives/src/transaction/v7/rules.rs:527",
+    "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::fee_sign_depends_on_the_transaction_kind"
    ]
   },
   {
@@ -1220,6 +1452,33 @@
    ]
   },
   {
+   "id": "C-VAL-05",
+   "layer": "chain",
+   "area": "values",
+   "statement": "A legacy output and a PQ output that together are worth one zatoshi over MAX_MONEY are rejected, though each list alone is within it.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "transparent outputs are worth more than MAX_MONEY in total"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "mixed-outputs-over-max-money",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Value balance",
+    "ZIP 248 §Transaction consensus rules",
+    "common:zcash_primitives/src/transaction/v7/rules.rs:490",
+    "common:crates/zcash_primitives/src/transaction/v7/tests/output_total.rs::outputs_worth_more_than_max_money_together_fail"
+   ]
+  },
+  {
    "id": "C-DS-01",
    "layer": "chain",
    "area": "double spends",
@@ -1295,6 +1554,57 @@
    ]
   },
   {
+   "id": "C-DS-04",
+   "layer": "chain",
+   "area": "double spends",
+   "statement": "A v7 transaction that names one PQ coin in both a legacy input and a PQ input is rejected before any script runs.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "is spent twice"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "same-coin-legacy-and-pq",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:513",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::duplicate_outpoints_across_and_within_legacy_and_pq_fail_before_state_lookup"
+   ]
+  },
+  {
+   "id": "C-DS-05",
+   "layer": "chain",
+   "area": "double spends",
+   "statement": "A rejected spend with a corrupted signature does not block the correct spend with the same transaction ID: submitted next, it is accepted and mined.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "witness-retry",
+    "check": "witness-retry"
+   },
+   "sources": [
+    "ZIP 248 §Transaction identifiers",
+    "zakura:crates/zakura-mempool/src/storage.rs:641",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::same_txid_invalid_and_nonstandard_variants_do_not_block_valid_pq_spend"
+   ]
+  },
+  {
    "id": "C-CHAIN-01",
    "layer": "chain",
    "area": "double spends",
@@ -1318,10 +1628,92 @@
    ]
   },
   {
+   "id": "C-CHAIN-02",
+   "layer": "chain",
+   "area": "chaining",
+   "statement": "A block may spend a PQ output created earlier in the same block, and must reject a spend placed before the output it spends.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built block holding the funding and the spend.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::a_block_asks_its_parent_only_for_coins_it_does_not_create",
+     "zakura:crates/zakura-state/src/service/non_finalized_state/tests/pq_coins.rs::pq_and_cross_kind_double_spends_are_rejected_in_block_and_across_blocks"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Coin kinds",
+    "zakura:crates/zakura-consensus/src/transaction.rs:1092",
+    "zakura:crates/zakura-state/src/service/check/utxo.rs:165"
+   ]
+  },
+  {
+   "id": "C-CHAIN-03",
+   "layer": "chain",
+   "area": "chaining",
+   "statement": "A reorg that disconnects a PQ spend restores the coin with its kind, value and commitment, and one that disconnects its funding removes it.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "PQ coins are restored and removed by kind across reorgs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs invalidateblock and competing blocks, which the shared devnet and fork must not see.",
+    "unit_tests": [
+     "zakura:crates/zakura-state/src/service/non_finalized_state/tests/pq_coins.rs::pq_coins_are_created_spent_and_reorged_by_kind",
+     "zakura:crates/zakura-state/src/service/finalized_state/tests/pq_coins.rs::committed_pq_coins_are_spent_and_restored_by_rollback"
+    ]
+   },
+   "sources": [
+    "zakura:crates/zakura-chain/src/transparent/utxo.rs:343",
+    "zakura:crates/zakura-state/src/service/non_finalized_state/chain.rs:2582"
+   ]
+  },
+  {
+   "id": "C-CHAIN-04",
+   "layer": "chain",
+   "area": "chaining",
+   "statement": "A block accepts transactions that only relay policy rejects: 0- and 56-zatoshi PQ outputs, fees under the conventional fee, and transactions over 320,000 bytes.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock: these transactions never enter the mempool.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::relay_policy_boundaries_vs_block_admission_for_pq_spends"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy",
+    "zakura:crates/zakura-mempool/src/storage.rs:1009"
+   ]
+  },
+  {
    "id": "C-CB-01",
    "layer": "chain",
    "area": "coinbase",
-   "statement": "Spending an OP_TRUE coinbase output 50 blocks before maturity is rejected.",
+   "statement": "Spending an OP_TRUE coinbase output 49 blocks short of maturity is rejected.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "immature transparent coinbase spend"
@@ -1475,6 +1867,59 @@
    ]
   },
   {
+   "id": "C-CB-07",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A v7 coinbase must collect exactly the fees of every transaction in its block, v5 and v7 alike, and its PQ outputs count once toward the miner's payout.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built coinbase.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_collects_the_fees_of_every_transaction_version",
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::miner_fees_count_a_coinbase_pq_output_once"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Coinbase transactions",
+    "zakura:crates/zakura-consensus/src/block/check.rs:448"
+   ]
+  },
+  {
+   "id": "C-CB-08",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A PQ output of the right amount cannot stand in for a funding stream's payment to its legacy address.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built coinbase on a network with an address-paying funding stream.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_pq_null_prevout_coinbase_pq_input_and_funding_stream_isolation"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Coinbase transactions",
+    "zakura:crates/zakura-consensus/src/block/check.rs:295"
+   ]
+  },
+  {
    "id": "C-V7-01",
    "layer": "chain",
    "area": "versions",
@@ -1579,7 +2024,8 @@
    "sources": [
     "ZIP 248 §Transaction Format",
     "common:crates/zcash_protocol/src/constants.rs:48",
-    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:286"
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:286",
+    "ZIP 248 on main (the PQ branch's ZIP 248 copy still lists the group ID as unassigned)"
    ]
   },
   {
@@ -1637,6 +2083,60 @@
     "NU8 deployment ZIP draft §NU8 network constants",
     "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:293",
     "zakura:crates/zakura-chain/src/parameters/network_upgrade.rs:281"
+   ]
+  },
+  {
+   "id": "C-V7-07",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "A v7 transparent bundle's four counts, lock time and authorization records must agree: both PQ counts are encoded even when zero, and a missing or extra record, trailing bytes, or an empty bundle do not parse.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs hand-encoded malformed transactions; pqnet-smoke serializes only well-formed ones.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::a_transparent_bundle_without_its_pq_counts_does_not_parse",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::rejects_malformed_pq_entries"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Transparent bundle encoding",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:238"
+   ]
+  },
+  {
+   "id": "C-V7-08",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "A PQ transaction must use the registered transparent bundle with one canonical entry per bundle type: the retired standalone PQ bundle, duplicate or unsorted entries, mismatched variants and zero deltas do not parse.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs hand-encoded malformed transactions; pqnet-smoke serializes only well-formed ones.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::the_old_pq_bundle_type_does_not_parse",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/rejection.rs::rejects_parsing_rule_violations"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Bundle maps",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:156"
    ]
   },
   {
@@ -2065,6 +2565,54 @@
    ]
   },
   {
+   "id": "C-OP-15",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "Bytes equal to refused, reserved or checking opcodes are plain data inside a push: a body pushing 0x50, 0x6e, 0x6f, 0xa6, 0xa9, 0xac, 0xae, 0xba, 0xbb and 0xbc as one literal is accepted.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "opcode-bytes-in-data",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Script rules",
+    "common:zcash_script/src/pq.rs:439"
+   ]
+  },
+  {
+   "id": "C-OP-16",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "A signature-sized 7,813-byte argument may move to the alternate stack and back, have its size read, and stand as the spend's one true final item, though it is over 520 bytes.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "large-arg-permitted-ops",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Script rules",
+    "common:crates/zcash_script/src/pq.rs::tests::size_still_reads_the_length_of_a_signature_size_argument"
+   ]
+  },
+  {
    "id": "C-SCRIPT-01",
    "layer": "chain",
    "area": "input scripts",
@@ -2080,7 +2628,7 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "No pqnet-smoke case builds a non-push or non-minimal input script. No test puts 0x50 in opcode position; the push parser refuses it as not push-only (common:crates/zcash_script/src/pq.rs:770).",
+    "reason": "No pqnet-smoke case builds a non-push or non-minimal input script. C-SCRIPT-10 runs the 0x50 case on chain.",
     "unit_tests": [
      "common:crates/zcash_script/src/pq.rs::tests::longer_than_necessary_push_encodings_are_rejected",
      "common:crates/zcash_script/src/pq.rs::tests::serialized_push_bounds_and_truncation",
@@ -2281,8 +2829,9 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "No Zakura or Common test found for this rule."
+    "kind": "chain",
+    "case": "stack-depth-1001",
+    "check": "submit"
    },
    "sources": [
     "PQ transparent ZIP draft §Evaluation (limits table)",
@@ -2293,10 +2842,160 @@
    "id": "C-SCRIPT-09",
    "layer": "chain",
    "area": "input scripts",
-   "statement": "A PQ input's check budget is floor(L / 7,812) capped at 20, where L is its input script's length: a check one byte past what the input pays for is refused before it runs.",
+   "statement": "A PQ input's check budget is floor(L / 7,812) capped at 20, where L is its input script's length, and a nonempty signature is charged before its hash type or length is read: in a 7,811-byte input script a one-byte signature is refused for the budget.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "PQ signature checks exceed the input's byte budget"
+    "error_contains": "byte budget"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "budget-floor-under",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Check budget",
+    "common:crates/zcash_script/src/pq.rs:258",
+    "common:zcash_script/src/pq.rs:305",
+    "common:crates/zcash_script/src/pq/check_tests.rs::padding_buys_checks_only_at_the_price_of_a_signature",
+    "common:crates/zcash_script/src/pq/check_tests.rs::a_refused_hash_type_is_reported_after_the_budget_charge"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-10",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "OP_RESERVED (0x50) before the first push of a PQ input script is rejected: an input script holds pushes only.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "must be push-only"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "input-op-reserved",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script",
+    "common:zcash_script/src/pq.rs:770"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-11",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ input script with 1,001 pushes is rejected: its pushes alone go over the 1,000-item stack depth.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "stack depth exceeded"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pushes-1001",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script",
+    "common:crates/zcash_script/src/pq.rs::tests::input_rejects_more_than_the_stack_depth_limit"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-12",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ input script with 1,000 pushes is within the push limit: leaving 999 items, it fails only on the clean stack rule.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "clean stack requirement not met"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "pushes-1000",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-13",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "1,000 items across the main and alternate stacks are within the depth limit: such a spend fails only on the clean stack rule.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "clean stack requirement not met"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "stack-depth-1000",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Script rules"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-14",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "At 7,812 bytes an input script pays for one check, so a one-byte signature passes the budget and is refused only for its length.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "invalid PQ signature length"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "budget-floor-at",
+    "check": "submit"
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Check budget",
+    "common:zcash_script/src/pq.rs:305"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-15",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "The payloads on a PQ spend's main and alternate stacks may total 1,048,576 bytes and no more.",
+   "expect": {
+    "outcome": "rejected"
    },
    "profiles": [
     "local",
@@ -2306,16 +3005,14 @@
    ],
    "test": {
     "kind": "none",
-    "reason": "With real sizes each signature push (7,816 bytes) pays for its own check, so the floor only binds on a copied signature, which OP_DUP's 520-byte limit refuses first. The Common floor test uses a 100-byte stand-in signature.",
+    "reason": "Unreachable on chain: the input, item and copy limits keep a real spend far below 1 MiB, so only a reduced-limit test can reach the boundary.",
     "unit_tests": [
-     "common:crates/zcash_script/src/pq/check_tests.rs::padding_buys_checks_only_at_the_price_of_a_signature",
-     "common:crates/zcash_script/src/pq/check_tests.rs::checking_a_copied_signature_is_over_budget",
-     "common:crates/zcash_script/src/pq.rs::tests::a_copied_signature_buys_no_second_check_even_without_the_dup_limit"
+     "common:crates/zcash_script/src/pq.rs::tests::additional_stack_byte_limit_counts_main_and_alternate_payloads"
     ]
    },
    "sources": [
-    "PQ transparent ZIP draft §Check budget",
-    "common:crates/zcash_script/src/pq.rs:258"
+    "PQ transparent ZIP draft §Script rules",
+    "common:zcash_script/src/interpreter.rs:569"
    ]
   },
   {
@@ -2352,6 +3049,59 @@
     "zakura:crates/zakura-chain/src/transaction/v7/digest.rs:52",
     "zakura:crates/zakura-chain/src/transaction/v7/sighash.rs:32",
     "common:crates/zcash_primitives/src/transaction/sighash_v7.rs:36"
+   ]
+  },
+  {
+   "id": "C-NU8-01",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "From NU8 activation, ZIP 219 rejects any transaction that adds value to the Sapling pool, and a coinbase with Sapling outputs; Sapling transfers and withdrawals stay valid.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a Sapling spend authority; the chain cases have no shielded keys.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/zip219.rs::sapling_deposits_are_rejected_from_nu8",
+     "zakura:crates/zakura-consensus/src/transaction/tests/zip219.rs::coinbase_sapling_outputs_are_rejected_from_nu8"
+    ]
+   },
+   "sources": [
+    "NU8 deployment ZIP draft §Specification (ZIP 219)",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:450"
+   ]
+  },
+  {
+   "id": "C-NU8-02",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "A v7 transaction carrying a ZIP 233 NSM bundle entry is rejected: this build does not activate ZIP 233 at NU8.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "pqnet-smoke builds no NSM bundle.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::nsm_delta_is_rejected_before_the_rule_check"
+    ]
+   },
+   "sources": [
+    "NU8 deployment ZIP draft §Specification",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:44"
    ]
   },
   {
