@@ -113,6 +113,8 @@ void main() {
         source: QuantumVaultSource.transparent,
       );
       await backOutOfMoveIn(tester);
+      // The sidebar ignores a tap on the section already open, so go via Home.
+      await openBonsaiHome(tester);
       await e2eDemoStep(tester, 'open Review again, then leave by Home');
       await openQuantumVault(tester);
       await openMoveInReview(tester, source: QuantumVaultSource.transparent);
