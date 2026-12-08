@@ -76,7 +76,13 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 .note{background:var(--panel);padding:14px 16px;margin-top:14px;font-size:15px}
 .history{font-size:13px;color:var(--sub);margin-top:16px}
 .history .lamp{width:9px;height:9px;margin:0 3px 0 10px}
-.uncovered li{margin-bottom:8px}
+.prop td{padding:8px 10px}
+.prop td:nth-child(3){min-width:11em}
+.prop .stmt{font-size:15px}
+.reason{color:var(--sub);font-size:13px}
+.hw td{min-width:9em}
+.hw .build{font-size:12px;color:var(--sub);overflow-wrap:anywhere;margin-top:2px}
+tr.group td{background:var(--panel);font-weight:700;font-size:14px}
 @media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}td.vid{padding-right:10px}.thumb{width:112px;aspect-ratio:3/2}.play{transform:scale(.75)}.thumb:hover .play,tr.row:hover .play{transform:scale(.85)}.dur{font-size:11px}.hide-sm{display:none}.checks li{grid-template-columns:6.5em 3.2em minmax(0,1fr);font-size:14px}}
 </style>
@@ -98,16 +104,30 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 
 <div id="cases"></div>
 
-<div class="band top"><div class="wrap">
-  <h2>Checks without a video</h2>
-  <ul class="uncovered" id="uncovered"></ul>
+<div class="band top" id="checks"><div class="wrap">
+  <div class="head"><h2>Wallet checks</h2><span class="legend" id="checks-legend"></span></div>
+  <p class="meta" id="checks-view"></p>
+  <div class="scroll"><table class="prop">
+    <thead><tr><th>ID</th><th>Check</th><th>Case</th><th>Status</th></tr></thead>
+    <tbody id="checks-body"></tbody>
+  </table></div>
+</div></div>
+
+<div class="band top" id="hardware"><div class="wrap">
+  <h2>Hardware</h2>
+  <p class="meta">The latest result for each check on each device firmware: Ledger runs in Speculos, Keystone as a host build. Each cell names the firmware build, the network and when it ran.</p>
+  <div class="note" id="hw-note" hidden></div>
+  <div class="scroll"><table class="prop hw">
+    <thead id="hw-head"></thead>
+    <tbody id="hw-body"></tbody>
+  </table></div>
   <p class="meta">Every case runs on the shared devnet as an integration test that records the app window, once for each platform and account type it applies to. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step.</p>
 </div></div>
 
 <script>
 {
-const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked'};
-const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)'};
+const LABEL = {pass: 'Pass', issues: 'Pass, with issues', fail: 'Fail', planned: 'Not recorded', blocked: 'Blocked', na: "Doesn't apply", 'expected fail': 'Expected fail', 'not run': 'Not run'};
+const COLOR = {pass: 'var(--pass)', issues: 'var(--issues)', fail: 'var(--fail)', planned: 'var(--planned)', blocked: 'var(--planned)', na: 'var(--planned)', 'expected fail': 'var(--issues)', 'not run': 'var(--planned)'};
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const lamp = s => `<span class="lamp" style="--c:${COLOR[s]}"></span>`;
 const pill = s => `<span class="pill">${lamp(s)}${LABEL[s]}</span>`;
@@ -160,6 +180,49 @@ function caseCard(c, repo) {
   return `<section class="band case" id="${esc(c.id)}"><div class="wrap">${head}${meta}${note}${body}${checks}${issues}${history}</div></section>`;
 }
 
+// A check's status in the selected view: its cases' latest runs there, else why none ran.
+function checkStatus(chk) {
+  const k = variantKey();
+  const vs = chk.cases.map(id => ({id, v: variantOf(data.cases.find(c => c.id === id), k)})).filter(x => x.v.status !== 'na');
+  if (!chk.cases.length) return {status: 'blocked', reason: chk.reason};
+  if (!vs.length) return {status: 'na', reason: variantOf(data.cases.find(c => c.id === chk.cases[0]), k).reason};
+  const results = vs.map(x => x.v.run?.results?.[chk.id]).filter(Boolean);
+  if (results.some(r => r !== 'pass')) return {status: 'fail'};
+  if (results.length) return {status: 'pass'};
+  const v = vs[0].v;
+  return {status: v.status === 'blocked' ? 'blocked' : 'planned', reason: v.reason};
+}
+
+function renderChecks() {
+  const title = id => data.cases.find(c => c.id === id)?.title || id;
+  const rows = data.checks.map(chk => ({...chk, ...checkStatus(chk)})).filter(r => r.status !== 'na');
+  const order = ['pass', 'fail', 'planned', 'blocked'];
+  const count = s => rows.filter(r => r.status === s).length;
+  const name = o => data[o.list].find(x => x.id === sel[o.key])?.label;
+  document.getElementById('checks-view').textContent = `${rows.length} wallet checks on ${name({list: 'platforms', key: 'platform'})} with a ${name({list: 'accounts', key: 'account'})} account, from each case's latest recording.`;
+  document.getElementById('checks-legend').innerHTML = order.filter(count).map(s => `<span>${lamp(s)}${count(s)} ${LABEL[s].toLowerCase()}</span>`).join('');
+  document.getElementById('checks-body').innerHTML = rows.map(r => `<tr><td class="num">${esc(r.id)}</td><td><div class="stmt">${esc(r.statement)}</div>${r.reason && r.status !== 'pass' ? `<div class="reason">${esc(r.reason)}</div>` : ''}</td><td>${r.cases.map(id => `<a href="#${esc(variantKey())}/${esc(id)}">${esc(title(id))}</a>`).join('<br>') || '<span class="none">None yet</span>'}</td><td>${pill(r.status)}</td></tr>`).join('');
+}
+
+function renderHardware() {
+  const hw = data.hardware;
+  if (!hw) return;
+  const note = document.getElementById('hw-note');
+  note.textContent = hw.note || '';
+  note.hidden = !hw.note;
+  document.getElementById('hw-head').innerHTML = `<tr><th>ID</th><th>Check</th>${hw.columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
+  const cell = c => c
+    ? `<td>${pill(c.status)}<div class="build">${esc(c.build)}${c.detail ? ` · ${esc(c.detail)}` : ''}</div><div class="build">${esc(c.network)} · ${esc(when(c.time))}</div></td>`
+    : `<td>${pill('not run')}</td>`;
+  const groups = {device: 'Device checks', wallet: 'Wallet checks run with a device signer'};
+  let last = '';
+  document.getElementById('hw-body').innerHTML = hw.rows.map(r => {
+    const head = r.group !== last ? `<tr class="group"><td colspan="${hw.columns.length + 2}">${groups[r.group]}</td></tr>` : '';
+    last = r.group;
+    return `${head}<tr><td class="num">${esc(r.id)}</td><td><div class="stmt">${esc(r.statement)}</div>${r.reason && !Object.keys(r.cells).length ? `<div class="reason">${esc(r.reason)}</div>` : ''}</td>${hw.columns.map(c => cell(r.cells[c.id])).join('')}</tr>`;
+  }).join('');
+}
+
 // Each option counts recorded cases out of those that apply, given the other choice.
 function renderFilters() {
   const tally = (p, a) => {
@@ -195,7 +258,8 @@ function render() {
     return `<tr class="row" data-id="${esc(c.id)}"><td class="vid">${thumb(c)}</td><td><div class="case-title">${esc(c.title)}</div><div class="ids">${sub}</div></td><td>${pill(c.status)}</td><td class="hide-sm num">${c.run ? `${esc(when(c.run.recordedAt))}<div class="ids">${commitLink(data.repo, c.run)}</div>` : '—'}</td><td class="num">${c.issues.length || '—'}</td></tr>`;
   }).join('');
   document.getElementById('cases').innerHTML = cases.map(c => caseCard(c, data.repo)).join('');
-  document.getElementById('uncovered').innerHTML = data.uncovered.map(u => `<li><b>${esc(u.id)}</b>: ${esc(u.statement)} <span class="meta">${esc(u.reason)}</span></li>`).join('') || '<li>None.</li>';
+  renderChecks();
+  renderHardware();
   renderFilters();
 
   document.querySelectorAll('tr.row').forEach(tr => tr.addEventListener('click', e => {

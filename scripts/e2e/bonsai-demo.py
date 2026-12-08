@@ -12,7 +12,8 @@ lib-bonsai.sh runs this when BONSAI_DEMO=1:
           summary.md and summary.json.
   page    builds the demo status page from integration_test/bonsai/demos.json,
           properties.json and the latest demo run of each case on each platform
-          and account type: copies the page from scripts/e2e/demo-status/ and
+          and account type, plus the latest Ledger and Keystone property results
+          under --hardware: copies the page from scripts/e2e/demo-status/ and
           writes its status.json, videos and thumbnails.
 
 The test reports steps, window bounds and transactions as `[e2e-demo] {json}`
@@ -386,6 +387,47 @@ def reason_for(reasons: dict, platform: str, account: str):
     return reasons.get(platform) or reasons.get(account)
 
 
+DEVICES = {"ledger": "Ledger", "keystone": "Keystone"}
+ROLES = {"release": "latest release", "nu8": "NU8 build"}
+
+
+def hardware(catalog: dict, roots: list) -> dict:
+    """The latest result for each device check and device firmware role, read from the
+    results.jsonl of property runs under `roots` (Ledger in Speculos, Keystone host builds).
+    Rows are the hardware-layer properties, then wallet properties some device run checked."""
+    latest: dict = {}
+    for root in roots:
+        for path in root.glob("*/results.jsonl"):
+            for line in path.read_text().splitlines():
+                record = json.loads(line) if line.strip() else {}
+                signer = record.get("signer")
+                if signer not in DEVICES:
+                    continue
+                key = (record["property"], f'{signer}/{record.get("role", "nu8")}')
+                if key not in latest or record["time"] > latest[key]["time"]:
+                    latest[key] = record
+    rows = []
+    for prop in catalog["properties"]:
+        cells = {
+            column: {
+                "status": "expected fail" if r["status"] == "fail" and r.get("expected") == "fail"
+                else r["status"],
+                "build": r["profile"],
+                "detail": r.get("firmware") or "",
+                "network": r.get("network", "local"),
+                "time": r["time"],
+            }
+            for (prop_id, column), r in latest.items() if prop_id == prop["id"]
+        }
+        if prop["layer"] == "hardware" or cells:
+            rows.append({"id": prop["id"], "statement": prop["statement"],
+                         "group": "device" if prop["layer"] == "hardware" else "wallet",
+                         "reason": prop["test"].get("reason", ""), "cells": cells})
+    rows.sort(key=lambda row: row["group"] != "device")
+    columns = [{"id": f"{d}/{r}", "label": f"{DEVICES[d]} {ROLES[r]}"} for d in DEVICES for r in ROLES]
+    return {"columns": columns, "rows": rows}
+
+
 def cmd_page(args: argparse.Namespace) -> int:
     manifest = json.loads((ROOT / "integration_test/bonsai/demos.json").read_text())
     catalog = json.loads((ROOT / "integration_test/bonsai/properties.json").read_text())
@@ -477,8 +519,10 @@ def cmd_page(args: argparse.Namespace) -> int:
             }
         cases.append(entry)
 
-    covered = {c["scenario"] for c in manifest["cases"] if "scenario" in c}
-    claimed = {prop for c in manifest["cases"] for prop in c.get("properties", [])}
+    checked_by: dict = {}
+    for entry in cases:
+        for prop in entry["properties"]:
+            checked_by.setdefault(prop["id"], []).append(entry["id"])
     status = {
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "repo": args.repo,
@@ -487,13 +531,13 @@ def cmd_page(args: argparse.Namespace) -> int:
         "platforms": manifest["platforms"],
         "accounts": manifest["accounts"],
         "cases": cases,
-        "uncovered": [
+        "checks": [
             {"id": prop["id"], "statement": prop["statement"],
-             "reason": prop["test"].get("reason", "")}
-            for prop in catalog["properties"]
-            if prop["layer"] == "wallet" and prop["test"].get("scenario") not in covered
-            and prop["id"] not in claimed
+             "cases": checked_by.get(prop["id"], []), "reason": prop["test"].get("reason", "")}
+            for prop in catalog["properties"] if prop["layer"] == "wallet"
         ],
+        "hardware": {**hardware(catalog, [Path(d) for d in args.hardware]),
+                     "note": manifest.get("hardwareNote")},
     }
     (out / "status.json").write_text(json.dumps(status, indent=1) + "\n")
     log(f"page in {out}: {len(cases)} cases")
@@ -521,6 +565,8 @@ def main() -> int:
     page.add_argument("--out", required=True)
     page.add_argument("--logs", default=str(ROOT / ".bonsai-e2e-logs"))
     page.add_argument("--repo", default="chainapsis/vizor-wallet")
+    page.add_argument("--hardware", nargs="*", default=[],
+                      help="log directories whose property runs hold Ledger or Keystone results")
     args = parser.parse_args()
     return {"record": cmd_record, "finish": cmd_finish, "page": cmd_page}[args.command](args)
 

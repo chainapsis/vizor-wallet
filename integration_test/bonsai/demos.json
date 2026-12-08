@@ -1,6 +1,6 @@
 {
  "version": 2,
- "description": "Cases on the Bonsai demo status page (scripts/e2e/bonsai-demo.py page). The page shows each case for one platform and account type at a time. A case with a scenario takes its steps, video and on-chain links from that scenario's latest demo run on that platform and account, and its properties from properties.json, plus any it lists under properties that no scenario checks yet. A case not recorded there lists the steps we mean to record. notFor names the platforms or account types a case doesn't apply to, with the reason. blocked names the ones nothing can be recorded on yet. Issues are what a reviewer saw in a passing video that is not normal UX; each names the cases and the platform/account views it showed up in.",
+ "description": "Cases on the Bonsai demo status page (scripts/e2e/bonsai-demo.py page). The page shows each case for one platform and account type at a time. A case with a scenario takes its steps, video and on-chain links from that scenario's latest demo run on that platform and account, and its properties from properties.json, plus any it lists under properties that no scenario checks yet. A case not recorded there lists the steps we mean to record. notFor names the platforms or account types a case doesn't apply to, with the reason. blocked names the ones nothing can be recorded on yet. hardwareNote shows under the Hardware section. Issues are what a reviewer saw in a passing video that is not normal UX; each names the cases and the platform/account views it showed up in.",
  "platforms": [
   {"id": "mac", "label": "Mac"},
   {"id": "iphone", "label": "iPhone"}
@@ -11,9 +11,10 @@
   {"id": "keystone", "label": "Keystone"}
  ],
  "blocked": {
-  "ledger": "Bonsai hardware signing isn't supported yet, and the e2e has no hardware signer. Today hardware accounts refuse Quantum-Safe payments (W-HW-01).",
-  "keystone": "Bonsai hardware signing isn't supported yet, and the e2e has no hardware signer. Today hardware accounts refuse Quantum-Safe payments (W-HW-01)."
+  "ledger": "The bonsai branch doesn't sign Quantum-Safe payments with a Ledger yet, so its hardware accounts refuse them (W-HW-01). The Hardware section has the Speculos results from the Ledger signing branch.",
+  "keystone": "The bonsai branch doesn't sign Quantum-Safe payments with a Keystone yet, so its hardware accounts refuse them (W-HW-01). The Hardware section has the host-build results from the Keystone signing branch."
  },
+ "hardwareNote": "Every device result here ran before the devnet restarted on the final v7 version group ID (7 Dec, 19:00 UTC), so none of them used the final v7 rules.",
  "cases": [
   {"scenario": "receive", "title": "Receive Quantum-Safe funds"},
   {"scenario": "pq-send", "title": "Send between Quantum-Safe wallets"},
