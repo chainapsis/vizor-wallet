@@ -48,6 +48,9 @@ SLIDE_SECONDS = 5
 TITLE_SECONDS = 3
 # How long the video keeps showing the app after the last step's caption.
 TAIL_SECONDS = 4
+# An issue link starts this far before its caption, so the issue is on screen
+# as the video plays into it rather than a moment before it moves on.
+ISSUE_LEAD_SECONDS = 2
 
 
 def log(message: str) -> None:
@@ -123,6 +126,28 @@ def demo_events(flutter_log: Path) -> list:
         if match:
             events.append(json.loads(match.group(1)))
     return events
+
+
+def demo_moments(log_dir: Path, steps: list) -> list:
+    """Each step and detail caption of a run as (text, seconds into its video),
+    from the run's flutter.log and its summary `steps`. A detail plays in the
+    same kept span as its step, so it sits at the step's time plus the gap
+    between the two events."""
+    log = log_dir / "flutter.log"
+    if not log.exists():
+        return []
+    moments = []
+    summary_steps = iter(steps)
+    base = None
+    for event in demo_events(log):
+        if event["event"] == "step":
+            at = next(summary_steps, {}).get("at")
+            base = (event["t"], at) if at is not None else None
+            if base:
+                moments.append((event["caption"], at))
+        elif event["event"] == "detail" and base:
+            moments.append((event["detail"], base[1] + (event["t"] - base[0]) / 1000))
+    return moments
 
 
 def properties(results: Path) -> list:
@@ -523,6 +548,21 @@ def cmd_page(args: argparse.Namespace) -> int:
                 ],
                 "results": {p["id"]: p["status"] for p in summary.get("properties", [])},
             }
+            # An issue's `at` names the caption on screen when it shows, for all
+            # its cases or per case; the page jumps the video there.
+            moments = demo_moments(log_dir, summary["steps"])
+            run["issueAt"] = {}
+            for issue in entry["issues"]:
+                anchor = issue.get("at")
+                if isinstance(anchor, dict):
+                    anchor = anchor.get(case_id)
+                if not anchor or view not in issue.get("variants", [view]):
+                    continue
+                at = next((t for text, t in moments if anchor.lower() in text.lower()), None)
+                if at is None:
+                    log(f"{case_id} {view}: no caption matches issue anchor {anchor!r}")
+                else:
+                    run["issueAt"][issue["title"]] = round(max(0.0, at - ISSUE_LEAD_SECONDS), 1)
             # An issue without views was seen in every view of its cases.
             seen = any(view in issue.get("variants", [view]) for issue in entry["issues"])
             entry["variants"][view] = {

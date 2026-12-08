@@ -85,8 +85,9 @@
  "issues": [
   {
    "cases": ["vault-out", "vault-in-shielded", "cross-pool-send"],
-   "variants": ["mac/software"],
+   "variants": ["mac/software", "iphone/software"],
    "title": "Home's total double counts for a few seconds after a move out",
+   "at": "The status screen shows the move sent",
    "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 5 seconds before it settled at 0.29945.",
    "cause": "The Shielded balance updates as soon as the block is scanned. The vault balance read returns nothing until the PQ index reaches the new tip, and sync_provider.dart keeps showing the cached 0.3 TAZ meanwhile.",
    "owner": "vault UI"
@@ -95,6 +96,7 @@
    "cases": ["vault-in-shielded"],
    "variants": ["mac/software"],
    "title": "Home's total drops while a move into the vault is pending",
+   "at": "back on Home",
    "detail": "Moving 0.1 TAZ from Shielded into the vault dropped the total from 0.29941 to 0.19941 TAZ for about 20 seconds, until the move confirmed. The account balance in the sidebar briefly read 0 TAZ as the move was sent. A move in from Transparent kept the total steady.",
    "cause": "Probably the same split as the double count: the Shielded spend leaves the balance at once, but the vault balance only counts coins the Quantum-Safe index has seen mined.",
    "owner": "vault UI"
@@ -103,6 +105,7 @@
    "cases": ["vault-in-transparent", "vault-in-shielded", "interrupted"],
    "variants": ["mac/software", "iphone/software"],
    "title": "Activity shows a payment to your own address as \"Sent\"",
+   "at": {"vault-in-transparent": "back on Home", "vault-in-shielded": "back on Home", "interrupted": "Activity lists it once"},
    "detail": "Moving 0.3 TAZ into the vault shows \"Sent -0.2999 TAZ\", though the balance only dropped by the 0.00002 TAZ fee. Paying 0.1 TAZ from the vault to the account's own transparent address reads \"Sent -0.1 TAZ\" the same way.",
    "cause": "rust/src/wallet/sync/bonsai/history.rs gives an owned recipient the shielding kind only when its pool is Ironwood. A move in pays the account's own Quantum-Safe address, and the other payment its own transparent address, so both read as sent.",
    "owner": "vault UI"
@@ -111,6 +114,7 @@
    "cases": ["vault-in-transparent", "vault-out", "vault-in-shielded", "cross-pool-send"],
    "variants": ["mac/software"],
    "title": "Vault moves finish on \"Sent successfully\"",
+   "at": "The status screen shows the move sent",
    "detail": "The status screen after a move uses Send's titles and shows the vault address as a recipient.",
    "cause": "The design's QuantumVaultStatusView (\"Moved to your quantum vault\") exists but no route uses it yet.",
    "owner": "vault UI"
@@ -119,6 +123,7 @@
    "cases": ["vault-out", "vault-in-shielded", "cross-pool-send"],
    "variants": ["iphone/software"],
    "title": "iPhone reviews Move out in a desktop dialog",
+   "at": "Review shows everything moving out to Shielded",
    "detail": "Move out and Move in from Shielded open a desktop-style dialog over the vault page. Its title wraps after \"Quantum-\" and the amount cuts off at \"0.29945 T...\". Move in from Transparent uses phone Send's full-screen review instead.",
    "cause": "The vault page's conversion rows call reviewQuantumSafeConversion, which shows SendReviewContentView in an AlertDialog on every form factor.",
    "owner": "vault UI"

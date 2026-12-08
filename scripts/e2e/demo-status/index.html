@@ -67,8 +67,8 @@ video{width:100%;aspect-ratio:3/2;background:#000;display:block}
 .phone video{width:auto;height:min(72vh,680px);aspect-ratio:9/19.5;margin:0 auto}
 .steps{list-style:none;padding:0;margin:0 0 20px}
 .steps li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
-.steps button{all:unset;cursor:pointer;font-weight:700;font-variant-numeric:tabular-nums;color:var(--link)}
-.steps button:focus-visible{outline:2px solid var(--link)}
+.steps button,.jump{all:unset;cursor:pointer;font-weight:700;font-variant-numeric:tabular-nums;color:var(--link)}
+.steps button:focus-visible,.jump:focus-visible{outline:2px solid var(--link)}
 .steps li.plan{grid-template-columns:1.6em minmax(0,1fr)}
 .chain{list-style:none;padding:0;margin:0;font-size:15px}
 .chain li{padding:4px 0;overflow-wrap:anywhere}
@@ -125,7 +125,7 @@ tr.group td{background:var(--panel);font-weight:700;font-size:14px}
     <thead id="hw-head"></thead>
     <tbody id="hw-body"></tbody>
   </table></div>
-  <p class="meta">Every case runs on the shared devnet as an integration test that records the app window, once for each platform and account type it applies to. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step.</p>
+  <p class="meta">Every case runs on the shared devnet as an integration test that records the app window, once for each platform and account type it applies to. Checks come from integration_test/bonsai/properties.json; cases and issues from integration_test/bonsai/demos.json. Step times jump the video to that step, and an issue's time to where it shows.</p>
 </div></div>
 
 <script>
@@ -171,7 +171,7 @@ function caseCard(c, repo) {
     : '';
   const checks = c.properties.length ? `<ul class="checks">${c.properties.map(p => `<li><span class="num">${esc(p.id)}</span><span class="${p.result === 'pass' ? 'ok' : p.result ? 'bad' : 'none'}">${esc(p.result || '—')}</span><span>${esc(p.statement)}</span></li>`).join('')}</ul>` : '';
   const note = [c.reason, c.note].filter(Boolean).map(n => `<div class="note">${esc(n)}</div>`).join('');
-  const issues = c.issues.map(i => `<div class="issue"><h3>${esc(i.title)}</h3><p>${esc(i.detail)}</p><p><b>Cause:</b> ${esc(i.cause)}</p><p class="meta">Owner: ${esc(i.owner || 'unassigned')}${safeUrl(i.link) ? ` · <a href="${esc(i.link)}">tracking</a>` : ''}</p></div>`).join('');
+  const issues = c.issues.map(i => `<div class="issue"><h3>${esc(i.title)}</h3>${r?.issueAt?.[i.title] != null ? `<p><button class="jump" data-at="${Number(r.issueAt[i.title])}">Watch at ${clock(Number(r.issueAt[i.title]))}</button></p>` : ''}<p>${esc(i.detail)}</p><p><b>Cause:</b> ${esc(i.cause)}</p><p class="meta">Owner: ${esc(i.owner || 'unassigned')}${safeUrl(i.link) ? ` · <a href="${esc(i.link)}">tracking</a>` : ''}</p></div>`).join('');
   let body = '';
   if (r) {
     const steps = r.steps.map(s => `<li><button data-at="${Number(s.at) || 0}">${clock(Number(s.at) || 0)}</button><span>${esc(caption(s.caption))}</span></li>`).join('');
@@ -278,8 +278,10 @@ function render() {
   document.querySelectorAll('.case').forEach(sec => {
     const video = sec.querySelector('video');
     if (!video) return;
-    sec.querySelectorAll('.steps button').forEach(b => b.addEventListener('click', () => {
+    sec.querySelectorAll('button[data-at]').forEach(b => b.addEventListener('click', () => {
       video.currentTime = Number(b.dataset.at);
+      // Issues sit below the video, so bring it back into view.
+      if (b.classList.contains('jump')) video.scrollIntoView({behavior: 'smooth', block: 'center'});
       video.play().catch(() => {});
     }));
   });

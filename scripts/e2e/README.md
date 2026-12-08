@@ -269,7 +269,7 @@ thumbnail of each video's title card. The page shows one platform (Mac, iPhone) 
 account type (software, Ledger, Keystone) at a time. `integration_test/bonsai/demos.json`
 lists those, the cases, the platforms or account types a case doesn't apply to (the page
 leaves it out there) or can't be recorded on yet, the steps of the ones not recorded yet, the checks a planned
-case will cover, and issues seen in the videos. Each run's `summary.json` records its commit, and runs without one are left out.
+case will cover, and issues seen in the videos. An issue's `at` is part of a step or detail caption that is on screen when the issue shows, or a map of one per case, and the page jumps each run's video to the first caption that contains it. Each run's `summary.json` records its commit, and runs without one are left out.
 A summary that names no `platform` or `account` counts as a Mac software run.
 
 ### Properties and report
