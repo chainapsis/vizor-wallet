@@ -14,6 +14,7 @@ import 'support/bonsai_flow.dart';
 import 'support/bonsai_vault_flow.dart';
 import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_demo.dart';
+import 'support/mobile_regtest_flow.dart' as mobile;
 
 final _funding = BigInt.from(50_000_000);
 final _toQuantumSafe = BigInt.from(10_000_000);
@@ -210,19 +211,27 @@ void main() {
 /// Opens Receive on its Shielded tab and returns the active account's
 /// Shielded address.
 Future<String> _readShieldedAddress(WidgetTester tester) async {
-  const receive = ValueKey('home_desktop_receive_button');
-  await tapAppWidget(
-    tester,
-    tester.any(find.byKey(receive))
-        ? receive
-        : const ValueKey('home_desktop_receive_first_button'),
-  );
+  if (bonsaiOnPhone) {
+    await mobile.openReceiveScreen(tester);
+  } else {
+    const receive = ValueKey('home_desktop_receive_button');
+    await tapAppWidget(
+      tester,
+      tester.any(find.byKey(receive))
+          ? receive
+          : const ValueKey('home_desktop_receive_first_button'),
+    );
+  }
   await tapAppWidget(
     tester,
     const ValueKey('receive_address_type_tab_shielded'),
   );
   final qr = find.descendant(
-    of: find.byKey(const ValueKey('receive_qr_shielded')),
+    of: find.byKey(
+      const ValueKey(
+        bonsaiOnPhone ? 'mobile_receive_qr_shielded' : 'receive_qr_shielded',
+      ),
+    ),
     matching: find.byType(ReceiveQrSurface),
   );
   await pumpUntil(
@@ -235,7 +244,9 @@ Future<String> _readShieldedAddress(WidgetTester tester) async {
   );
   final address = tester.widget<ReceiveQrSurface>(qr).address;
   await e2eDemoDetail(tester, 'Receive shows its Shielded address');
-  await tapAppWidget(tester, const ValueKey('receive_pane_back_button'));
+  bonsaiOnPhone
+      ? await mobile.tapBack(tester)
+      : await tapAppWidget(tester, const ValueKey('receive_pane_back_button'));
   await openBonsaiHome(tester);
   e2eLog('Shielded address $address');
   return address;

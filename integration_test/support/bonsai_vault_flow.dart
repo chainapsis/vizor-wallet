@@ -1,17 +1,22 @@
 // Quantum vault steps for the Bonsai vault scenarios: moving funds into the
 // vault from Transparent or Shielded, and moving everything back out to
 // Shielded. See bonsai_flow.dart for the driver and the shared wallet steps.
+// A phone opens the vault's storage page instead of the desktop vault views,
+// and its Move in moves everything in the chosen pool.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
+import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
+import 'bonsai_flow.dart';
 import 'desktop_regtest_flow.dart';
 import 'e2e_demo.dart';
 
@@ -20,8 +25,30 @@ SyncState? vaultSyncState(WidgetTester tester) => ProviderScope.containerOf(
   tester.element(find.byType(WidgetsApp).first),
 ).read(syncProvider).value;
 
-/// Opens the Quantum vault from the sidebar.
+/// Opens the Quantum vault from the sidebar, or on a phone from Home's
+/// Quantum-Safe breakdown.
 Future<void> openQuantumVault(WidgetTester tester) async {
+  if (bonsaiOnPhone) {
+    if (!tester.any(
+      find.byKey(const ValueKey('home_balance_breakdown_rows')),
+    )) {
+      await tapAppWidget(
+        tester,
+        const ValueKey('home_balance_breakdown_toggle'),
+      );
+    }
+    await tapAppButton(
+      tester,
+      const ValueKey('home_quantum_safe_open_storage'),
+    );
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(QuantumSafeStorageScreen)),
+      description: 'Quantum vault',
+      timeout: const Duration(minutes: 1),
+    );
+    return;
+  }
   await tapAppWidget(tester, const ValueKey('sidebar_quantum_safe_button'));
   await pumpUntil(
     tester,
@@ -84,13 +111,21 @@ Future<Set<String>> historyTxids(String accountUuid) async {
 
 /// Waits for the send status screen to report the move done.
 Future<void> _waitForMoveSent(WidgetTester tester) async {
+  final failed = find.byKey(
+    const ValueKey(
+      bonsaiOnPhone ? 'mobile_send_status_failed' : 'send_status_failed',
+    ),
+  );
+  final sent = find.byKey(
+    const ValueKey(
+      bonsaiOnPhone ? 'mobile_send_status_succeeded' : 'send_status_completed',
+    ),
+  );
   await pumpUntil(
     tester,
     () {
-      if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
-        fail('Move failed.');
-      }
-      return tester.any(find.byKey(const ValueKey('send_status_completed')));
+      if (tester.any(failed)) fail('Move failed.');
+      return tester.any(sent);
     },
     description: 'move to complete',
     timeout: const Duration(minutes: 5),
@@ -98,14 +133,117 @@ Future<void> _waitForMoveSent(WidgetTester tester) async {
   await e2eDemoDetail(tester, 'The status screen shows the move sent');
 }
 
+/// A phone's Move in from [source] and its Move out, from the storage page to
+/// the status screen. Each moves everything in its pool. Returns what the
+/// status screen sends: the destination address and the amount it gets.
+Future<({String address, BigInt amount})> _movePhone(
+  WidgetTester tester,
+  String? source,
+) async {
+  if (source == null) {
+    await tapAppWidget(
+      tester,
+      const ValueKey('quantum_safe_storage_move_out_row'),
+    );
+  } else {
+    await tapAppWidget(
+      tester,
+      tester.any(
+            find.byKey(const ValueKey('quantum_safe_storage_move_in_button')),
+          )
+          ? const ValueKey('quantum_safe_storage_move_in_button')
+          : const ValueKey('quantum_safe_storage_move_in_row'),
+    );
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(QuantumSafeMoveInScreen)),
+      description: 'Move in page',
+    );
+  }
+  if (source == 'transparent') {
+    await e2eDemoDetail(tester, 'Move in takes everything in Transparent');
+    await tapPhoneButton(
+      tester,
+      const ValueKey('quantum_safe_move_in_continue'),
+    );
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byType(QuantumSafeBeforeMoveScreen)),
+      description: 'Before you move',
+      timeout: const Duration(minutes: 2),
+    );
+    await e2eDemoDetail(tester, 'The wallet explains vault funds are public');
+    await tapAppWidget(
+      tester,
+      const ValueKey('quantum_safe_before_understand'),
+    );
+    await tapPhoneButton(
+      tester,
+      const ValueKey('quantum_safe_before_continue'),
+    );
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byKey(const ValueKey('mobile_send_confirm'))),
+      description: 'Review move',
+      timeout: const Duration(minutes: 3),
+    );
+    await e2eDemoDetail(tester, 'Review shows the move into the vault');
+    await tapPhoneButton(tester, const ValueKey('mobile_send_confirm'));
+  } else {
+    if (source == 'ironwood') {
+      await tapAppWidget(
+        tester,
+        const ValueKey('quantum_safe_move_in_shielded'),
+      );
+    }
+    // Move out and Move in from Shielded review in a dialog.
+    await pumpUntil(
+      tester,
+      () => tester.any(find.byKey(const ValueKey('send_confirm_button'))),
+      description: 'Review move',
+      timeout: const Duration(minutes: 3),
+    );
+    await e2eDemoDetail(
+      tester,
+      source == null
+          ? 'Review shows everything moving out to Shielded'
+          : 'Review shows everything in Shielded moving into the vault',
+    );
+    await tapPhoneButton(tester, const ValueKey('send_confirm_button'));
+  }
+  await pumpUntil(
+    tester,
+    () => tester.any(find.byType(MobileSendStatusScreen)),
+    description: 'move status screen',
+    timeout: const Duration(minutes: 1),
+  );
+  final args = tester
+      .widget<MobileSendStatusScreen>(find.byType(MobileSendStatusScreen))
+      .args;
+  e2eLog(
+    'move ${args.amountZatoshi} fee ${args.feeZatoshi} '
+    'pool ${args.fundingPool} to ${args.address}',
+  );
+  await _waitForMoveSent(tester);
+  return (address: args.address, amount: args.amountZatoshi);
+}
+
 /// Moves funds from [source] into the vault: [amount] (a decimal ZEC string),
-/// or Max when null. Starts on the vault page and ends on the status screen.
-/// Returns what Review proposed: the vault address and the amount it gets.
+/// or Max when null. A phone always moves everything, so [amount] must be null
+/// there. Starts on the vault page and ends on the status screen. Returns what
+/// Review proposed: the vault address and the amount it gets.
 Future<({String address, BigInt amount})> moveIntoVault(
   WidgetTester tester, {
   required QuantumVaultSource source,
   String? amount,
 }) async {
+  if (bonsaiOnPhone) {
+    expect(amount, isNull, reason: 'a phone moves everything in a pool');
+    return _movePhone(
+      tester,
+      source == QuantumVaultSource.shielded ? 'ironwood' : 'transparent',
+    );
+  }
   if (tester.any(find.byType(QuantumVaultEmptyView))) {
     await _tapLabelled(tester, 'Move funds in');
   } else {
@@ -187,6 +325,10 @@ Future<String> moveOutOfVault(
   required String accountUuid,
 }) async {
   final before = await historyTxids(accountUuid);
+  if (bonsaiOnPhone) {
+    await _movePhone(tester, null);
+    return waitForNewTxid(tester, accountUuid, before, 'move out');
+  }
   await _tapLabelled(tester, 'Move out', within: QuantumVaultView);
   await pumpUntil(
     tester,

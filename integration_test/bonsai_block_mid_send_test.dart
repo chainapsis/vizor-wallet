@@ -63,49 +63,19 @@ void main() {
         tester,
         "enter the second account's address, then mine a block",
       );
-      await tapAppWidget(tester, const ValueKey('home_desktop_send_button'));
-      await enterAppText(
-        tester,
-        const ValueKey('send_address_field'),
-        recipient,
-      );
+      await startSend(tester, recipient);
       evidence['recipientBlock'] = await _mineAndWait(tester, driver);
-      await enterAppText(
-        tester,
-        const ValueKey('send_amount_field'),
-        _paymentText,
-      );
-      await tapAppButton(tester, const ValueKey('send_review_button'));
-      await pumpUntil(
-        tester,
-        () => tester.any(find.byKey(const ValueKey('send_confirm_button'))),
-        description: 'send review',
-        timeout: const Duration(minutes: 2),
-      );
-      expect(tester.any(find.text('Quantum-Safe')), isTrue);
+      expect(await reviewSend(tester, _paymentText), isTrue);
 
       await e2eDemoStep(tester, 'mine a block before confirming');
       evidence['reviewBlock'] = await _mineAndWait(tester, driver);
-      await tapAppButton(tester, const ValueKey('send_confirm_button'));
+      await confirmSend(tester);
 
       await e2eDemoStep(tester, 'mine a block while the status screen waits');
       // Not awaited yet: the block lands while the wallet signs and broadcasts.
       final statusBlock = driver.mine(1);
-      await pumpUntil(
-        tester,
-        () {
-          if (tester.any(find.byKey(const ValueKey('send_status_failed')))) {
-            fail('Send failed after blocks landed mid-send');
-          }
-          return tester.any(
-            find.byKey(const ValueKey('send_status_completed')),
-          );
-        },
-        description: 'send to complete',
-        timeout: const Duration(minutes: 5),
-      );
+      await waitForSendSent(tester);
       evidence['statusBlock'] = await statusBlock;
-      await e2eDemoDetail(tester, 'The status screen shows the payment sent');
 
       await driver.mine(1);
       final coin = await driver.waitForCoinOf(recipient, _payment);

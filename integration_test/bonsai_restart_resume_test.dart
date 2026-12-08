@@ -6,7 +6,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
 
 import 'support/bonsai_flow.dart';
-import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_demo.dart';
 
 final _funding = BigInt.from(30_000_000);
@@ -33,7 +32,7 @@ void main() {
         tester,
         'part 2: start the app again and unlock the same wallet',
       );
-      await unlockDesktopRegtestWallet(tester);
+      await unlockBonsaiWallet(tester);
 
       await checkProperty(driver, 'W-RESTART-02', (evidence) async {
         final before = saved['address']! as String;

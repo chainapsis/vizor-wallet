@@ -7,7 +7,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
 
 import 'support/bonsai_flow.dart';
-import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_demo.dart';
 
 final _funding = BigInt.from(20_000_000);
@@ -35,7 +34,7 @@ void main() {
         tester,
         'part 3: start the app again and unlock the same wallet',
       );
-      await unlockDesktopRegtestWallet(tester);
+      await unlockBonsaiWallet(tester);
       expect((await bonsaiAccounts()).map((a) => a.uuid), contains(account));
 
       await e2eDemoStep(

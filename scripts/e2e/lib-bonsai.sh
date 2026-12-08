@@ -127,10 +127,17 @@ run_bonsai_macos_e2e() {
     trap "rm -rf '$lock'; touch '$log_dir/demo.stop'; kill $driver_pid >/dev/null 2>&1 || true" EXIT
   fi
 
-  local status=0 file
+  local status=0 file i
   local -a files
   IFS=, read -r -a files <<<"$test_file"
-  for file in "${files[@]}"; do
+  for ((i = 0; i < ${#files[@]}; i++)); do
+    file="${files[$i]}"
+    # `flutter test` uninstalls a phone app when it finishes, and a reinstalled
+    # iOS app clears its Keychain on first launch, so later files keep the install.
+    local -a keep_install=()
+    if [[ -n "${BONSAI_SIMULATOR:-}" ]] && ((i + 1 < ${#files[@]})); then
+      keep_install=(--no-uninstall)
+    fi
     echo "running $file on $profile; logs in $log_dir"
     # The app reads the NU8 height from the NU7_1 define. These profiles activate
     # NU8 and PQ outputs at the same height.
@@ -146,6 +153,7 @@ run_bonsai_macos_e2e() {
       --dart-define=VIZOR_E2E_HIDDEN_WINDOW="$hidden_window" \
       ${demo_defines[@]+"${demo_defines[@]}"} \
       ${device_defines[@]+"${device_defines[@]}"} \
+      ${keep_install[@]+"${keep_install[@]}"} \
       "$@" 2>&1 | tee -a "$log_dir/flutter.log" || status="${PIPESTATUS[0]}"
     if [[ "$status" -ne 0 ]]; then
       # A test file may end by quitting the app at a stop point it armed

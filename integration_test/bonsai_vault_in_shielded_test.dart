@@ -63,17 +63,23 @@ void main() {
     );
 
     await checkProperty(driver, 'W-VAULT-02', (evidence) async {
-      await e2eDemoStep(tester, 'move 0.1 TAZ from Shielded into the vault');
+      // A phone's Move in takes everything in the pool.
+      await e2eDemoStep(
+        tester,
+        bonsaiOnPhone
+            ? 'move all Shielded funds into the vault'
+            : 'move 0.1 TAZ from Shielded into the vault',
+      );
       await openQuantumVault(tester);
       final move = await moveIntoVault(
         tester,
         source: QuantumVaultSource.shielded,
-        amount: '0.1',
+        amount: bonsaiOnPhone ? null : '0.1',
       );
-      expect(move.amount, _moveIn);
+      if (!bonsaiOnPhone) expect(move.amount, _moveIn);
       await e2eDemoStep(tester, 'back on Home, wait for 6 confirmations');
       await openBonsaiHome(tester);
-      final coin = await driver.waitForCoinOf(move.address, _moveIn);
+      final coin = await driver.waitForCoinOf(move.address, move.amount);
       final txid = coin['txid']! as String;
       final tx = await driver.confirm(txid, bonsaiSpendableConfirmations);
       evidence.addAll({'txid': txid, 'height': tx['height'], 'tx': tx});
@@ -82,11 +88,16 @@ void main() {
       expect(shape['legacyInputs'], 0, reason: 'spends no legacy coins');
       expect(shape['pqInputs'], 0, reason: 'spends no PQ coins');
       expect(shape['pqOutputs'], 1, reason: 'one coin into the vault');
-      await e2eDemoStep(tester, 'Home shows 0.1 TAZ in the vault');
+      await e2eDemoStep(
+        tester,
+        bonsaiOnPhone
+            ? 'Home shows the moved funds in the vault'
+            : 'Home shows 0.1 TAZ in the vault',
+      );
       await waitForQuantumSafeBalance(
         tester,
-        total: _moveIn,
-        available: _moveIn,
+        total: move.amount,
+        available: move.amount,
       );
     });
     await e2eDemoStep(tester, 'all checks passed');

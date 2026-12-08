@@ -31,9 +31,7 @@ void main() {
     final recipient = saved['recipient']! as String;
     final stop = await takeAppStop();
 
-    await checkProperty(driver, 'W-RESTART-01', (
-      evidence,
-    ) async {
+    await checkProperty(driver, 'W-RESTART-01', (evidence) async {
       expect(stop.point, 'pq-payment-signed');
       final txid = stop.detail;
       evidence['txid'] = txid;
@@ -51,7 +49,7 @@ void main() {
         tester,
         'part 2: start the app again and unlock the same wallet',
       );
-      await unlockDesktopRegtestWallet(tester);
+      await unlockBonsaiWallet(tester);
       expect((await bonsaiAccounts()).single.uuid, saved['account']);
 
       await e2eDemoStep(

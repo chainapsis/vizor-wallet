@@ -2,7 +2,6 @@
 // the app stops after saving it and before broadcasting it. Part 2
 // (bonsai_interrupted_resume_test.dart) starts the app again. Run all three
 // parts with scripts/e2e/flutter-macos-bonsai-interrupted.sh.
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
@@ -65,7 +64,7 @@ void main() {
     );
     await openSendReview(tester, address: legacy, amount: '0.1');
     await armAppStop(driver, 'pq-payment-signed');
-    await tapAppButton(tester, const ValueKey('send_confirm_button'));
+    await confirmSend(tester);
     await waitForAppStop(tester);
   });
 }
