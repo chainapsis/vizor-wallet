@@ -249,7 +249,8 @@ status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and fa
 in another), `skip`, `not run` (has a test, not run here), `pending` (has a test, but
 its network can't run it yet), `unit test` (no chain check, but covered by the Zakura or
 Common tests it names), `untested` (no test yet, with the reason) or `n/a` (not for this
-profile).
+profile). Chain properties with no case to run (`unit test` or `untested`) sit in
+their own Unit-test coverage section at the bottom of each network's tab.
 A chain property may list several cases in `test.cases`; it passes only if every case
 meets its `expect`. A property whose rule a shared network's node doesn't run yet names
 the build that brings it in `needs`, and a fail there reports `awaits redeploy`. Chain

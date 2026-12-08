@@ -197,6 +197,8 @@ PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
 NETWORK_LABELS = {"local": "Local Regtest", "devnet": "Devnet", "nu8fork": "NU8 fork", "testnet": "Testnet"}
 # Where the wallet and device properties are reported when this report is chain-only.
 WALLET_REPORT = "https://claude.ai/artifact/NS27Q7B2kju9nt5FN7CKGC"
+UNIT_NOTE = ("Rules no case here can check over RPC, such as ones that need submitblock, a raw encoding "
+             "or a fixed test vector. The Zakura or Common unit tests listed with each one cover it; untested marks a rule with none yet.")
 DEVICES = {"keystone": "Keystone", "ledger": "Ledger"}
 # A device record's `role`, in column order, and the label each column shows.
 ROLES = {"release": "latest release", "nu8": "NU8"}
@@ -332,6 +334,11 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
     return "pending" if network in PENDING_NETWORKS else "not run"
 
 
+def unit_only(prop: dict) -> bool:
+    """Whether a chain property has no case to run on a node, so only unit tests (or nothing) cover it."""
+    return prop["layer"] == "chain" and prop["test"]["kind"] == "none"
+
+
 def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
     """A property's status on one network. A fail on a shared network, of a property whose
     rule `needs` a build that network does not run yet, awaits a redeploy rather than being a
@@ -409,6 +416,8 @@ def markdown_report(props, latest, dirs, skipped, chain_only=False) -> str:
             lines += [f"Node: {network_node(network, latest)}", ""]
         lines += ["| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
         for prop in chain:
+            if unit_only(prop):
+                continue
             lines.append(f"| {prop['id']} | {prop['statement']} | {expected_text(prop)} | {chain_status(prop, network, latest)} |")
             record = latest.get((prop["id"], "software", "", network))
             if record:
@@ -433,6 +442,10 @@ def markdown_report(props, latest, dirs, skipped, chain_only=False) -> str:
                     if record:
                         evidence.append(f"- **{prop['id']}**, {c.title} on {network}: {wallet_status(prop, c, network, latest)}. "
                                         + evidence_text(record) + (f" (log `{record['log']}`)" if record.get("log") else ""))
+    unit = [p for p in chain if unit_only(p)]
+    if unit:
+        lines += ["", "## Unit-test coverage", "", UNIT_NOTE, "", "| ID | Property | Expected | Status |", "| --- | --- | --- | --- |"]
+        lines += [f"| {p['id']} | {p['statement']} | {expected_text(p)} | {chain_status(p, 'local', latest)} |" for p in unit]
     lines += ["", "## Evidence", ""] + evidence
     return "\n".join(lines) + "\n"
 
@@ -523,26 +536,32 @@ def html_cards(props, network, columns, latest, chain_only=False) -> str:
 
 def chain_card(props, network, latest) -> str:
     """The summary card counting one network's chain rule statuses."""
-    counts: Dict[str, int] = {}
-    for p in props:
-        if p["layer"] == "chain":
-            status = chain_status(p, network, latest)
-            counts[status] = counts.get(status, 0) + 1
-    return ("<div class=card><h3>Chain rules</h3>"
-            + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
+    cards = ""
+    for title, unit in (("Chain rules", False), ("Unit-test coverage", True)):
+        counts: Dict[str, int] = {}
+        for p in props:
+            if p["layer"] == "chain" and unit_only(p) == unit:
+                status = chain_status(p, network, latest)
+                counts[status] = counts.get(status, 0) + 1
+        if counts:
+            cards += (f"<div class=card><h3>{title}</h3>"
+                      + "".join(f"<div>{pill(k)} {v}</div>" for k, v in sorted(counts.items())) + "</div>")
+    return cards
 
 
-def html_chain(props, network, latest) -> str:
-    """One network's chain rules, with a single status column."""
+def html_chain(props, network, latest, unit: bool = False) -> str:
+    """One network's chain rules with a single status column: the rules checked on the node, or
+    with `unit`, the ones only unit tests cover."""
     rows = "".join(
         f"<tr>{html_prop(p)}{html_cell(chain_status(p, network, latest), latest.get((p['id'], 'software', '', network)))}</tr>"
         for p in props
-        if p["layer"] == "chain"
+        if p["layer"] == "chain" and unit_only(p) == unit
     )
-    return (
-        "<h2>Chain rules</h2><p>Consensus and mempool rules, checked against the node. No signer is involved.</p>"
-        f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th><th>Status</th></tr>{rows}</table></div>"
-    )
+    if not rows:
+        return ""
+    head = (f"<h2>Unit-test coverage</h2><p>{html.escape(UNIT_NOTE)}</p>" if unit else
+            "<h2>Chain rules</h2><p>Consensus and mempool rules, checked against the node. No signer is involved.</p>")
+    return head + f"<div class=scroll><table><tr><th>ID</th><th>Property</th><th>Expected</th><th>Status</th></tr>{rows}</table></div>"
 
 
 def html_tabs(props, networks, columns, latest, chain_only=False) -> str:
@@ -559,6 +578,7 @@ def html_tabs(props, networks, columns, latest, chain_only=False) -> str:
         + html_cards(props, n, columns, latest, chain_only)
         + html_chain(props, n, latest)
         + ("" if chain_only else html_wallet(props, n, columns, latest))
+        + html_chain(props, n, latest, unit=True)
         + "</section>"
         for n in networks
     )
