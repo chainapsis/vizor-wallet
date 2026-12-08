@@ -261,6 +261,64 @@
    ]
   },
   {
+   "id": "C-SIG-11",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A PQ input whose sighashInfo is anything but 01 00 (variant 0, no associated data) is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "v7 signatures must use sighash variant 0 with no associated data"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Zakura's transaction type has no sighashInfo field and always encodes 01 00, so pqnet-smoke can't build another value; a case would need hand-edited bytes.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::rejects_malformed_pq_entries"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Transparent Sighash Algorithms",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:251",
+    "common:crates/zcash_primitives/src/transaction/v7/pq.rs:370"
+   ]
+  },
+  {
+   "id": "C-SIG-12",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A PQ checking opcode whose key is not exactly 40 bytes makes the spend invalid, even when its signature is empty.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "public key type error"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "pqnet-smoke locks coins only to bodies with real 40-byte keys.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq/check_tests.rs::a_declined_signature_still_needs_a_well_formed_key_under_every_opcode",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_signature_opcodes_and_domain_conformance_through_is_valid_pq",
+     "common:crates/zcash_transparent/src/pq/output/tests.rs::a_key_of_another_length_fails_even_an_empty_signature"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:crates/zcash_transparent/src/pq/script.rs:45",
+    "common:crates/zcash_script/src/pq.rs:291"
+   ]
+  },
+  {
    "id": "C-MS-01",
    "layer": "chain",
    "area": "multisig",
@@ -752,6 +810,37 @@
    ]
   },
   {
+   "id": "C-SIZE-06",
+   "layer": "chain",
+   "area": "sizes",
+   "statement": "Each PQ input adds the smaller of its body's checking opcodes (unexecuted ones included) and its check budget to the block's 20,000 signature operations, with no legacy count: 19,981 legacy plus a 25-opcode PQ input capped at 20 is rejected, and 19,980 plus it is accepted.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "signature operations, but the limit is"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built block near 20,000 signature operations; the mempool caps a transaction at 4,000.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::prop_pq_sigop_count_strictly_bounded_by_budget_and_20",
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::block_proposal_sigop_limit_counts_real_pq_inputs_at_19999_20000_and_20001",
+     "common:crates/zcash_transparent/src/pq/output/tests.rs::the_signature_operation_count_is_capped_at_twenty_checks"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature operation count",
+    "zakura:crates/zakura-script/src/lib.rs:458",
+    "common:crates/zcash_transparent/src/pq/output.rs:237",
+    "zakura:crates/zakura-consensus/src/block.rs:876"
+   ]
+  },
+  {
    "id": "C-KIND-01",
    "layer": "chain",
    "area": "coin kinds",
@@ -824,6 +913,63 @@
     "ZIP 248 §S.7: Transparent Signature Context (P.8 PQ input index)",
     "PQ transparent ZIP draft §Outpoints and coin kinds",
     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs (signed_legacy_and_pq_inputs_verify_only_in_their_signed_order, every_legacy_and_pq_signature_is_checked)"
+   ]
+  },
+  {
+   "id": "C-KIND-04",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A transaction whose PQ input names the null outpoint is rejected before any coin lookup.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "MUST NOT have a null prevout"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case names the null outpoint.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_pq_null_prevout_coinbase_pq_input_and_funding_stream_isolation"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §Transparent Effecting Data",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:320"
+   ]
+  },
+  {
+   "id": "C-KIND-05",
+   "layer": "chain",
+   "area": "coin kinds",
+   "statement": "A PQ output whose format and scheme are not 0 and 1 (Bonsai) is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "undefined format and scheme"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Zakura's PqParameters has only Bonsai, so pqnet-smoke can't encode another pair; a case would need hand-edited bytes.",
+    "unit_tests": [
+     "common:crates/zcash_primitives/src/transaction/v7/tests/pq_vectors.rs::a_pq_output_with_an_undefined_format_or_scheme_does_not_decode",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::rejects_malformed_pq_entries",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::exhaustive_65536_pq_format_scheme_pairs"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §PQ outputs, §Consensus rules 2",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:522",
+    "common:crates/zcash_primitives/src/transaction/v7/pq.rs:155"
    ]
   },
   {
@@ -930,6 +1076,35 @@
    ]
   },
   {
+   "id": "C-FEE-03",
+   "layer": "chain",
+   "area": "fees",
+   "statement": "Each PQ output adds 42 bytes to the output size in the ZIP 317 logical-action count: 42 outputs beside one single-key input stay at 53 actions, and 43 make 54.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "conventional actions 53 at 42 PQ outputs, 54 at 43"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case sits at an output-count action boundary.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/unmined/zip317/tests.rs::zip317_pq_input_and_output_size_vectors",
+     "zakura:crates/zakura-chain/src/transaction/unmined/zip317/tests.rs::zip317_counts_pq_inputs_and_outputs",
+     "zakura:crates/zakura-chain/src/transaction/unmined/zip317/tests.rs::prop_zip317_conventional_actions_matches_common_fee_rule"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Fees",
+    "zakura:crates/zakura-chain/src/transaction/unmined/zip317.rs:156"
+   ]
+  },
+  {
    "id": "C-VAL-01",
    "layer": "chain",
    "area": "values",
@@ -1015,6 +1190,33 @@
     "PQ transparent ZIP draft §Consensus rules 2; protocol spec §7.1.2 (outputs worth at most MAX_MONEY in total)",
     "common:crates/zcash_primitives/src/transaction/v7/rules.rs:487",
     "zakura:crates/zakura-consensus/src/transaction/zip248.rs:170"
+   ]
+  },
+  {
+   "id": "C-VAL-04",
+   "layer": "chain",
+   "area": "values",
+   "statement": "A single PQ output worth more than MAX_MONEY, or with the sign bit set, is rejected.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Zakura's output value type can't hold an out-of-range value, so pqnet-smoke can't encode one; a case would need hand-edited bytes.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::rejects_malformed_pq_entries"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §PQ outputs, §Consensus rules 2",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:519",
+    "common:crates/zcash_primitives/src/transaction/v7/pq.rs:156"
    ]
   },
   {
@@ -1187,6 +1389,92 @@
    ]
   },
   {
+   "id": "C-CB-04",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A PQ coin paid by a coinbase is rejected when spent 99 blocks later and accepted at 100, like a legacy coinbase coin.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "immature transparent coinbase spend"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built coinbase paying a PQ output: the node's miner never builds one.",
+    "unit_tests": [
+     "zakura:crates/zakura-state/src/service/finalized_state/tests/pq_coins.rs::coinbase_pq_coins_mature_after_100_blocks",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::bonsai_mempool_coinbase_pq_output_enforces_maturity_at_99_and_100"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Consensus rules (coinbase maturity)",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:785",
+    "zakura:crates/zakura-state/src/service/check/utxo.rs:226"
+   ]
+  },
+  {
+   "id": "C-CB-05",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "A coinbase transaction with a PQ input is invalid by consensus, and its block is rejected before any coin lookup.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "MUST NOT spend any transparent output"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs submitblock with a hand-built coinbase: the node's miner never builds one.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_pq_null_prevout_coinbase_pq_input_and_funding_stream_isolation"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Consensus rules 6",
+    "ZIP 248 §Bundle-local rules (a coinbase spends no transparent output)",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:283"
+   ]
+  },
+  {
+   "id": "C-CB-06",
+   "layer": "chain",
+   "area": "coinbase",
+   "statement": "For coinbase shielding, PQ inputs and outputs count as transparent: a spend of a coinbase coin, legacy or PQ, that pays any PQ output is rejected as unshielded.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "unshielded transparent coinbase spend"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "The node skips this rule on networks that allow unshielded coinbase spends, as Regtest does, and a PQ coinbase coin needs submitblock with a hand-built coinbase. The block test runs on Mainnet parameters.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::bonsai_block_coinbase_outputs_obey_maturity_and_shielding",
+     "zakura:crates/zakura-chain/src/transaction/unmined/zip317/tests.rs::pq_inputs_and_outputs_are_transparent"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Consensus rules (coinbase shielding)",
+    "zakura:crates/zakura-chain/src/transaction.rs:648",
+    "zakura:crates/zakura-consensus/src/transaction/check.rs:785"
+   ]
+  },
+  {
    "id": "C-V7-01",
    "layer": "chain",
    "area": "versions",
@@ -1292,6 +1580,63 @@
     "ZIP 248 §Transaction Format",
     "common:crates/zcash_protocol/src/constants.rs:48",
     "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:286"
+   ]
+  },
+  {
+   "id": "C-V7-05",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "When the next block is the first NU8 block, the node resets its mempool and checks the held transactions again under the NU8 rules, also after a reorg crosses back below NU8.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "tip change at NU8 height - 1 is a reset, not growth"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a chain whose NU8 height is above the tip; local and devnet activate NU8 at height 2.",
+    "unit_tests": [
+     "zakura:crates/zakura-state/src/service/chain_tip/tests/vectors.rs::post_quantum_activation_resets_the_chain_tip",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::the_nu8_boundary_resets_the_mempool_and_gates_pq_spends_across_a_reorg"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Relay policy (mempool cleared at activation)",
+    "zakura:crates/zakura-state/src/service/chain_tip.rs:714",
+    "zakura:crates/zakurad/src/components/mempool.rs:968"
+   ]
+  },
+  {
+   "id": "C-V7-06",
+   "layer": "chain",
+   "area": "versions",
+   "statement": "A v7 transaction must carry NU8's consensus branch ID 0x42E13092: one carrying an earlier branch ID such as NU6.3's is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "NU8 or later consensus branch ID"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case or harness check rewrites the branch ID.",
+    "unit_tests": [
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/rejection.rs::rejects_header_fields"
+    ]
+   },
+   "sources": [
+    "NU8 deployment ZIP draft §NU8 network constants",
+    "zakura:crates/zakura-chain/src/transaction/v7/codec.rs:293",
+    "zakura:crates/zakura-chain/src/parameters/network_upgrade.rs:281"
    ]
   },
   {
@@ -1573,6 +1918,440 @@
    "sources": [
     "PQ transparent ZIP draft §Evaluation rule 2",
     "common:crates/zcash_script/src/pq.rs (legacy_signature_checks_are_invalid_anywhere_in_a_pq_script, multisig_is_invalid_anywhere_in_a_pq_script)"
+   ]
+  },
+  {
+   "id": "C-OP-10",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "OP_CHECKLOCKTIMEVERIFY in a PQ body checks the transaction's lock_time and the PQ input's own nSequence: it fails when that input's sequence is final, even if the legacy input's is not.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "unsatisfied locktime condition"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke body uses OP_CHECKLOCKTIMEVERIFY.",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::locktime_finality_mixed_sequences_and_pq_cltv",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Transaction lock time, §Evaluation rule 3",
+    "common:crates/zcash_primitives/src/transaction/pq.rs:253",
+    "common:crates/zcash_script/src/pq.rs:340"
+   ]
+  },
+  {
+   "id": "C-OP-11",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "OP_CHECKPQSIGVERIFY passes a valid signature and pushes nothing, and an empty signature makes the spend invalid.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "verify operation failed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "pqnet-smoke bodies use only OP_CHECKPQSIG and OP_CHECKPQSIGADD.",
+    "unit_tests": [
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_signature_opcodes_and_domain_conformance_through_is_valid_pq",
+     "common:crates/zcash_script/src/pq/check_tests.rs::a_declined_signature_still_needs_a_well_formed_key_under_every_opcode"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:crates/zcash_script/src/pq.rs:382"
+   ]
+  },
+  {
+   "id": "C-OP-12",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "OP_CHECKPQSIGADD reads n as a minimally encoded number of at most 4 bytes, so a 5-byte n is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "script number error"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "pqnet-smoke multisig bodies take n from the previous check's result and never push a wide one.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq/check_tests.rs::checkpqsigadd_counts_signers_and_checks_its_operands",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_signature_opcodes_and_domain_conformance_through_is_valid_pq"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Signature checks",
+    "common:crates/zcash_script/src/pq.rs:382"
+   ]
+  },
+  {
+   "id": "C-OP-13",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "In a legacy script, 0xba, 0xbb and 0xbc stay undefined opcodes: invalid when executed and harmless in a branch that never runs.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "bad opcode encountered"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Needs a legacy coin locked to a script holding one of these bytes; the chain cases spend only OP_TRUE legacy coins.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq/check_tests.rs::legacy_scripts_keep_their_meaning_for_every_opcode"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation (legacy scripts)",
+    "common:crates/zcash_script/src/opcode/mod.rs:1229"
+   ]
+  },
+  {
+   "id": "C-OP-14",
+   "layer": "chain",
+   "area": "opcodes",
+   "statement": "The 520-byte item limit covers every item an opcode reaches: n ROLL limits all n+1 items and 0 ROLL none, ROT and 2ROT refuse a long item in any position including the top, EQUAL and EQUALVERIFY refuse it on either side, and IFDUP refuses it even when it is false.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "at most 520 bytes"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "The chain cases put the 521-byte item in one position per opcode, and the node gives the same error wherever it sits, so these positions are covered by unit tests.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq.rs::tests::roll_moves_only_legacy_size_items_within_its_reach",
+     "common:crates/zcash_script/src/pq.rs::tests::swap_rot_2swap_and_2rot_reorder_only_legacy_size_items",
+     "common:crates/zcash_script/src/pq.rs::tests::equal_and_equalverify_read_at_most_a_legacy_stack_element_on_either_side",
+     "common:crates/zcash_script/src/pq.rs::tests::ifdup_takes_at_most_a_legacy_stack_element_true_or_false"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Legacy item size, §Evaluation rule 6",
+    "common:crates/zcash_script/src/pq.rs:546",
+    "common:crates/zcash_script/src/pq.rs:576",
+    "common:crates/zcash_script/src/pq.rs:599"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-01",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ input script must be push-only, with each push in its shortest encoding and no OP_RESERVED (0x50) in opcode position.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case builds a non-push or non-minimal input script. No test puts 0x50 in opcode position; the push parser refuses it as not push-only (common:crates/zcash_script/src/pq.rs:770).",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq.rs::tests::longer_than_necessary_push_encodings_are_rejected",
+     "common:crates/zcash_script/src/pq.rs::tests::serialized_push_bounds_and_truncation",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::the_mempool_rejects_pq_authentication_failures_as_script_failures"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script rule 2",
+    "common:crates/zcash_script/src/pq.rs:736",
+    "common:crates/zcash_script/src/pq.rs:778"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-02",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ input script has at least one push and at most 1,000: an empty script is rejected, and so is one with more than 1,000 pushes.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case builds an empty or 1,000-push input script. The tests assert the lower bound directly; the upper bound only with 1,002-push scripts, which the stack-depth and clean-stack rules would also reject.",
+    "unit_tests": [
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::the_mempool_rejects_pq_authentication_failures_as_script_failures"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script rule 3",
+    "common:crates/zcash_script/src/pq.rs:834",
+    "common:crates/zcash_script/src/pq.rs:842"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-03",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "Each argument of a PQ input script may be 7,813 bytes and no more: a 7,814-byte argument is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "PQ push exceeds 7813 bytes"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case pushes an argument over 7,813 bytes.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq.rs::tests::serialized_push_bounds_and_truncation",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::the_mempool_rejects_pq_authentication_failures_as_script_failures"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script rule 4",
+    "common:crates/zcash_script/src/pq.rs:149",
+    "common:crates/zcash_script/src/pq.rs:796"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-04",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ body may be 10,000 bytes and no more: a spend revealing a 10,001-byte body is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "Script size"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "pqnet-smoke commits coins through Common, which refuses to commit to a body over 10,000 bytes.",
+    "unit_tests": [
+     "common:crates/zcash_transparent/src/pq/output/tests.rs::bodies_past_the_script_size_bound_are_refused",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq",
+     "common:crates/zcash_script/src/pq.rs::tests::twenty_signature_pushes_fit_with_a_maximum_size_body"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Input script rule 5",
+    "common:crates/zcash_script/src/pq.rs:161",
+    "common:crates/zcash_script/src/pq.rs:834"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-05",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "Pushes a PQ body executes and numbers its opcodes read must be minimally encoded, and OP_IF or OP_NOTIF takes only an empty item or 0x01, so a third party can't respell a spend.",
+   "expect": {
+    "outcome": "rejected"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke body branches on an argument or reads a number from one.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq.rs::tests::a_third_party_cannot_respell_an_if_argument_or_a_number",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation rules 4 and 5",
+    "common:crates/zcash_script/src/pq.rs:632",
+    "common:crates/zcash_script/src/pq.rs:894"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-06",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ spend must end with exactly one item on the main stack, so an extra or leftover argument is rejected, while items left on the alternate stack are allowed.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "clean stack requirement not met"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke case leaves extra items on either stack.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq.rs::tests::extra_and_leftover_stack_items_are_rejected",
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation rule 7",
+    "common:crates/zcash_script/src/pq.rs:932"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-07",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A literal in a PQ body may be 520 bytes and no more, even in a branch that never runs.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "push size"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No pqnet-smoke body holds a literal over 520 bytes.",
+    "unit_tests": [
+     "zakura:crates/zakura-script/src/tests.rs::pq_conformance::pq_script_limits_and_opcode_conformance_through_is_valid_pq"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation (limits table)",
+    "common:crates/zcash_script/src/pq.rs:894"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-08",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ spend may hold at most 1,000 items on its main and alternate stacks together.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "stack depth exceeded"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "No Zakura or Common test found for this rule."
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Evaluation (limits table)",
+    "common:crates/zcash_script/src/pq.rs:804"
+   ]
+  },
+  {
+   "id": "C-SCRIPT-09",
+   "layer": "chain",
+   "area": "input scripts",
+   "statement": "A PQ input's check budget is floor(L / 7,812) capped at 20, where L is its input script's length: a check one byte past what the input pays for is refused before it runs.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "PQ signature checks exceed the input's byte budget"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "With real sizes each signature push (7,816 bytes) pays for its own check, so the floor only binds on a copied signature, which OP_DUP's 520-byte limit refuses first. The Common floor test uses a 100-byte stand-in signature.",
+    "unit_tests": [
+     "common:crates/zcash_script/src/pq/check_tests.rs::padding_buys_checks_only_at_the_price_of_a_signature",
+     "common:crates/zcash_script/src/pq/check_tests.rs::checking_a_copied_signature_is_over_budget",
+     "common:crates/zcash_script/src/pq.rs::tests::a_copied_signature_buys_no_second_check_even_without_the_dup_limit"
+    ]
+   },
+   "sources": [
+    "PQ transparent ZIP draft §Check budget",
+    "common:crates/zcash_script/src/pq.rs:258"
+   ]
+  },
+  {
+   "id": "C-DIG-01",
+   "layer": "chain",
+   "area": "digests",
+   "statement": "The node's PQ digests match the ZIP: pq_effects_digest (T.3.0d), pq_auth_digest (A.1.0c), pq_spent_outputs_digest (S.4b, including the hash of an empty list) and the PQ signature context (P.1 to P.8).",
+   "expect": {
+    "outcome": "behaves",
+    "text": "txids, auth commitments and signature digests equal the vectors"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Digests show over RPC only as txids and accepted signatures. The vectors were generated by Common itself and pinned in pq_vectors.rs; they are not from zcash-test-vectors. Common's own Python oracle (scripts/zip248/oracle.py, run by scripts/tests/test_zip248_pq_vectors.py) recomputes them from the ZIP, and Zakura's tests also recompute T.3.0d, A.1.0c and P.1 to P.8 from the ZIP formulas in test code.",
+    "unit_tests": [
+     "common:crates/zcash_primitives/src/transaction/v7/tests/pq_vectors.rs::the_mixed_vector_matches_its_digests",
+     "common:crates/zcash_primitives/src/transaction/v7/tests/pq_vectors.rs::the_legacy_only_vector_ends_with_empty_pq_lists",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::the_mixed_transaction_matches_the_common_vectors",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::the_legacy_only_transaction_matches_the_common_vectors",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::the_transparent_digests_include_the_pq_sub_digests",
+     "zakura:crates/zakura-chain/src/transaction/v7/tests/pq.rs::with_pq::prop_differential_zakura_vs_common_v7_tx_and_digests",
+     "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::signed_single_key_v7_spend_matches_independent_oracle_common_and_block_admission",
+     "common:scripts/tests/test_zip248_pq_vectors.py::test_oracle_agrees_with_the_pq_vectors"
+    ]
+   },
+   "sources": [
+    "ZIP 248 §T.3.0d: pq_effects_digest, §A.1.0: transparent_auth_digest, §S.4b: pq_spent_outputs_digest, §S.7: Transparent Signature Context",
+    "zakura:crates/zakura-chain/src/transaction/v7/digest.rs:52",
+    "zakura:crates/zakura-chain/src/transaction/v7/sighash.rs:32",
+    "common:crates/zcash_primitives/src/transaction/sighash_v7.rs:36"
    ]
   },
   {
