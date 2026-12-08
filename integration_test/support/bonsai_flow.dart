@@ -422,7 +422,14 @@ Future<void> switchBonsaiAccount(
   String accountUuid,
 ) async {
   if (bonsaiOnPhone) {
-    await mobile.switchAccountTo(tester, accountUuid);
+    // The accounts sheet opens from Home and lists only the other accounts.
+    await _openPhoneHome(tester);
+    final active = ProviderScope.containerOf(
+      tester.element(find.byKey(_homeKey)),
+    ).read(accountProvider).value?.activeAccountUuid;
+    if (active != accountUuid) {
+      await mobile.switchAccountTo(tester, accountUuid);
+    }
   } else {
     await switchDesktopRegtestAccount(tester, accountUuid);
   }

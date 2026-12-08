@@ -73,7 +73,11 @@ void main() {
         amount: _tooMuchText,
       );
       evidence['error'] = error;
-      expect(error, contains('Not enough Quantum-Safe'));
+      // A phone's amount error is a short button label for any pool.
+      expect(
+        error,
+        contains(bonsaiOnPhone ? 'Not enough ZEC' : 'Not enough Quantum-Safe'),
+      );
       await e2eDemoDetail(tester, 'Send refuses it');
       final index = await driver.address(senderAddress);
       expect((index['balance']! as Map)['balance'], _funding.toInt());
