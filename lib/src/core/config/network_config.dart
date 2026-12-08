@@ -69,13 +69,18 @@ enum ZcashNetwork {
     regtest => 'TAZ', // l10n-ignore: currency ticker
   };
 
-  String get lightwalletdUrl => switch (this) {
-    regtest =>
-      kVizorReleaseFlavor == 'bonsai' && kBonsaiReleaseEndpoint.isNotEmpty
-          ? kBonsaiReleaseEndpoint
-          : 'http://$lightwalletdHost:$lightwalletdPort',
-    _ => 'https://$lightwalletdHost:$lightwalletdPort',
-  };
+  bool get isBonsaiReleaseNetwork =>
+      this != mainnet &&
+      kVizorReleaseFlavor == 'bonsai' &&
+      name == kZcashDefaultNetworkName;
+
+  String get lightwalletdUrl {
+    if (isBonsaiReleaseNetwork && kBonsaiReleaseEndpoint.isNotEmpty) {
+      return kBonsaiReleaseEndpoint;
+    }
+    final scheme = this == regtest ? 'http' : 'https';
+    return '$scheme://$lightwalletdHost:$lightwalletdPort';
+  }
 
   int get saplingActivationHeight => switch (this) {
     mainnet => 419200,

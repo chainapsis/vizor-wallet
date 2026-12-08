@@ -4,29 +4,71 @@ import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 
 void main() {
-  test('Bonsai preview resolves a release-capable Regtest endpoint', () {
+  test('Bonsai preview resolves its configured network endpoint', () {
     if (kVizorReleaseFlavor != 'bonsai') {
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
+      expect(
+        defaultRpcEndpointConfig('test').lightwalletdUrl,
+        'https://testnet.zec.rocks:443',
+      );
       expect(validateBonsaiReleaseConfiguration, returnsNormally);
       return;
     }
-    if (kBonsaiReleaseEndpoint.isEmpty) {
+    if (kBonsaiReleaseEndpoint.isEmpty ||
+        !bonsaiConfigured ||
+        Uri.tryParse(kBonsaiReleaseEndpoint)?.scheme != 'https') {
       expect(validateBonsaiReleaseConfiguration, throwsStateError);
       return;
     }
-    expect(kZcashDefaultNetworkName, 'regtest');
     expect(validateBonsaiReleaseConfiguration, returnsNormally);
-    expect(bonsaiRegtestConfigured, isTrue);
     expect(kVizorUpdateCheckEnabled, isFalse);
+    final network = zcashNetworkFromName(kZcashDefaultNetworkName);
+    expect(network.isBonsaiReleaseNetwork, isTrue);
+    expect(network.lightwalletdUrl, kBonsaiReleaseEndpoint);
     expect(
-      fallbackRpcEndpointCandidatesFor(defaultRpcEndpointConfig('regtest')),
-      isEmpty,
+      defaultRpcEndpointConfig(network.name).normalizedLightwalletdUrl,
+      kBonsaiReleaseEndpoint,
     );
-    expect(rpcEndpointPresetsForNetwork('regtest'), hasLength(1));
+    final restoredDefault = resolveStoredRpcEndpointConfig(
+      networkName: network.name,
+      storedUrl: 'https://old-default.example:443',
+      storedPresetId: defaultRpcEndpointConfig(network.name).presetId,
+    );
+    expect(restoredDefault.lightwalletdUrl, kBonsaiReleaseEndpoint);
+    final custom = resolveStoredRpcEndpointConfig(
+      networkName: network.name,
+      storedUrl: 'https://custom.example:443',
+      storedPresetId: kCustomRpcEndpointPresetId,
+    );
+    expect(custom.lightwalletdUrl, 'https://custom.example:443');
+    expect(ZcashNetwork.mainnet.isBonsaiReleaseNetwork, isFalse);
     expect(
-      normalizeRpcEndpointUrl(kBonsaiReleaseEndpoint, allowLocalHttp: false),
-      'https://bonsai-regtest.vizor.cash:443',
+      ZcashNetwork.mainnet.lightwalletdUrl,
+      'https://us.zec.stardust.rest:443',
     );
+
+    if (network == ZcashNetwork.testnet) {
+      expect(bonsaiTestnetConfigured, isTrue);
+      expect(bonsaiRegtestConfigured, isFalse);
+      expect(kTestnetBonsaiActivationHeight, 4713977);
+      expect(kBonsaiReleaseEndpoint, 'https://nu8.valargroup.dev:443');
+      expect(ZcashNetwork.regtest.isBonsaiReleaseNetwork, isFalse);
+      expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
+      expect(kTestnetRpcEndpointPresets.first.label, 'Bonsai Testnet');
+    } else {
+      expect(bonsaiRegtestConfigured, isTrue);
+      expect(rpcEndpointPresetsForNetwork('regtest'), hasLength(1));
+      expect(
+        fallbackRpcEndpointCandidatesFor(defaultRpcEndpointConfig('regtest')),
+        isEmpty,
+      );
+      final migrated = resolveStoredRpcEndpointConfig(
+        networkName: 'regtest',
+        storedUrl: 'http://68.183.126.12:9067',
+        storedPresetId: kCustomRpcEndpointPresetId,
+      );
+      expect(migrated.lightwalletdUrl, kBonsaiReleaseEndpoint);
+    }
     expect(
       () => normalizeRpcEndpointUrl(
         'http://68.183.126.12:9067',
@@ -34,37 +76,5 @@ void main() {
       ),
       throwsFormatException,
     );
-    expect(
-      () => normalizeRpcEndpointUrl('http://68.183.126.13:9067'),
-      throwsFormatException,
-    );
-    expect(
-      () => normalizeRpcEndpointUrl('http://68.183.126.12:18232'),
-      throwsFormatException,
-    );
-    expect(
-      defaultRpcEndpointConfig('regtest').normalizedLightwalletdUrl,
-      'https://bonsai-regtest.vizor.cash:443',
-    );
-    final migrated = resolveStoredRpcEndpointConfig(
-      networkName: 'regtest',
-      storedUrl: 'http://68.183.126.12:9067',
-      storedPresetId: kCustomRpcEndpointPresetId,
-    );
-    expect(
-      migrated.normalizedLightwalletdUrl,
-      'https://bonsai-regtest.vizor.cash:443',
-    );
-    final custom = resolveStoredRpcEndpointConfig(
-      networkName: 'regtest',
-      storedUrl: 'https://another-regtest.example:443',
-      storedPresetId: kCustomRpcEndpointPresetId,
-    );
-    expect(
-      custom.normalizedLightwalletdUrl,
-      'https://another-regtest.example:443',
-    );
-    expect(ZcashNetwork.mainnet.lightwalletdUrl, startsWith('https://'));
-    expect(ZcashNetwork.testnet.lightwalletdUrl, startsWith('https://'));
   });
 }

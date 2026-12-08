@@ -44,7 +44,7 @@ with (root/'commands.jsonl').open('a') as out:
                 self.assertEqual(command['feature'],'1' if flavor=='bonsai' else None)
                 if flavor=='bonsai':
                     self.assertIn('app.keplr.vizor.bonsai',command['native'])
-                    self.assertIn('--dart-define=ZCASH_DEFAULT_NETWORK=regtest',command['args'])
+                    self.assertIn('--dart-define=ZCASH_DEFAULT_NETWORK=test',command['args'])
                     file_arg=next(a for a in command['args'] if a.startswith('--dart-define-from-file='))
                     self.assertTrue(Path(file_arg.split('=',1)[1]).is_file())
             self.assertFalse((root/'linux/FlavorOverrides.cmake').exists())
@@ -72,7 +72,7 @@ puts JSON.generate({flavors: send(ARGV[1]), metadata: send(ARGV[2], flavor: 'bon
             self.assertEqual(result.returncode,0,result.stderr)
             data=json.loads(result.stdout)
             self.assertEqual(data['flavors'],['bonsai'])
-            self.assertEqual(data['metadata']['zcash_default_network'],'regtest')
+            self.assertEqual(data['metadata']['zcash_default_network'],'test')
             self.assertTrue(data['metadata']['is_prerelease'])
             if platform=='macos':
                 self.assertEqual(data['metadata']['bundle_id'],'com.keplr.vizor.bonsai')

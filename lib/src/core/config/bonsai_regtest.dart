@@ -37,11 +37,13 @@ final bonsaiConfiguredProvider = Provider<bool>((_) => bonsaiConfigured);
 void validateBonsaiReleaseConfiguration() {
   if (kVizorReleaseFlavor != 'bonsai') return;
   final uri = Uri.tryParse(kBonsaiReleaseEndpoint);
-  if (!bonsaiRegtestConfigured ||
-      kZcashRegtestIronwoodActivationHeight != 2 ||
-      kZcashRegtestNu7ActivationHeight != 2 ||
-      kBonsaiNu71Height != 2 ||
-      kBonsaiActivationHeight != 2 ||
+  final validRegtest =
+      bonsaiRegtestConfigured &&
+      kZcashRegtestIronwoodActivationHeight == 2 &&
+      kZcashRegtestNu7ActivationHeight == 2 &&
+      kBonsaiNu71Height == 2 &&
+      kBonsaiActivationHeight == 2;
+  if ((!validRegtest && !bonsaiTestnetConfigured) ||
       uri == null ||
       !uri.hasAuthority ||
       uri.scheme != 'https') {

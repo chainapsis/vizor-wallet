@@ -41,7 +41,7 @@ MACOS_RELEASE_FLAVOR_CONFIGS = {
   "bonsai" => {
     app_name: "Vizor Bonsai", artifact_name: "Vizor-Bonsai",
     bundle_id: "com.keplr.vizor.bonsai", bundle_id_name: "Vizor Bonsai",
-    app_icon_file: "BonsaiAppIcon", zcash_default_network: "regtest",
+    app_icon_file: "BonsaiAppIcon", zcash_default_network: "test",
     sparkle_feed_asset_name: "appcast-bonsai.xml",
     sparkle_public_key_env: "", sparkle_private_key_env: "",
     volume_name: "Install Vizor Bonsai Wallet"
