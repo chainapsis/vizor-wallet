@@ -273,7 +273,9 @@ async fn probe_operator_group(
         };
         let tips_close =
             peer.tip_height.abs_diff(selected.tip_height) <= MAX_QUORUM_TIP_DRIFT_BLOCKS;
-        return Ok(tips_close && peer.claim == selected.claim);
+        if tips_close && peer.claim == selected.claim {
+            return Ok(true);
+        }
     }
     Ok(false)
 }
@@ -734,6 +736,48 @@ mod tests {
         )
         .await
         .is_err());
+
+        // Stale or disagreeing first regional URL falls back to an agreeing
+        // alternate endpoint for the same operator.
+        let stale = MockInfoServer::start(info(
+            u64::from(tip - MAX_QUORUM_TIP_DRIFT_BLOCKS - 5),
+            BranchId::Nu7,
+            "",
+            0,
+        ))
+        .await;
+        assert!(resolve_with_policy(
+            &mut selected.client,
+            "https://us.zec.stardust.rest:443",
+            WalletNetwork::Main,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu7],
+            Some((
+                EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                vec![
+                    vec![stale.url.clone(), agreeing.url.clone()],
+                    vec![disagreeing.url.clone()],
+                ],
+            )),
+        )
+        .await
+        .is_ok());
+        assert!(resolve_with_policy(
+            &mut selected.client,
+            "https://us.zec.stardust.rest:443",
+            WalletNetwork::Main,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu7],
+            Some((
+                EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                vec![
+                    vec![disagreeing.url.clone(), agreeing.url.clone()],
+                    vec![disagreeing.url.clone()],
+                ],
+            )),
+        )
+        .await
+        .is_ok());
     }
 
     #[test]
