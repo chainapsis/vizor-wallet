@@ -43,6 +43,16 @@ const kQuantumVaultAddressRoute = '$kQuantumSafeStorageRoute/address';
 const kQuantumVaultMoveOutRoute = '$kQuantumSafeStorageRoute/move-out';
 const kQuantumVaultReviewRoute = '$kQuantumSafeMoveInRoute/review';
 
+// A normal pop completes push(), but go() can remove the whole flow without
+// settling it. End screen-only waits when the owning route finishes removal as
+// well; native creation and input release must still run to completion.
+Future<void> _waitForVaultNavigation(
+  Future<void> navigation,
+  ModalRoute<dynamic>? owner,
+) => owner == null
+    ? navigation
+    : Future.any<void>([navigation, owner.completed.then<void>((_) {})]);
+
 typedef QuantumVaultReceiverLoader =
     Future<String> Function(
       WidgetRef ref,
@@ -327,14 +337,18 @@ class _QuantumVaultMoveInRouteState
   ) => _run((address) async {
     unawaited(AppHaptics.action());
     if (!mounted) return;
-    await context.push(
-      kQuantumSafeBeforeMoveRoute,
-      extra: QuantumVaultMoveDraft(
-        accountUuid: account,
-        source: source,
-        address: address,
-        amountZatoshi: amount,
+    final owner = ModalRoute.of(context);
+    await _waitForVaultNavigation(
+      context.push<void>(
+        kQuantumSafeBeforeMoveRoute,
+        extra: QuantumVaultMoveDraft(
+          accountUuid: account,
+          source: source,
+          address: address,
+          amountZatoshi: amount,
+        ),
       ),
+      owner,
     );
   });
 
@@ -398,7 +412,7 @@ class _QuantumVaultMoveInRouteState
           ? () => unawaited(_max(account, source))
           : null,
       onContinue: valid && account != null && !_busy
-          ? () => unawaited(_continue(account, source, amount))
+          ? () async => _continue(account, source, amount)
           : null,
     );
   }
@@ -450,6 +464,7 @@ class _QuantumVaultBeforeMoveRouteState
               draft.accountUuid) {
         return;
       }
+      Future<void>? reviewNavigation;
       await cleanup.trackCreation(draft.accountUuid, () async {
         final args = await ref.read(quantumVaultProposeMoveProvider)(
           ref,
@@ -462,8 +477,17 @@ class _QuantumVaultBeforeMoveRouteState
           await cleanup.release(args, syncNotifier);
           return;
         }
-        await context.push(kQuantumVaultReviewRoute, extra: args);
+        reviewNavigation = context.push<void>(
+          kQuantumVaultReviewRoute,
+          extra: args,
+        );
       });
+      // Review owns the proposal after publication. A Send completion or sidebar
+      // go() can remove it without completing push(), so its route lifetime must
+      // not keep the account's creation lease and block the next Vault move.
+      if (reviewNavigation != null) {
+        await _waitForVaultNavigation(reviewNavigation!, route);
+      }
     } catch (error) {
       if (mounted) {
         setState(

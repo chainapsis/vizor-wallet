@@ -119,6 +119,11 @@ SyncState balance(String account) => SyncState(
   quantumSafeTotalBalance: BigInt.zero,
 );
 
+// The views accept VoidCallback, while these route actions return their work.
+// Await that work as well as the rendered UI to catch orphaned navigation waits.
+Future<void> _invokeScreenAction(VoidCallback action) =>
+    (action as Future<void> Function())();
+
 void main() {
   late _Api api;
   setUpAll(() async {
@@ -185,6 +190,10 @@ void main() {
           path: '/send/status',
           builder: (_, _) => const SizedBox(key: ValueKey('send-status')),
         ),
+        GoRoute(
+          path: kQuantumSafeStorageRoute,
+          builder: (_, _) => const SizedBox(key: ValueKey('vault-home')),
+        ),
         GoRoute(path: '/home', builder: (_, _) => const SizedBox()),
         GoRoute(path: '/settings', builder: (_, _) => const SizedBox()),
       ],
@@ -249,9 +258,9 @@ void main() {
     return (router, container);
   }
 
-  SendReviewArgs proposal() => SendReviewArgs(
-    proposalId: BigInt.from(42),
-    sendFlowId: 'vault-review',
+  SendReviewArgs proposal({int id = 42}) => SendReviewArgs(
+    proposalId: BigInt.from(id),
+    sendFlowId: 'vault-review-$id',
     proposalAccountUuid: 'a',
     address: 'own-a',
     addressType: 'quantum_safe',
@@ -648,6 +657,289 @@ void main() {
       expect(api.releases, 0);
     },
   );
+
+  for (final nextMove in ['Move out', 'Move in']) {
+    testWidgets('Completed Move in permits the next $nextMove', (tester) async {
+      var moveInCalls = 0;
+      var moveOutCalls = 0;
+      var amountCompleted = 0;
+      var beforeMoveCompleted = 0;
+      final screenTasks = <Future<void>>[];
+      final (router, _) = await pump(
+        tester,
+        '/home',
+        receiver: (_, _, {prepareForSend = false}) async => 'own-a',
+        propose: (_, _) async {
+          moveInCalls++;
+          return proposal(id: moveInCalls);
+        },
+        proposeMoveOut: (_, _) async {
+          moveOutCalls++;
+          return proposal(id: 100 + moveOutCalls);
+        },
+      );
+
+      Future<void> enterAmount() async {
+        unawaited(router.push(kQuantumSafeMoveInRoute));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '0.25');
+        await tester.pump();
+        screenTasks.add(
+          _invokeScreenAction(
+            tester
+                .widget<QuantumVaultMoveInView>(
+                  find.byType(QuantumVaultMoveInView),
+                )
+                .onContinue!,
+          ).then((_) => amountCompleted++),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(QuantumVaultBeforeMoveView), findsOneWidget);
+      }
+
+      Future<void> acknowledgeMoveIn() async {
+        await tester.tap(find.text('I understand my funds will be public'));
+        await tester.pump();
+        screenTasks.add(
+          _invokeScreenAction(
+            tester
+                .widget<QuantumVaultBeforeMoveView>(
+                  find.byType(QuantumVaultBeforeMoveView),
+                )
+                .onContinue!,
+          ).then((_) => beforeMoveCompleted++),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await enterAmount();
+      await acknowledgeMoveIn();
+      expect(amountCompleted, 0);
+      expect(beforeMoveCompleted, 0);
+      expect(moveInCalls, 1);
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('send-status')), findsOneWidget);
+      // Mirror SendStatusScreen._goHome: completion removes the flow with go().
+      router.go(sendFlowExitLocation(SendFlowKind.quantumSafeMoveIn));
+      await tester.pumpAndSettle();
+      expect(api.releases, 0, reason: 'Send owns the confirmed proposal');
+      expect(amountCompleted, 1, reason: 'Removed amount screen stops waiting');
+      expect(
+        beforeMoveCompleted,
+        1,
+        reason: 'Removed Before move stops waiting',
+      );
+      await Future.wait(screenTasks);
+
+      if (nextMove == 'Move out') {
+        unawaited(router.push(kQuantumVaultMoveOutRoute));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(moveOutCalls, 1);
+        expect(
+          tester
+              .widget<QuantumVaultMoveOutView>(
+                find.byType(QuantumVaultMoveOutView),
+              )
+              .onConfirm,
+          isNotNull,
+        );
+      } else {
+        await enterAmount();
+        await acknowledgeMoveIn();
+        expect(moveInCalls, 2);
+        expect(
+          tester
+              .widget<QuantumVaultReviewView>(
+                find.byType(QuantumVaultReviewView),
+              )
+              .onConfirm,
+          isNotNull,
+        );
+      }
+      if (nextMove == 'Move out') {
+        tester
+            .widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            )
+            .onConfirm!();
+      } else {
+        tester
+            .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+            .onConfirm!();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('send-status')), findsOneWidget);
+      router.go(sendFlowExitLocation(SendFlowKind.quantumSafeMoveIn));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vault-home')), findsOneWidget);
+      expect(
+        api.releases,
+        0,
+        reason: 'Both confirmed proposals belong to Send',
+      );
+      expect(amountCompleted, nextMove == 'Move in' ? 2 : 1);
+      expect(beforeMoveCompleted, nextMove == 'Move in' ? 2 : 1);
+      await Future.wait(screenTasks);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets(
+    'Leaving Move in Review drains release before the next Move out',
+    (tester) async {
+      final release = Completer<void>();
+      api.discard = () => release.future;
+      var moveOutCalls = 0;
+      final (router, _) = await pump(
+        tester,
+        '/home',
+        propose: (_, _) async => proposal(),
+        proposeMoveOut: (_, _) async {
+          moveOutCalls++;
+          return proposal(id: 43);
+        },
+      );
+      unawaited(router.push(kQuantumSafeBeforeMoveRoute));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I understand my funds will be public'));
+      await tester.pump();
+      var beforeCompleted = false;
+      final screenTask = _invokeScreenAction(
+        tester
+            .widget<QuantumVaultBeforeMoveView>(
+              find.byType(QuantumVaultBeforeMoveView),
+            )
+            .onContinue!,
+      ).then((_) => beforeCompleted = true);
+      await tester.pumpAndSettle();
+      expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+      router.go('/settings');
+      await tester.pumpAndSettle();
+      expect(api.releases, 1);
+      expect(beforeCompleted, isTrue);
+      await screenTask;
+
+      unawaited(router.push(kQuantumVaultMoveOutRoute));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(moveOutCalls, 0, reason: 'The earlier inputs are still reserved');
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(moveOutCalls, 1);
+      expect(
+        tester
+            .widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            )
+            .onConfirm,
+        isNotNull,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(api.releases, 2);
+    },
+  );
+
+  for (final exit in ['Cancel', 'Back']) {
+    testWidgets('$exit returns through Move in screens and permits retry', (
+      tester,
+    ) async {
+      final release = Completer<void>();
+      api.discard = () => release.future;
+      var proposals = 0;
+      var amountCompleted = 0;
+      var beforeCompleted = 0;
+      final tasks = <Future<void>>[];
+      final (router, _) = await pump(
+        tester,
+        '/home',
+        receiver: (_, _, {prepareForSend = false}) async => 'own-a',
+        propose: (_, _) async => proposal(id: ++proposals),
+      );
+      unawaited(router.push(kQuantumSafeMoveInRoute));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '0.25');
+      await tester.pump();
+
+      Future<void> continueAmount() async {
+        tasks.add(
+          _invokeScreenAction(
+            tester
+                .widget<QuantumVaultMoveInView>(
+                  find.byType(QuantumVaultMoveInView),
+                )
+                .onContinue!,
+          ).then((_) => amountCompleted++),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(QuantumVaultBeforeMoveView), findsOneWidget);
+      }
+
+      Future<void> continueBefore() async {
+        await tester.tap(find.text('I understand my funds will be public'));
+        await tester.pump();
+        tasks.add(
+          _invokeScreenAction(
+            tester
+                .widget<QuantumVaultBeforeMoveView>(
+                  find.byType(QuantumVaultBeforeMoveView),
+                )
+                .onContinue!,
+          ).then((_) => beforeCompleted++),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+      }
+
+      await continueAmount();
+      await continueBefore();
+      if (exit == 'Cancel') {
+        tester
+            .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+            .onCancel!();
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await tester.pump();
+      expect(api.releases, 1);
+      expect(find.byType(QuantumVaultReviewView), findsOneWidget);
+      expect(amountCompleted, 0);
+      expect(
+        beforeCompleted,
+        0,
+        reason: 'Cleanup must finish before returning',
+      );
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(beforeCompleted, 1);
+      final before = tester.widget<QuantumVaultBeforeMoveView>(
+        find.byType(QuantumVaultBeforeMoveView),
+      );
+      expect(before.onContinue, isNotNull);
+      before.onBack!();
+      await tester.pumpAndSettle();
+      expect(amountCompleted, 1);
+      expect(
+        tester
+            .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+            .onContinue,
+        isNotNull,
+      );
+
+      await continueAmount();
+      await continueBefore();
+      expect(proposals, 2);
+      router.go('/home');
+      await tester.pumpAndSettle();
+      expect(amountCompleted, 2);
+      expect(beforeCompleted, 2);
+      await Future.wait(tasks);
+    });
+  }
 
   testWidgets('Vault address never publishes a previous account receiver', (
     tester,

@@ -161,6 +161,12 @@ review, an account-scoped cleanup owner retains the pending release; subsequent 
 Max, Continue and Move out attempts drain in-flight proposal creators and reconcile
 late results before preparing another move. Programmatic pops register cleanup before
 the exit transition, and Move out cancellation also waits for its pending creator.
+A Move in creation lease ends when its proposal is handed to Review; it does not
+wait for the review route to pop. Completing Send or leaving through the sidebar
+cannot leave later Move in or Move out attempts waiting for a removed route.
+The amount and Before you move screens finish their navigation waits on either
+normal Back/Cancel return or their own route removal. Removing a screen does not
+short-circuit native proposal creation or input-release cleanup.
 When a payment spends PQ transparent
 coins, change returns to the input key with the lowest index. Only legacy-only funding
 needs a fresh PQ transparent change key. Signed requests and their input reservations
