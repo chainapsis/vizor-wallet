@@ -297,10 +297,9 @@ fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
 
 /// Receiver classification is independent from activation, so unsupported builds can explain it.
 pub(crate) fn is_receiver(encoded: &str, network: WalletNetwork) -> bool {
-    use zcash_address::unified::PqScheme;
     use zcash_keys::address::Address;
     matches!(Address::decode(&network, encoded), Some(Address::Unified(ref a))
-        if !a.has_orchard() && !a.has_sapling() && a.pq_transparent().is_some_and(|(s,_)| s == PqScheme::Bonsai))
+        if !a.has_orchard() && !a.has_sapling() && a.has_pq_transparent())
 }
 
 pub(crate) fn should_route(
