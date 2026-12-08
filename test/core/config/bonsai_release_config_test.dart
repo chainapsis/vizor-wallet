@@ -50,7 +50,7 @@ void main() {
     if (network == ZcashNetwork.testnet) {
       expect(bonsaiTestnetConfigured, isTrue);
       expect(bonsaiRegtestConfigured, isFalse);
-      expect(kTestnetBonsaiActivationHeight, 4713977);
+      expect(kTestnetBonsaiActivationHeight, 4714777);
       expect(kBonsaiReleaseEndpoint, 'https://nu8.valargroup.dev:443');
       expect(ZcashNetwork.regtest.isBonsaiReleaseNetwork, isFalse);
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');

@@ -42,8 +42,8 @@ retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
 `scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
-`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4713977`.
-This targets `Nu8Testnet5` (generation 5), a fork of public Testnet. It is separate
+`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4714777`.
+This targets `Nu8PowTestnet1` (generation 1), a fork of public Testnet. It is separate
 from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
 is not used. Startup configures the native Testnet schedule through #1347's API;
 the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
