@@ -242,12 +242,14 @@ void main() {
           timeout: const Duration(minutes: 1),
         );
         await openPhoneMoveReview(tester, null);
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Cancel'),
-          ),
+        final cancel = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancel'),
         );
+        // The dialog is taller than a phone screen, so Cancel starts below it.
+        await tester.ensureVisible(cancel);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(cancel);
         await waitForClosedDialog('Cancel');
         await e2eDemoStep(tester, 'open Move out again, then tap outside it');
         await openPhoneMoveReview(tester, null);

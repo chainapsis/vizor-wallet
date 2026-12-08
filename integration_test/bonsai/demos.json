@@ -125,11 +125,11 @@
    "owner": "vault UI"
   },
   {
-   "cases": ["vault-out", "vault-in-shielded", "cross-pool-send"],
+   "cases": ["vault-out", "vault-in-shielded", "cross-pool-send", "review-exits"],
    "variants": ["iphone/software"],
    "title": "iPhone reviews Move out in a desktop dialog",
    "at": "Review shows everything moving out to Shielded",
-   "detail": "Move out and Move in from Shielded open a desktop-style dialog over the vault page. Its title wraps after \"Quantum-\" and the amount cuts off at \"0.29945 T...\". Move in from Transparent uses phone Send's full-screen review instead.",
+   "detail": "Move out and Move in from Shielded open a desktop-style dialog over the vault page. Its title wraps after \"Quantum-\" and the amount cuts off at \"0.29945 T...\". The dialog is taller than the screen, so Cancel sits below its bottom edge until you scroll it. Move in from Transparent uses phone Send's full-screen review instead.",
    "cause": "The vault page's conversion rows call reviewQuantumSafeConversion, which shows SendReviewContentView in an AlertDialog on every form factor.",
    "owner": "vault UI"
   }
