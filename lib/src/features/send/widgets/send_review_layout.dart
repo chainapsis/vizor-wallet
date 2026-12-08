@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../core/layout/app_form_factor.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
@@ -376,12 +377,32 @@ class ReviewMemoRows extends StatelessWidget {
   }
 }
 
-/// 32px round ZEC coin image leading the Amount row.
+/// Round ZEC coin leading the Amount row. Phone builds don't bundle
+/// `assets/icons/desktop/`, so a phone draws the Zcash glyph on the brand
+/// yellow instead, as phone Send's own review does.
 class ReviewZecCoinImage extends StatelessWidget {
   const ReviewZecCoinImage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    if (kAppFormFactor == AppFormFactor.mobile) {
+      return Container(
+        width: AppAssetSize.size,
+        height: AppAssetSize.size,
+        decoration: const BoxDecoration(
+          // Zcash brand yellow, a fixed brand color rather than a theme token.
+          color: Color(0xFFF4B728),
+          shape: BoxShape.circle,
+        ),
+        child: const Center(
+          child: AppIcon(
+            AppIcons.zcashCurrency,
+            size: 22,
+            color: Color(0xFFFFFFFF),
+          ),
+        ),
+      );
+    }
     return ClipOval(
       child: Image.asset(
         'assets/icons/desktop/network_zec.png',
