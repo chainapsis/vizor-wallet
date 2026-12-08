@@ -208,6 +208,7 @@ pub struct SyncProgressEvent {
     /// - `"active_utxo"` — refreshing the active account's transparent UTXOs
     /// - `"chain_prepare"` — resubmission, subtree, and scan-range preparation
     /// - `"download"` — downloading compact blocks from lightwalletd
+    /// - `"witness_check"` — checking shielded witness availability
     /// - `"scan"` — running `scan_cached_blocks` (CPU-intensive)
     /// - `""` — completion event or unspecified
     pub phase: String,
@@ -1504,10 +1505,12 @@ fn queue_witness_repairs_if_needed(
     current_tip_height: u64,
     repair_passes_this_run: &mut u32,
     force_check: bool,
+    on_check: impl FnOnce(),
 ) -> Result<Option<u64>, SyncError> {
     let db_data_path = reader.path();
     match witness_check_decision(reader, current_tip_height, force_check) {
         WitnessCheckDecision::Run(reason) => {
+            on_check();
             log::info!(
                 "[{}] sync: witness repair check running ({})",
                 elapsed(),
@@ -4776,6 +4779,20 @@ async fn run_sync_impl(
                     current_tip_height,
                     &mut witness_repair_passes_this_run,
                     force_witness_check_this_run,
+                    || {
+                        progress_fn(SyncProgressEvent {
+                            scanned_height: current_tip_height,
+                            remaining_scan_blocks: Some(0),
+                            ..preparation_progress_event(
+                                current_tip_height,
+                                "witness_check",
+                                0,
+                                0,
+                                job.fraction(),
+                                job.id(),
+                            )
+                        });
+                    },
                 )? {
                     force_witness_check_this_run = true;
                     initial_total = repair_pending_blocks;
@@ -8968,6 +8985,7 @@ mod tests {
         };
         assert_eq!(history(path), 0);
         let mut passes = 0;
+        let mut checking = false;
         let tip = u64::from(u32::from(tip));
         assert_eq!(
             queue_witness_repairs_if_needed(
@@ -8976,10 +8994,12 @@ mod tests {
                 tip,
                 &mut passes,
                 true,
+                || checking = true,
             )
             .unwrap(),
             None
         );
+        assert!(checking);
         assert_eq!(passes, 0);
         assert!(db.check_witnesses().unwrap().is_empty());
         assert_eq!(history(path), 1);
@@ -9177,6 +9197,7 @@ mod tests {
                 tip_height,
                 &mut passes,
                 true,
+                || {},
             )
             .unwrap(),
             None

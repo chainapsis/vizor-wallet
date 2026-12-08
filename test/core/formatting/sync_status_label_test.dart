@@ -6,6 +6,32 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('witness inspection has no percentage and yields to failure', () {
+    final sync = SyncState(
+      isSyncing: true,
+      phase: kSyncPhaseWitnessCheck,
+      percentage: 1,
+    );
+    final status = SyncStatusLabel.from(testL10n, sync, shortCatchUp: true);
+    expect(status.kind, SyncStatusKind.syncing);
+    expect(status.label, testL10n.commonCheckingEllipsis);
+    expect(status.semanticsLabel, status.label);
+    expect(
+      SyncStatusLabel.from(
+        testL10n,
+        sync.copyWith(failure: _networkFailure('connection refused')),
+      ).kind,
+      SyncStatusKind.failed,
+    );
+    expect(
+      SyncStatusLabel.from(
+        testL10n,
+        sync.copyWith(isSyncing: false, isSyncComplete: true),
+      ).kind,
+      SyncStatusKind.synced,
+    );
+  });
+
   test(
     'Checking uses additional work and still respects failure and Tor priority',
     () {
