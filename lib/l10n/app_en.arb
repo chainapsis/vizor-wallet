@@ -11221,6 +11221,162 @@
   "@secretPassphraseTitle": {
     "description": "[security] Name of the seed phrase screen or step."
   },
+  "securityDiagnosticsAgree": "Agree and continue",
+  "@securityDiagnosticsAgree": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Primary button on the consent step."
+  },
+  "securityDiagnosticsCopyFailed": "Couldn't copy the report. Try again.",
+  "@securityDiagnosticsCopyFailed": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Error toast when copying a report fails."
+  },
+  "securityDiagnosticsCopyReport": "Copy report",
+  "@securityDiagnosticsCopyReport": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Button that copies the report."
+  },
+  "securityDiagnosticsEmailCopied": "Support email copied",
+  "@securityDiagnosticsEmailCopied": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Toast after copying the support email address."
+  },
+  "securityDiagnosticsEmailCopyFailed": "Couldn't copy the email address. Try again.",
+  "@securityDiagnosticsEmailCopyFailed": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Error toast when copying the support email fails."
+  },
+  "securityDiagnosticsExcludesBalance": "Secret passphrase, keys, transactions, addresses, contacts, memos",
+  "@securityDiagnosticsExcludesBalance": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). What the balance report never contains."
+  },
+  "securityDiagnosticsExcludesDevice": "Secret passphrase, keys, and anything from your wallet",
+  "@securityDiagnosticsExcludesDevice": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). What the other-topic report never contains."
+  },
+  "securityDiagnosticsExcludesSend": "Secret passphrase, keys, balance, full addresses, contact names, memo text",
+  "@securityDiagnosticsExcludesSend": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). What the unrecognized-send report never contains."
+  },
+  "securityDiagnosticsExcludesStuck": "Secret passphrase, keys, balance, addresses, contacts, memos",
+  "@securityDiagnosticsExcludesStuck": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). What the stuck-send report never contains."
+  },
+  "securityDiagnosticsExcludesTitle": "Never included",
+  "@securityDiagnosticsExcludesTitle": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label listing what the report never contains."
+  },
+  "securityDiagnosticsIncludesAccount": "Account type and the height it starts from",
+  "@securityDiagnosticsIncludesAccount": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance topic."
+  },
+  "securityDiagnosticsIncludesApp": "App and OS versions, how Vizor was installed, and the certificate that signed it",
+  "@securityDiagnosticsIncludesApp": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item shared by every topic."
+  },
+  "securityDiagnosticsIncludesBalance": "Your balance by pool, including pending and locked amounts",
+  "@securityDiagnosticsIncludesBalance": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance topic."
+  },
+  "securityDiagnosticsIncludesFirstSend": "When this wallet first sent from this device",
+  "@securityDiagnosticsIncludesFirstSend": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the unrecognized-send topic."
+  },
+  "securityDiagnosticsIncludesNetwork": "Server, Tor and Private queries settings",
+  "@securityDiagnosticsIncludesNetwork": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item shared by every topic."
+  },
+  "securityDiagnosticsIncludesSend": "For the send you choose: its ID, amount, time, whether this device created it, whether it had a memo, and when its contact was added",
+  "@securityDiagnosticsIncludesSend": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the unrecognized-send topic."
+  },
+  "securityDiagnosticsIncludesSync": "Sync progress and recent sync errors",
+  "@securityDiagnosticsIncludesSync": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance and stuck-send topics."
+  },
+  "securityDiagnosticsIncludesTitle": "Included",
+  "@securityDiagnosticsIncludesTitle": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label listing what the report contains."
+  },
+  "securityDiagnosticsIncludesUnmined": "Sends not yet confirmed: their IDs, times and heights",
+  "@securityDiagnosticsIncludesUnmined": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the stuck-send topic."
+  },
+  "securityDiagnosticsLoadFailed": "Couldn't read this wallet's history.",
+  "@securityDiagnosticsLoadFailed": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Error when the wallet data cannot be read."
+  },
+  "securityDiagnosticsNoSends": "This account has no sends.",
+  "@securityDiagnosticsNoSends": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Empty state of the sends list."
+  },
+  "securityDiagnosticsPickerBody": "Choose what you need help with. Vizor support gets a report only if you copy it and send it yourself.",
+  "@securityDiagnosticsPickerBody": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Intro above the list of help topics."
+  },
+  "securityDiagnosticsRecipientNotRecorded": "Recipient not recorded",
+  "@securityDiagnosticsRecipientNotRecorded": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Shown in place of a contact name when the wallet recorded no recipient for a send."
+  },
+  "securityDiagnosticsReportCopied": "Report copied",
+  "@securityDiagnosticsReportCopied": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Toast after copying a report."
+  },
+  "securityDiagnosticsReportSection": "Report",
+  "@securityDiagnosticsReportSection": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the report preview."
+  },
+  "securityDiagnosticsSendsSection": "Choose a send to copy",
+  "@securityDiagnosticsSendsSection": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the list of sends; tapping a send copies its report."
+  },
+  "securityDiagnosticsShowMore": "Show older sends",
+  "@securityDiagnosticsShowMore": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Button under the send list that loads the next 50 older sends."
+  },
+  "securityDiagnosticsSupportBody": "Paste the report into an email to this address.",
+  "@securityDiagnosticsSupportBody": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Instruction above the support email button."
+  },
+  "securityDiagnosticsSupportSection": "Send it to support",
+  "@securityDiagnosticsSupportSection": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the support email."
+  },
+  "securityDiagnosticsSwapHint": "For a swap, use Copy deposit details on the swap screen.",
+  "@securityDiagnosticsSwapHint": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Note under the help topics pointing swap problems to the swap screen."
+  },
+  "securityDiagnosticsTitle": "Support diagnostics",
+  "@securityDiagnosticsTitle": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Page title."
+  },
+  "securityDiagnosticsTopicBalance": "Balance or sync looks wrong",
+  "@securityDiagnosticsTopicBalance": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: balance or sync problems."
+  },
+  "securityDiagnosticsTopicBalanceDetail": "Missing funds, stuck sync, wrong history",
+  "@securityDiagnosticsTopicBalanceDetail": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the balance topic."
+  },
+  "securityDiagnosticsTopicDevice": "Something else",
+  "@securityDiagnosticsTopicDevice": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic for anything else."
+  },
+  "securityDiagnosticsTopicDeviceDetail": "App and device details only",
+  "@securityDiagnosticsTopicDeviceDetail": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the other topic."
+  },
+  "securityDiagnosticsTopicSend": "A send I didn't make",
+  "@securityDiagnosticsTopicSend": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: a send the user did not make."
+  },
+  "securityDiagnosticsTopicSendDetail": "Check whether this phone made it",
+  "@securityDiagnosticsTopicSendDetail": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the unrecognized-send topic."
+  },
+  "securityDiagnosticsTopicStuck": "A send failed or is stuck",
+  "@securityDiagnosticsTopicStuck": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: a send that is not confirming."
+  },
+  "securityDiagnosticsTopicStuckDetail": "Pending for a long time or expired",
+  "@securityDiagnosticsTopicStuckDetail": {
+    "description": "Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the stuck-send topic."
+  },
   "sendAddMemo": "Add a memo",
   "@sendAddMemo": {
     "description": "Button on the send screen that reveals the optional memo field."

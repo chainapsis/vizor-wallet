@@ -8810,6 +8810,146 @@ class AppLocalizationsEn extends AppLocalizations {
   String get secretPassphraseTitle => 'Secret Passphrase';
 
   @override
+  String get securityDiagnosticsAgree => 'Agree and continue';
+
+  @override
+  String get securityDiagnosticsCopyFailed =>
+      'Couldn\'t copy the report. Try again.';
+
+  @override
+  String get securityDiagnosticsCopyReport => 'Copy report';
+
+  @override
+  String get securityDiagnosticsEmailCopied => 'Support email copied';
+
+  @override
+  String get securityDiagnosticsEmailCopyFailed =>
+      'Couldn\'t copy the email address. Try again.';
+
+  @override
+  String get securityDiagnosticsExcludesBalance =>
+      'Secret passphrase, keys, transactions, addresses, contacts, memos';
+
+  @override
+  String get securityDiagnosticsExcludesDevice =>
+      'Secret passphrase, keys, and anything from your wallet';
+
+  @override
+  String get securityDiagnosticsExcludesSend =>
+      'Secret passphrase, keys, balance, full addresses, contact names, memo text';
+
+  @override
+  String get securityDiagnosticsExcludesStuck =>
+      'Secret passphrase, keys, balance, addresses, contacts, memos';
+
+  @override
+  String get securityDiagnosticsExcludesTitle => 'Never included';
+
+  @override
+  String get securityDiagnosticsIncludesAccount =>
+      'Account type and the height it starts from';
+
+  @override
+  String get securityDiagnosticsIncludesApp =>
+      'App and OS versions, how Vizor was installed, and the certificate that signed it';
+
+  @override
+  String get securityDiagnosticsIncludesBalance =>
+      'Your balance by pool, including pending and locked amounts';
+
+  @override
+  String get securityDiagnosticsIncludesFirstSend =>
+      'When this wallet first sent from this device';
+
+  @override
+  String get securityDiagnosticsIncludesNetwork =>
+      'Server, Tor and Private queries settings';
+
+  @override
+  String get securityDiagnosticsIncludesSend =>
+      'For the send you choose: its ID, amount, time, whether this device created it, whether it had a memo, and when its contact was added';
+
+  @override
+  String get securityDiagnosticsIncludesSync =>
+      'Sync progress and recent sync errors';
+
+  @override
+  String get securityDiagnosticsIncludesTitle => 'Included';
+
+  @override
+  String get securityDiagnosticsIncludesUnmined =>
+      'Sends not yet confirmed: their IDs, times and heights';
+
+  @override
+  String get securityDiagnosticsLoadFailed =>
+      'Couldn\'t read this wallet\'s history.';
+
+  @override
+  String get securityDiagnosticsNoSends => 'This account has no sends.';
+
+  @override
+  String get securityDiagnosticsPickerBody =>
+      'Choose what you need help with. Vizor support gets a report only if you copy it and send it yourself.';
+
+  @override
+  String get securityDiagnosticsRecipientNotRecorded =>
+      'Recipient not recorded';
+
+  @override
+  String get securityDiagnosticsReportCopied => 'Report copied';
+
+  @override
+  String get securityDiagnosticsReportSection => 'Report';
+
+  @override
+  String get securityDiagnosticsSendsSection => 'Choose a send to copy';
+
+  @override
+  String get securityDiagnosticsShowMore => 'Show older sends';
+
+  @override
+  String get securityDiagnosticsSupportBody =>
+      'Paste the report into an email to this address.';
+
+  @override
+  String get securityDiagnosticsSupportSection => 'Send it to support';
+
+  @override
+  String get securityDiagnosticsSwapHint =>
+      'For a swap, use Copy deposit details on the swap screen.';
+
+  @override
+  String get securityDiagnosticsTitle => 'Support diagnostics';
+
+  @override
+  String get securityDiagnosticsTopicBalance => 'Balance or sync looks wrong';
+
+  @override
+  String get securityDiagnosticsTopicBalanceDetail =>
+      'Missing funds, stuck sync, wrong history';
+
+  @override
+  String get securityDiagnosticsTopicDevice => 'Something else';
+
+  @override
+  String get securityDiagnosticsTopicDeviceDetail =>
+      'App and device details only';
+
+  @override
+  String get securityDiagnosticsTopicSend => 'A send I didn\'t make';
+
+  @override
+  String get securityDiagnosticsTopicSendDetail =>
+      'Check whether this phone made it';
+
+  @override
+  String get securityDiagnosticsTopicStuck => 'A send failed or is stuck';
+
+  @override
+  String get securityDiagnosticsTopicStuckDetail =>
+      'Pending for a long time or expired';
+
+  @override
   String get sendAddMemo => 'Add a memo';
 
   @override

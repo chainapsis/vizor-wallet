@@ -3494,6 +3494,111 @@ pub fn get_previous_transaction_count_for_address(
     })
 }
 
+/// One output of a send, for the hidden support diagnostics screen.
+pub struct SecurityDiagnosticRecipient {
+    pub address: Option<String>,
+    pub value_zatoshi: u64,
+    pub output_pool: i64,
+    pub to_own_account: bool,
+    pub has_memo: bool,
+}
+
+/// A send with its raw local-creation evidence. `created` and
+/// `target_height` are set only when this installation built the
+/// transaction.
+pub struct SecurityDiagnosticSend {
+    pub txid_hex: String,
+    pub created: Option<String>,
+    pub target_height: Option<u32>,
+    pub expiry_height: Option<u32>,
+    pub mined_height: Option<u32>,
+    pub block_time: Option<i64>,
+    pub account_balance_delta: Option<i64>,
+    pub expired_unmined: bool,
+    pub recipients: Vec<SecurityDiagnosticRecipient>,
+}
+
+pub struct SecurityDiagnostics {
+    pub sends: Vec<SecurityDiagnosticSend>,
+    pub has_more: bool,
+    pub oldest_local_created: Option<String>,
+    pub oldest_local_target_height: Option<u32>,
+}
+
+/// Reads a page of the account's sends with their local-creation evidence,
+/// newest first. Pass the last send's `txid_hex` to read the next page.
+pub fn get_security_diagnostics(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    before_txid_hex: Option<String>,
+) -> Result<SecurityDiagnostics, String> {
+    catch(|| {
+        parse_network_and_migrate(&db_path, &network)?;
+        let report = wallet_sync::security_diagnostics::get_security_diagnostics(
+            &db_path,
+            &account_uuid,
+            before_txid_hex.as_deref(),
+        )?;
+        Ok(SecurityDiagnostics {
+            sends: report
+                .sends
+                .into_iter()
+                .map(api_security_diagnostic_send)
+                .collect(),
+            has_more: report.has_more,
+            oldest_local_created: report.oldest_local_created,
+            oldest_local_target_height: report.oldest_local_target_height,
+        })
+    })
+}
+
+/// Reads the account's sends that are not mined yet, including expired ones.
+pub fn get_security_diagnostic_unmined_sends(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+) -> Result<Vec<SecurityDiagnosticSend>, String> {
+    catch(|| {
+        parse_network_and_migrate(&db_path, &network)?;
+        Ok(
+            wallet_sync::security_diagnostics::get_security_diagnostic_unmined_sends(
+                &db_path,
+                &account_uuid,
+            )?
+            .into_iter()
+            .map(api_security_diagnostic_send)
+            .collect(),
+        )
+    })
+}
+
+fn api_security_diagnostic_send(
+    send: wallet_sync::security_diagnostics::SecurityDiagnosticSend,
+) -> SecurityDiagnosticSend {
+    SecurityDiagnosticSend {
+        txid_hex: send.txid_hex,
+        created: send.created,
+        target_height: send.target_height,
+        expiry_height: send.expiry_height,
+        mined_height: send.mined_height,
+        block_time: send.block_time,
+        account_balance_delta: send.account_balance_delta,
+        expired_unmined: send.expired_unmined,
+        recipients: send
+            .recipients
+            .into_iter()
+            .map(|r| SecurityDiagnosticRecipient {
+                address: r.address,
+                value_zatoshi: r.value_zatoshi,
+                output_pool: r.output_pool,
+                to_own_account: r.to_own_account,
+                has_memo: r.has_memo,
+            })
+            .collect(),
+    }
+}
+
 pub fn get_export_birthday_height(
     db_path: String,
     network: String,

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
+// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_security_diagnostic_send`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
@@ -1109,6 +1109,31 @@ Future<int> getPreviousTransactionCountForAddress({
   network: network,
   accountUuid: accountUuid,
   address: address,
+);
+
+/// Reads a page of the account's sends with their local-creation evidence,
+/// newest first. Pass the last send's `txid_hex` to read the next page.
+Future<SecurityDiagnostics> getSecurityDiagnostics({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  String? beforeTxidHex,
+}) => RustLib.instance.api.crateApiSyncGetSecurityDiagnostics(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  beforeTxidHex: beforeTxidHex,
+);
+
+/// Reads the account's sends that are not mined yet, including expired ones.
+Future<List<SecurityDiagnosticSend>> getSecurityDiagnosticUnminedSends({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncGetSecurityDiagnosticUnminedSends(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
 );
 
 Future<BigInt> getExportBirthdayHeight({
@@ -3153,6 +3178,127 @@ class ScanResult {
       other is ScanResult &&
           runtimeType == other.runtimeType &&
           blocksScanned == other.blocksScanned;
+}
+
+/// One output of a send, for the hidden support diagnostics screen.
+class SecurityDiagnosticRecipient {
+  final String? address;
+  final BigInt valueZatoshi;
+  final PlatformInt64 outputPool;
+  final bool toOwnAccount;
+  final bool hasMemo;
+
+  const SecurityDiagnosticRecipient({
+    this.address,
+    required this.valueZatoshi,
+    required this.outputPool,
+    required this.toOwnAccount,
+    required this.hasMemo,
+  });
+
+  @override
+  int get hashCode =>
+      address.hashCode ^
+      valueZatoshi.hashCode ^
+      outputPool.hashCode ^
+      toOwnAccount.hashCode ^
+      hasMemo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SecurityDiagnosticRecipient &&
+          runtimeType == other.runtimeType &&
+          address == other.address &&
+          valueZatoshi == other.valueZatoshi &&
+          outputPool == other.outputPool &&
+          toOwnAccount == other.toOwnAccount &&
+          hasMemo == other.hasMemo;
+}
+
+/// A send with its raw local-creation evidence. `created` and
+/// `target_height` are set only when this installation built the
+/// transaction.
+class SecurityDiagnosticSend {
+  final String txidHex;
+  final String? created;
+  final int? targetHeight;
+  final int? expiryHeight;
+  final int? minedHeight;
+  final PlatformInt64? blockTime;
+  final PlatformInt64? accountBalanceDelta;
+  final bool expiredUnmined;
+  final List<SecurityDiagnosticRecipient> recipients;
+
+  const SecurityDiagnosticSend({
+    required this.txidHex,
+    this.created,
+    this.targetHeight,
+    this.expiryHeight,
+    this.minedHeight,
+    this.blockTime,
+    this.accountBalanceDelta,
+    required this.expiredUnmined,
+    required this.recipients,
+  });
+
+  @override
+  int get hashCode =>
+      txidHex.hashCode ^
+      created.hashCode ^
+      targetHeight.hashCode ^
+      expiryHeight.hashCode ^
+      minedHeight.hashCode ^
+      blockTime.hashCode ^
+      accountBalanceDelta.hashCode ^
+      expiredUnmined.hashCode ^
+      recipients.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SecurityDiagnosticSend &&
+          runtimeType == other.runtimeType &&
+          txidHex == other.txidHex &&
+          created == other.created &&
+          targetHeight == other.targetHeight &&
+          expiryHeight == other.expiryHeight &&
+          minedHeight == other.minedHeight &&
+          blockTime == other.blockTime &&
+          accountBalanceDelta == other.accountBalanceDelta &&
+          expiredUnmined == other.expiredUnmined &&
+          recipients == other.recipients;
+}
+
+class SecurityDiagnostics {
+  final List<SecurityDiagnosticSend> sends;
+  final bool hasMore;
+  final String? oldestLocalCreated;
+  final int? oldestLocalTargetHeight;
+
+  const SecurityDiagnostics({
+    required this.sends,
+    required this.hasMore,
+    this.oldestLocalCreated,
+    this.oldestLocalTargetHeight,
+  });
+
+  @override
+  int get hashCode =>
+      sends.hashCode ^
+      hasMore.hashCode ^
+      oldestLocalCreated.hashCode ^
+      oldestLocalTargetHeight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SecurityDiagnostics &&
+          runtimeType == other.runtimeType &&
+          sends == other.sends &&
+          hasMore == other.hasMore &&
+          oldestLocalCreated == other.oldestLocalCreated &&
+          oldestLocalTargetHeight == other.oldestLocalTargetHeight;
 }
 
 class SendMaxEstimateResult {

@@ -14402,6 +14402,240 @@ abstract class AppLocalizations {
   /// **'Secret Passphrase'**
   String get secretPassphraseTitle;
 
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Primary button on the consent step.
+  ///
+  /// In en, this message translates to:
+  /// **'Agree and continue'**
+  String get securityDiagnosticsAgree;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Error toast when copying a report fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t copy the report. Try again.'**
+  String get securityDiagnosticsCopyFailed;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Button that copies the report.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy report'**
+  String get securityDiagnosticsCopyReport;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Toast after copying the support email address.
+  ///
+  /// In en, this message translates to:
+  /// **'Support email copied'**
+  String get securityDiagnosticsEmailCopied;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Error toast when copying the support email fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t copy the email address. Try again.'**
+  String get securityDiagnosticsEmailCopyFailed;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). What the balance report never contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret passphrase, keys, transactions, addresses, contacts, memos'**
+  String get securityDiagnosticsExcludesBalance;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). What the other-topic report never contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret passphrase, keys, and anything from your wallet'**
+  String get securityDiagnosticsExcludesDevice;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). What the unrecognized-send report never contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret passphrase, keys, balance, full addresses, contact names, memo text'**
+  String get securityDiagnosticsExcludesSend;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). What the stuck-send report never contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret passphrase, keys, balance, addresses, contacts, memos'**
+  String get securityDiagnosticsExcludesStuck;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label listing what the report never contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Never included'**
+  String get securityDiagnosticsExcludesTitle;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Account type and the height it starts from'**
+  String get securityDiagnosticsIncludesAccount;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item shared by every topic.
+  ///
+  /// In en, this message translates to:
+  /// **'App and OS versions, how Vizor was installed, and the certificate that signed it'**
+  String get securityDiagnosticsIncludesApp;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance by pool, including pending and locked amounts'**
+  String get securityDiagnosticsIncludesBalance;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the unrecognized-send topic.
+  ///
+  /// In en, this message translates to:
+  /// **'When this wallet first sent from this device'**
+  String get securityDiagnosticsIncludesFirstSend;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item shared by every topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Server, Tor and Private queries settings'**
+  String get securityDiagnosticsIncludesNetwork;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the unrecognized-send topic.
+  ///
+  /// In en, this message translates to:
+  /// **'For the send you choose: its ID, amount, time, whether this device created it, whether it had a memo, and when its contact was added'**
+  String get securityDiagnosticsIncludesSend;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the balance and stuck-send topics.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync progress and recent sync errors'**
+  String get securityDiagnosticsIncludesSync;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label listing what the report contains.
+  ///
+  /// In en, this message translates to:
+  /// **'Included'**
+  String get securityDiagnosticsIncludesTitle;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Consent item of the stuck-send topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Sends not yet confirmed: their IDs, times and heights'**
+  String get securityDiagnosticsIncludesUnmined;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Error when the wallet data cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read this wallet\'s history.'**
+  String get securityDiagnosticsLoadFailed;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Empty state of the sends list.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has no sends.'**
+  String get securityDiagnosticsNoSends;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Intro above the list of help topics.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what you need help with. Vizor support gets a report only if you copy it and send it yourself.'**
+  String get securityDiagnosticsPickerBody;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Shown in place of a contact name when the wallet recorded no recipient for a send.
+  ///
+  /// In en, this message translates to:
+  /// **'Recipient not recorded'**
+  String get securityDiagnosticsRecipientNotRecorded;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Toast after copying a report.
+  ///
+  /// In en, this message translates to:
+  /// **'Report copied'**
+  String get securityDiagnosticsReportCopied;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the report preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get securityDiagnosticsReportSection;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the list of sends; tapping a send copies its report.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a send to copy'**
+  String get securityDiagnosticsSendsSection;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Button under the send list that loads the next 50 older sends.
+  ///
+  /// In en, this message translates to:
+  /// **'Show older sends'**
+  String get securityDiagnosticsShowMore;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Instruction above the support email button.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste the report into an email to this address.'**
+  String get securityDiagnosticsSupportBody;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Section label above the support email.
+  ///
+  /// In en, this message translates to:
+  /// **'Send it to support'**
+  String get securityDiagnosticsSupportSection;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Note under the help topics pointing swap problems to the swap screen.
+  ///
+  /// In en, this message translates to:
+  /// **'For a swap, use Copy deposit details on the swap screen.'**
+  String get securityDiagnosticsSwapHint;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Page title.
+  ///
+  /// In en, this message translates to:
+  /// **'Support diagnostics'**
+  String get securityDiagnosticsTitle;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: balance or sync problems.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance or sync looks wrong'**
+  String get securityDiagnosticsTopicBalance;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the balance topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing funds, stuck sync, wrong history'**
+  String get securityDiagnosticsTopicBalanceDetail;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic for anything else.
+  ///
+  /// In en, this message translates to:
+  /// **'Something else'**
+  String get securityDiagnosticsTopicDevice;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the other topic.
+  ///
+  /// In en, this message translates to:
+  /// **'App and device details only'**
+  String get securityDiagnosticsTopicDeviceDetail;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: a send the user did not make.
+  ///
+  /// In en, this message translates to:
+  /// **'A send I didn\'t make'**
+  String get securityDiagnosticsTopicSend;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the unrecognized-send topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Check whether this phone made it'**
+  String get securityDiagnosticsTopicSendDetail;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Help topic: a send that is not confirming.
+  ///
+  /// In en, this message translates to:
+  /// **'A send failed or is stuck'**
+  String get securityDiagnosticsTopicStuck;
+
+  /// Hidden mobile support diagnostics page (Settings version footer, seven taps). Subtitle of the stuck-send topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending for a long time or expired'**
+  String get securityDiagnosticsTopicStuckDetail;
+
   /// Button on the send screen that reveals the optional memo field.
   ///
   /// In en, this message translates to:

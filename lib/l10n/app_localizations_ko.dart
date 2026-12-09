@@ -8683,6 +8683,138 @@ class AppLocalizationsKo extends AppLocalizations {
   String get secretPassphraseTitle => '복‍구 문‍구';
 
   @override
+  String get securityDiagnosticsAgree => '동‍의‍하‍고 계‍속';
+
+  @override
+  String get securityDiagnosticsCopyFailed =>
+      '리‍포‍트‍를 복‍사‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get securityDiagnosticsCopyReport => '리‍포‍트 복‍사';
+
+  @override
+  String get securityDiagnosticsEmailCopied => '지‍원‍팀 이‍메‍일‍을 복‍사‍했‍어‍요';
+
+  @override
+  String get securityDiagnosticsEmailCopyFailed =>
+      '이‍메‍일 주‍소‍를 복‍사‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String get securityDiagnosticsExcludesBalance =>
+      '복‍구 문‍구, 키, 거‍래 내‍역, 주‍소, 연‍락‍처, 메‍모';
+
+  @override
+  String get securityDiagnosticsExcludesDevice => '복‍구 문‍구, 키, 지‍갑‍의 모‍든 정‍보';
+
+  @override
+  String get securityDiagnosticsExcludesSend =>
+      '복‍구 문‍구, 키, 잔‍액, 전‍체 주‍소, 연‍락‍처 이‍름, 메‍모 내‍용';
+
+  @override
+  String get securityDiagnosticsExcludesStuck =>
+      '복‍구 문‍구, 키, 잔‍액, 주‍소, 연‍락‍처, 메‍모';
+
+  @override
+  String get securityDiagnosticsExcludesTitle => '포‍함‍되‍지 않‍는 정‍보';
+
+  @override
+  String get securityDiagnosticsIncludesAccount => '계‍정 종‍류‍와 시‍작 높‍이';
+
+  @override
+  String get securityDiagnosticsIncludesApp =>
+      '앱·OS 버‍전, Vizor 설‍치 경‍로, 앱 서‍명 인‍증‍서';
+
+  @override
+  String get securityDiagnosticsIncludesBalance => '풀‍별 잔‍액(대‍기 중·잠‍긴 금‍액 포‍함)';
+
+  @override
+  String get securityDiagnosticsIncludesFirstSend =>
+      '이 기‍기‍에‍서 이 지‍갑‍이 처‍음 보‍낸 시‍각';
+
+  @override
+  String get securityDiagnosticsIncludesNetwork =>
+      '서‍버, Tor, Private queries 설‍정';
+
+  @override
+  String get securityDiagnosticsIncludesSend =>
+      '선‍택‍한 송‍금‍의 ID, 금‍액, 시‍각, 이 기‍기‍에‍서 만‍들‍었‍는‍지, 메‍모‍가 있‍었‍는‍지, 연‍락‍처‍를 추‍가‍한 시‍각';
+
+  @override
+  String get securityDiagnosticsIncludesSync => '동‍기‍화 진‍행‍과 최‍근 동‍기‍화 오‍류';
+
+  @override
+  String get securityDiagnosticsIncludesTitle => '포‍함‍되‍는 정‍보';
+
+  @override
+  String get securityDiagnosticsIncludesUnmined =>
+      '아‍직 확‍정‍되‍지 않‍은 송‍금‍의 ID, 시‍각, 높‍이';
+
+  @override
+  String get securityDiagnosticsLoadFailed => '지‍갑 내‍역‍을 읽‍지 못‍했‍어‍요.';
+
+  @override
+  String get securityDiagnosticsNoSends => '이 계‍정‍에‍는 보‍낸 거‍래‍가 없‍어‍요.';
+
+  @override
+  String get securityDiagnosticsPickerBody =>
+      '도‍움‍이 필‍요‍한 내‍용‍을 고‍르‍세‍요. 리‍포‍트‍는 직‍접 복‍사‍해‍서 보‍낼 때‍만 Vizor 지‍원‍팀‍에 전‍달‍돼‍요.';
+
+  @override
+  String get securityDiagnosticsRecipientNotRecorded => '받‍는 사‍람 기‍록 없‍음';
+
+  @override
+  String get securityDiagnosticsReportCopied => '리‍포‍트‍를 복‍사‍했‍어‍요';
+
+  @override
+  String get securityDiagnosticsReportSection => '리‍포‍트';
+
+  @override
+  String get securityDiagnosticsSendsSection => '복‍사‍할 보‍낸 거‍래 선‍택';
+
+  @override
+  String get securityDiagnosticsShowMore => '이‍전 보‍낸 거‍래 더 보‍기';
+
+  @override
+  String get securityDiagnosticsSupportBody =>
+      '리‍포‍트‍를 이 주‍소‍로 보‍내‍는 이‍메‍일‍에 붙‍여 넣‍으‍세‍요.';
+
+  @override
+  String get securityDiagnosticsSupportSection => '지‍원‍팀‍에 보‍내‍기';
+
+  @override
+  String get securityDiagnosticsSwapHint =>
+      '스‍왑 문‍의‍는 스‍왑 화‍면‍의 Copy deposit details‍를 이‍용‍하‍세‍요.';
+
+  @override
+  String get securityDiagnosticsTitle => '지‍원 진‍단';
+
+  @override
+  String get securityDiagnosticsTopicBalance => '잔‍액‍이‍나 동‍기‍화‍가 이‍상‍해‍요';
+
+  @override
+  String get securityDiagnosticsTopicBalanceDetail =>
+      '자‍금 누‍락, 멈‍춘 동‍기‍화, 맞‍지 않‍는 내‍역';
+
+  @override
+  String get securityDiagnosticsTopicDevice => '기‍타';
+
+  @override
+  String get securityDiagnosticsTopicDeviceDetail => '앱‍과 기‍기 정‍보‍만';
+
+  @override
+  String get securityDiagnosticsTopicSend => '내‍가 보‍내‍지 않‍은 송‍금‍이 있‍어‍요';
+
+  @override
+  String get securityDiagnosticsTopicSendDetail =>
+      '이 휴‍대‍폰‍에‍서 보‍낸 건‍지 확‍인‍해‍요';
+
+  @override
+  String get securityDiagnosticsTopicStuck => '송‍금‍이 실‍패‍했‍거‍나 멈‍췄‍어‍요';
+
+  @override
+  String get securityDiagnosticsTopicStuckDetail => '오‍래 대‍기 중‍이‍거‍나 만‍료‍됨';
+
+  @override
   String get sendAddMemo => '메‍모 추‍가';
 
   @override

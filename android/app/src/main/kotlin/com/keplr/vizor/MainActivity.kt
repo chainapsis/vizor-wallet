@@ -161,6 +161,13 @@ class MainActivity : FlutterFragmentActivity() {
         ).setMethodCallHandler { call, result ->
             deviceOwnerAuthHandler.handle(call, result)
         }
+        val installIntegrityHandler = InstallIntegrityHandler(applicationContext)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            InstallIntegrityHandler.CHANNEL
+        ).setMethodCallHandler { call, result ->
+            installIntegrityHandler.handle(call, result)
+        }
         sensitiveClipboardHandler = SensitiveClipboardHandler(this)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

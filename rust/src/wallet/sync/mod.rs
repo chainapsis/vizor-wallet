@@ -32,6 +32,7 @@ mod migration_wallet_ops;
 mod pczt;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
 pub(crate) mod proposal_locks;
+pub(crate) mod security_diagnostics;
 mod send;
 pub(crate) use send::fee_policy_target;
 mod transactions;

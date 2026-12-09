@@ -341,6 +341,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_i_32(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
   ImmediateShareKey dco_decode_box_autoadd_immediate_share_key(dynamic raw);
 
   @protected
@@ -876,6 +879,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ScanRangeInfo> dco_decode_list_scan_range_info(dynamic raw);
 
   @protected
+  List<SecurityDiagnosticRecipient>
+  dco_decode_list_security_diagnostic_recipient(dynamic raw);
+
+  @protected
+  List<SecurityDiagnosticSend> dco_decode_list_security_diagnostic_send(
+    dynamic raw,
+  );
+
+  @protected
   List<ServiceEndpoint> dco_decode_list_service_endpoint(dynamic raw);
 
   @protected
@@ -1072,6 +1084,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   ImmediateShareKey? dco_decode_opt_box_autoadd_immediate_share_key(
@@ -1304,6 +1319,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScanResult dco_decode_scan_result(dynamic raw);
+
+  @protected
+  SecurityDiagnosticRecipient dco_decode_security_diagnostic_recipient(
+    dynamic raw,
+  );
+
+  @protected
+  SecurityDiagnosticSend dco_decode_security_diagnostic_send(dynamic raw);
+
+  @protected
+  SecurityDiagnostics dco_decode_security_diagnostics(dynamic raw);
 
   @protected
   SendMaxEstimateResult dco_decode_send_max_estimate_result(dynamic raw);
@@ -1920,6 +1946,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   ImmediateShareKey sse_decode_box_autoadd_immediate_share_key(
@@ -2607,6 +2636,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SecurityDiagnosticRecipient>
+  sse_decode_list_security_diagnostic_recipient(SseDeserializer deserializer);
+
+  @protected
+  List<SecurityDiagnosticSend> sse_decode_list_security_diagnostic_send(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ServiceEndpoint> sse_decode_list_service_endpoint(
     SseDeserializer deserializer,
   );
@@ -2857,6 +2895,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   ImmediateShareKey? sse_decode_opt_box_autoadd_immediate_share_key(
@@ -3159,6 +3200,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScanResult sse_decode_scan_result(SseDeserializer deserializer);
+
+  @protected
+  SecurityDiagnosticRecipient sse_decode_security_diagnostic_recipient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SecurityDiagnosticSend sse_decode_security_diagnostic_send(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SecurityDiagnostics sse_decode_security_diagnostics(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SendMaxEstimateResult sse_decode_send_max_estimate_result(
@@ -3921,6 +3977,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_immediate_share_key(
@@ -4763,6 +4825,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_security_diagnostic_recipient(
+    List<SecurityDiagnosticRecipient> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_security_diagnostic_send(
+    List<SecurityDiagnosticSend> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_service_endpoint(
     List<ServiceEndpoint> self,
     SseSerializer serializer,
@@ -5055,6 +5129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_immediate_share_key(
@@ -5409,6 +5489,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_scan_result(ScanResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_security_diagnostic_recipient(
+    SecurityDiagnosticRecipient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_security_diagnostic_send(
+    SecurityDiagnosticSend self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_security_diagnostics(
+    SecurityDiagnostics self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_send_max_estimate_result(
