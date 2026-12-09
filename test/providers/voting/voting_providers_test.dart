@@ -55,8 +55,6 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/delegate.dart'
     as rust_delegate;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/share_policy.dart'
     as rust_share_policy;
-import 'package:zcash_wallet/src/rust/third_party/zcash_voting/vote.dart'
-    as rust_vote;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_frb_types;
 import '../../features/voting/fake_rust_wire_shapes.dart' as rust_wire;
@@ -15615,7 +15613,7 @@ class FakeVotingRustApi
   }
 
   @override
-  Future<rust_vote.VanWitness> generateVanWitness({
+  Future<rust_api.VanWitness> generateVanWitness({
     required String dbPath,
     required String accountUuid,
     required String roundId,
@@ -15629,7 +15627,7 @@ class FakeVotingRustApi
         '$anchorHeight predates this bundle\'s last cast-vote confirmation',
       );
     }
-    return rust_vote.VanWitness(
+    return rust_api.VanWitness(
       authPath: const [],
       position: _vanPositionFor(bundleIndex),
       anchorHeight: anchorHeight,
@@ -15662,7 +15660,7 @@ class FakeVotingRustApi
     required String roundId,
     required int bundleIndex,
     required List<int> storedHotkeySecret,
-    required rust_vote.VanWitness vanWitness,
+    required rust_api.VanWitness vanWitness,
     required List<VotingDraftVote> draftVotes,
     required bool singleShare,
     required int maxProofConcurrency,
