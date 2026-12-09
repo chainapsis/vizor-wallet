@@ -286,6 +286,33 @@ void main() {
     expect(copied.single, text);
   });
 
+  testWidgets('the preview hides amounts in privacy mode but copies them', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    await tester.pumpWidget(
+      _app(source: _Source(), copied: copied, privacyMode: true),
+    );
+    await _open(tester, 'stuck-send');
+
+    final shown = tester
+        .widget<Text>(
+          find.byKey(const ValueKey('security_diagnostics_report_preview')),
+        )
+        .data!;
+    expect(
+      shown,
+      contains('unmined[0].balanceDeltaZat: ${fixedPrivacyMask()}'),
+    );
+    expect(shown, isNot(contains('350010000')));
+
+    await tester.tap(
+      find.byKey(const ValueKey('security_diagnostics_copy_report')),
+    );
+    await tester.pumpAndSettle();
+    expect(copied.single, contains('unmined[0].balanceDeltaZat: -350010000'));
+  });
+
   testWidgets('the stuck-send topic reports unmined sends', (tester) async {
     await tester.pumpWidget(_app(source: _Source(), copied: []));
     await _open(tester, 'stuck-send');

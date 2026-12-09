@@ -1,5 +1,6 @@
 // l10n-ignore-file: support report text; fixed English for the support team.
 import '../../../core/config/zcash_explorer.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../address_book/models/address_book_contact.dart';
 import '../../send/widgets/send_recipient_resolver.dart';
@@ -346,6 +347,20 @@ List<String> _recipientLines(
     ],
   ];
 }
+
+/// [report] as the screen shows it in privacy mode: every amount line (a key
+/// ending in `Zat`) keeps its key and loses its value. Copying still uses the
+/// full report, which the user agreed to send.
+String maskSupportReportAmounts(String report) => report
+    .split('\n')
+    .map((line) {
+      final separator = line.indexOf(': ');
+      if (separator < 0 || !line.substring(0, separator).endsWith('Zat')) {
+        return line;
+      }
+      return '${line.substring(0, separator)}: ${fixedPrivacyMask()}';
+    })
+    .join('\n');
 
 /// `sent_notes.output_pool` codes.
 String securityDiagnosticsPoolName(int code) => switch (code) {

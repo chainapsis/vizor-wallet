@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/privacy/privacy_mask.dart';
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/settings/security_diagnostics/security_diagnostics_report.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
@@ -312,5 +313,29 @@ void main() {
     expect(install.signingCertificates, ['AA']);
     expect(install.firstInstallTimeMs, 1796600000000);
     expect(install.debuggable, isNull);
+  });
+
+  test('privacy mode hides every amount line and nothing else', () {
+    final report = buildBalanceSyncReport(
+      common: _common,
+      sync: _sync,
+      account: const SupportDiagnosticsAccount(
+        kind: 'software',
+        birthdayHeight: 3540001,
+        fromWalletLink: false,
+      ),
+      balance: _balance(),
+      migration: null,
+    );
+    final masked = maskSupportReportAmounts(report);
+    final mask = fixedPrivacyMask();
+
+    expect(masked, contains('balance.spendableZat: $mask'));
+    expect(masked, contains('balance.orchard.totalZat: $mask'));
+    expect(masked, contains('balance.uneconomicZat: $mask'));
+    expect(masked, isNot(contains('25000000')));
+    expect(masked, contains('sync.scannedHeight: 3642980'));
+    expect(masked, contains('account.birthdayHeight: 3540001'));
+    expect(masked.split('\n').length, report.split('\n').length);
   });
 }

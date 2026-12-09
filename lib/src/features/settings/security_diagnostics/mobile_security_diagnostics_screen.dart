@@ -469,7 +469,10 @@ class _MobileSecurityDiagnosticsScreenState
                 title: l10n.securityDiagnosticsReportSection,
                 padding: const EdgeInsets.all(AppSpacing.sm),
                 child: Text(
-                  report,
+                  // Amounts follow privacy mode on screen; Copy sends them.
+                  ref.watch(privacyModeProvider)
+                      ? maskSupportReportAmounts(report)
+                      : report,
                   key: const ValueKey('security_diagnostics_report_preview'),
                   style: AppTypography.codeSmall.copyWith(
                     color: colors.text.secondary,
