@@ -86,12 +86,11 @@ pub(crate) use error::SyncError;
 use error::{RecoveryStrategy, MAX_REWINDS_PER_RUN};
 pub(crate) use lwd::{
     dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, get_lightd_info,
-    get_lightd_info_with_timeout, next_stream_message,
-    open_background_direct_lwd_channel, open_background_direct_lwd_transport,
-    open_isolated_lwd_channel, open_isolated_lwd_transport, open_lwd_channel,
-    open_lwd_channel_with_cancel, open_lwd_transport, open_lwd_transport_with_cancel,
-    send_transaction, send_transaction_signalling, send_transaction_with_status,
-    transparent_lookup::TransparentLookupGate,
+    get_lightd_info_with_timeout, next_stream_message, open_background_direct_lwd_channel,
+    open_background_direct_lwd_transport, open_isolated_lwd_channel, open_isolated_lwd_transport,
+    open_lwd_channel, open_lwd_channel_with_cancel, open_lwd_transport,
+    open_lwd_transport_with_cancel, send_transaction, send_transaction_signalling,
+    send_transaction_with_status, transparent_lookup::TransparentLookupGate,
 };
 use lwd::{
     download_blocks, get_tree_state, get_tree_state_for_block, open_block_download_lwd_transport,
@@ -771,10 +770,12 @@ impl DirectBlockRoute {
 /// route, Tor when it is on, which the loop waits for after the scan: a
 /// restore runs thousands of history batches, and on an iPhone restore five
 /// of those checks timed out, three after the full 20 seconds. Batches within
-/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check after every batch,
-/// so tip promotion, resubmission and the completion check near the tip are
-/// unchanged. The schedule depends only on time and the batch's height, so
-/// the requests still carry no wallet state.
+/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check at most once per
+/// [`FINAL_TIP_REFRESH_MIN_AGE`], avoiding redundant back-to-back tip RPCs on
+/// fast near-tip batches while still requiring completion tip validation
+/// whenever a batch scanned without a post-batch check. The schedule depends
+/// only on time and the batch's height, so the requests still carry no wallet
+/// state.
 const HISTORY_TIP_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 const HISTORY_TIP_CHECK_DISTANCE: u64 = 10_000;
 
@@ -784,7 +785,8 @@ fn post_batch_tip_check_due(
     tip: u64,
     since_last_check: std::time::Duration,
 ) -> bool {
-    batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+    (batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+        && since_last_check >= FINAL_TIP_REFRESH_MIN_AGE)
         || since_last_check >= HISTORY_TIP_CHECK_EVERY
 }
 
@@ -3290,6 +3292,43 @@ impl Drop for TipPrefetch {
     }
 }
 
+/// Incremental subtree-root streams started concurrently with startup
+/// transparent UTXO refresh so both share one RTT window. Dropping it aborts
+/// the background task on any early error or cancellation exit.
+struct SubtreeFetch {
+    handle: Option<tokio::task::JoinHandle<Result<lwd::FetchedSubtreeRoots, SyncError>>>,
+}
+
+impl SubtreeFetch {
+    fn spawn(client: CompactTxStreamerClient<Channel>, plan: lwd::SubtreeRootFetchPlan) -> Self {
+        Self {
+            handle: Some(tokio::spawn(lwd::fetch_subtree_roots(client, plan))),
+        }
+    }
+
+    async fn resolve(
+        mut self,
+        should_exit: &impl Fn() -> bool,
+    ) -> Option<Result<lwd::FetchedSubtreeRoots, SyncError>> {
+        let handle = self.handle.as_mut()?;
+        let result = unless_exiting(should_exit, handle).await?;
+        self.handle = None;
+        Some(result.unwrap_or_else(|error| {
+            Err(SyncError::other(format!(
+                "subtree root fetch task failed: {error}"
+            )))
+        }))
+    }
+}
+
+impl Drop for SubtreeFetch {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
 /// The post-batch tip and when it was requested, or `None` when cancellation
 /// or a mode handoff won. A tip proved unchanged counts as validated when it
 /// was requested, so the final tip check before completion stays as strict as
@@ -4059,6 +4098,13 @@ async fn run_sync_impl(
         return Ok(());
     }
 
+    // Decide whether roots are needed before starting the network work. The
+    // UTXO refresh and resubmission below do not modify shielded shard tables,
+    // so the overlap/backfill cursors stay valid while the streams run.
+    let mut subtree_fetch =
+        lwd::prepare_subtree_root_fetch(db_data_path, &db, network, tip_height, fresh_circuit)
+            .map(|plan| SubtreeFetch::spawn(client.clone(), plan));
+
     let active_utxo_progress = |completed, total| {
         progress_fn(preparation_progress_event(
             current_tip_height,
@@ -4195,24 +4241,23 @@ async fn run_sync_impl(
         .await;
     }
 
-    // 3. Refresh subtree roots unless the stored roots are settled.
-    let Some(subtree_roots) = unless_exiting(
-        &should_exit,
-        lwd::sync_subtree_roots(
-            &mut client,
-            db_data_path,
-            &mut db,
-            network,
-            tip_height,
-            fresh_circuit,
-        ),
-    )
-    .await
-    else {
-        log::info!("[{}] sync: exiting during subtree root download", elapsed());
+    if should_exit() {
+        log::info!(
+            "[{}] sync: exiting before subtree root persistence",
+            elapsed()
+        );
         return Ok(());
-    };
-    subtree_roots?;
+    }
+
+    // 3. Download subtree roots (incremental) — streams ran in parallel with
+    //    `refresh_utxos` above; join and persist the results now.
+    if let Some(fetch) = subtree_fetch.take() {
+        let Some(fetched) = fetch.resolve(&should_exit).await else {
+            log::info!("[{}] sync: exiting during subtree root download", elapsed());
+            return Ok(());
+        };
+        lwd::persist_subtree_roots(&mut db, fetched?)?;
+    }
 
     if migration_anchor_retention_required {
         with_wallet_db_write_lock(
@@ -5731,6 +5776,12 @@ async fn run_sync_impl(
                     );
                 }
             }
+        } else {
+            // A batch scanned without a post-batch tip check must not rely on a
+            // pre-batch Unchanged tip observation to skip completion validation;
+            // otherwise a same-height reorg during a fast batch could complete
+            // on the old chain before `FINAL_TIP_REFRESH_MIN_AGE` expires.
+            completion_tip_validation_required = true;
         }
         if should_exit() {
             log::info!("[{}] sync: exiting after post-batch pass", elapsed());
@@ -6541,17 +6592,28 @@ mod tests {
             tip,
             HISTORY_TIP_CHECK_EVERY
         ));
-        // Near the tip: after every batch.
-        assert!(post_batch_tip_check_due(
+        // Near the tip: respect FINAL_TIP_REFRESH_MIN_AGE cooldown so fast
+        // back-to-back batches do not spam GetLatestBlock.
+        assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE,
             tip,
             second
         ));
-        assert!(post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip - HISTORY_TIP_CHECK_DISTANCE,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
+        assert!(!post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
         assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE - 1,
             tip,
-            second
+            FINAL_TIP_REFRESH_MIN_AGE
         ));
     }
 
@@ -6812,6 +6874,38 @@ mod tests {
         assert!(!refresh_tip_for_queued_range(3_513_789, &mut refreshed_for));
         // A later block queues a new range: refresh again.
         assert!(refresh_tip_for_queued_range(3_513_790, &mut refreshed_for));
+    }
+
+    #[tokio::test]
+    async fn subtree_fetch_aborts_on_drop_and_cancellation() {
+        struct SignalOnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for SignalOnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.take().unwrap().send(());
+            }
+        }
+
+        for cancel in [false, true] {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (ended, aborted) = tokio::sync::oneshot::channel();
+            let fetch = SubtreeFetch {
+                handle: Some(tokio::spawn(async move {
+                    let _signal = SignalOnDrop(Some(ended));
+                    let _ = started.send(());
+                    std::future::pending().await
+                })),
+            };
+            ready.await.unwrap();
+            if cancel {
+                assert!(fetch.resolve(&|| true).await.is_none());
+            } else {
+                drop(fetch);
+            }
+            tokio::time::timeout(Duration::from_secs(5), aborted)
+                .await
+                .expect("the subtree task must not outlive its owner")
+                .unwrap();
+        }
     }
 
     fn spawn_tip_prefetch(lwd: &test_lwd::CapturingLwd) -> TipPrefetch {

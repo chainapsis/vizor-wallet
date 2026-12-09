@@ -955,73 +955,19 @@ fn stored_subtree_roots_settled(
     ))
 }
 
-pub(super) async fn sync_subtree_roots(
-    client: &mut CompactTxStreamerClient<Channel>,
-    db_path: &str,
-    db: &mut WalletDatabase,
-    network: WalletNetwork,
-    tip: BlockHeight,
-    fresh_circuit: bool,
-) -> Result<(), SyncError> {
-    if !fresh_circuit {
-        match stored_subtree_roots_settled(db_path, db, network, tip) {
-            Ok(true) => {
-                log::info!(
-                    "[{}] sync: subtree roots settled; download skipped",
-                    elapsed()
-                );
-                return Ok(());
-            }
-            Ok(false) => {}
-            Err(e) => log::warn!("[{}] sync: subtree root skip check failed: {e}", elapsed()),
-        }
-    }
-    download_subtree_roots(client, db_path, db, network, tip).await
+pub(super) struct FetchedSubtreeRoots {
+    sap_start: u64,
+    sapling: Vec<CommitmentTreeRoot<sapling_crypto::Node>>,
+    orch_start: u64,
+    orchard: Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>,
+    ironwood_start: u64,
+    ironwood: Option<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>>,
 }
 
-/// Pulls the latest shielded subtree roots from lightwalletd
-/// and writes them into `db` via `put_*_subtree_roots`. A follow-up sync
-/// fetches overlapping, missing and new roots from [`next_subtree_indices`].
-///
-/// Every byte slice from the wire is length-checked: a subtree root
-/// is exactly 32 bytes, and a short or long payload is rejected as a
-/// `SyncError::parse` rather than being sliced with a hard-coded
-/// range (which would panic before `try_into` could catch the
-/// mismatch).
-pub(super) async fn download_subtree_roots(
-    client: &mut CompactTxStreamerClient<Channel>,
-    db_path: &str,
-    db: &mut WalletDatabase,
-    network: WalletNetwork,
-    chain_tip: BlockHeight,
-) -> Result<(), SyncError> {
-    let ironwood_enabled = ironwood_sync_enabled(network, chain_tip);
-    let (sap_start, orch_start, ironwood_start) = next_subtree_indices(db_path, ironwood_enabled)
-        .unwrap_or_else(|e| {
-            log::warn!(
-                "[{}] sync: fetching subtree roots from zero: {e}",
-                elapsed()
-            );
-            (0, 0, 0)
-        });
-    if ironwood_enabled {
-        log::info!(
-            "[{}] sync: subtree roots start: sapling={}, orchard={}, ironwood={}",
-            elapsed(),
-            sap_start,
-            orch_start,
-            ironwood_start
-        );
-    } else {
-        log::info!(
-            "[{}] sync: subtree roots start: sapling={}, orchard={}",
-            elapsed(),
-            sap_start,
-            orch_start
-        );
-    }
-
-    // Sapling
+async fn fetch_sapling_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
+    sap_start: u64,
+) -> Result<Vec<CommitmentTreeRoot<sapling_crypto::Node>>, SyncError> {
     let mut stream = await_tonic_stream(
         "sapling subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -1055,19 +1001,13 @@ pub(super) async fn download_subtree_roots(
             node,
         ));
     }
-    log::info!(
-        "[{}] sync: downloaded {} sapling subtree roots",
-        elapsed(),
-        roots.len()
-    );
-    if !roots.is_empty() {
-        with_wallet_db_write_lock("sync_engine.put_sapling_subtree_roots", || {
-            db.put_sapling_subtree_roots(sap_start, roots.as_slice())
-                .map_err(|e| SyncError::db(format!("put_sapling_subtree_roots: {e}")))
-        })?;
-    }
+    Ok(roots)
+}
 
-    // Orchard
+async fn fetch_orchard_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
+    orch_start: u64,
+) -> Result<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>, SyncError> {
     let mut stream = await_tonic_stream(
         "orchard subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -1095,32 +1035,13 @@ pub(super) async fn download_subtree_roots(
             node,
         ));
     }
-    log::info!(
-        "[{}] sync: downloaded {} orchard subtree roots",
-        elapsed(),
-        roots.len()
-    );
-    if !roots.is_empty() {
-        with_wallet_db_write_lock("sync_engine.put_orchard_subtree_roots", || {
-            db.put_orchard_subtree_roots(orch_start, roots.as_slice())
-                .map_err(|e| SyncError::db(format!("put_orchard_subtree_roots: {e}")))
-        })?;
-    }
-
-    if ironwood_enabled {
-        download_ironwood_subtree_roots(client, db, ironwood_start).await?;
-    }
-
-    log::info!("[{}] sync: subtree roots done", elapsed());
-    Ok(())
+    Ok(roots)
 }
 
-/// Fetches completed Ironwood subtree roots from `ironwood_start`.
-pub(super) async fn download_ironwood_subtree_roots(
-    client: &mut CompactTxStreamerClient<Channel>,
-    db: &mut WalletDatabase,
+async fn fetch_ironwood_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
     ironwood_start: u64,
-) -> Result<(), SyncError> {
+) -> Result<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>, SyncError> {
     let mut stream = await_tonic_stream(
         "ironwood subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -1149,6 +1070,177 @@ pub(super) async fn download_ironwood_subtree_roots(
             node,
         ));
     }
+    Ok(roots)
+}
+
+/// Fetches Sapling, Orchard, and (when enabled) Ironwood subtree roots
+/// concurrently over the shared HTTP/2 channel without touching SQLite.
+pub(super) async fn fetch_subtree_roots(
+    client: CompactTxStreamerClient<Channel>,
+    plan: SubtreeRootFetchPlan,
+) -> Result<FetchedSubtreeRoots, SyncError> {
+    let SubtreeRootFetchPlan {
+        sap_start,
+        orch_start,
+        ironwood_start,
+    } = plan;
+    let sap_fut = fetch_sapling_subtree_roots(client.clone(), sap_start);
+    let orch_fut = fetch_orchard_subtree_roots(client.clone(), orch_start);
+    let ironwood_fut = async {
+        match ironwood_start {
+            Some(start) => Ok(Some(fetch_ironwood_subtree_roots(client, start).await?)),
+            None => Ok(None),
+        }
+    };
+
+    let (sapling, orchard, ironwood) = tokio::try_join!(sap_fut, orch_fut, ironwood_fut)?;
+    Ok(FetchedSubtreeRoots {
+        sap_start,
+        sapling,
+        orch_start,
+        orchard,
+        ironwood_start: ironwood_start.unwrap_or(0),
+        ironwood,
+    })
+}
+
+/// Persists previously fetched subtree roots into `db`.
+pub(super) fn persist_subtree_roots(
+    db: &mut WalletDatabase,
+    fetched: FetchedSubtreeRoots,
+) -> Result<(), SyncError> {
+    log::info!(
+        "[{}] sync: downloaded {} sapling subtree roots",
+        elapsed(),
+        fetched.sapling.len()
+    );
+    if !fetched.sapling.is_empty() {
+        with_wallet_db_write_lock("sync_engine.put_sapling_subtree_roots", || {
+            db.put_sapling_subtree_roots(fetched.sap_start, fetched.sapling.as_slice())
+                .map_err(|e| SyncError::db(format!("put_sapling_subtree_roots: {e}")))
+        })?;
+    }
+
+    log::info!(
+        "[{}] sync: downloaded {} orchard subtree roots",
+        elapsed(),
+        fetched.orchard.len()
+    );
+    if !fetched.orchard.is_empty() {
+        with_wallet_db_write_lock("sync_engine.put_orchard_subtree_roots", || {
+            db.put_orchard_subtree_roots(fetched.orch_start, fetched.orchard.as_slice())
+                .map_err(|e| SyncError::db(format!("put_orchard_subtree_roots: {e}")))
+        })?;
+    }
+
+    if let Some(ironwood) = fetched.ironwood {
+        log::info!(
+            "[{}] sync: downloaded {} ironwood subtree roots",
+            elapsed(),
+            ironwood.len()
+        );
+        if !ironwood.is_empty() {
+            with_wallet_db_write_lock("sync_engine.put_ironwood_subtree_roots", || {
+                db.put_ironwood_subtree_roots(fetched.ironwood_start, ironwood.as_slice())
+                    .map_err(|e| SyncError::db(format!("put_ironwood_subtree_roots: {e}")))
+            })?;
+        }
+    }
+
+    log::info!("[{}] sync: subtree roots done", elapsed());
+    Ok(())
+}
+
+/// The cursor for each pool, computed before starting any network work.
+pub(super) struct SubtreeRootFetchPlan {
+    sap_start: u64,
+    orch_start: u64,
+    ironwood_start: Option<u64>,
+}
+
+/// Preserve the settled-root fast path on the first attempt. A retry or an
+/// unreadable eligibility check must still download roots.
+pub(super) fn prepare_subtree_root_fetch(
+    db_path: &str,
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    tip: BlockHeight,
+    fresh_circuit: bool,
+) -> Option<SubtreeRootFetchPlan> {
+    if !fresh_circuit {
+        match stored_subtree_roots_settled(db_path, db, network, tip) {
+            Ok(true) => {
+                log::info!(
+                    "[{}] sync: subtree roots settled; download skipped",
+                    elapsed()
+                );
+                return None;
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!("[{}] sync: subtree root skip check failed: {e}", elapsed()),
+        }
+    }
+    Some(subtree_root_fetch_plan(db_path, network, tip))
+}
+
+fn subtree_root_fetch_plan(
+    db_path: &str,
+    network: WalletNetwork,
+    chain_tip: BlockHeight,
+) -> SubtreeRootFetchPlan {
+    let ironwood_enabled = ironwood_sync_enabled(network, chain_tip);
+    let (sap_start, orch_start, ironwood_start) = next_subtree_indices(db_path, ironwood_enabled)
+        .unwrap_or_else(|e| {
+            log::warn!(
+                "[{}] sync: fetching subtree roots from zero: {e}",
+                elapsed()
+            );
+            (0, 0, 0)
+        });
+    if ironwood_enabled {
+        log::info!(
+            "[{}] sync: subtree roots start: sapling={}, orchard={}, ironwood={}",
+            elapsed(),
+            sap_start,
+            orch_start,
+            ironwood_start
+        );
+    } else {
+        log::info!(
+            "[{}] sync: subtree roots start: sapling={}, orchard={}",
+            elapsed(),
+            sap_start,
+            orch_start
+        );
+    }
+    SubtreeRootFetchPlan {
+        sap_start,
+        orch_start,
+        ironwood_start: ironwood_enabled.then_some(ironwood_start),
+    }
+}
+
+/// Pulls overlapping, missing and new roots without the settled-root skip.
+/// Payment-link claims use this path even when normal sync could skip it.
+pub(super) async fn download_subtree_roots(
+    client: &mut CompactTxStreamerClient<Channel>,
+    db_path: &str,
+    db: &mut WalletDatabase,
+    network: WalletNetwork,
+    chain_tip: BlockHeight,
+) -> Result<(), SyncError> {
+    let plan = subtree_root_fetch_plan(db_path, network, chain_tip);
+    let fetched = fetch_subtree_roots(client.clone(), plan).await?;
+    persist_subtree_roots(db, fetched)
+}
+
+/// Fetches completed Ironwood subtree roots from `ironwood_start`.
+pub(super) async fn download_ironwood_subtree_roots(
+    client: &mut CompactTxStreamerClient<Channel>,
+    db: &mut WalletDatabase,
+    ironwood_start: u64,
+) -> Result<(), SyncError> {
+    let roots = fetch_ironwood_subtree_roots(client.clone(), ironwood_start).await?;
     log::info!(
         "[{}] sync: downloaded {} ironwood subtree roots",
         elapsed(),
@@ -1859,6 +1951,21 @@ mod tests {
         );
     }
 
+    async fn sync_subtree_roots(
+        client: &mut CompactTxStreamerClient<Channel>,
+        db_path: &str,
+        db: &mut WalletDatabase,
+        network: WalletNetwork,
+        tip: BlockHeight,
+        fresh_circuit: bool,
+    ) -> Result<(), SyncError> {
+        if let Some(plan) = prepare_subtree_root_fetch(db_path, db, network, tip, fresh_circuit) {
+            let fetched = fetch_subtree_roots(client.clone(), plan).await?;
+            persist_subtree_roots(db, fetched)?;
+        }
+        Ok(())
+    }
+
     const ROOTS_BIRTHDAY: u32 = 2_000_000;
     const ROOTS_SCAN_HEIGHT: u32 = ROOTS_BIRTHDAY + 200;
     const SHARD_SIZE: u32 = 1 << zcash_client_backend::data_api::ORCHARD_SHARD_HEIGHT;
@@ -2004,6 +2111,16 @@ mod tests {
         CompactTxStreamerClient<Channel>,
         Arc<std::sync::Mutex<Vec<GetSubtreeRootsArg>>>,
     ) {
+        orchard_root_server_with_barrier(end_heights, None).await
+    }
+
+    async fn orchard_root_server_with_barrier(
+        end_heights: Vec<u32>,
+        response_barrier: Option<Arc<tokio::sync::Barrier>>,
+    ) -> (
+        CompactTxStreamerClient<Channel>,
+        Arc<std::sync::Mutex<Vec<GetSubtreeRootsArg>>>,
+    ) {
         use crate::wallet::sync_engine::test_lwd::grpc_frame;
         use bytes::Bytes;
         use http_body_util::{BodyExt, Full};
@@ -2037,11 +2154,15 @@ mod tests {
             hyper::service::service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
                 let recorded = recorded.clone();
                 let end_heights = end_heights.clone();
+                let response_barrier = response_barrier.clone();
                 async move {
                     assert!(request.uri().path().ends_with("/GetSubtreeRoots"));
                     let body = request.into_body().collect().await.unwrap().to_bytes();
                     let args = GetSubtreeRootsArg::decode(&body[5..]).unwrap();
                     recorded.lock().unwrap().push(args);
+                    if let Some(barrier) = response_barrier {
+                        barrier.wait().await;
+                    }
                     let mut response = Vec::new();
                     if args.shielded_protocol == i32::from(service::ShieldedProtocol::Orchard) {
                         for (index, &height) in end_heights
@@ -2079,6 +2200,65 @@ mod tests {
             .await
             .unwrap();
         (CompactTxStreamerClient::new(channel), requests)
+    }
+
+    #[tokio::test]
+    async fn subtree_root_streams_run_concurrently_for_every_active_pool() {
+        for ironwood_active in [false, true] {
+            let pool_count = if ironwood_active { 3 } else { 2 };
+            // No response is released until every pool's request has arrived.
+            // A sequential fetch would deadlock at the first request.
+            let (client, requests) = orchard_root_server_with_barrier(
+                Vec::new(),
+                Some(Arc::new(tokio::sync::Barrier::new(pool_count))),
+            )
+            .await;
+            let plan = SubtreeRootFetchPlan {
+                sap_start: 1,
+                orch_start: 2,
+                ironwood_start: ironwood_active.then_some(3),
+            };
+            let fetched =
+                tokio::time::timeout(Duration::from_secs(5), fetch_subtree_roots(client, plan))
+                    .await
+                    .expect("all active pool streams must start concurrently")
+                    .unwrap();
+            assert_eq!(fetched.ironwood.is_some(), ironwood_active);
+            let mut actual: Vec<_> = requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|req| (req.shielded_protocol, req.start_index))
+                .collect();
+            actual.sort_unstable();
+            let mut expected = vec![
+                (i32::from(service::ShieldedProtocol::Sapling), 1),
+                (i32::from(service::ShieldedProtocol::Orchard), 2),
+            ];
+            if ironwood_active {
+                expected.push((i32::from(service::ShieldedProtocol::Ironwood), 3));
+            }
+            expected.sort_unstable();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn settled_subtree_roots_are_still_downloaded_on_retry() {
+        let (dir, mut db) = wallet_with_roots((3, 3, 0));
+        let path = dir.path().join("wallet.db");
+        let conn = Connection::open(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+        let tip = BlockHeight::from_u32(ROOTS_SCAN_HEIGHT + 1);
+        store_scanned_tip(&conn, ROOTS_SCAN_HEIGHT, 3 * SHARD_SIZE + 1);
+        assert!(prepare_subtree_root_fetch(path, &db, network, tip, false).is_none());
+
+        let (mut client, requests) = orchard_root_server(Vec::new()).await;
+        sync_subtree_roots(&mut client, path, &mut db, network, tip, true)
+            .await
+            .unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -2121,7 +2301,16 @@ mod tests {
         sync_subtree_roots(&mut client, path, &mut db, network, tip, false)
             .await
             .unwrap();
-        assert_eq!(requests.lock().unwrap()[1].start_index, 2);
+        assert_eq!(
+            requests
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|req| req.shielded_protocol == i32::from(service::ShieldedProtocol::Orchard))
+                .unwrap()
+                .start_index,
+            2
+        );
         assert_eq!(orchard_subtree_end(&conn, 3), Some(completed_at));
     }
 
@@ -2156,7 +2345,17 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_eq!(requests.lock().unwrap()[1].start_index, 3);
+            assert_eq!(
+                requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|req| req.shielded_protocol
+                        == i32::from(service::ShieldedProtocol::Orchard))
+                    .unwrap()
+                    .start_index,
+                3
+            );
             for index in 3..=4 {
                 assert_eq!(
                     orchard_subtree_end(&conn, index),
