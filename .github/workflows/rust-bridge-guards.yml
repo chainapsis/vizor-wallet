@@ -1,0 +1,72 @@
+name: Rust bridge guards
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'lib/src/rust/**'
+      - 'scripts/*rust*bridge*'
+      - 'tools/rust-bridge-guard/**'
+      - 'flutter_rust_bridge.yaml'
+      - 'pubspec.*'
+      - '.fvmrc'
+      - '.github/workflows/rust-bridge-guards.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - 'lib/src/rust/**'
+      - 'scripts/*rust*bridge*'
+      - 'tools/rust-bridge-guard/**'
+      - 'flutter_rust_bridge.yaml'
+      - 'pubspec.*'
+      - '.fvmrc'
+      - '.github/workflows/rust-bridge-guards.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  guard-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/rust-bridge-guard
+      - run: python3 -m unittest discover -s scripts -p 'test_rust_bridge*.py'
+      - run: scripts/generate-rust-bridge.sh --check
+
+  regeneration:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust
+            tools/rust-bridge-guard
+          cache-all-crates: true
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libudev-dev libusb-1.0-0-dev protobuf-compiler
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub global activate fvm
+      - run: fvm install
+      - run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
+      - run: cargo install cargo-expand --locked
+      - run: cargo test --locked --manifest-path rust/Cargo.toml --test async_secret_inputs
+      - run: scripts/generate-rust-bridge.sh
+      - run: |
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard -- rust/src/frb_generated.rs lib/src/rust)"
+      - run: fvm flutter pub get --enforce-lockfile
+      - run: fvm flutter analyze
