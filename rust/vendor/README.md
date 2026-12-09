@@ -14,7 +14,8 @@ voting circuits. They do not change cryptographic algorithms or circuit logic.
   `726727a54303b76a072d61bdee0a0c5a968ad231`.
 
 Compatibility changes: Common and wallet dependency revisions/versions, the
-`Nu7_1` to `Nu8` name, always-present PQ PCZT fields, and the `pczt/v3` feature.
+`Nu7_1` to `Nu8` name, accepting NU8 snapshots for Ironwood voting,
+always-present PQ PCZT fields, and the `pczt/v3` feature.
 The voting workspace contains only the three consumed packages. Both projects'
 MIT and Apache-2.0 licenses are retained. Cargo.lock pins the remaining git and
 registry sources, including the unmodified voting-circuits source. Remove these
