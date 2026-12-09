@@ -247,7 +247,7 @@ void main() {
     }
     expect(report, contains('balance.ironwood.pendingZat: 4200000'));
     expect(report, contains('balance.uneconomicZat: 4000'));
-    expect(report, contains('migration: none'));
+    expect(report, contains('migration: unavailable'));
     expect(report, isNot(contains('recipient')));
     _expectKeyValueLines(report);
   });

@@ -219,7 +219,8 @@ String buildUnrecognizedSendReport({
 }
 
 /// Balance or sync looks wrong: sync progress, the account and its balance by
-/// pool. No transactions, addresses, contacts or memos.
+/// pool. No transactions, addresses, contacts or memos. A null [balance] or
+/// [migration] means the read failed; no migration reads as phase `idle`.
 String buildBalanceSyncReport({
   required SupportDiagnosticsCommon common,
   required SupportDiagnosticsSync sync,
@@ -236,7 +237,7 @@ String buildBalanceSyncReport({
     'account.fromWalletLink: ${account.fromWalletLink ? 'yes' : 'no'}',
     ..._balanceLines(balance),
     if (migration == null)
-      'migration: none'
+      'migration: unavailable'
     else ...[
       'migration.phase: ${migration.phase}',
       'migration.pendingTxCount: ${migration.pendingTxCount}',

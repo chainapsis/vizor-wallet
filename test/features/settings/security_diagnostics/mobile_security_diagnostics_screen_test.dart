@@ -281,6 +281,7 @@ void main() {
     final text = tester.widget<Text>(preview).data!;
     expect(text, contains('topic: balance-sync'));
     expect(text, contains('balance: unavailable'));
+    expect(text, contains('migration: unavailable'));
     expect(text, contains('account.birthdayHeight: 3540001'));
 
     await tester.tap(
