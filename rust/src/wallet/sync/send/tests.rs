@@ -2893,7 +2893,12 @@ fn sapling_deposits_are_refused_once_nu8_is_active() {
         target + 1,
     );
 
-    assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &sapling).is_err());
+    assert_eq!(
+        refuse_sapling_deposit_after_nu8(&nu8_active, &sapling)
+            .unwrap_err()
+            .code,
+        Some(crate::wallet::failure::FailureCode::SaplingDepositAfterNu8)
+    );
     assert!(refuse_sapling_deposit_after_nu8(&nu8_pending, &sapling).is_ok());
     assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &orchard).is_ok());
 }

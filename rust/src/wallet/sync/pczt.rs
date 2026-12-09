@@ -471,7 +471,7 @@ pub async fn create_pczt_from_proposal(
     network: WalletNetwork,
     proposal_id: u64,
     send_flow_id: &str,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, WalletFailure> {
     use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
     use zcash_client_backend::wallet::OvkPolicy;
 
@@ -488,20 +488,22 @@ pub async fn create_pczt_from_proposal(
         Ok(lock) => lock,
         Err(error) => {
             return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
     if proposal_lock.db_path != db_path || proposal_lock.network != network {
         let error = "Proposal belongs to a different wallet database or network".to_string();
         return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-            Ok(()) => Err(error),
+            Ok(()) => Err(error.into()),
             Err(cleanup_error) => Err(format!(
                 "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-            )),
+            )
+            .into()),
         };
     }
     let live_send =
@@ -511,9 +513,12 @@ pub async fn create_pczt_from_proposal(
                 return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true)
                 {
                     Ok(()) => Err(error),
-                    Err(cleanup_error) => Err(format!(
+                    Err(cleanup_error) => Err(WalletFailure {
+                        message: format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                    )),
+                    ),
+                        ..error
+                    }),
                 };
             }
         };
@@ -571,10 +576,11 @@ pub async fn create_pczt_from_proposal(
         Ok(pczt_bytes) => Ok(pczt_bytes),
         Err(error) => {
             match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             }
         }
     }
@@ -620,7 +626,7 @@ pub async fn create_tex_pczts_from_proposal(
             Ok(live_send) => live_send,
             Err(error) => {
                 let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
-                return Err(error);
+                return Err(error.into());
             }
         };
     let runtime_network = live_send.network;
@@ -4348,7 +4354,10 @@ mod tests {
                 .await
                 .unwrap_err();
 
-        assert!(error.contains("cannot be signed as a PCZT"), "{error}");
+        assert!(
+            error.message.contains("cannot be signed as a PCZT"),
+            "{error}"
+        );
         let store = PROPOSAL_STORE.lock().unwrap();
         assert!(!store.proposals.contains_key(&id));
         assert!(!store.locks.contains_key(&id));

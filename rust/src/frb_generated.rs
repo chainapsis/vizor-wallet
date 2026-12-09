@@ -1829,7 +1829,7 @@ fn wire__crate__api__sync__create_pczt_from_proposal_impl(
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::create_pczt_from_proposal(
                         api_db_path,
                         api_lightwalletd_url,
@@ -3301,7 +3301,7 @@ fn wire__crate__api__sync__execute_proposal_impl(
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::execute_proposal(
                         api_db_path,
                         api_lightwalletd_url,
@@ -3348,7 +3348,7 @@ fn wire__crate__api__sync__execute_proposal_with_macos_stored_mnemonic_impl(
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::execute_proposal_with_macos_stored_mnemonic(
                         api_db_path,
                         api_lightwalletd_url,
@@ -12544,6 +12544,7 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             14 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerRecipientLimit,
             15 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling,
             16 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge,
+            17 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -18789,6 +18790,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchLedgerRecipientLimit => 14.into_dart(),
             Self::PaymentLinkBatchLedgerSapling => 15.into_dart(),
             Self::PaymentLinkBatchLedgerTooLarge => 16.into_dart(),
+            Self::SaplingDepositAfterNu8 => 17.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -23754,6 +23756,7 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerRecipientLimit => 14,
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling => 15,
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge => 16,
+                crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 17,
                 _ => {
                     unimplemented!("");
                 }

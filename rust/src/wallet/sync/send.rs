@@ -214,7 +214,7 @@ pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
     proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
-) -> Result<LiveSendContext, String> {
+) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
         .await
@@ -234,7 +234,7 @@ pub(super) async fn live_send_context(
 fn refuse_sapling_deposit_after_nu8<P: Parameters, FR, NoteRef>(
     network: &P,
     proposal: &Proposal<FR, NoteRef>,
-) -> Result<(), String> {
+) -> Result<(), WalletFailure> {
     let target_height = BlockHeight::from(proposal.min_target_height());
     if !network.is_nu_active(
         zcash_protocol::consensus::NetworkUpgrade::Nu8,
@@ -267,10 +267,10 @@ fn refuse_sapling_deposit_after_nu8<P: Parameters, FR, NoteRef>(
             .map(|change| u64::from(change.value()))
             .sum();
         if paid + change > spent {
-            return Err(
-                "Sapling addresses can't receive new funds after NU8. Ask the recipient for a Unified address."
-                    .into(),
-            );
+            return Err(WalletFailure::coded(
+                FailureCode::SaplingDepositAfterNu8,
+                "Sapling addresses can't receive new funds after NU8. Ask the recipient for a Unified address.",
+            ));
         }
     }
     Ok(())
@@ -1782,7 +1782,7 @@ pub async fn execute_proposal(
     seed: SecretVec<u8>,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String> {
+) -> Result<ExecuteProposalResult, WalletFailure> {
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
@@ -1807,7 +1807,7 @@ pub async fn execute_proposal_with_seed_loader<F>(
     load_seed: F,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String>
+) -> Result<ExecuteProposalResult, WalletFailure>
 where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
@@ -1820,10 +1820,11 @@ where
         Ok(seed) => seed,
         Err(error) => {
             return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
@@ -1845,7 +1846,7 @@ async fn execute_stored_proposal(
     seed: SecretVec<u8>,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String> {
+) -> Result<ExecuteProposalResult, WalletFailure> {
     let network = stored.network;
     let proposal_id = stored.proposal_id;
     let send_flow_id = stored.send_flow_id.clone();
@@ -1853,20 +1854,22 @@ async fn execute_stored_proposal(
         Ok(proposal_lock) => proposal_lock,
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
     if proposal_lock.db_path != db_path {
         let error = "Proposal belongs to a different wallet database".to_string();
         return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-            Ok(()) => Err(error),
+            Ok(()) => Err(error.into()),
             Err(cleanup_error) => Err(format!(
                 "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-            )),
+            )
+            .into()),
         };
     }
 
@@ -1876,9 +1879,12 @@ async fn execute_stored_proposal(
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
                 Ok(()) => Err(error),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                Err(cleanup_error) => Err(WalletFailure {
+                    message: format!(
+                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                    ),
+                    ..error
+                }),
             };
         }
     };
@@ -1992,10 +1998,11 @@ async fn execute_stored_proposal(
         }
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };

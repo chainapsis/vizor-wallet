@@ -8947,6 +8947,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The network rejected this transaction. Try again later.';
 
   @override
+  String get sendErrorSaplingRecipientClosed =>
+      'Sapling addresses can’t receive new funds after the network upgrade. Ask the recipient for a unified address.';
+
+  @override
   String get sendErrorSendFailed => 'Send failed. Try again.';
 
   @override

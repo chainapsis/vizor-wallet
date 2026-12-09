@@ -1234,7 +1234,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 rust_sync.ApiWalletErrorCode.retryAfterRecovery);
     final message = canRetryBroadcast
         ? l10n.sendStatusRetryAfterSync
-        : friendlyBroadcastError(l10n, e.toString());
+        : saplingRecipientClosedMessage(l10n, e) ??
+              friendlyBroadcastError(l10n, e.toString());
     if (canRetryBroadcast) return await retainedForRetry(message);
     if (await abortRequested()) return aborted();
     if (!proposalReleased) {

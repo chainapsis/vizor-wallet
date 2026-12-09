@@ -8266,6 +8266,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorRejectedTryLater => '网络拒绝了此交易。请稍后重试。';
 
   @override
+  String get sendErrorSaplingRecipientClosed =>
+      '网络升级后，Sapling 地址无法再接收新资金。请向收款方索取统一地址。';
+
+  @override
   String get sendErrorSendFailed => '发送失败。请重试。';
 
   @override

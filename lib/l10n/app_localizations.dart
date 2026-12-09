@@ -14630,6 +14630,12 @@ abstract class AppLocalizations {
   /// **'The network rejected this transaction. Try again later.'**
   String get sendErrorRejectedTryLater;
 
+  /// Error when a send to a Sapling address is refused because the network upgrade closed the Sapling pool to new funds. Retrying cannot help. 'Sapling' is a Zcash pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling addresses can’t receive new funds after the network upgrade. Ask the recipient for a unified address.'**
+  String get sendErrorSaplingRecipientClosed;
+
   /// Generic error when a send could not be completed.
   ///
   /// In en, this message translates to:
