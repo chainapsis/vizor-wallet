@@ -96,6 +96,10 @@ class SwapNotifier extends Notifier<SwapState> {
   var _statusRefreshEnded = Completer<void>()..complete();
   var _quoteSettings = const SwapQuoteSettingsSessions();
   SwapAsset? _payRetryAsset;
+  // A chain-prefixed recipient entered before the supported-asset list loaded.
+  // The static fallback list lacks some chains, so it is re-resolved once the
+  // live list arrives, unless the destination changed in the meantime.
+  String? _unresolvedPrefixedDestination;
   String? _restoredPayAssetAccountUuid;
   String? _payAssetRestoreAccountUuid;
   Future<SwapAsset?>? _payAssetRestoreFuture;
@@ -450,9 +454,21 @@ class SwapNotifier extends Notifier<SwapState> {
             chainTicker: prefixMatch.chainTicker,
             supported: state.supportedExternalAssets,
           );
+    _unresolvedPrefixedDestination =
+        prefixMatch != null &&
+            matchedAsset == null &&
+            !_hasResolvedSupportedAssets
+        ? value
+        : null;
     if (prefixMatch != null && matchedAsset != null) {
+      // Go through the normal asset selection so the remembered Pay asset and
+      // the amounts derived from the asset stay consistent with the switch.
+      if (state.payMode) {
+        selectPayExternalAsset(matchedAsset);
+      } else {
+        selectExternalAsset(matchedAsset);
+      }
       state = state.copyWith(
-        externalAsset: matchedAsset,
         destinationText: prefixMatch.address,
         reviewVisible: false,
         clearMaxAmountError: true,
@@ -472,6 +488,7 @@ class SwapNotifier extends Notifier<SwapState> {
     required String address,
     required String contactId,
   }) {
+    _unresolvedPrefixedDestination = null;
     _clearReviewState();
     state = state.copyWith(
       destinationText: address,
@@ -812,6 +829,11 @@ class SwapNotifier extends Notifier<SwapState> {
         preserveReceiveFiatInput:
             nextState.receiveAmountInputMode == SwapAmountInputMode.fiat,
       );
+      final pendingPrefixed = _unresolvedPrefixedDestination;
+      _unresolvedPrefixedDestination = null;
+      if (pendingPrefixed != null && state.destinationText == pendingPrefixed) {
+        updateDestination(pendingPrefixed);
+      }
     } catch (error) {
       if (generation != _pricingLoadGeneration) return;
       final torEnabled = ref.read(networkPrivacyProvider).torEnabled;
