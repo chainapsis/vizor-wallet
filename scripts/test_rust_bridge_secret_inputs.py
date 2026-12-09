@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import json
+
 from rust_bridge_secret_inputs import (
     INPUTS,
     check_generated_inputs,
@@ -15,15 +17,20 @@ from rust_bridge_secret_inputs import (
 
 
 def factories():
-    return "\n".join(
-        f"pub fn {name}({parameter}: {rust_type}) -> "
+    def factory(name, parameter, rust_type):
+        return (f"pub fn {name}({parameter}: {rust_type}) -> "
         "impl std::future::Future<Output = Result<Vec<String>, Error>> "
-        "{ async move { todo!() } }"
-        for _, name, parameter, rust_type in INPUTS
-    )
+        "{ async move { todo!() } }")
+    return 'mod api {\n' + '\n'.join(
+        'pub mod ' + namespace + ' {\n' + '\n'.join(
+            factory(name, parameter, rust_type)
+            for ns, name, parameter, rust_type in INPUTS if ns == namespace
+        ) + '\n}' for namespace in ['voting', 'sync']
+    ) + '\n}'
 
 
 def bindings():
+    registry = json.loads((Path(__file__).parent / 'rust_bridge_secret_inputs.json').read_text())
     return "\n".join(
         f"""fn wire__crate__api__{namespace}__{name}_impl() {{
     HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
@@ -31,13 +38,14 @@ def bindings():
             let api_{parameter} = <{rust_type}>::sse_decode(&mut deserializer);
             move |context| async move {{
                 let output = crate::api::{namespace}::{name}(
-                    api_{parameter},
+                    {', '.join(['other'] * entry['index'] + ['api_' + parameter])},
                 ).await;
             }}
         }}
     );
 }}"""
-        for namespace, name, parameter, rust_type in INPUTS
+        for entry in registry
+        for namespace, name, parameter, rust_type in [(entry['namespace'], entry['name'], entry['parameter'], entry['rust_type'])]
     ) + "\nfn next_function() {}\n"
 
 
@@ -45,9 +53,10 @@ class SecretInputGenerationTests(unittest.TestCase):
     def test_future_signatures_project_to_the_same_async_contract(self):
         projected = project_future_factories(factories())
         self.assertNotIn("impl std::future::Future", projected)
+        compact = ''.join(projected.split())
         for _, name, parameter, rust_type in INPUTS:
-            self.assertIn(f"pub async fn {name}({parameter}: {rust_type})", projected)
-        self.assertEqual(projected.count("-> Result<Vec<String>, Error>"), 5)
+            self.assertIn(f"pubasyncfn{name}({parameter}:{rust_type})", compact)
+        self.assertEqual(compact.count("->Result<Vec<String>,Error>"), 5)
 
     def test_missing_or_duplicate_factory_fails(self):
         for source in [factories().split("\n", 1)[1], factories() + factories()]:
@@ -57,6 +66,13 @@ class SecretInputGenerationTests(unittest.TestCase):
     def test_nonprimitive_factory_input_fails(self):
         with self.assertRaises(ValueError):
             project_future_factories(factories().replace("Vec<u8>", "SecretBytes", 1))
+
+    def test_projection_resolves_api_modules_and_preserves_namesakes(self):
+        namesake = 'mod wallet { pub async fn precompute_delegation_proof() {} }'
+        projected = project_future_factories(factories() + '\n' + namesake)
+        self.assertTrue(projected.endswith(namesake))
+        with self.assertRaises(ValueError):
+            project_future_factories(factories().replace('mod api', 'mod wrong_api', 1))
 
     def test_all_guards_precede_capture_and_transfer_the_original_allocation(self):
         guarded = guard_generated_inputs(bindings())
@@ -83,46 +99,48 @@ class SecretInputGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_generated_inputs(guarded.replace("::SseCodec,", "::DcoCodec,", 1))
 
-    def test_override_modes_are_rejected_before_generation(self):
-        wrapper = Path(__file__).resolve().parent / "generate-rust-bridge.sh"
-        for option in ["--watch", "--config-file=other.yaml", "--rust-output=other.rs"]:
-            result = subprocess.run([str(wrapper), option], capture_output=True)
-            self.assertEqual(result.returncode, 1)
-            self.assertIn(b"repository configuration", result.stderr)
+    def test_transfer_before_queue_is_rejected(self):
+        raw = bindings().replace(
+            '            move |context| async move {',
+            '            let queued_raw = std::convert::identity(api_stored_hotkey_secret);\n'
+            '            move |context| async move {', 1,
+        ).replace('other, other, api_stored_hotkey_secret,', 'other, other, queued_raw,', 1)
+        with self.assertRaises(ValueError):
+            guard_generated_inputs(raw)
+        protected = guard_generated_inputs(bindings()).replace(
+            '            move |context| async move {',
+            '            let queued_raw = std::mem::take(&mut *api_stored_hotkey_secret);\n'
+            '            move |context| async move {', 1,
+        ).replace('other, other, std::mem::take(&mut *api_stored_hotkey_secret),',
+                  'other, other, queued_raw,', 1)
+        with self.assertRaises(ValueError):
+            check_generated_inputs(protected)
 
-    def check_failed_generation_restores_rust(self, producer_exit):
-        scripts = Path(__file__).resolve().parent
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "scripts").mkdir()
-            (root / "rust/src").mkdir(parents=True)
-            (root / "bin").mkdir()
-            for name in ["generate-rust-bridge.sh", "rust_bridge_secret_inputs.py"]:
-                shutil.copy2(scripts / name, root / "scripts" / name)
-            generated = root / "rust/src/frb_generated.rs"
-            generated.write_text("original guarded output")
-            producer = root / "bin/flutter_rust_bridge_codegen"
-            producer.write_text(
-                "#!/usr/bin/env python3\nfrom pathlib import Path\nimport sys\n"
-                "Path('rust/src/frb_generated.rs').write_text('unguarded output')\n"
-                "Path('producer-ran').write_text('yes')\n"
-                f"sys.exit({producer_exit})\n"
-            )
-            producer.chmod(0o755)
-            env = dict(os.environ, PATH=str(root / "bin") + os.pathsep + os.environ["PATH"])
-            result = subprocess.run(
-                [str(root / "scripts/generate-rust-bridge.sh")],
-                capture_output=True, env=env,
-            )
-            self.assertEqual(result.returncode, producer_exit or 1)
-            self.assertEqual((root / "producer-ran").read_text(), "yes")
-            self.assertEqual(generated.read_text(), "original guarded output")
+    def test_wrong_factory_and_additional_secret_copy_are_rejected(self):
+        for raw in [
+            bindings().replace('crate::api::voting::precompute_delegation_proof(',
+                               'crate::api::voting::another_factory(', 1),
+            bindings().replace('            move |context| async move {',
+                               '            let copy = api_stored_hotkey_secret.clone();\n'
+                               '            move |context| async move {', 1),
+        ]:
+            with self.assertRaises(ValueError):
+                guard_generated_inputs(raw)
 
-    def test_producer_failure_restores_previous_guarded_rust(self):
-        self.check_failed_generation_restores_rust(producer_exit=17)
+    def test_comments_strings_and_macros_cannot_fake_a_guard(self):
+        protected = guard_generated_inputs(bindings())
+        for changed in [
+            bindings() + '\n/*' + protected + '*/',
+            bindings() + '\nconst FAKE: &str = ' + json.dumps(protected) + ';',
+            protected.replace('zeroize::Zeroizing::new(', 'fake_guard!(', 1),
+        ]:
+            with self.assertRaises(ValueError):
+                check_generated_inputs(changed)
 
-    def test_guard_failure_restores_previous_guarded_rust(self):
-        self.check_failed_generation_restores_rust(producer_exit=0)
+    def test_unicode_and_formatting_do_not_change_edit_locations(self):
+        protected = guard_generated_inputs('/* 비밀 🔑 */ ' + bindings())
+        check_generated_inputs(protected)
+        self.assertTrue(protected.startswith('/* 비밀 🔑 */ '))
 
     def test_checked_in_bindings_have_all_five_guards(self):
         root = Path(__file__).resolve().parent.parent

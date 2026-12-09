@@ -205,48 +205,5 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
 /// remove the queue guards. The authoritative wrapper also checks these shapes.
 #[test]
 fn generated_bridge_keeps_primitive_inputs_guarded_before_queueing() {
-    let source: String = include_str!("../src/frb_generated.rs")
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
-    for (namespace, name, parameter) in [
-        (
-            "voting",
-            "precompute_delegation_proof",
-            "stored_hotkey_secret",
-        ),
-        (
-            "voting",
-            "build_keystone_delegation_requests",
-            "stored_hotkey_secret",
-        ),
-        (
-            "voting",
-            "recover_rejected_ledger_delegation",
-            "stored_hotkey_secret",
-        ),
-        (
-            "sync",
-            "complete_orchard_migration_denominations_pczt",
-            "password",
-        ),
-        (
-            "sync",
-            "complete_orchard_migration_single_qr_pczt",
-            "password",
-        ),
-    ] {
-        let signature = format!("fnwire__crate__api__{namespace}__{name}_impl(");
-        let block = source
-            .split_once(&signature)
-            .unwrap()
-            .1
-            .split("fnwire__")
-            .next()
-            .unwrap();
-        let variable = format!("api_{parameter}");
-        let guard = format!("letmut{variable}=zeroize::Zeroizing::new(");
-        assert!(block.find(&guard).unwrap() < block.find("move|context|asyncmove").unwrap());
-        assert!(block.contains(&format!("std::mem::take(&mut*{variable}),")));
-    }
+    vizor_rust_bridge_guard::check(include_str!("../src/frb_generated.rs")).unwrap();
 }
