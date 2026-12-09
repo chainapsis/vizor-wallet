@@ -15,8 +15,8 @@ use zcash_client_backend::data_api::transparent_ledger::{
 };
 use zcash_client_backend::proto::compact_formats::CompactBlock;
 use zcash_client_backend::proto::service::{
-    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, LightdInfo, RawTransaction,
-    SendResponse, TxFilter,
+    compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, LightdInfo,
+    RawTransaction, SendResponse, TxFilter,
 };
 
 use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
@@ -27,6 +27,12 @@ type OnRequest = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Transactions `GetTransaction` answers, by txid: raw bytes and height.
 type Served = Arc<std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>>;
+
+/// Compact blocks `GetBlock` / `GetBlockRange` serve in compact-PQ tests.
+type CompactBlocks = Arc<Mutex<std::collections::BTreeMap<u64, CompactBlock>>>;
+
+/// Recorded `GetBlockRange` requests: `(start_height, end_height, pool_types)`.
+type RangeRequests = Arc<Mutex<Vec<(u64, u64, Vec<i32>)>>>;
 
 /// Records every request path. Address history returns `history_tx`, or ends
 /// with no transaction when `history_tx` is empty;
@@ -40,6 +46,7 @@ pub(crate) struct CapturingLwd {
     pub(crate) channel: Channel,
     pub(crate) url: String,
     requests: Arc<Mutex<Vec<String>>>,
+    range_requests: RangeRequests,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -253,6 +260,31 @@ impl CapturingLwd {
         .await
     }
 
+    /// Serves `blocks` on `GetBlock` and `GetBlockRange` with explicit `pq_compact_support`
+    /// and `pq_transparent_support` capability bits for zero-disclosure compact PQ sync tests.
+    pub(crate) async fn start_for_bonsai_compact(
+        tip_height: u64,
+        tip_hash: [u8; 32],
+        blocks: std::collections::BTreeMap<u64, CompactBlock>,
+        pq_compact_support: bool,
+        pq_transparent_support: bool,
+    ) -> Self {
+        Self::start_inner_full(
+            Vec::new(),
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            tip_hash.to_vec(),
+            true,
+            pq_transparent_support,
+            pq_compact_support,
+            Arc::new(Mutex::new(blocks)),
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn start_inner_config(
         history_tx: Vec<u8>,
@@ -264,7 +296,40 @@ impl CapturingLwd {
         tip_hash: Vec<u8>,
         pq: bool,
     ) -> Self {
+        Self::start_inner_full(
+            history_tx,
+            tip_height,
+            on_request,
+            accept_broadcast,
+            send_gate,
+            served,
+            tip_hash,
+            pq,
+            pq,
+            false,
+            Arc::new(Mutex::new(std::collections::BTreeMap::new())),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_inner_full(
+        history_tx: Vec<u8>,
+        tip_height: u64,
+        on_request: impl Fn(&str) + Send + Sync + 'static,
+        accept_broadcast: bool,
+        send_gate: Option<Arc<tokio::sync::Notify>>,
+        served: Served,
+        tip_hash: Vec<u8>,
+        pq: bool,
+        pq_transparent_support: bool,
+        pq_compact_support: bool,
+        compact_blocks: CompactBlocks,
+    ) -> Self {
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let range_requests: RangeRequests = Arc::new(Mutex::new(Vec::new()));
+        let recorded_ranges = range_requests.clone();
+        let served_blocks = compact_blocks.clone();
         let utxos = Arc::new(Mutex::new(
             zcash_client_backend::proto::service::GetAddressUtxosReplyList::default(),
         ));
@@ -282,6 +347,8 @@ impl CapturingLwd {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
+                let recorded_ranges = recorded_ranges.clone();
+                let served_blocks = served_blocks.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
                 let on_request = on_request.clone();
@@ -302,6 +369,8 @@ impl CapturingLwd {
                                 .find(|(rpc, _)| path.ends_with(**rpc))
                                 .map(|(_, gate)| gate.clone());
                             let history_tx = history_tx.clone();
+                            let recorded_ranges = recorded_ranges.clone();
+                            let served_blocks = served_blocks.clone();
                             let utxos = utxos.clone();
                             let send_gate = send_gate.clone();
                             let served = served.clone();
@@ -309,6 +378,77 @@ impl CapturingLwd {
                             async move {
                                 if let Some(gate) = response_gate {
                                     gate.notified().await;
+                                }
+                                if path.ends_with("/GetBlockRange")
+                                    && !served_blocks.lock().unwrap().is_empty()
+                                {
+                                    let body = request.into_body().collect().await;
+                                    let range = body.ok().and_then(|body| {
+                                        let bytes = body.to_bytes();
+                                        BlockRange::decode(bytes.get(5..)?).ok()
+                                    });
+                                    let grpc = hyper::Response::builder()
+                                        .header("content-type", "application/grpc");
+                                    let Some(range) = range else {
+                                        return Ok::<_, std::convert::Infallible>(
+                                            grpc.header("grpc-status", "3")
+                                                .body(Full::new(Bytes::new()))
+                                                .unwrap(),
+                                        );
+                                    };
+                                    let start = range.start.map_or(0, |b| b.height);
+                                    let end = range.end.map_or(0, |b| b.height);
+                                    recorded_ranges.lock().unwrap().push((
+                                        start,
+                                        end,
+                                        range.pool_types.clone(),
+                                    ));
+                                    let blocks = served_blocks.lock().unwrap();
+                                    let mut frames = Vec::new();
+                                    for h in start..=end {
+                                        match blocks.get(&h) {
+                                            Some(block) => {
+                                                frames.extend_from_slice(&grpc_frame(block))
+                                            }
+                                            None => {
+                                                return Ok::<_, std::convert::Infallible>(
+                                                    grpc.header("grpc-status", "11")
+                                                        .header("grpc-message", "missing block")
+                                                        .body(Full::new(Bytes::new()))
+                                                        .unwrap(),
+                                                );
+                                            }
+                                        }
+                                    }
+                                    return Ok::<_, std::convert::Infallible>(
+                                        grpc.header("grpc-status", "0")
+                                            .body(Full::new(Bytes::from(frames)))
+                                            .unwrap(),
+                                    );
+                                }
+                                if path.ends_with("/GetBlock")
+                                    && !served_blocks.lock().unwrap().is_empty()
+                                {
+                                    let body = request.into_body().collect().await;
+                                    let req = body.ok().and_then(|body| {
+                                        let bytes = body.to_bytes();
+                                        BlockId::decode(bytes.get(5..)?).ok()
+                                    });
+                                    let grpc = hyper::Response::builder()
+                                        .header("content-type", "application/grpc");
+                                    let found = req.and_then(|b| {
+                                        served_blocks.lock().unwrap().get(&b.height).cloned()
+                                    });
+                                    let response = match found {
+                                        Some(block) => grpc
+                                            .header("grpc-status", "0")
+                                            .body(Full::new(grpc_frame(&block))),
+                                        None => grpc
+                                            .header("grpc-status", "11")
+                                            .header("grpc-message", "not found")
+                                            .body(Full::new(Bytes::new())),
+                                    };
+                                    return Ok::<_, std::convert::Infallible>(response.unwrap());
                                 }
                                 if path.ends_with("/GetTransaction") && !served.is_empty() {
                                     let body = request.into_body().collect().await;
@@ -358,7 +498,8 @@ impl CapturingLwd {
                                         &LightdInfo {
                                             chain_name: if pq { "regtest" } else { "main" }
                                                 .to_string(),
-                                            pq_transparent_support: pq,
+                                            pq_transparent_support,
+                                            pq_compact_support,
                                             ..Default::default()
                                         },
                                     )))
@@ -434,10 +575,15 @@ impl CapturingLwd {
             channel,
             url,
             requests,
+            range_requests,
             utxos,
             response_gates,
             server,
         }
+    }
+
+    pub(crate) fn range_requests(&self) -> Vec<(u64, u64, Vec<i32>)> {
+        self.range_requests.lock().unwrap().clone()
     }
 
     pub(crate) fn set_utxos(

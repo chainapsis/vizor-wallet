@@ -1170,14 +1170,10 @@ fn unknown_format_zero_pq_scheme_routes_through_bonsai() {
             .expect("activated Regtest should route unknown PQ scheme"),
     );
 
-    let bonsai_ua = UnifiedAddress::from_pq_transparent_receiver(
-        PqScheme::Bonsai,
-        commitment,
-        None,
-        None,
-    )
-    .to_zcash_address(NetworkType::Regtest)
-    .to_string();
+    let bonsai_ua =
+        UnifiedAddress::from_pq_transparent_receiver(PqScheme::Bonsai, commitment, None, None)
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string();
     assert!(is_receiver(&bonsai_ua, WalletNetwork::Regtest));
     let dest = Destination::from_payment_address(
         &WalletNetwork::Regtest,
@@ -1194,8 +1190,7 @@ fn unknown_format_zero_pq_scheme_routes_through_bonsai() {
         other => panic!("expected PqTransparent destination, got {other:?}"),
     }
 
-    let orchard_addr = orchard::keys::SpendingKey::from_bytes([0x11u8; 32])
-        .unwrap();
+    let orchard_addr = orchard::keys::SpendingKey::from_bytes([0x11u8; 32]).unwrap();
     let fvk = orchard::keys::FullViewingKey::from(&orchard_addr);
     let paired_ua = UnifiedAddress::from_receivers(
         Some(fvk.address_at(0u32, orchard::keys::Scope::External)),
@@ -1250,4 +1245,390 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .requests()
         .iter()
         .any(|p| p.ends_with("/GetTaddressTransactions")));
+}
+
+fn compact_chain(
+    tip: u64,
+    tag: u8,
+) -> (
+    std::collections::BTreeMap<u64, zcash_client_backend::proto::compact_formats::CompactBlock>,
+    [u8; 32],
+) {
+    use zcash_client_backend::proto::compact_formats::CompactBlock;
+    let hash = |h: u64| -> [u8; 32] {
+        let mut bytes = [tag; 32];
+        bytes[..8].copy_from_slice(&h.to_le_bytes());
+        bytes
+    };
+    let mut blocks = std::collections::BTreeMap::new();
+    for h in 1..=tip {
+        blocks.insert(
+            h,
+            CompactBlock {
+                height: h,
+                hash: hash(h).to_vec(),
+                prev_hash: hash(h - 1).to_vec(),
+                time: 1_700_000_000 + h as u32,
+                ..Default::default()
+            },
+        );
+    }
+    (blocks, hash(tip))
+}
+
+fn assert_zero_public_address_rpcs(server: &crate::wallet::sync_engine::test_lwd::CapturingLwd) {
+    for forbidden in [
+        "/GetTaddressTransactions",
+        "/GetTaddressTxids",
+        "/GetTaddressBalance",
+        "/GetTaddressBalanceStream",
+        "/GetAddressUtxos",
+        "/GetAddressUtxosStream",
+        "/GetTransaction",
+    ] {
+        assert_eq!(
+            server.count(forbidden),
+            0,
+            "unexpected public RPC {forbidden} under PrivateRequired; recorded={:?}",
+            server.requests()
+        );
+    }
+}
+
+fn init_private_bonsai_wallet(
+    tip: u32,
+    tip_hash: [u8; 32],
+) -> (tempfile::NamedTempFile, String, SecretVec<u8>) {
+    use crate::wallet::network::{
+        configure_bonsai, configure_regtest_nu6_3_activation_height,
+        configure_regtest_nu7_activation_height,
+    };
+    use zcash_client_backend::data_api::transparent_ledger::{
+        TransparentLedgerMode, TransparentLedgerWrite,
+    };
+    configure_regtest_nu6_3_activation_height(2).unwrap();
+    configure_regtest_nu7_activation_height(2).unwrap();
+    configure_bonsai(2, 5).unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let mnemonic = keys::generate_mnemonic();
+    let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
+    let (uuid, _) =
+        keys::init_db_and_create_account(path, WalletNetwork::Regtest, &seed, Some(1), "PrivatePQ")
+            .unwrap();
+    let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
+    db.apply_transparent_policy(TransparentLedgerMode::PrivateRequired)
+        .unwrap();
+    db.update_chain_tip(tip.into()).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute(
+        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(?1,?2,1700000000,X'000000')
+         ON CONFLICT(height) DO UPDATE SET hash=excluded.hash",
+        params![tip, tip_hash.as_slice()],
+    )
+    .unwrap();
+    (file, uuid, seed)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_required_sync_discovers_pq_coins_via_compact_blocks_with_zero_address_rpcs() {
+    use zcash_client_backend::proto::{
+        compact_formats::{CompactPqTxOut, CompactTx, CompactTxIn},
+        service::PoolType as RpcPoolType,
+    };
+
+    let tip = 20u32;
+    let (mut blocks, tip_hash) = compact_chain(u64::from(tip), 0x21);
+    let (file, uuid, seed) = init_private_bonsai_wallet(tip, tip_hash);
+    let path = file.path().to_str().unwrap();
+
+    // Derive key 0's commitment directly from seed so the mock chain pays it before sync.
+    let mut signer = SeedPqSigner::new(
+        &seed,
+        &WalletNetwork::Regtest,
+        BlockHeight::from_u32(tip + 1),
+    )
+    .unwrap();
+    let k0 = signer
+        .keygen_public(
+            zip32::AccountId::ZERO,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+        )
+        .unwrap()
+        .remove(0);
+    let c0 = *BonsaiReceiver::from_provisioned_key(
+        &WalletNetwork::Regtest,
+        &k0,
+        BlockHeight::from_u32(tip + 1),
+    )
+    .unwrap()
+    .commitment();
+
+    let tx_spent_later = [0x11; 32];
+    let tx_same_block_recv = [0x22; 32];
+    let tx_same_block_spend = [0x33; 32];
+    let tx_unspent = [0x44; 32];
+    let tx_later_spend = [0x55; 32];
+    let tx_coinbase = [0x66; 32];
+
+    // Height 10: ordinary receipt at shared outpoint index 2 (2 pruned legacy vout).
+    blocks.get_mut(&10).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: tx_spent_later.to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 150_000,
+            format: 0,
+            scheme: 1,
+            commitment: c0.to_vec(),
+            index: 2,
+        }],
+        ..Default::default()
+    });
+    // Height 12: same-block receive (250_000 at index 3) and spend.
+    blocks.get_mut(&12).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: tx_same_block_recv.to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 250_000,
+            format: 0,
+            scheme: 1,
+            commitment: c0.to_vec(),
+            index: 3,
+        }],
+        ..Default::default()
+    });
+    blocks.get_mut(&12).unwrap().vtx.push(CompactTx {
+        index: 2,
+        txid: tx_same_block_spend.to_vec(),
+        pq_vin: vec![CompactTxIn {
+            prevout_txid: tx_same_block_recv.to_vec(),
+            prevout_index: 3,
+        }],
+        ..Default::default()
+    });
+    // Height 15: unspent receipt (400_000 at index 4) + spend of height-10 coin (index 2).
+    blocks.get_mut(&15).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: tx_unspent.to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 400_000,
+            format: 0,
+            scheme: 1,
+            commitment: c0.to_vec(),
+            index: 4,
+        }],
+        ..Default::default()
+    });
+    blocks.get_mut(&15).unwrap().vtx.push(CompactTx {
+        index: 2,
+        txid: tx_later_spend.to_vec(),
+        pq_vin: vec![CompactTxIn {
+            prevout_txid: tx_spent_later.to_vec(),
+            prevout_index: 2,
+        }],
+        ..Default::default()
+    });
+    // Height 16: coinbase PQ output (`index == 0`, 600_000) -> immature at tip 20.
+    blocks.get_mut(&16).unwrap().vtx.push(CompactTx {
+        index: 0,
+        txid: tx_coinbase.to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 600_000,
+            format: 0,
+            scheme: 1,
+            commitment: c0.to_vec(),
+            index: 1,
+        }],
+        ..Default::default()
+    });
+
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_compact(
+        u64::from(tip),
+        tip_hash,
+        blocks,
+        true,
+        false,
+    )
+    .await;
+
+    let complete = refresh_at(
+        path,
+        &server.url,
+        &uuid,
+        Some(SecretVec::new(seed.expose_secret().to_vec())),
+    )
+    .await
+    .unwrap();
+    assert!(complete);
+
+    // Total = 400_000 (unspent) + 600_000 (immature coinbase); spendable = 400_000.
+    assert_eq!(balance(path, &uuid).unwrap(), Some((1_000_000, 400_000)));
+    assert!(
+        keys::cached_bonsai_receive_address(path, WalletNetwork::Regtest, &uuid)
+            .unwrap()
+            .is_some()
+    );
+
+    // Activity history sees the compact-discovered PQ receipts and spends.
+    let activity = history::rows(path, &uuid).unwrap();
+    assert!(activity
+        .iter()
+        .any(|row| row.txid_hex == hex::encode(tx_unspent)));
+    assert!(activity
+        .iter()
+        .any(|row| row.txid_hex == hex::encode(tx_coinbase)));
+    assert!(activity
+        .iter()
+        .any(|row| row.txid_hex == hex::encode(tx_later_spend)));
+
+    assert_zero_public_address_rpcs(&server);
+    assert_eq!(
+        server.range_requests(),
+        vec![(2, 20, vec![RpcPoolType::PqTransparent as i32])]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_required_sync_expands_key_window_via_compact_blocks() {
+    use zcash_client_backend::proto::{
+        compact_formats::{CompactPqTxOut, CompactTx, CompactTxIn},
+        service::PoolType as RpcPoolType,
+    };
+
+    let tip = 1015u32;
+    let (mut blocks, tip_hash) = compact_chain(u64::from(tip), 0x33);
+    let (file, uuid, seed) = init_private_bonsai_wallet(tip, tip_hash);
+    let path = file.path().to_str().unwrap();
+
+    let mut signer = SeedPqSigner::new(
+        &seed,
+        &WalletNetwork::Regtest,
+        BlockHeight::from_u32(tip + 1),
+    )
+    .unwrap();
+    let k0 = signer
+        .keygen_public(
+            zip32::AccountId::ZERO,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+        )
+        .unwrap()
+        .remove(0);
+    let k1 = signer
+        .keygen_public(
+            zip32::AccountId::ZERO,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::new(1).unwrap()..PqKeyIndex::new(2).unwrap(),
+        )
+        .unwrap()
+        .remove(0);
+    let c0 = *BonsaiReceiver::from_provisioned_key(
+        &WalletNetwork::Regtest,
+        &k0,
+        BlockHeight::from_u32(tip + 1),
+    )
+    .unwrap()
+    .commitment();
+    let c1 = *BonsaiReceiver::from_provisioned_key(
+        &WalletNetwork::Regtest,
+        &k1,
+        BlockHeight::from_u32(tip + 1),
+    )
+    .unwrap()
+    .commitment();
+
+    // Key 0 receives at height 15 and spends at height 20 -> settled at tip 1015 (depth 1_000).
+    blocks.get_mut(&15).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: [0x15; 32].to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 100_000,
+            format: 0,
+            scheme: 1,
+            commitment: c0.to_vec(),
+            index: 0,
+        }],
+        ..Default::default()
+    });
+    blocks.get_mut(&20).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: [0x20; 32].to_vec(),
+        pq_vin: vec![CompactTxIn {
+            prevout_txid: [0x15; 32].to_vec(),
+            prevout_index: 0,
+        }],
+        ..Default::default()
+    });
+    // Key 1 receives 850_000 at height 1000 (well above Vizor's confirmation floor at tip 1015).
+    blocks.get_mut(&1000).unwrap().vtx.push(CompactTx {
+        index: 1,
+        txid: [0x91; 32].to_vec(),
+        pq_vout: vec![CompactPqTxOut {
+            value: 850_000,
+            format: 0,
+            scheme: 1,
+            commitment: c1.to_vec(),
+            index: 2,
+        }],
+        ..Default::default()
+    });
+
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_compact(
+        u64::from(tip),
+        tip_hash,
+        blocks,
+        true,
+        false,
+    )
+    .await;
+
+    let complete = refresh_at(
+        path,
+        &server.url,
+        &uuid,
+        Some(SecretVec::new(seed.expose_secret().to_vec())),
+    )
+    .await
+    .unwrap();
+    assert!(complete);
+    assert_eq!(balance(path, &uuid).unwrap(), Some((850_000, 850_000)));
+    assert_zero_public_address_rpcs(&server);
+    assert!(server
+        .range_requests()
+        .iter()
+        .all(|(_, _, pools)| pools == &[RpcPoolType::PqTransparent as i32]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_required_sync_refuses_server_without_pq_compact_support() {
+    let tip = 20u32;
+    let (blocks, tip_hash) = compact_chain(u64::from(tip), 0x44);
+    let (file, uuid, seed) = init_private_bonsai_wallet(tip, tip_hash);
+    let path = file.path().to_str().unwrap();
+
+    // Server advertises address-indexed PQ support only, NOT pq_compact_support.
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_compact(
+        u64::from(tip),
+        tip_hash,
+        blocks,
+        false,
+        true,
+    )
+    .await;
+
+    let err = refresh_at(
+        path,
+        &server.url,
+        &uuid,
+        Some(SecretVec::new(seed.expose_secret().to_vec())),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("PQ compact block scanning unavailable"),
+        "{err}"
+    );
+    assert_zero_public_address_rpcs(&server);
+    assert!(server.range_requests().is_empty());
 }
