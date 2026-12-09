@@ -37,64 +37,24 @@ log stream --predicate 'subsystem == "frb_user"' --level info
 
 ## Rust Bridge Generation and Secret Inputs
 
-`scripts/generate-rust-bridge.sh` is the required generation entrypoint. Bare
-`flutter_rust_bridge_codegen` does not preserve this repository's secret-input
-guards. Install codegen **2.11.1**; the runner verifies that exact executable
-version and the Rust/Dart dependency pins. The wrapper requires Python 3.9+,
-Cargo, cargo-expand, rustfmt and FVM in a POSIX environment (macOS/Linux/WSL).
+- Always generate with `scripts/generate-rust-bridge.sh` and codegen **2.11.1**.
+  The wrapper applies and checks secret-input guards that bare codegen omits.
+  Only one-shot generation, `--check`, and `--help` are supported; do not bypass
+  failures with bare codegen or alternate configs/output paths.
+- When adding a secret-bearing async API or changing a factory signature,
+  update `scripts/rust_bridge_secret_inputs.json`, the AST rules in
+  `tools/rust-bridge-guard`, and regression tests together. Review the adapter
+  when upgrading FRB or changing generation settings.
+- After interrupted generation, run the wrapper with `--check` before building.
+  It recovers pending output changes. If recovery reports conflicting edits,
+  preserve the journal/backups and reconcile the named files before retrying.
 
-FRB inspection needs two shims: normalize rustc's expanded `super let`, and
-project five synchronous owned-future factories as async signatures for FRB's
-parser. Neither shim rewrites the real Rust API sources. After generation,
-the development-only `tools/rust-bridge-guard` tool uses the existing **syn**
-Rust parser to apply and inspect AST nodes. It requires each secret to be
-decoded directly into `Zeroizing` before queue capture, with ownership taken
-only as the correct factory argument inside the queued closure. This covers
-the queue/unpolled-future boundary, not every secret allocation in FRB or Dart.
-
-The five factories and parameter positions are listed in
-`scripts/rust_bridge_secret_inputs.json`: three voting hotkey inputs and two
-Orchard-migration passwords. When adding a secret-bearing async API or changing
-a factory signature, update that registry, AST rules and regressions together.
-FRB upgrades/config changes require reviewing this adapter and regenerating;
-do not bypass a failing check by invoking codegen directly.
-
-Only plain one-shot generation, `--check`, and `--help` are accepted. Watch
-mode, arbitrary generator flags, alternate configs/inputs/output paths and
-short aliases are rejected. `flutter_rust_bridge.yaml` is checked against the
-reviewed repository settings. Dependency upgrades and source/build-runner
-rewrites by codegen are disabled.
-
-Generation copies the current working tree (including uncommitted and
-non-ignored untracked files) to private staging, installs locked Dart
-dependencies there, checks the Rust AST and analyzes the full Flutter project
-(including consumers of removed generated files) before publication.
-Handwritten files are preserved; obsolete generated
-Dart files are removed. Changing inputs/outputs while generation runs aborts
-publication. Avoid editing generated outputs during the short publication step.
-
-The runner serializes generators per worktree and stops/reaps the producer's
-process group on SIGINT/SIGTERM. Publication replaces individual files, with
-backups and a journal under `git rev-parse --git-path rust-bridge-generation`.
-It is **not** atomic across files. Errors roll back the whole output set;
-after SIGKILL, rerun the wrapper (or `--check`) to recover before other work.
-Do not build from an interrupted publication before recovery. SIGKILL during
-staging can leave a private temporary directory but cannot publish raw output.
-Recovery refuses unknown edits and keeps the journal/backups for manual
-reconciliation. Preserve those backups, reconcile the named file with the
-saved old/new versions, then rerun; never blindly delete a pending journal.
-
-Validation commands:
+Validate bridge-tooling changes with:
 
 ```bash
 scripts/generate-rust-bridge.sh --check
-python3 scripts/rust_bridge_secret_inputs.py check rust/src/frb_generated.rs
 python3 -m unittest discover -s scripts -p 'test_rust_bridge*.py'
 cargo test --locked --manifest-path rust/Cargo.toml --test async_secret_inputs
-# Full regeneration must also leave the generated files unchanged in CI.
-scripts/generate-rust-bridge.sh
-git diff --exit-code -- rust/src/frb_generated.rs lib/src/rust
-fvm flutter analyze
 ```
 
 ## Design Token Form Factor (VIZOR_FORM_FACTOR)
