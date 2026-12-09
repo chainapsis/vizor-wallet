@@ -3499,7 +3499,6 @@ pub struct SecurityDiagnosticRecipient {
     pub address: Option<String>,
     pub value_zatoshi: u64,
     pub output_pool: i64,
-    pub to_own_account: bool,
     pub has_memo: bool,
 }
 
@@ -3592,7 +3591,6 @@ fn api_security_diagnostic_send(
                 address: r.address,
                 value_zatoshi: r.value_zatoshi,
                 output_pool: r.output_pool,
-                to_own_account: r.to_own_account,
                 has_memo: r.has_memo,
             })
             .collect(),

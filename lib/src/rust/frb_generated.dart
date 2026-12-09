@@ -17088,14 +17088,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SecurityDiagnosticRecipient(
       address: dco_decode_opt_String(arr[0]),
       valueZatoshi: dco_decode_u_64(arr[1]),
       outputPool: dco_decode_i_64(arr[2]),
-      toOwnAccount: dco_decode_bool(arr[3]),
-      hasMemo: dco_decode_bool(arr[4]),
+      hasMemo: dco_decode_bool(arr[3]),
     );
   }
 
@@ -22930,13 +22929,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_address = sse_decode_opt_String(deserializer);
     var var_valueZatoshi = sse_decode_u_64(deserializer);
     var var_outputPool = sse_decode_i_64(deserializer);
-    var var_toOwnAccount = sse_decode_bool(deserializer);
     var var_hasMemo = sse_decode_bool(deserializer);
     return SecurityDiagnosticRecipient(
       address: var_address,
       valueZatoshi: var_valueZatoshi,
       outputPool: var_outputPool,
-      toOwnAccount: var_toOwnAccount,
       hasMemo: var_hasMemo,
     );
   }
@@ -28223,7 +28220,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.address, serializer);
     sse_encode_u_64(self.valueZatoshi, serializer);
     sse_encode_i_64(self.outputPool, serializer);
-    sse_encode_bool(self.toOwnAccount, serializer);
     sse_encode_bool(self.hasMemo, serializer);
   }
 

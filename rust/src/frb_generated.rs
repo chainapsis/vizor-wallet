@@ -16317,13 +16317,11 @@ impl SseDecode for crate::api::sync::SecurityDiagnosticRecipient {
         let mut var_address = <Option<String>>::sse_decode(deserializer);
         let mut var_valueZatoshi = <u64>::sse_decode(deserializer);
         let mut var_outputPool = <i64>::sse_decode(deserializer);
-        let mut var_toOwnAccount = <bool>::sse_decode(deserializer);
         let mut var_hasMemo = <bool>::sse_decode(deserializer);
         return crate::api::sync::SecurityDiagnosticRecipient {
             address: var_address,
             value_zatoshi: var_valueZatoshi,
             output_pool: var_outputPool,
-            to_own_account: var_toOwnAccount,
             has_memo: var_hasMemo,
         };
     }
@@ -21831,7 +21829,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::SecurityDiagnosticRecip
             self.address.into_into_dart().into_dart(),
             self.value_zatoshi.into_into_dart().into_dart(),
             self.output_pool.into_into_dart().into_dart(),
-            self.to_own_account.into_into_dart().into_dart(),
             self.has_memo.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -26832,7 +26829,6 @@ impl SseEncode for crate::api::sync::SecurityDiagnosticRecipient {
         <Option<String>>::sse_encode(self.address, serializer);
         <u64>::sse_encode(self.value_zatoshi, serializer);
         <i64>::sse_encode(self.output_pool, serializer);
-        <bool>::sse_encode(self.to_own_account, serializer);
         <bool>::sse_encode(self.has_memo, serializer);
     }
 }

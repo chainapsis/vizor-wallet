@@ -56,7 +56,6 @@ rust_sync.SecurityDiagnosticSend _send(String txid, {int? minedHeight}) =>
           address: _address,
           valueZatoshi: BigInt.from(350000000),
           outputPool: 4,
-          toOwnAccount: false,
           hasMemo: false,
         ),
       ],

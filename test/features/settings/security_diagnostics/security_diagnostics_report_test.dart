@@ -70,7 +70,6 @@ rust_sync.SecurityDiagnosticSend _send({
       address: address,
       valueZatoshi: BigInt.from(350000000),
       outputPool: 4,
-      toOwnAccount: false,
       hasMemo: hasMemo,
     ),
   ],
@@ -170,7 +169,6 @@ void main() {
       contains(
         'recipient[0].pool: ironwood\n'
         'recipient[0].valueZat: 350000000\n'
-        'recipient[0].ownAccount: no\n'
         'recipient[0].addressLength: 106\n'
         'recipient[0].memo: present\n'
         'recipient[0].contact: none',

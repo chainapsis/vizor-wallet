@@ -474,7 +474,7 @@ class _MobileSecurityDiagnosticsScreenState
                       ? maskSupportReportAmounts(report)
                       : report,
                   key: const ValueKey('security_diagnostics_report_preview'),
-                  style: AppTypography.codeSmall.copyWith(
+                  style: AppTypography.codeMedium.copyWith(
                     color: colors.text.secondary,
                   ),
                 ),
@@ -590,7 +590,7 @@ class _MobileSecurityDiagnosticsScreenState
   ) {
     final l10n = context.l10n;
     final recipient = send.recipients
-        .where((r) => !r.toOwnAccount && r.address != null)
+        .where((r) => r.address != null)
         .firstOrNull;
     final address = recipient?.address;
     final contact = address == null
@@ -630,11 +630,12 @@ class _MobileSecurityDiagnosticsScreenState
     );
   }
 
-  /// External outputs, or the net debit when the wallet recorded none.
+  /// Outputs that left the wallet, or the net debit when none were recorded.
   static BigInt _sentZatoshi(rust_sync.SecurityDiagnosticSend send) {
-    final external = send.recipients
-        .where((r) => !r.toOwnAccount)
-        .fold<BigInt>(BigInt.zero, (sum, r) => sum + r.valueZatoshi);
+    final external = send.recipients.fold<BigInt>(
+      BigInt.zero,
+      (sum, r) => sum + r.valueZatoshi,
+    );
     if (external > BigInt.zero) return external;
     final delta = send.accountBalanceDelta;
     return delta == null || delta >= 0 ? BigInt.zero : BigInt.from(-delta);

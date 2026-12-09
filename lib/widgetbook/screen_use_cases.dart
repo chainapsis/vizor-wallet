@@ -1281,7 +1281,6 @@ final _previewSecurityDiagnostics = rust_sync.SecurityDiagnostics(
           address: _previewDiagnosticsAddress,
           valueZatoshi: BigInt.from(350000000),
           outputPool: 4,
-          toOwnAccount: false,
           hasMemo: false,
         ),
       ],
@@ -1300,7 +1299,6 @@ final _previewSecurityDiagnostics = rust_sync.SecurityDiagnostics(
           address: 't1previewswapdeposit', // l10n-ignore: preview address
           valueZatoshi: BigInt.from(1500000),
           outputPool: 0,
-          toOwnAccount: false,
           hasMemo: false,
         ),
       ],

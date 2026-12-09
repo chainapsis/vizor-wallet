@@ -3185,14 +3185,12 @@ class SecurityDiagnosticRecipient {
   final String? address;
   final BigInt valueZatoshi;
   final PlatformInt64 outputPool;
-  final bool toOwnAccount;
   final bool hasMemo;
 
   const SecurityDiagnosticRecipient({
     this.address,
     required this.valueZatoshi,
     required this.outputPool,
-    required this.toOwnAccount,
     required this.hasMemo,
   });
 
@@ -3201,7 +3199,6 @@ class SecurityDiagnosticRecipient {
       address.hashCode ^
       valueZatoshi.hashCode ^
       outputPool.hashCode ^
-      toOwnAccount.hashCode ^
       hasMemo.hashCode;
 
   @override
@@ -3212,7 +3209,6 @@ class SecurityDiagnosticRecipient {
           address == other.address &&
           valueZatoshi == other.valueZatoshi &&
           outputPool == other.outputPool &&
-          toOwnAccount == other.toOwnAccount &&
           hasMemo == other.hasMemo;
 }
 

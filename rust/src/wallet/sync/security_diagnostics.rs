@@ -18,8 +18,6 @@ pub struct SecurityDiagnosticRecipient {
     pub value_zatoshi: u64,
     /// `sent_notes.output_pool` (0 transparent, 2 Sapling, 3 Orchard, ...).
     pub output_pool: i64,
-    /// Whether the output went to an account in this wallet.
-    pub to_own_account: bool,
     /// Whether the output carried a non-empty memo. The memo itself is never
     /// read out.
     pub has_memo: bool,
@@ -191,11 +189,13 @@ fn read_security_diagnostics(
     let mut recipients_stmt = conn
         .prepare(
             r#"
-        SELECT sn.to_address, sn.value, sn.output_pool, sn.to_account_id IS NOT NULL,
-               sn.memo
+        SELECT sn.to_address, sn.value, sn.output_pool, sn.memo
         FROM sent_notes sn
         WHERE sn.transaction_id = ?1
           AND sn.from_account_id = (SELECT id FROM accounts WHERE uuid = ?2)
+          -- Outputs to the wallet's own accounts (change) would reveal what
+          -- is left; only what left the wallet is read.
+          AND sn.to_account_id IS NULL
         ORDER BY sn.output_pool, sn.output_index
         "#,
         )
@@ -208,8 +208,7 @@ fn read_security_diagnostics(
                     address: row.get(0)?,
                     value_zatoshi: row.get::<_, i64>(1)?.max(0) as u64,
                     output_pool: row.get(2)?,
-                    to_own_account: row.get(3)?,
-                    has_memo: memo_present(row.get::<_, Option<Vec<u8>>>(4)?.as_deref()),
+                    has_memo: memo_present(row.get::<_, Option<Vec<u8>>>(3)?.as_deref()),
                 })
             })
             .map_err(err)?
@@ -323,7 +322,6 @@ mod tests {
                 address: Some("u1synced".into()),
                 value_zatoshi: 12345,
                 output_pool: 3,
-                to_own_account: false,
                 has_memo: false,
             }]
         );
@@ -398,6 +396,32 @@ mod tests {
         let mut text = vec![0u8; 512];
         text[0] = b'a';
         assert!(memo_present(Some(&text)));
+    }
+
+    #[test]
+    fn change_outputs_are_never_read() {
+        let (_dir, path, uuid) = wallet();
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            insert_send(&conn, LOCAL_TXID, None, None, 150, "u1payee");
+            conn.execute(
+                "INSERT INTO sent_notes (transaction_id, output_pool, output_index, from_account_id,
+                                         to_address, to_account_id, value)
+                 VALUES ((SELECT id_tx FROM transactions WHERE txid = ?1), 3, 1,
+                         (SELECT MIN(id) FROM accounts), NULL, (SELECT MIN(id) FROM accounts),
+                         1000000)",
+                [LOCAL_TXID.as_slice()],
+            )
+            .unwrap();
+        }
+        let report = get_security_diagnostics(&path, &uuid, None).unwrap();
+        assert_eq!(report.sends.len(), 1);
+        let values: Vec<u64> = report.sends[0]
+            .recipients
+            .iter()
+            .map(|r| r.value_zatoshi)
+            .collect();
+        assert_eq!(values, vec![12345]);
     }
 
     #[test]

@@ -344,7 +344,6 @@ List<String> _recipientLines(
   return [
     '$key.pool: ${securityDiagnosticsPoolName(recipient.outputPool)}',
     '$key.valueZat: ${recipient.valueZatoshi}',
-    '$key.ownAccount: ${recipient.toOwnAccount ? 'yes' : 'no'}',
     '$key.addressLength: ${address?.length ?? 'none'}',
     '$key.memo: ${recipient.hasMemo ? 'present' : 'none'}',
     '$key.contact: ${contact == null ? 'none' : 'match'}',
