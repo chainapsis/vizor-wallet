@@ -813,13 +813,6 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
-    // Only a maximum payment to an Ironwood address has no change and no transparent
-    // output, so only it may spend coinbase coins.
-    let coinbase = amount.is_none() && matches!(recipient, Destination::Ironwood { .. });
-    let mut source = inputs_with_source(path, &db, id, height, !legacy_only, true, coinbase)?;
-    if source.selected.is_empty() {
-        return Err("Not enough Quantum-Safe or transparent funds".into());
-    }
     let rule = FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
             .map_err(error)?,
@@ -828,30 +821,57 @@ fn plan(
         34,
     )
     .ok_or("Invalid fee rule")?;
-    // PQ inputs use the SDK's spent-key change. A legacy-only selection
-    // returns its remainder to an existing transparent input receiver.
-    let change = source.selected.iter().find_map(|coin| match coin {
-        SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
-            network: bonsai_network().network_type(),
-            address: transparent::address::TransparentAddress::from_pubkey(public_key),
-        }),
-        _ => None,
-    });
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let quote = select_quote(&mut source, amount.is_some(), |selected| {
-        payment::propose(
-            &bonsai_network(),
+    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), String> {
+        let mut source = inputs_with_source(
+            path,
+            &db,
+            id,
             height,
-            selected,
-            &recipient,
-            value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
-            payment::spent_key_change(bonsai_network().network_type(), selected)?
-                .is_none()
-                .then_some(change.as_ref())
-                .flatten(),
-            &rule,
-        )
-    })?;
+            !legacy_only,
+            true,
+            include_coinbase,
+        )?;
+        if source.selected.is_empty() {
+            return Err("Not enough Quantum-Safe or transparent funds".into());
+        }
+        // PQ inputs use the SDK's spent-key change. A legacy-only selection
+        // returns its remainder to an existing transparent input receiver.
+        let change = source.selected.iter().find_map(|coin| match coin {
+            SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
+                network: bonsai_network().network_type(),
+                address: transparent::address::TransparentAddress::from_pubkey(public_key),
+            }),
+            _ => None,
+        });
+        let quote = select_quote(&mut source, amount.is_some(), |selected| {
+            payment::propose(
+                &bonsai_network(),
+                height,
+                selected,
+                &recipient,
+                value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
+                payment::spent_key_change(bonsai_network().network_type(), selected)?
+                    .is_none()
+                    .then_some(change.as_ref())
+                    .flatten(),
+                &rule,
+            )
+        })?;
+        Ok((source, quote))
+    };
+    // A payment to an Ironwood address that leaves no change has no transparent output,
+    // so it may spend coinbase coins. Any other payment, or one that needs change, uses
+    // the other coins.
+    let (mut source, quote) = match select(matches!(recipient, Destination::Ironwood { .. }))? {
+        (source, quote)
+            if quote.change_value.is_positive()
+                && source.funding.iter().any(|tx| tx.is_coinbase()) =>
+        {
+            select(false)?
+        }
+        selected => selected,
+    };
     let Some(flow) = reserve else {
         return Ok((quote, None));
     };
