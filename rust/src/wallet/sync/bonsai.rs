@@ -159,6 +159,7 @@ fn key_origin(
     Ok(zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
         d.seed_fingerprint().to_bytes(),
         u32::from(d.account_index()),
+        key.origin.scope.code(),
         key.origin.index.index(),
         key.origin.policy.profile.code(),
         1, // Wallet-libraries uses version 1 for PQ transparent signing requests.
@@ -647,15 +648,9 @@ fn select_quote(
     Err("Not enough Quantum-Safe or transparent funds".into())
 }
 
-fn inputs(
-    path: &str,
-    db: &WalletDatabase,
-    id: AccountUuid,
-    height: BlockHeight,
-) -> Result<Inputs, String> {
-    inputs_with_source(path, db, id, height, true, true)
-}
-
+/// The account's spendable coins from the chosen sources. Coins from coinbase transactions
+/// are left out unless `include_coinbase`: consensus lets them fund only a transaction
+/// without legacy or PQ transparent outputs.
 fn inputs_with_source(
     path: &str,
     db: &WalletDatabase,
@@ -663,6 +658,7 @@ fn inputs_with_source(
     height: BlockHeight,
     include_pq: bool,
     include_legacy: bool,
+    include_coinbase: bool,
 ) -> Result<Inputs, String> {
     let mut result = Inputs {
         selected: vec![],
@@ -677,6 +673,9 @@ fn inputs_with_source(
     } else {
         vec![]
     } {
+        if coin.funding.is_coinbase() && !include_coinbase {
+            continue;
+        }
         result.pq_keys.push(coin.key);
         result.funding.push(coin.funding);
         result.selected.push(SelectedCoin::PqTransparent {
@@ -725,6 +724,9 @@ fn inputs_with_source(
         let Some(funding) = db.get_transaction(*point.txid()).map_err(error)? else {
             continue;
         };
+        if funding.is_coinbase() && !include_coinbase {
+            continue;
+        }
         result.locks.push(OutputRef::new(
             *point.txid(),
             PoolType::Transparent,
@@ -811,14 +813,6 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
-    let mut source = if legacy_only {
-        inputs_with_source(path, &db, id, height, false, true)?
-    } else {
-        inputs(path, &db, id, height)?
-    };
-    if source.selected.is_empty() {
-        return Err("Not enough Quantum-Safe or transparent funds".into());
-    }
     let rule = FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
             .map_err(error)?,
@@ -827,30 +821,57 @@ fn plan(
         34,
     )
     .ok_or("Invalid fee rule")?;
-    // PQ inputs use the SDK's spent-key change. A legacy-only selection
-    // returns its remainder to an existing transparent input receiver.
-    let change = source.selected.iter().find_map(|coin| match coin {
-        SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
-            network: bonsai_network().network_type(),
-            address: transparent::address::TransparentAddress::from_pubkey(public_key),
-        }),
-        _ => None,
-    });
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let quote = select_quote(&mut source, amount.is_some(), |selected| {
-        payment::propose(
-            &bonsai_network(),
+    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), String> {
+        let mut source = inputs_with_source(
+            path,
+            &db,
+            id,
             height,
-            selected,
-            &recipient,
-            value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
-            payment::spent_key_change(bonsai_network().network_type(), selected)?
-                .is_none()
-                .then_some(change.as_ref())
-                .flatten(),
-            &rule,
-        )
-    })?;
+            !legacy_only,
+            true,
+            include_coinbase,
+        )?;
+        if source.selected.is_empty() {
+            return Err("Not enough Quantum-Safe or transparent funds".into());
+        }
+        // PQ inputs use the SDK's spent-key change. A legacy-only selection
+        // returns its remainder to an existing transparent input receiver.
+        let change = source.selected.iter().find_map(|coin| match coin {
+            SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
+                network: bonsai_network().network_type(),
+                address: transparent::address::TransparentAddress::from_pubkey(public_key),
+            }),
+            _ => None,
+        });
+        let quote = select_quote(&mut source, amount.is_some(), |selected| {
+            payment::propose(
+                &bonsai_network(),
+                height,
+                selected,
+                &recipient,
+                value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
+                payment::spent_key_change(bonsai_network().network_type(), selected)?
+                    .is_none()
+                    .then_some(change.as_ref())
+                    .flatten(),
+                &rule,
+            )
+        })?;
+        Ok((source, quote))
+    };
+    // A payment to an Ironwood address that leaves no change has no transparent output,
+    // so it may spend coinbase coins. Any other payment, or one that needs change, uses
+    // the other coins.
+    let (mut source, quote) = match select(matches!(recipient, Destination::Ironwood { .. }))? {
+        (source, quote)
+            if quote.change_value.is_positive()
+                && source.funding.iter().any(|tx| tx.is_coinbase()) =>
+        {
+            select(false)?
+        }
+        selected => selected,
+    };
     let Some(flow) = reserve else {
         return Ok((quote, None));
     };

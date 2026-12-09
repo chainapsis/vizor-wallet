@@ -12,8 +12,9 @@ const kBonsaiActivationHeight = int.fromEnvironment(
   defaultValue: -1,
 );
 
-/// NU8 and Bonsai height of a private fork of public Testnet. Public Testnet
-/// has no NU8, so this stays unset for ordinary Testnet builds.
+/// NU8 and Bonsai height of a private fork of public Testnet. Ordinary Testnet
+/// builds leave it unset: they follow Common's Testnet NU8 height and offer no
+/// Bonsai payments.
 const kTestnetBonsaiActivationHeight = int.fromEnvironment(
   'ZCASH_TESTNET_BONSAI_ACTIVATION_HEIGHT',
   defaultValue: -1,

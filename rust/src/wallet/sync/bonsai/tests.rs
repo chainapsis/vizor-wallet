@@ -16,6 +16,11 @@ impl Fixture {
         self.file.path().to_str().unwrap()
     }
     fn add_legacy(&self, value: u64) {
+        self.add_legacy_spending(value, OutPoint::new([9; 32], 0));
+    }
+    /// Adds a legacy coin whose funding transaction spends `prevout`. The null outpoint
+    /// makes it a coinbase.
+    fn add_legacy_spending(&self, value: u64, prevout: OutPoint) {
         use zcash_client_backend::wallet::WalletTransparentOutput;
         let id = keys::parse_account_uuid(&self.uuid).unwrap();
         let mut db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
@@ -36,7 +41,7 @@ impl Fixture {
             0.into(),
             Some(transparent::bundle::Bundle {
                 vin: vec![transparent::bundle::TxIn::from_parts(
-                    OutPoint::new([9; 32], 0),
+                    prevout,
                     transparent::address::Script::default(),
                     u32::MAX,
                 )],
@@ -425,7 +430,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
-    let mut source = inputs(f.path(), &db, id, 21.into()).unwrap();
+    let mut source = inputs_with_source(f.path(), &db, id, 21.into(), true, true, false).unwrap();
     let usk = UnifiedSpendingKey::from_seed(
         &WalletNetwork::Regtest,
         f.seed.expose_secret(),
@@ -476,6 +481,41 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     assert!(source.legacy.is_empty());
     assert!(source.locks.is_empty());
     assert_eq!(source.funding.len(), 1);
+}
+
+/// A payment to a Quantum-Safe address has a transparent output, which a coinbase coin
+/// cannot fund.
+#[test]
+fn a_payment_to_a_quantum_safe_address_leaves_out_coinbase_coins() {
+    let f = Fixture::new();
+    f.add_legacy_spending(2_000_000, OutPoint::NULL);
+    assert!(quote_transparent(f.path(), &f.uuid, &f.address, None).is_err());
+    f.add_legacy(2_000_000);
+    let (max, fee) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 2_000_000);
+}
+
+/// A Max payment to an Ironwood address has no transparent output, so coinbase coins
+/// fund both its quote and the proposal that reserves it.
+#[test]
+fn a_max_payment_to_ironwood_spends_coinbase_coins() {
+    let f = Fixture::new();
+    f.add_legacy_spending(2_000_000, OutPoint::NULL);
+    let ironwood = {
+        let id = keys::parse_account_uuid(&f.uuid).unwrap();
+        let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+        let address = shielded::fvk(&db, id)
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+            .unwrap()
+            .to_zcash_address(bonsai_network().network_type())
+            .to_string()
+    };
+    // The fixture's PQ coin and the coinbase coin.
+    let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
+    assert_eq!(max + fee, 3_000_000);
+    propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
 #[test]

@@ -1,8 +1,8 @@
 # Common 7 compatibility snapshots
 
 The app's Bonsai Regtest paths require wallet-libraries
-`e2c304b41257a7b01c84ec1d4ee73d2fe9dd0c63` and Common
-`704335f4778d4054889c8dba18e9c24c8d1078fa` (7.0.0-alpha.5 plus the final v7 version group ID and S.4b).
+`38955207f0d505c482272be95d296b748a24f94a` and Common
+`84530b7b9f5d14aafdb775e038dbb0d97a9a72d9` (7.0.0-alpha.5 main, with S.4b, the Testnet NU8 height, the PQ script limits, the BLAKE2b output commitment, ZIP 233 and bare PQ signatures).
 Upstream voting does not yet publish a matching dependency family. These local
 Cargo patches keep one cryptographic type family throughout the app, including
 voting circuits. They do not change cryptographic algorithms or circuit logic.
@@ -14,7 +14,8 @@ voting circuits. They do not change cryptographic algorithms or circuit logic.
   `726727a54303b76a072d61bdee0a0c5a968ad231`.
 
 Compatibility changes: Common and wallet dependency revisions/versions, the
-`Nu7_1` to `Nu8` name, always-present PQ PCZT fields, and the `pczt/v3` feature.
+`Nu7_1` to `Nu8` name, accepting NU8 snapshots for Ironwood voting,
+always-present PQ PCZT fields, and the `pczt/v3` feature.
 The voting workspace contains only the three consumed packages. Both projects'
 MIT and Apache-2.0 licenses are retained. Cargo.lock pins the remaining git and
 registry sources, including the unmodified voting-circuits source. Remove these

@@ -104,12 +104,11 @@ mod tests {
     }
 
     fn make_pczt(outputs: Vec<PqPcztOutput>, height: BlockHeight) -> Pczt {
-        use sha2::{Digest, Sha256};
         let mut body = Vec::with_capacity(42);
         body.push(0x28);
         body.extend_from_slice(&[0x33u8; 40]);
         body.push(0xba);
-        let commitment: [u8; 32] = Sha256::digest(&body).into();
+        let commitment = transparent::pq::output::commitment_to(&body);
         let input = PqPcztInput::parse(
             [0x55u8; 32],
             0,
@@ -173,6 +172,7 @@ mod tests {
         let valid_origin = KeyOrigin::new(
             fp.to_bytes(),
             u32::from(account),
+            0,
             2,
             policy.profile.code(),
             1,
@@ -217,6 +217,7 @@ mod tests {
                     Some(KeyOrigin::new(
                         fp.to_bytes(),
                         u32::from(account),
+                        0,
                         3,
                         policy.profile.code(),
                         1,
@@ -247,10 +248,10 @@ mod tests {
         let mut wrong_fp = fp.to_bytes();
         wrong_fp[0] ^= 0xff;
         for bad_origin in [
-            KeyOrigin::new(wrong_fp, u32::from(account), 2, policy.profile.code(), 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account) + 1, 2, policy.profile.code(), 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account), 2, policy.profile.code() ^ 1, 1),
-            KeyOrigin::new(fp.to_bytes(), u32::from(account), 2, policy.profile.code(), 2),
+            KeyOrigin::new(wrong_fp, u32::from(account), 0, 2, policy.profile.code(), 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account) + 1, 0, 2, policy.profile.code(), 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account), 0, 2, policy.profile.code() ^ 1, 1),
+            KeyOrigin::new(fp.to_bytes(), u32::from(account), 0, 2, policy.profile.code(), 2),
         ] {
             let pczt = make_pczt(
                 vec![pq_output(10_000, *expected_receiver.commitment(), Some(bad_origin))],
