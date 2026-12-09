@@ -1125,8 +1125,9 @@ Future<SecurityDiagnostics> getSecurityDiagnostics({
   beforeTxidHex: beforeTxidHex,
 );
 
-/// Reads the account's sends that are not mined yet, including expired ones.
-Future<List<SecurityDiagnosticSend>> getSecurityDiagnosticUnminedSends({
+/// Reads the account's newest sends that are not mined yet, including
+/// expired ones.
+Future<SecurityDiagnosticUnminedSends> getSecurityDiagnosticUnminedSends({
   required String dbPath,
   required String network,
   required String accountUuid,
@@ -3264,6 +3265,29 @@ class SecurityDiagnosticSend {
           accountBalanceDelta == other.accountBalanceDelta &&
           expiredUnmined == other.expiredUnmined &&
           recipients == other.recipients;
+}
+
+class SecurityDiagnosticUnminedSends {
+  final List<SecurityDiagnosticSend> sends;
+
+  /// Whether older unmined sends were left out.
+  final bool hasMore;
+
+  const SecurityDiagnosticUnminedSends({
+    required this.sends,
+    required this.hasMore,
+  });
+
+  @override
+  int get hashCode => sends.hashCode ^ hasMore.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SecurityDiagnosticUnminedSends &&
+          runtimeType == other.runtimeType &&
+          sends == other.sends &&
+          hasMore == other.hasMore;
 }
 
 class SecurityDiagnostics {

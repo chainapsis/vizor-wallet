@@ -1327,6 +1327,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SecurityDiagnosticSend dco_decode_security_diagnostic_send(dynamic raw);
 
   @protected
+  SecurityDiagnosticUnminedSends dco_decode_security_diagnostic_unmined_sends(
+    dynamic raw,
+  );
+
+  @protected
   SecurityDiagnostics dco_decode_security_diagnostics(dynamic raw);
 
   @protected
@@ -3206,6 +3211,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SecurityDiagnosticSend sse_decode_security_diagnostic_send(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SecurityDiagnosticUnminedSends sse_decode_security_diagnostic_unmined_sends(
     SseDeserializer deserializer,
   );
 
@@ -5497,6 +5507,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_security_diagnostic_send(
     SecurityDiagnosticSend self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_security_diagnostic_unmined_sends(
+    SecurityDiagnosticUnminedSends self,
     SseSerializer serializer,
   );
 

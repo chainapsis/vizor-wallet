@@ -34,7 +34,7 @@ class SupportDiagnosticsSource {
     beforeTxidHex: beforeTxidHex,
   );
 
-  Future<List<rust_sync.SecurityDiagnosticSend>> unminedSends(
+  Future<rust_sync.SecurityDiagnosticUnminedSends> unminedSends(
     WidgetRef ref,
   ) async => rust_sync.getSecurityDiagnosticUnminedSends(
     dbPath: await getWalletDbPath(),

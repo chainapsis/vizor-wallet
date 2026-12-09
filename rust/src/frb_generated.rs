@@ -16354,6 +16354,19 @@ impl SseDecode for crate::api::sync::SecurityDiagnosticSend {
     }
 }
 
+impl SseDecode for crate::api::sync::SecurityDiagnosticUnminedSends {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_sends =
+            <Vec<crate::api::sync::SecurityDiagnosticSend>>::sse_decode(deserializer);
+        let mut var_hasMore = <bool>::sse_decode(deserializer);
+        return crate::api::sync::SecurityDiagnosticUnminedSends {
+            sends: var_sends,
+            has_more: var_hasMore,
+        };
+    }
+}
+
 impl SseDecode for crate::api::sync::SecurityDiagnostics {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -21874,6 +21887,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::SecurityDiagnosticSend>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sync::SecurityDiagnosticUnminedSends {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.sends.into_into_dart().into_dart(),
+            self.has_more.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sync::SecurityDiagnosticUnminedSends
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::SecurityDiagnosticUnminedSends>
+    for crate::api::sync::SecurityDiagnosticUnminedSends
+{
+    fn into_into_dart(self) -> crate::api::sync::SecurityDiagnosticUnminedSends {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::sync::SecurityDiagnostics {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -26848,6 +26882,14 @@ impl SseEncode for crate::api::sync::SecurityDiagnosticSend {
             self.recipients,
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::sync::SecurityDiagnosticUnminedSends {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::sync::SecurityDiagnosticSend>>::sse_encode(self.sends, serializer);
+        <bool>::sse_encode(self.has_more, serializer);
     }
 }
 

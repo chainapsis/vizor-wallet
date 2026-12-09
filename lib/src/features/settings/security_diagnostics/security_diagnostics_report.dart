@@ -249,19 +249,22 @@ String buildBalanceSyncReport({
 /// A send failed or is stuck: sends not yet mined, with the times and heights
 /// that decide whether they can still be mined. Amounts and recipients are
 /// left out, as its consent says: they would tie each ID to a value.
+/// `unmined.truncated: yes` says older unmined sends were left out.
 String buildStuckSendReport({
   required SupportDiagnosticsCommon common,
   required SupportDiagnosticsSync sync,
-  required List<rust_sync.SecurityDiagnosticSend> unmined,
+  required rust_sync.SecurityDiagnosticUnminedSends unmined,
 }) {
+  final sends = unmined.sends;
   return [
     _header(SupportDiagnosticsTopic.stuckSend, common),
     '',
     ..._syncLines(sync),
-    'unmined.count: ${unmined.length}',
-    for (var i = 0; i < unmined.length; i++) ...[
-      ..._sendLines('unmined[$i]', unmined[i], withAmounts: false),
-      'unmined[$i].state: ${unmined[i].expiredUnmined ? 'expired' : 'pending'}',
+    'unmined.count: ${sends.length}',
+    'unmined.truncated: ${unmined.hasMore ? 'yes' : 'no'}',
+    for (var i = 0; i < sends.length; i++) ...[
+      ..._sendLines('unmined[$i]', sends[i], withAmounts: false),
+      'unmined[$i].state: ${sends[i].expiredUnmined ? 'expired' : 'pending'}',
     ],
   ].join('\n');
 }
@@ -354,9 +357,8 @@ List<String> _recipientLines(
   ];
 }
 
-/// [report] as the screen shows it in privacy mode: every amount line (a key
-/// ending in `Zat`) keeps its key and loses its value. Copying still uses the
-/// full report, which the user agreed to send.
+/// [report] as privacy mode shows and copies it: every amount line (a key
+/// ending in `Zat`) keeps its key and loses its value.
 String maskSupportReportAmounts(String report) => report
     .split('\n')
     .map((line) {

@@ -73,11 +73,18 @@ pub fn get_security_diagnostics(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecurityDiagnosticUnminedSends {
+    pub sends: Vec<SecurityDiagnosticSend>,
+    /// Whether older unmined sends were left out.
+    pub has_more: bool,
+}
+
 /// Sends not yet mined, including expired ones, newest first.
 pub fn get_security_diagnostic_unmined_sends(
     db_path: &str,
     account_uuid: &str,
-) -> Result<Vec<SecurityDiagnosticSend>, String> {
+) -> Result<SecurityDiagnosticUnminedSends, String> {
     let uuid = uuid::Uuid::parse_str(account_uuid).map_err(|e| format!("Invalid UUID: {e}"))?;
     let conn = open_readonly_conn(db_path)?;
     read_security_diagnostics(
@@ -87,7 +94,10 @@ pub fn get_security_diagnostic_unmined_sends(
         true,
         SECURITY_DIAGNOSTIC_SEND_LIMIT,
     )
-    .map(|report| report.sends)
+    .map(|report| SecurityDiagnosticUnminedSends {
+        sends: report.sends,
+        has_more: report.has_more,
+    })
 }
 
 fn read_security_diagnostics(
@@ -382,9 +392,25 @@ mod tests {
         }
 
         let pending = get_security_diagnostic_unmined_sends(&path, &uuid).unwrap();
-        assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].txid_hex, hex::encode(SYNCED_TXID));
-        assert!(pending[0].recipients[0].has_memo);
+        assert!(!pending.has_more);
+        assert_eq!(pending.sends.len(), 1);
+        assert_eq!(pending.sends[0].txid_hex, hex::encode(SYNCED_TXID));
+        assert!(pending.sends[0].recipients[0].has_memo);
+    }
+
+    #[test]
+    fn unmined_sends_report_when_older_ones_are_left_out() {
+        let (_dir, path, uuid) = wallet();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        insert_send(&conn, LOCAL_TXID, None, None, 150, "u1older");
+        insert_send(&conn, SYNCED_TXID, None, None, 160, "u1newer");
+        conn.execute("UPDATE transactions SET mined_height = NULL", [])
+            .unwrap();
+        let account = uuid::Uuid::parse_str(&uuid).unwrap();
+
+        let page = read_security_diagnostics(&conn, account.as_bytes(), None, true, 1).unwrap();
+        assert_eq!(page.sends.len(), 1);
+        assert!(page.has_more);
     }
 
     #[test]

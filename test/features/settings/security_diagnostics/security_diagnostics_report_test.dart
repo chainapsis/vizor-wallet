@@ -128,7 +128,10 @@ void main() {
       SupportDiagnosticsTopic.stuckSend: buildStuckSendReport(
         common: _common,
         sync: _sync,
-        unmined: const [],
+        unmined: const rust_sync.SecurityDiagnosticUnminedSends(
+          sends: [],
+          hasMore: false,
+        ),
       ),
     };
     for (final MapEntry(key: topic, value: report) in reports.entries) {
@@ -276,19 +279,23 @@ void main() {
     final report = buildStuckSendReport(
       common: _common,
       sync: _sync,
-      unmined: [
-        _send(
-          created: '2026-12-08 09:12:40.000000000Z',
-          targetHeight: 3643000,
-          minedHeight: null,
-          expired: true,
-          address: _longAddress,
-        ),
-      ],
+      unmined: rust_sync.SecurityDiagnosticUnminedSends(
+        sends: [
+          _send(
+            created: '2026-12-08 09:12:40.000000000Z',
+            targetHeight: 3643000,
+            minedHeight: null,
+            expired: true,
+            address: _longAddress,
+          ),
+        ],
+        hasMore: true,
+      ),
     );
 
     expect(report, contains('topic: stuck-send'));
     expect(report, contains('unmined.count: 1'));
+    expect(report, contains('unmined.truncated: yes'));
     expect(report, contains('unmined[0].created: 2026-12-08 09:12:40'));
     expect(report, contains('unmined[0].minedHeight: none'));
     expect(report, contains('unmined[0].state: expired'));

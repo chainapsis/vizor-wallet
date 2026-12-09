@@ -3552,23 +3552,33 @@ pub fn get_security_diagnostics(
     })
 }
 
-/// Reads the account's sends that are not mined yet, including expired ones.
+pub struct SecurityDiagnosticUnminedSends {
+    pub sends: Vec<SecurityDiagnosticSend>,
+    /// Whether older unmined sends were left out.
+    pub has_more: bool,
+}
+
+/// Reads the account's newest sends that are not mined yet, including
+/// expired ones.
 pub fn get_security_diagnostic_unmined_sends(
     db_path: String,
     network: String,
     account_uuid: String,
-) -> Result<Vec<SecurityDiagnosticSend>, String> {
+) -> Result<SecurityDiagnosticUnminedSends, String> {
     catch(|| {
         parse_network_and_migrate(&db_path, &network)?;
-        Ok(
-            wallet_sync::security_diagnostics::get_security_diagnostic_unmined_sends(
-                &db_path,
-                &account_uuid,
-            )?
-            .into_iter()
-            .map(api_security_diagnostic_send)
-            .collect(),
-        )
+        let unmined = wallet_sync::security_diagnostics::get_security_diagnostic_unmined_sends(
+            &db_path,
+            &account_uuid,
+        )?;
+        Ok(SecurityDiagnosticUnminedSends {
+            sends: unmined
+                .sends
+                .into_iter()
+                .map(api_security_diagnostic_send)
+                .collect(),
+            has_more: unmined.has_more,
+        })
     })
 }
 

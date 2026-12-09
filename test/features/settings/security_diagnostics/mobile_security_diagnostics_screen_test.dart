@@ -92,11 +92,14 @@ class _Source extends SupportDiagnosticsSource {
   }
 
   @override
-  Future<List<rust_sync.SecurityDiagnosticSend>> unminedSends(
+  Future<rust_sync.SecurityDiagnosticUnminedSends> unminedSends(
     WidgetRef ref,
   ) async {
     reads++;
-    return [_send(_txid)];
+    return rust_sync.SecurityDiagnosticUnminedSends(
+      sends: [_send(_txid)],
+      hasMore: false,
+    );
   }
 
   @override
@@ -287,7 +290,7 @@ void main() {
     expect(copied.single, text);
   });
 
-  testWidgets('the preview hides amounts in privacy mode but copies them', (
+  testWidgets('privacy mode hides amounts in the preview and the copy', (
     tester,
   ) async {
     final zero = BigInt.zero;
@@ -338,7 +341,7 @@ void main() {
       find.byKey(const ValueKey('security_diagnostics_copy_report')),
     );
     await tester.pumpAndSettle();
-    expect(copied.single, contains('balance.spendableZat: 25000000'));
+    expect(copied.single, shown);
   });
 
   testWidgets('the stuck-send topic reports unmined sends', (tester) async {
@@ -350,6 +353,7 @@ void main() {
         )
         .data!;
     expect(text, contains('unmined.count: 1'));
+    expect(text, contains('unmined.truncated: no'));
     expect(text, contains('unmined[0].state: pending'));
     expect(text, isNot(contains('balanceDeltaZat')));
   });
@@ -421,6 +425,21 @@ void main() {
 
     expect(find.textContaining('3.5 ZEC'), findsNothing);
     expect(find.textContaining(fixedPrivacyMask()), findsOneWidget);
+  });
+
+  testWidgets('a send copied in privacy mode leaves its amounts out', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    await tester.pumpWidget(
+      _app(source: _Source(), copied: copied, privacyMode: true),
+    );
+    await _open(tester, 'unrecognized-send');
+    await tester.tap(find.textContaining(fixedPrivacyMask()));
+    await tester.pumpAndSettle();
+
+    expect(copied.single, contains('valueZat: ${fixedPrivacyMask()}'));
+    expect(copied.single, isNot(contains('350000000')));
   });
 
   testWidgets('a failed read offers a retry', (tester) async {

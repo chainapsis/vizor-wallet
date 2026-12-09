@@ -230,11 +230,14 @@ class _MobileSecurityDiagnosticsScreenState
     showAppToast(context, copied);
   }
 
+  /// Copies what the screen shows: privacy mode leaves amounts out.
   void _copyReport(String report) {
     final l10n = context.l10n;
     unawaited(
       _copy(
-        report,
+        ref.read(privacyModeProvider)
+            ? maskSupportReportAmounts(report)
+            : report,
         copied: l10n.securityDiagnosticsReportCopied,
         failed: l10n.securityDiagnosticsCopyFailed,
       ),

@@ -1323,9 +1323,10 @@ class _PreviewSupportDiagnosticsSource extends SupportDiagnosticsSource {
   }) async => _previewSecurityDiagnostics;
 
   @override
-  Future<List<rust_sync.SecurityDiagnosticSend>> unminedSends(
+  Future<rust_sync.SecurityDiagnosticUnminedSends> unminedSends(
     WidgetRef ref,
-  ) async => const [];
+  ) async =>
+      const rust_sync.SecurityDiagnosticUnminedSends(sends: [], hasMore: false);
 
   @override
   Future<rust_sync.WalletBalance> balance(WidgetRef ref) async {

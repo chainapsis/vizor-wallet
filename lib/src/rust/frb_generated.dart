@@ -806,7 +806,7 @@ abstract class RustLibApi extends BaseApi {
     required List<int> proposalIds,
   });
 
-  Future<List<SecurityDiagnosticSend>>
+  Future<SecurityDiagnosticUnminedSends>
   crateApiSyncGetSecurityDiagnosticUnminedSends({
     required String dbPath,
     required String network,
@@ -6652,7 +6652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<List<SecurityDiagnosticSend>>
+  Future<SecurityDiagnosticUnminedSends>
   crateApiSyncGetSecurityDiagnosticUnminedSends({
     required String dbPath,
     required String network,
@@ -6673,7 +6673,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_security_diagnostic_send,
+          decodeSuccessData: sse_decode_security_diagnostic_unmined_sends,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSyncGetSecurityDiagnosticUnminedSendsConstMeta,
@@ -17118,6 +17118,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SecurityDiagnosticUnminedSends dco_decode_security_diagnostic_unmined_sends(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SecurityDiagnosticUnminedSends(
+      sends: dco_decode_list_security_diagnostic_send(arr[0]),
+      hasMore: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   SecurityDiagnostics dco_decode_security_diagnostics(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -22968,6 +22982,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SecurityDiagnosticUnminedSends sse_decode_security_diagnostic_unmined_sends(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sends = sse_decode_list_security_diagnostic_send(deserializer);
+    var var_hasMore = sse_decode_bool(deserializer);
+    return SecurityDiagnosticUnminedSends(
+      sends: var_sends,
+      hasMore: var_hasMore,
+    );
+  }
+
+  @protected
   SecurityDiagnostics sse_decode_security_diagnostics(
     SseDeserializer deserializer,
   ) {
@@ -28238,6 +28265,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.accountBalanceDelta, serializer);
     sse_encode_bool(self.expiredUnmined, serializer);
     sse_encode_list_security_diagnostic_recipient(self.recipients, serializer);
+  }
+
+  @protected
+  void sse_encode_security_diagnostic_unmined_sends(
+    SecurityDiagnosticUnminedSends self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_security_diagnostic_send(self.sends, serializer);
+    sse_encode_bool(self.hasMore, serializer);
   }
 
   @protected
