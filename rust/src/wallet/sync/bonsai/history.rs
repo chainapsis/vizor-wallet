@@ -16,11 +16,21 @@ fn has_payments(conn: &rusqlite::Connection) -> Result<bool, String> {
     .map_err(error)
 }
 
+/// The height `txid` was mined at, or 0 while it is unmined.
+///
+/// A payment that pays none of the wallet's keys (it spends only PQ coins and leaves no
+/// change) is stored nowhere: discovery keeps only `spent_by` on the coin it spent, which
+/// carries no height. That is still proof of mining, as `AWAITING_REBROADCAST` reads it, so
+/// fall back to the height its key was scanned to. That is an upper bound on the true
+/// height, which only matters for ordering and confirmation depth.
 fn mined_height(conn: &rusqlite::Connection, txid: &[u8]) -> Result<u64, String> {
     conn.query_row(
         "SELECT COALESCE(MAX(mined_height),0) FROM (
             SELECT mined_height FROM pq_transparent_transactions WHERE txid=?1
             UNION ALL SELECT mined_height FROM transactions WHERE txid=?1
+            UNION ALL SELECT k.scanned_height FROM pq_transparent_receipts r
+                JOIN pq_transparent_keys k ON k.account_id=r.account_id AND k.scope=r.scope AND k.key_index=r.key_index
+                WHERE r.spent_by=?1 AND k.scanned_height IS NOT NULL
         )",
         [txid],
         |row| row.get(0),
