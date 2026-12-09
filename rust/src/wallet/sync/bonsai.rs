@@ -648,15 +648,9 @@ fn select_quote(
     Err("Not enough Quantum-Safe or transparent funds".into())
 }
 
-fn inputs(
-    path: &str,
-    db: &WalletDatabase,
-    id: AccountUuid,
-    height: BlockHeight,
-) -> Result<Inputs, String> {
-    inputs_with_source(path, db, id, height, true, true)
-}
-
+/// The account's spendable coins from the chosen sources. Coins from coinbase transactions
+/// are left out unless `include_coinbase`: consensus lets them fund only a transaction
+/// without legacy or PQ transparent outputs.
 fn inputs_with_source(
     path: &str,
     db: &WalletDatabase,
@@ -664,6 +658,7 @@ fn inputs_with_source(
     height: BlockHeight,
     include_pq: bool,
     include_legacy: bool,
+    include_coinbase: bool,
 ) -> Result<Inputs, String> {
     let mut result = Inputs {
         selected: vec![],
@@ -678,6 +673,9 @@ fn inputs_with_source(
     } else {
         vec![]
     } {
+        if coin.funding.is_coinbase() && !include_coinbase {
+            continue;
+        }
         result.pq_keys.push(coin.key);
         result.funding.push(coin.funding);
         result.selected.push(SelectedCoin::PqTransparent {
@@ -726,6 +724,9 @@ fn inputs_with_source(
         let Some(funding) = db.get_transaction(*point.txid()).map_err(error)? else {
             continue;
         };
+        if funding.is_coinbase() && !include_coinbase {
+            continue;
+        }
         result.locks.push(OutputRef::new(
             *point.txid(),
             PoolType::Transparent,
@@ -812,11 +813,10 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
-    let mut source = if legacy_only {
-        inputs_with_source(path, &db, id, height, false, true)?
-    } else {
-        inputs(path, &db, id, height)?
-    };
+    // Only a maximum payment to an Ironwood address has no change and no transparent
+    // output, so only it may spend coinbase coins.
+    let coinbase = amount.is_none() && matches!(recipient, Destination::Ironwood { .. });
+    let mut source = inputs_with_source(path, &db, id, height, !legacy_only, true, coinbase)?;
     if source.selected.is_empty() {
         return Err("Not enough Quantum-Safe or transparent funds".into());
     }

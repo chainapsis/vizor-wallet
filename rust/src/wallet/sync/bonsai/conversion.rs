@@ -96,7 +96,9 @@ pub(crate) fn propose(
         .to_string();
         let probe_recipient = shielded::destination(&db, id, &probe, height)?;
         let mut legacy = if source == "transparent" {
-            Some(inputs_with_source(path, &db, id, height, false, true)?)
+            Some(inputs_with_source(
+                path, &db, id, height, false, true, false,
+            )?)
         } else {
             None
         };
