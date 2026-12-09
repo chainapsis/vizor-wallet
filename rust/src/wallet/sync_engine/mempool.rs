@@ -44,12 +44,17 @@
 //!     pass the end on through `on_block_event` so Dart can check the
 //!     tip at once instead of at its next poll. Real
 //!     errors use a 1s / 30s backoff ladder (first failure: 1s,
-//!     subsequent consecutive failures: 30s). The counter resets
-//!     only on stream progress (a received tx or a clean EOF), not
-//!     when the stream is merely accepted, so a server that accepts
-//!     every stream and then errors it still climbs to 30s.
+//!     subsequent consecutive failures: 30s). A received tx, a clean
+//!     EOF, or a quiet start resets the counter. Accepting a stream
+//!     alone leaves it intact, so a server that accepts every stream
+//!     and then errors it still climbs to 30s.
 //!     Cancel is checked inside the sleep so we don't block
 //!     `stop_mempool_observer()` for 30s.
+//!
+//!   * **Allow time for response headers.** lightwalletd v0.6.1 and
+//!     v0.6.3 can withhold headers until the first transaction or the
+//!     next block. After three block spacings without headers, retry
+//!     after 1s with the error ladder reset.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -223,6 +228,7 @@ struct MempoolObserverStats {
     stream_connects: u64,
     stream_eofs: u64,
     stream_errors: u64,
+    stream_quiet: u64,
 }
 
 #[derive(Debug, Default)]
@@ -257,6 +263,7 @@ impl MempoolObserverStats {
             stream_connects: 0,
             stream_eofs: 0,
             stream_errors: 0,
+            stream_quiet: 0,
         }
     }
 
@@ -317,6 +324,10 @@ impl MempoolObserverStats {
         self.stream_errors += 1;
     }
 
+    fn record_stream_quiet(&mut self) {
+        self.stream_quiet += 1;
+    }
+
     fn take_summary_if_due(&mut self, now: Instant) -> Option<String> {
         let elapsed = now.duration_since(self.window_started_at);
         if elapsed < STATS_LOG_INTERVAL {
@@ -339,7 +350,7 @@ impl MempoolObserverStats {
              decrypt={} decrypt_hit={} decrypt_fail={} decrypt_avg={:.1}ms \
              decrypt_max={:.1}ms store_ok={} store_fail={} store_avg={:.1}ms \
              store_max={:.1}ms parse_fail={} pending_lookup_fail={} \
-             stream_connect={} stream_eof={} stream_error={}",
+             stream_connect={} stream_eof={} stream_error={} stream_quiet={}",
             elapsed.as_secs(),
             self.tx_count,
             self.tx_bytes,
@@ -359,6 +370,7 @@ impl MempoolObserverStats {
             self.stream_connects,
             self.stream_eofs,
             self.stream_errors,
+            self.stream_quiet,
         ))
     }
 
@@ -367,6 +379,7 @@ impl MempoolObserverStats {
             || self.stream_connects > 0
             || self.stream_eofs > 0
             || self.stream_errors > 0
+            || self.stream_quiet > 0
     }
 }
 
@@ -416,6 +429,32 @@ pub(crate) async fn run_mempool_observer<F, B>(
 where
     F: Fn(MempoolTxEvent) + Send + Sync,
     B: Fn(MempoolBlockEvent) + Send + Sync,
+{
+    observe_mempool(
+        db_path,
+        network,
+        lightwalletd_url,
+        cancel,
+        emit,
+        on_block_event,
+        |tip| quiet_stream_bound(network, tip),
+    )
+    .await
+}
+
+async fn observe_mempool<F, B, Q>(
+    db_path: String,
+    network: WalletNetwork,
+    lightwalletd_url: String,
+    cancel: Arc<AtomicBool>,
+    emit: F,
+    on_block_event: B,
+    quiet_bound: Q,
+) -> Result<(), String>
+where
+    F: Fn(MempoolTxEvent) + Send + Sync,
+    B: Fn(MempoolBlockEvent) + Send + Sync,
+    Q: Fn(BlockHeight) -> Duration,
 {
     let mut observed_tip = ObservedTip::default();
     let mut backoff = ReconnectBackoff::default();
@@ -484,20 +523,29 @@ where
             on_block_event(MempoolBlockEvent::TipAdvanced(u32::from(chain_tip_height)));
         }
 
-        // Start the mempool stream — also cancel-aware.
+        // Both a healthy empty mempool and a stalled request can delay
+        // headers. Give the server time to reach a block boundary.
+        let quiet = quiet_bound(chain_tip_height);
         let stream_result = tokio::select! {
             biased;
             _ = watch_for_cancel(&cancel) => {
                 log::info!("mempool: observer cancelled during stream start");
                 return Ok(());
             }
-            r = start_mempool_stream(&mut client) => r,
+            r = tokio::time::timeout(quiet, start_mempool_stream(&mut client)) => r,
         };
         let mut stream = match stream_result {
-            Ok(s) => s,
-            Err(e) => {
+            Ok(Ok(s)) => s,
+            Ok(Err(e)) => {
                 log::warn!("mempool: start_mempool_stream failed: {e}");
                 sleep_respecting_cancel(backoff.record_error(), &cancel).await;
+                continue;
+            }
+            Err(_) => {
+                log::debug!("mempool: quiet stream start, reconnecting");
+                stats.record_stream_quiet();
+                log_stats_if_due(&mut stats);
+                sleep_respecting_cancel(backoff.record_quiet(), &cancel).await;
                 continue;
             }
         };
@@ -674,6 +722,19 @@ impl ObservedTip {
     }
 }
 
+/// How long the observer waits for mempool stream response headers:
+/// three block spacings at `tip`, 75 s from NU7 and 225 s before it.
+fn quiet_stream_bound(network: WalletNetwork, tip: BlockHeight) -> Duration {
+    use crate::wallet::block_times::{NU7_BLOCK_SECONDS, PRE_NU7_BLOCK_SECONDS};
+    use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+    let spacing = if network.is_nu_active(NetworkUpgrade::Nu7, tip) {
+        NU7_BLOCK_SECONDS
+    } else {
+        PRE_NU7_BLOCK_SECONDS
+    };
+    Duration::from_secs(3 * u64::from(spacing))
+}
+
 /// Reads the network tip and records it as the wallet DB chain tip, or
 /// returns `None` when cancelled. Mempool decryption treats unmined
 /// transactions as being at chain_tip + 1 for ZIP-212 enforcement, and the
@@ -717,10 +778,9 @@ async fn refresh_observer_tip(
 /// uniformly to channel-open, tip-refresh, stream-start, and
 /// stream-read failures.
 ///
-/// The failure count resets only on evidence that a stream is
-/// healthy: a received mempool tx or the server's clean EOF at a
-/// new block. Accepting the stream is not enough, since a server
-/// can accept every stream and then fail it immediately.
+/// A transaction, clean EOF, or quiet start resets the failure count.
+/// Accepting the stream alone leaves it intact so a server that
+/// accepts each stream and immediately errors still backs off.
 #[derive(Default)]
 struct ReconnectBackoff {
     consecutive_errors: u32,
@@ -749,6 +809,12 @@ impl ReconnectBackoff {
     /// Resets the ladder after the server's normal end-of-block
     /// close and returns the reconnect delay.
     fn record_clean_eof(&mut self) -> Duration {
+        self.consecutive_errors = 0;
+        Self::INITIAL
+    }
+
+    /// Resets the ladder after waiting for headers past the quiet bound.
+    fn record_quiet(&mut self) -> Duration {
         self.consecutive_errors = 0;
         Self::INITIAL
     }
@@ -1199,6 +1265,28 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_stream_resets_the_reconnect_ladder() {
+        let mut backoff = ReconnectBackoff::default();
+        backoff.record_error();
+        backoff.record_error();
+        assert_eq!(backoff.record_quiet(), ReconnectBackoff::INITIAL);
+        assert_eq!(backoff.record_error(), ReconnectBackoff::INITIAL);
+        assert_eq!(backoff.record_error(), ReconnectBackoff::LATER);
+    }
+
+    #[test]
+    fn the_quiet_bound_is_three_block_spacings() {
+        use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+        let network = WalletNetwork::Main;
+        let nu7 = network.activation_height(NetworkUpgrade::Nu7).unwrap();
+        assert_eq!(
+            quiet_stream_bound(network, nu7 - 1),
+            Duration::from_secs(225)
+        );
+        assert_eq!(quiet_stream_bound(network, nu7), Duration::from_secs(75));
+    }
+
+    #[test]
     fn observed_tip_reports_only_a_read_above_the_previous_one() {
         let mut tip = ObservedTip::default();
         let h = BlockHeight::from_u32;
@@ -1241,6 +1329,110 @@ mod tests {
             .unwrap_err()
             .contains("update_chain_tip"));
         assert!(read(None).await.unwrap_err().contains("update_chain_tip"));
+    }
+
+    /// A lightwalletd that sends the stream's response only once released:
+    /// before that, each `GetMempoolStream` stays pending with no headers,
+    /// as lightwalletd v0.6.1 and v0.6.3 can do. Released streams
+    /// end at once, as at a new block.
+    async fn lwd_withholding_stream_response(
+        released: Arc<AtomicBool>,
+        streams: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use bytes::Bytes;
+        use http_body_util::Full;
+        use std::convert::Infallible;
+        use zcash_client_backend::proto::service::BlockId;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let released = released.clone();
+                let streams = streams.clone();
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(
+                        move |request: hyper::Request<hyper::body::Incoming>| {
+                            let released = released.clone();
+                            let streams = streams.clone();
+                            async move {
+                                let grpc = hyper::Response::builder()
+                                    .header("content-type", "application/grpc")
+                                    .header("grpc-status", "0");
+                                let body = if request.uri().path().ends_with("/GetLatestBlock") {
+                                    super::super::test_lwd::grpc_frame(&BlockId {
+                                        height: 100,
+                                        hash: vec![0; 32],
+                                    })
+                                } else {
+                                    streams.fetch_add(1, Ordering::SeqCst);
+                                    if !released.load(Ordering::SeqCst) {
+                                        std::future::pending::<()>().await;
+                                    }
+                                    Bytes::new()
+                                };
+                                Ok::<_, Infallible>(grpc.body(Full::new(body)).unwrap())
+                            }
+                        },
+                    );
+                    let _ = hyper::server::conn::http2::Builder::new(
+                        hyper_util::rt::TokioExecutor::new(),
+                    )
+                    .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+                    .await;
+                });
+            }
+        });
+        (url, server)
+    }
+
+    /// A start that gets no response can be a healthy empty mempool.
+    /// The observer retries after 1 s and reports EOF once a stream answers.
+    #[tokio::test]
+    async fn a_silent_stream_start_reconnects_without_backing_off() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
+        crate::wallet::keys::ensure_db_initialized(&path, WalletNetwork::Regtest).unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        let streams = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (url, server) =
+            lwd_withholding_stream_response(released.clone(), streams.clone()).await;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = events.clone();
+        let observer = tokio::spawn(observe_mempool(
+            path,
+            WalletNetwork::Regtest,
+            url,
+            cancel.clone(),
+            |_| {},
+            move |event| {
+                recorded.lock().unwrap().push(match event {
+                    MempoolBlockEvent::StreamEnded => None,
+                    MempoolBlockEvent::TipAdvanced(height) => Some(height),
+                });
+            },
+            |_| Duration::from_millis(200),
+        ));
+
+        // An error would wait 1 s, then 30 s; quiet starts keep the 1 s step.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while streams.load(Ordering::SeqCst) < 3 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(streams.load(Ordering::SeqCst) >= 3);
+        assert!(events.lock().unwrap().is_empty());
+
+        released.store(true, Ordering::SeqCst);
+        while events.lock().unwrap().is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        cancel.store(true, Ordering::Relaxed);
+        observer.await.unwrap().unwrap();
+        server.abort();
+        assert_eq!(events.lock().unwrap().first(), Some(&None));
     }
 
     /// A scripted lightwalletd: `GetLatestBlock` answers `tip`, and each
@@ -1566,6 +1758,7 @@ mod tests {
         stats.record_trial_decrypt(Duration::from_millis(30), true);
         stats.record_store(Duration::from_millis(40), true);
         stats.record_store(Duration::from_millis(80), false);
+        stats.record_stream_quiet();
 
         let line = stats.summary_line(Duration::from_secs(30)).unwrap();
         assert!(line.contains("tx=2"));
@@ -1580,6 +1773,7 @@ mod tests {
         assert!(line.contains("store_fail=1"));
         assert!(line.contains("store_avg=60.0ms"));
         assert!(line.contains("store_max=80.0ms"));
+        assert!(line.contains("stream_quiet=1"));
     }
 
     #[test]

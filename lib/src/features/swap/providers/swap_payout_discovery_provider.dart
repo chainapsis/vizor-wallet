@@ -89,16 +89,20 @@ final swapPayoutFoundProvider = FutureProvider.autoDispose
 bool watchSwapFindingPayout(
   WidgetRef ref, {
   required String? accountUuid,
-  required String? awaitingTxid,
+  required List<String>? awaitingTxids,
 }) {
-  if (accountUuid == null || awaitingTxid == null) return false;
-  final found = ref.watch(
-    swapPayoutFoundProvider((
-      accountUuid: accountUuid,
-      walletTxid: awaitingTxid,
-    )),
-  );
-  return found.value != true;
+  if (accountUuid == null || awaitingTxids == null || awaitingTxids.isEmpty) {
+    return false;
+  }
+  var found = false;
+  // Watches every candidate, so the checks stay the same from build to build.
+  for (final txid in awaitingTxids) {
+    final check = ref.watch(
+      swapPayoutFoundProvider((accountUuid: accountUuid, walletTxid: txid)),
+    );
+    if (check.value == true) found = true;
+  }
+  return !found;
 }
 
 /// [watchSwapFindingPayout] for [intent].
@@ -106,10 +110,72 @@ bool watchIntentFindingPayout(WidgetRef ref, SwapIntent intent) =>
     watchSwapFindingPayout(
       ref,
       accountUuid: intent.accountUuid?.trim(),
-      awaitingTxid: swapPayoutAwaitingDiscovery(
+      awaitingTxids: swapPayoutAwaitingDiscovery(
         privateAddress: intent.privateAddress,
         direction: intent.direction,
         status: intent.status,
-        walletTxid: swapChainTxidToWalletTxidHex(intent.destinationChainTxHash),
+        walletTxids: swapPayoutWalletTxids(
+          destinationChainTxHashes: intent.destinationChainTxHashes,
+          destinationChainTxHash: intent.destinationChainTxHash,
+        ),
       ),
     );
+
+/// The 1Click hash of a completed ZEC→external swap's excess refund once the
+/// wallet holds that transaction, or null. Checks every hash that may name the
+/// refund (see [swapRefundChainTxHashes]) the way payout checks do, so a
+/// pending or failed check reads as not received yet.
+String? watchSwapRefundReturnTxHash(WidgetRef ref, SwapIntent intent) {
+  final accountUuid = intent.accountUuid?.trim();
+  if (accountUuid == null ||
+      accountUuid.isEmpty ||
+      intent.status != SwapIntentStatus.complete ||
+      intent.providerRefundInfo?.hasRecordedRefund != true) {
+    return null;
+  }
+  String? found;
+  // Watches every candidate, so the checks stay the same from build to build.
+  for (final hash in swapRefundChainTxHashes(intent)) {
+    final check = ref.watch(
+      swapPayoutFoundProvider((
+        accountUuid: accountUuid,
+        walletTxid: swapChainTxidToWalletTxidHex(hash)!,
+      )),
+    );
+    if (found == null && check.value == true) found = hash;
+  }
+  return found;
+}
+
+/// Whether the wallet holds [intent]'s excess refund, read once for a screen
+/// that acts on the answer (see [watchSwapRefundReturnTxHash]). A failed check
+/// answers no. Reads from [container], so a screen closed meanwhile still gets
+/// its answer.
+Future<bool> readSwapRefundReceived(
+  ProviderContainer container,
+  SwapIntent intent,
+) async {
+  final accountUuid = intent.accountUuid?.trim();
+  if (accountUuid == null ||
+      accountUuid.isEmpty ||
+      intent.status != SwapIntentStatus.complete ||
+      intent.providerRefundInfo?.hasRecordedRefund != true) {
+    return false;
+  }
+  for (final hash in swapRefundChainTxHashes(intent)) {
+    final check = swapPayoutFoundProvider((
+      accountUuid: accountUuid,
+      walletTxid: swapChainTxidToWalletTxidHex(hash)!,
+    ));
+    // Keeps the check alive until it answers.
+    final subscription = container.listen(check, (_, _) {});
+    try {
+      if (await container.read(check.future)) return true;
+    } catch (_) {
+      // Not received yet, as a failed payout check reads.
+    } finally {
+      subscription.close();
+    }
+  }
+  return false;
+}

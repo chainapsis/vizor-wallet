@@ -67,6 +67,7 @@ pub(crate) mod mempool;
 mod private_recovery_reorg_tests;
 mod progress_work;
 mod retry_progress;
+mod rpc_upgrades;
 pub(crate) mod scan_power;
 mod swap_private;
 pub(crate) use swap_private::{
@@ -84,18 +85,21 @@ use enhancement::{queue_stored_transactions, EnhancementPolicy, EnhancementSessi
 pub(crate) use error::SyncError;
 use error::{RecoveryStrategy, MAX_REWINDS_PER_RUN};
 pub(crate) use lwd::{
-    dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, next_stream_message,
-    open_background_direct_lwd_channel, open_background_direct_lwd_transport,
-    open_isolated_lwd_channel, open_isolated_lwd_transport, open_lwd_channel,
-    open_lwd_channel_with_cancel, open_lwd_transport, open_lwd_transport_with_cancel,
-    send_transaction, send_transaction_signalling, send_transaction_with_status,
-    transparent_lookup::TransparentLookupGate,
+    dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, get_lightd_info,
+    get_lightd_info_with_timeout, next_stream_message, open_background_direct_lwd_channel,
+    open_background_direct_lwd_transport, open_isolated_lwd_channel, open_isolated_lwd_transport,
+    open_lwd_channel, open_lwd_channel_with_cancel, open_lwd_transport,
+    open_lwd_transport_with_cancel, send_transaction, send_transaction_signalling,
+    send_transaction_with_status, transparent_lookup::TransparentLookupGate,
 };
 use lwd::{
-    download_blocks, download_subtree_roots, get_tree_state, get_tree_state_for_block,
-    open_block_download_lwd_transport, open_isolated_lwd_transport_until,
+    download_blocks, get_tree_state, get_tree_state_for_block, open_block_download_lwd_transport,
+    open_isolated_lwd_transport_until,
 };
 use progress_work::{JobProgress, WorkModel};
+pub(crate) use rpc_upgrades::{
+    resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
+};
 #[cfg(test)]
 pub(crate) use tip_cache::record_latest_block;
 pub(crate) use tip_cache::{
@@ -766,10 +770,12 @@ impl DirectBlockRoute {
 /// route, Tor when it is on, which the loop waits for after the scan: a
 /// restore runs thousands of history batches, and on an iPhone restore five
 /// of those checks timed out, three after the full 20 seconds. Batches within
-/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check after every batch,
-/// so tip promotion, resubmission and the completion check near the tip are
-/// unchanged. The schedule depends only on time and the batch's height, so
-/// the requests still carry no wallet state.
+/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check at most once per
+/// [`FINAL_TIP_REFRESH_MIN_AGE`], avoiding redundant back-to-back tip RPCs on
+/// fast near-tip batches. A batch without a post-batch check still requires
+/// completion tip validation unless it proves the recent startup tip hash via
+/// [`batch_verifies_recent_initial_tip`]. The schedule depends only on public
+/// chain state and time, so the requests still carry no wallet state.
 const HISTORY_TIP_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 const HISTORY_TIP_CHECK_DISTANCE: u64 = 10_000;
 
@@ -779,7 +785,8 @@ fn post_batch_tip_check_due(
     tip: u64,
     since_last_check: std::time::Duration,
 ) -> bool {
-    batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+    (batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+        && since_last_check >= FINAL_TIP_REFRESH_MIN_AGE)
         || since_last_check >= HISTORY_TIP_CHECK_EVERY
 }
 
@@ -1248,6 +1255,25 @@ fn mark_witness_check_clean(db_data_path: &str, current_tip_height: u64) -> Resu
         .map_err(|e| format!("commit sync metadata transaction: {e}"))
 }
 
+/// Deletes the clean marker inside a rewind's transaction. A replacement chain
+/// can reach the marked height, and its witnesses have not been checked.
+fn clear_witness_check_clean_marker(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+) -> Result<(), SqliteClientError> {
+    let exists: bool = ext.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [SYNC_META_TABLE],
+        |r| r.get(0),
+    )?;
+    if exists {
+        ext.execute(
+            "DELETE FROM ext_vizor_sync_meta WHERE key=?1",
+            [WITNESS_CHECK_LAST_CLEAN_HEIGHT_KEY],
+        )?;
+    }
+    Ok(())
+}
+
 fn initialize_sync_completion_policy(
     db_data_path: &str,
     legacy_completed_height: Option<u64>,
@@ -1527,27 +1553,29 @@ fn queue_witness_repairs_if_needed(
     }
 
     let rescan_ranges = with_wallet_db_write_lock("sync_engine.check_witnesses", || {
-        match db.check_witnesses() {
-            Ok(ranges) => Ok(ranges),
-            Err(error) if is_witness_position_beyond_tree(&error) => {
-                let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
-                if cleared == 0 {
-                    return Err(SyncError::db(format!("check_witnesses: {error}")));
-                }
-
+        let result = db.check_witnesses();
+        // An orphan's old position can now be inside the replacement tree. In
+        // that case the SDK can return repair ranges instead of NotContained.
+        let may_have_stale_positions = match &result {
+            Ok(ranges) => !ranges.is_empty(),
+            Err(error) => is_witness_position_beyond_tree(error),
+        };
+        if may_have_stale_positions {
+            let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
+            if cleared > 0 {
                 log::warn!(
                     "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
                     elapsed(),
                     cleared,
                 );
-                db.check_witnesses().map_err(|retry_error| {
+                return db.check_witnesses().map_err(|error| {
                     SyncError::db(format!(
-                        "check_witnesses after clearing unmined note positions: {retry_error}"
+                        "check_witnesses after clearing unmined note positions: {error}"
                     ))
-                })
+                });
             }
-            Err(error) => Err(SyncError::db(format!("check_witnesses: {error}"))),
         }
+        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))
     })?;
 
     let Some(nonempty_ranges) = NonEmpty::from_vec(rescan_ranges) else {
@@ -2820,6 +2848,90 @@ fn rewind_for_confirmed_tip_reorg(
     Ok((actual_height, ranges, pending_blocks))
 }
 
+/// Rewinds below a scan error at `target` and returns the height reached with
+/// the scan ranges toward `current_tip_height`.
+fn rewind_for_scan_error(
+    db_data_path: &str,
+    db: &mut WalletDatabase,
+    target: BlockHeight,
+    requested_rewind_height: u64,
+    current_tip_height: u64,
+    phase_name: &str,
+) -> Result<(BlockHeight, Vec<ScanRange>), SyncError> {
+    invalidate_transparent_checks_before_rewind(db_data_path)?;
+    let actual_rewind_height = with_wallet_db_write_lock(
+        "sync_engine.truncate_to_height",
+        || -> Result<BlockHeight, SyncError> {
+            match ledger_discovery::truncate(db_data_path, db, target) {
+                Ok(h) => Ok(h),
+                Err(SqliteClientError::RequestedRewindInvalid {
+                    safe_rewind_height: Some(safe),
+                    requested_height,
+                }) => {
+                    log::warn!(
+                        "[{}] sync: {phase_name} rewind target {requested_height} \
+                         below earliest checkpoint; retrying at safe_rewind_height={safe}",
+                        elapsed(),
+                    );
+                    ledger_discovery::truncate(db_data_path, db, safe).map_err(|e| {
+                        if is_sqlite_lock_contention(&e) {
+                            SyncError::other(format!(
+                                "truncate_to_height({safe}) retry: SQLite lock contention: {e}"
+                            ))
+                        } else {
+                            SyncError::db(format!(
+                                "truncate_to_height({safe}) retry after RequestedRewindInvalid: {e}"
+                            ))
+                        }
+                    })
+                }
+                Err(SqliteClientError::RequestedRewindInvalid {
+                    safe_rewind_height: None,
+                    requested_height,
+                }) => {
+                    log::error!(
+                        "[{}] sync: {phase_name} rewind to {requested_height} \
+                         rejected and no safe_rewind_height is available; \
+                         cannot recover from this reorg in-place",
+                        elapsed(),
+                    );
+                    Err(SyncError::db(format!(
+                        "truncate_to_height({requested_height}): no safe rewind height"
+                    )))
+                }
+                Err(e) if is_sqlite_lock_contention(&e) => {
+                    // Transient lock contention on the rewind. The
+                    // outer retry wrapper will re-invoke run_sync_impl
+                    // after a backoff, which re-detects the continuity
+                    // error and triggers the rewind again. If the
+                    // lock has cleared by then, the retry succeeds.
+                    Err(SyncError::other(format!(
+                        "truncate_to_height({requested_rewind_height}): SQLite lock contention: {e}"
+                    )))
+                }
+                Err(e) => Err(SyncError::db(format!(
+                    "truncate_to_height({requested_rewind_height}): {e}"
+                ))),
+            }
+        },
+    )?;
+    let current_tip = block_height_from_u64(current_tip_height, "current lightwalletd chain tip")?;
+    reset_private_recovery_after_reorg(db_data_path, current_tip_height);
+    let post_rewind_ranges = with_wallet_db_write_lock(
+        "sync_engine.update_chain_tip.after_rewind",
+        || -> Result<Vec<ScanRange>, SyncError> {
+            db.update_chain_tip(current_tip).map_err(|e| {
+                SyncError::db(format!(
+                    "update_chain_tip({current_tip_height}) after rewind: {e}"
+                ))
+            })?;
+            db.suggest_scan_ranges()
+                .map_err(|e| SyncError::db(format!("suggest_scan_ranges after rewind: {e}")))
+        },
+    )?;
+    Ok((actual_rewind_height, post_rewind_ranges))
+}
+
 type ScanBatch = (block_source::MemoryBlockSource, chain::ChainState);
 
 async fn join_scan_batch_inputs<BlockSourceT, ChainStateT, BlockFuture, StateFuture>(
@@ -3209,6 +3321,43 @@ impl TipPrefetch {
 }
 
 impl Drop for TipPrefetch {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
+/// Incremental subtree-root streams started concurrently with startup
+/// transparent UTXO refresh so both share one RTT window. Dropping it aborts
+/// the background task on any early error or cancellation exit.
+struct SubtreeFetch {
+    handle: Option<tokio::task::JoinHandle<Result<lwd::FetchedSubtreeRoots, SyncError>>>,
+}
+
+impl SubtreeFetch {
+    fn spawn(client: CompactTxStreamerClient<Channel>, plan: lwd::SubtreeRootFetchPlan) -> Self {
+        Self {
+            handle: Some(tokio::spawn(lwd::fetch_subtree_roots(client, plan))),
+        }
+    }
+
+    async fn resolve(
+        mut self,
+        should_exit: &impl Fn() -> bool,
+    ) -> Option<Result<lwd::FetchedSubtreeRoots, SyncError>> {
+        let handle = self.handle.as_mut()?;
+        let result = unless_exiting(should_exit, handle).await?;
+        self.handle = None;
+        Some(result.unwrap_or_else(|error| {
+            Err(SyncError::other(format!(
+                "subtree root fetch task failed: {error}"
+            )))
+        }))
+    }
+}
+
+impl Drop for SubtreeFetch {
     fn drop(&mut self) {
         if let Some(handle) = self.handle.take() {
             handle.abort();
@@ -3987,6 +4136,13 @@ async fn run_sync_impl(
         return Ok(());
     }
 
+    // Decide whether roots are needed before starting the network work. The
+    // UTXO refresh and resubmission below do not modify shielded shard tables,
+    // so the overlap/backfill cursors stay valid while the streams run.
+    let mut subtree_fetch =
+        lwd::prepare_subtree_root_fetch(db_data_path, &db, network, tip_height, fresh_circuit)
+            .map(|plan| SubtreeFetch::spawn(client.clone(), plan));
+
     let active_utxo_progress = |completed, total| {
         progress_fn(preparation_progress_event(
             current_tip_height,
@@ -4123,17 +4279,23 @@ async fn run_sync_impl(
         .await;
     }
 
-    // 3. Download subtree roots (incremental)
-    let Some(subtree_roots) = unless_exiting(
-        &should_exit,
-        download_subtree_roots(&mut client, &mut db, network, tip_height),
-    )
-    .await
-    else {
-        log::info!("[{}] sync: exiting during subtree root download", elapsed());
+    if should_exit() {
+        log::info!(
+            "[{}] sync: exiting before subtree root persistence",
+            elapsed()
+        );
         return Ok(());
-    };
-    subtree_roots?;
+    }
+
+    // 3. Download subtree roots (incremental) — streams ran in parallel with
+    //    `refresh_utxos` above; join and persist the results now.
+    if let Some(fetch) = subtree_fetch.take() {
+        let Some(fetched) = fetch.resolve(&should_exit).await else {
+            log::info!("[{}] sync: exiting during subtree root download", elapsed());
+            return Ok(());
+        };
+        lwd::persist_subtree_roots(&mut db, fetched?)?;
+    }
 
     if migration_anchor_retention_required {
         with_wallet_db_write_lock(
@@ -5402,80 +5564,13 @@ async fn run_sync_impl(
                     // failure as fatal.
                     let target =
                         block_height_from_u64(requested_rewind_height, "scan rewind target")?;
-                    invalidate_transparent_checks_before_rewind(db_data_path)?;
-                    let actual_rewind_height = with_wallet_db_write_lock(
-                        "sync_engine.truncate_to_height",
-                        || -> Result<BlockHeight, SyncError> {
-                            match ledger_discovery::truncate(db_data_path, &mut db, target) {
-                                Ok(h) => Ok(h),
-                                Err(SqliteClientError::RequestedRewindInvalid {
-                                    safe_rewind_height: Some(safe),
-                                    requested_height,
-                                }) => {
-                                    log::warn!(
-                                        "[{}] sync: {phase_name} rewind target {requested_height} \
-                                         below earliest checkpoint; retrying at safe_rewind_height={safe}",
-                                        elapsed(),
-                                    );
-                                    ledger_discovery::truncate(db_data_path, &mut db, safe).map_err(|e| {
-                                        if is_sqlite_lock_contention(&e) {
-                                            SyncError::other(format!(
-                                                "truncate_to_height({safe}) retry: SQLite lock contention: {e}"
-                                            ))
-                                        } else {
-                                            SyncError::db(format!(
-                                                "truncate_to_height({safe}) retry after RequestedRewindInvalid: {e}"
-                                            ))
-                                        }
-                                    })
-                                }
-                                Err(SqliteClientError::RequestedRewindInvalid {
-                                    safe_rewind_height: None,
-                                    requested_height,
-                                }) => {
-                                    log::error!(
-                                        "[{}] sync: {phase_name} rewind to {requested_height} \
-                                         rejected and no safe_rewind_height is available; \
-                                         cannot recover from this reorg in-place",
-                                        elapsed(),
-                                    );
-                                    Err(SyncError::db(format!(
-                                        "truncate_to_height({requested_height}): no safe rewind height"
-                                    )))
-                                }
-                                Err(e) if is_sqlite_lock_contention(&e) => {
-                                    // Transient lock contention on the rewind. The
-                                    // outer retry wrapper will re-invoke run_sync_impl
-                                    // after a backoff, which re-detects the continuity
-                                    // error and triggers the rewind again. If the
-                                    // lock has cleared by then, the retry succeeds.
-                                    Err(SyncError::other(format!(
-                                        "truncate_to_height({requested_rewind_height}): SQLite lock contention: {e}"
-                                    )))
-                                }
-                                Err(e) => Err(SyncError::db(format!(
-                                    "truncate_to_height({requested_rewind_height}): {e}"
-                                ))),
-                            }
-                        },
-                    )?;
-                    let current_tip = block_height_from_u64(
+                    let (actual_rewind_height, post_rewind_ranges) = rewind_for_scan_error(
+                        db_data_path,
+                        &mut db,
+                        target,
+                        requested_rewind_height,
                         current_tip_height,
-                        "current lightwalletd chain tip",
-                    )?;
-                    reset_private_recovery_after_reorg(db_data_path, current_tip_height);
-                    let post_rewind_ranges = with_wallet_db_write_lock(
-                        "sync_engine.update_chain_tip.after_rewind",
-                        || -> Result<Vec<ScanRange>, SyncError> {
-                            db.update_chain_tip(current_tip).map_err(|e| {
-                                SyncError::db(format!(
-                                    "update_chain_tip({current_tip_height}) after rewind: {e}"
-                                ))
-                            })?;
-                            db.suggest_scan_ranges().map_err(|e| {
-                                SyncError::db(format!("suggest_scan_ranges after rewind: {e}"))
-                            })
-                        },
+                        phase_name,
                     )?;
                     let post_rewind_pending = pending_scan_blocks(&post_rewind_ranges);
                     let first_pending = first_pending_scan_range(&post_rewind_ranges)
@@ -5819,6 +5914,12 @@ async fn run_sync_impl(
             // drain against a fresh tip when needed.
             completion_tip_validation_required = false;
             last_completion_tip_validation = initial_tip_observed_at;
+        } else {
+            // A batch scanned without a post-batch tip check must not rely on a
+            // pre-batch Unchanged tip observation to skip completion validation;
+            // otherwise a same-height reorg during a fast batch could complete
+            // on the old chain before `FINAL_TIP_REFRESH_MIN_AGE` expires.
+            completion_tip_validation_required = true;
         }
         if should_exit() {
             log::info!("[{}] sync: exiting after post-batch pass", elapsed());
@@ -6399,6 +6500,14 @@ fn clear_unmined_note_commitment_positions(db_data_path: &str) -> Result<usize, 
     let tx = conn
         .transaction()
         .map_err(|e| SyncError::db(format!("begin unmined note position repair: {e}")))?;
+    let has_mined_history = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                           WHERE type = 'table' AND name = 'vizor_mined_transactions')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|e| SyncError::db(format!("inspect mined history before position repair: {e}")))?;
     let mut cleared = 0;
 
     for table in [
@@ -6417,6 +6526,21 @@ fn clear_unmined_note_commitment_positions(db_data_path: &str) -> Result<usize, 
             continue;
         }
 
+        // A position on an unmined transaction also proves it was mined once
+        // (`MINED_TRANSACTION_EVIDENCE`). Older rewinds left no history row.
+        if has_mined_history {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO vizor_mined_transactions (txid)
+                     SELECT DISTINCT tx.txid FROM {table} AS rn
+                     JOIN transactions AS tx ON tx.id_tx = rn.transaction_id
+                     WHERE rn.commitment_tree_position IS NOT NULL
+                     AND tx.mined_height IS NULL"
+                ),
+                [],
+            )
+            .map_err(|e| SyncError::db(format!("keep mined evidence from {table}: {e}")))?;
+        }
         cleared += tx
             .execute(
                 &format!(
@@ -6606,17 +6730,28 @@ mod tests {
             tip,
             HISTORY_TIP_CHECK_EVERY
         ));
-        // Near the tip: after every batch.
-        assert!(post_batch_tip_check_due(
+        // Near the tip: respect FINAL_TIP_REFRESH_MIN_AGE cooldown so fast
+        // back-to-back batches do not spam GetLatestBlock.
+        assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE,
             tip,
             second
         ));
-        assert!(post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip - HISTORY_TIP_CHECK_DISTANCE,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
+        assert!(!post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
         assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE - 1,
             tip,
-            second
+            FINAL_TIP_REFRESH_MIN_AGE
         ));
     }
 
@@ -6638,7 +6773,9 @@ mod tests {
             0
         ));
         // Stale initial tip (>= 5s), hash mismatch, empty hash, wrong height,
-        // advanced tip, or any prior rewind all require the post-batch check.
+        // advanced tip, or any prior rewind all disable the shortcut. The
+        // normal cooldown still applies; a skipped check then requires tip
+        // validation at completion.
         assert!(!batch_verifies_recent_initial_tip(
             tip,
             tip,
@@ -6952,6 +7089,38 @@ mod tests {
         assert!(!refresh_tip_for_queued_range(3_513_789, &mut refreshed_for));
         // A later block queues a new range: refresh again.
         assert!(refresh_tip_for_queued_range(3_513_790, &mut refreshed_for));
+    }
+
+    #[tokio::test]
+    async fn subtree_fetch_aborts_on_drop_and_cancellation() {
+        struct SignalOnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for SignalOnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.take().unwrap().send(());
+            }
+        }
+
+        for cancel in [false, true] {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (ended, aborted) = tokio::sync::oneshot::channel();
+            let fetch = SubtreeFetch {
+                handle: Some(tokio::spawn(async move {
+                    let _signal = SignalOnDrop(Some(ended));
+                    let _ = started.send(());
+                    std::future::pending().await
+                })),
+            };
+            ready.await.unwrap();
+            if cancel {
+                assert!(fetch.resolve(&|| true).await.is_none());
+            } else {
+                drop(fetch);
+            }
+            tokio::time::timeout(Duration::from_secs(5), aborted)
+                .await
+                .expect("the subtree task must not outlive its owner")
+                .unwrap();
+        }
     }
 
     fn spawn_tip_prefetch(lwd: &test_lwd::CapturingLwd) -> TipPrefetch {
@@ -9043,6 +9212,287 @@ mod tests {
             QueryError::TreeIncomplete(vec![]),
         ));
         assert!(!is_witness_position_beyond_tree(&incomplete));
+    }
+
+    #[test]
+    fn orphaned_orchard_position_does_not_queue_witness_repairs() {
+        use zcash_client_backend::data_api::testing::{
+            orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, TestBuilder,
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::value::Zatoshis;
+
+        let mut chain = TestBuilder::new()
+            .with_data_store_factory(TestDbFactory::default())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .build();
+        let ours = OrchardPoolTester::test_account_fvk(&chain);
+        let other = OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(&[42; 32]));
+        let receive = AddressType::DefaultExternal;
+        let value = Zatoshis::const_from_u64;
+        let (first, _, _) = chain.generate_next_block(&ours, receive, value(125_000_000));
+        for _ in 0..3 {
+            chain.generate_next_block(&other, receive, value(10_000));
+        }
+        chain.scan_cached_blocks(first, 4);
+        let (second, _, _) = chain.generate_next_block(&ours, receive, value(75_000_000));
+        chain.scan_cached_blocks(second, 1);
+        chain.truncate_to_height(second - 1);
+
+        // The replacement chain reuses the orphan's position for an unmarked
+        // leaf. Only its subtree root is needed after older checkpoints expire.
+        for _ in 0..8 {
+            chain.generate_next_block(&other, receive, value(10_000));
+        }
+        for _ in 0..110 {
+            chain.generate_empty_block();
+        }
+        let tip = chain.latest_cached_block().unwrap().height();
+        chain.scan_cached_blocks(second, (tip - second + 1) as usize);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        chain
+            .wallet()
+            .conn()
+            .execute("VACUUM INTO ?1", [path])
+            .unwrap();
+        let mut db = open_db(path, WalletNetwork::Regtest).unwrap();
+        assert!(!db.check_witnesses().unwrap().is_empty());
+        // The orphan was un-mined before the history trigger existed, so its
+        // position is the only evidence that it was mined.
+        let history = |path: &str| -> u32 {
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM vizor_mined_transactions m
+                     JOIN transactions t ON t.txid = m.txid WHERE t.mined_height IS NULL",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(history(path), 0);
+        let mut passes = 0;
+        let tip = u64::from(u32::from(tip));
+        assert_eq!(
+            queue_witness_repairs_if_needed(
+                &mut WalletDbReader::new(path),
+                &mut db,
+                tip,
+                &mut passes,
+                true,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(passes, 0);
+        assert!(db.check_witnesses().unwrap().is_empty());
+        assert_eq!(history(path), 1);
+
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let notes: Vec<(u64, Option<u32>, Option<u64>)> = conn
+            .prepare(
+                "SELECT n.value, t.mined_height, n.commitment_tree_position
+                 FROM orchard_received_notes n JOIN transactions t ON t.id_tx = n.transaction_id
+                 ORDER BY n.value DESC",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            notes,
+            [
+                (125_000_000, Some(u32::from(first)), Some(0)),
+                (75_000_000, None, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn clearing_unmined_positions_keeps_prior_mining_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        // An unmined send whose change position is its only mined evidence:
+        // the rows were written without the history trigger firing.
+        let txid = [0x11; 32];
+        crate::wallet::sync::populate_recovery_wallet(path, &txid, &[1, 2, 3]);
+        let pending = [BlockHeight::from_u32(800_001)..BlockHeight::from_u32(800_100)];
+        let guards = || {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            (
+                crate::wallet::sync::get_unmined_txids_with_mined_output_evidence(path, &pending)
+                    .unwrap()
+                    .contains(txid.as_slice()),
+                crate::wallet::sync::has_recovered_status_work(&conn, &txid).unwrap(),
+            )
+        };
+        assert_eq!(guards(), (true, true));
+
+        assert_eq!(clear_unmined_note_commitment_positions(path).unwrap(), 1);
+        // The pending-scan exclusion and the status resubmission guard still
+        // hold once the position is gone.
+        assert_eq!(guards(), (true, true));
+        let position: Option<u64> = rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT commitment_tree_position FROM orchard_received_notes WHERE id = 11",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(position, None);
+    }
+
+    #[test]
+    fn scan_rewind_past_pruned_checkpoints_rescans_to_completion() {
+        use std::num::NonZeroU32;
+        use zcash_client_backend::data_api::{
+            anchor_retention::AnchorRetentionInterval,
+            testing::{
+                orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, TestBuilder,
+            },
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_client_sqlite::wallet::commitment_tree::Error as TreeStoreError;
+        use zcash_protocol::value::Zatoshis;
+
+        let mut chain = TestBuilder::new()
+            .with_data_store_factory(TestDbFactory::default())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .with_anchor_retention_interval(AnchorRetentionInterval::custom(
+                NonZeroU32::new(16).unwrap(),
+            ))
+            .build();
+        let ours = OrchardPoolTester::test_account_fvk(&chain);
+        let other = OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(&[42; 32]));
+        let start = chain.sapling_activation_height();
+        // The chain of `ledger_discovery`'s pruned Ironwood checkpoint test,
+        // in Orchard because regtest activates NU7 only when configured. A
+        // wallet note sits between the two checkpoints that lose their leaves.
+        let mut states = std::collections::BTreeMap::new();
+        for offset in 0..180 {
+            if matches!(offset, 14 | 16 | 30 | 32) {
+                chain.generate_empty_block();
+            } else {
+                let to = if offset == 24 { &ours } else { &other };
+                chain.generate_next_block(
+                    to,
+                    AddressType::DefaultExternal,
+                    Zatoshis::const_from_u64(10_000),
+                );
+            }
+            let block = chain.latest_cached_block().unwrap();
+            states.insert(block.height(), block.chain_state().clone());
+        }
+        chain.scan_cached_blocks(start, 180);
+        let network = *chain.network();
+        let tip = start + 179;
+        let tip_height = u64::from(u32::from(tip));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        chain
+            .wallet()
+            .conn()
+            .execute("VACUUM INTO ?1", [path])
+            .unwrap();
+        let mut db = open_db(path, WalletNetwork::Regtest).unwrap();
+        // The backend leaves both checkpoint rows pointing at merged leaves.
+        for offset in [16, 32] {
+            assert!(matches!(
+                db.truncate_to_height(start + offset),
+                Err(SqliteClientError::TruncateCommitmentTree {
+                    pool: zcash_protocol::ShieldedPool::Orchard,
+                    error: ShardTreeError::Query(QueryError::CheckpointPruned),
+                    ..
+                })
+            ));
+        }
+        let orchard_root = |db: &mut WalletDatabase| {
+            db.with_orchard_tree_mut::<_, _, ShardTreeError<TreeStoreError>>(|tree| {
+                tree.root_at_checkpoint_id(&tip)
+            })
+            .unwrap()
+            .unwrap()
+        };
+        let note = |path: &str| -> (Option<u32>, Option<u64>) {
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .query_row(
+                    "SELECT t.mined_height, n.commitment_tree_position
+                     FROM orchard_received_notes n
+                     JOIN transactions t ON t.id_tx = n.transaction_id",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        };
+        let root_before = orchard_root(&mut db);
+        let note_before = note(path);
+        assert_eq!(note_before.0, Some(u32::from(start + 24)));
+        assert!(note_before.1.is_some());
+
+        // The block after the second pruned checkpoint no longer connects.
+        let error = SyncError::continuity(u64::from(u32::from(start + 43)), "test");
+        let requested = error.rewind_target_for_attempt(0).unwrap();
+        let target = block_height_from_u64(requested, "test rewind target").unwrap();
+        assert_eq!(target, start + 33);
+        let (actual, ranges) =
+            rewind_for_scan_error(path, &mut db, target, requested, tip_height, "main").unwrap();
+        assert_eq!(actual, start);
+        assert_eq!(
+            pending_scan_blocks(&ranges),
+            tip_height - u64::from(u32::from(start))
+        );
+        assert_eq!(note(path).0, None);
+
+        // Rescan in the engine's order, as each batch would.
+        let mut ranges = Some(ranges);
+        for _ in 0..16 {
+            let ranges = ranges
+                .take()
+                .unwrap_or_else(|| db.suggest_scan_ranges().unwrap());
+            let Some(range) = next_pending_scan_range(&ranges, tip_height) else {
+                break;
+            };
+            let from = range.block_range().start;
+            scan_cached_blocks(
+                &network,
+                chain.cache(),
+                &mut db,
+                from,
+                &states[&(from - 1)],
+                range.len(),
+            )
+            .unwrap();
+        }
+        assert_eq!(note(path), note_before);
+        assert!(db.check_witnesses().unwrap().is_empty());
+        // The engine forces the check after a scan rewind.
+        let mut passes = 0;
+        assert_eq!(
+            queue_witness_repairs_if_needed(
+                &mut WalletDbReader::new(path),
+                &mut db,
+                tip_height,
+                &mut passes,
+                true,
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(passes, 0);
+        ensure_complete_scan_state(&mut db, tip_height).unwrap();
+        assert_eq!(orchard_root(&mut db), root_before);
     }
 
     #[test]

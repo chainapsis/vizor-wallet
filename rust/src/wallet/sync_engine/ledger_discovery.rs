@@ -120,37 +120,174 @@ pub(crate) fn delete_account(conn: &rusqlite::Connection, uuid: &[u8]) -> Result
     Ok(())
 }
 
-/// Invalidate Ledger discovery before truncating. The caller first invalidates
-/// the shared UTXO cache and owns the wallet write lock.
+/// Rewind to the newest usable checkpoint at or below the request. A checkpoint row
+/// can refer to the interior of a subtree that has already been compacted. The
+/// caller first invalidates the shared UTXO cache and owns the wallet write lock.
 pub(crate) fn truncate(
     db_path: &str,
     db: &mut WalletDatabase,
-    height: BlockHeight,
-) -> Result<BlockHeight, zcash_client_sqlite::error::SqliteClientError> {
+    requested: BlockHeight,
+) -> Result<BlockHeight, SqliteClientError> {
+    truncate_counting_pruned(db_path, db, requested).map(|(actual, _)| actual)
+}
+
+/// Like [`truncate`], and also returns how many attempts hit a pruned checkpoint.
+fn truncate_counting_pruned(
+    db_path: &str,
+    db: &mut WalletDatabase,
+    requested: BlockHeight,
+) -> Result<(BlockHeight, u32), SqliteClientError> {
+    use shardtree::error::{QueryError, ShardTreeError};
     use zcash_client_backend::data_api::WalletWrite;
-    invalidate_for_rewind(db_path, db, height)?;
-    db.truncate_to_height(height)
+
+    // Ledger discovery must be invalidated even when the wallet cannot rewind.
+    invalidate_for_rewind(db_path, db, requested)?;
+    let mut ceiling = requested;
+    let mut pruned_attempts = 0;
+    loop {
+        // A failed pool truncation may follow writes to other pools. Roll the
+        // entire attempt back before the SDK selects an earlier checkpoint.
+        let result = db.transactionally_with_extension(|wallet, ext| {
+            let actual = wallet.truncate_to_height(ceiling)?;
+            if actual < requested {
+                invalidate_discovery_above(ext, actual)?;
+            }
+            super::clear_witness_check_clean_marker(ext)?;
+            Ok(actual)
+        });
+        match result {
+            Ok(actual) => {
+                if pruned_attempts > 0 {
+                    log::warn!(
+                        "rewind: requested {requested}, landed at {actual} ({} block(s) lower) \
+                         after {pruned_attempts} attempt(s) hit pruned checkpoints",
+                        u32::from(requested).saturating_sub(u32::from(actual)),
+                    );
+                } else {
+                    log::info!("rewind: requested {requested}, landed at {actual}");
+                }
+                return Ok((actual, pruned_attempts));
+            }
+            Err(SqliteClientError::TruncateCommitmentTree {
+                pool,
+                height,
+                error: ShardTreeError::Query(QueryError::CheckpointPruned),
+            }) if height <= ceiling && u32::from(height) > 0 => {
+                pruned_attempts += 1;
+                // Each attempt repeats the whole truncation under the write
+                // lock. Skip this pool's other pruned checkpoints first.
+                let next = intact_checkpoint_below(db, pool, height).unwrap_or_else(|error| {
+                    log::warn!(
+                        "rewind: cannot inspect {pool:?} checkpoints below {height}: {error}"
+                    );
+                    height - 1
+                });
+                ceiling = next.min(height - 1);
+                log::warn!(
+                    "rewind: {pool:?} checkpoint leaf pruned at {height}; retrying at or below {ceiling}"
+                );
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// The newest checkpoint below `pruned` that `pool`'s tree can truncate to, or
+/// the height below its oldest checkpoint when none can. This only narrows the
+/// search: a wrong answer costs one more attempt or a deeper landing.
+fn intact_checkpoint_below(
+    db: &mut WalletDatabase,
+    pool: zcash_protocol::ShieldedPool,
+    pruned: BlockHeight,
+) -> Result<BlockHeight, SqliteClientError> {
+    use zcash_client_backend::data_api::WalletCommitmentTrees;
+    use zcash_protocol::ShieldedPool;
+
+    Ok(match pool {
+        ShieldedPool::Sapling => db.with_sapling_tree_mut(|t| newest_intact_below(t, pruned))?,
+        ShieldedPool::Orchard => db.with_orchard_tree_mut(|t| newest_intact_below(t, pruned))?,
+        ShieldedPool::Ironwood => db
+            .with_ironwood_tree_mut(|t| newest_intact_below(t, pruned))?
+            .unwrap_or(pruned - 1),
+    })
+}
+
+/// Applies `ShardTree::truncate_to_checkpoint`'s test to each checkpoint below
+/// `pruned`, newest first: the shard holding its position must keep that leaf.
+fn newest_intact_below<S, const DEPTH: u8, const SHARD_HEIGHT: u8>(
+    tree: &mut shardtree::ShardTree<S, DEPTH, SHARD_HEIGHT>,
+    pruned: BlockHeight,
+) -> Result<BlockHeight, shardtree::error::ShardTreeError<S::Error>>
+where
+    S: shardtree::store::ShardStore<CheckpointId = BlockHeight>,
+    S::H: incrementalmerkletree::Hashable + Clone + PartialEq,
+{
+    use shardtree::error::ShardTreeError;
+    use shardtree::store::TreeState;
+
+    let store = tree.store();
+    let mut below = Vec::new();
+    let count = store.checkpoint_count().map_err(ShardTreeError::Storage)?;
+    store
+        .for_each_checkpoint(count, |id, checkpoint| {
+            if *id < pruned {
+                below.push((*id, checkpoint.tree_state()));
+            }
+            Ok(())
+        })
+        .map_err(ShardTreeError::Storage)?;
+    below.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    let Some(&(oldest, _)) = below.last() else {
+        return Ok(pruned - 1);
+    };
+    let mut shard = None;
+    for (id, state) in below {
+        let intact = match state {
+            TreeState::Empty => true,
+            TreeState::AtPosition(position) => {
+                let addr = shardtree::ShardTree::<S, DEPTH, SHARD_HEIGHT>::subtree_addr(position);
+                if !matches!(&shard, Some((cached, _)) if *cached == addr) {
+                    let loaded = store.get_shard(addr).map_err(ShardTreeError::Storage)?;
+                    shard = Some((addr, loaded));
+                }
+                shard
+                    .as_ref()
+                    .and_then(|(_, loaded)| loaded.as_ref())
+                    .and_then(|loaded| loaded.truncate_to_position(position))
+                    .is_some()
+            }
+        };
+        if intact {
+            return Ok(id);
+        }
+    }
+    Ok(BlockHeight::from_u32(u32::from(oldest).saturating_sub(1)))
 }
 
 pub(super) fn invalidate_for_rewind(
     _db_path: &str,
     db: &mut WalletDatabase,
     height: BlockHeight,
-) -> Result<(), zcash_client_sqlite::error::SqliteClientError> {
-    db.transactionally_with_extension(|_, ext| {
-        let exists: bool = ext.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [TABLE],
-            |r| r.get(0),
+) -> Result<(), SqliteClientError> {
+    db.transactionally_with_extension(|_, ext| invalidate_discovery_above(ext, height))
+}
+
+fn invalidate_discovery_above(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+    height: BlockHeight,
+) -> Result<(), SqliteClientError> {
+    let exists: bool = ext.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [TABLE],
+        |r| r.get(0),
+    )?;
+    if exists {
+        ext.execute(
+            &format!("DELETE FROM {TABLE} WHERE tip_height > ?1"),
+            [u32::from(height)],
         )?;
-        if exists {
-            ext.execute(
-                &format!("DELETE FROM {TABLE} WHERE tip_height > ?1"),
-                [u32::from(height)],
-            )?;
-        }
-        Ok::<_, zcash_client_sqlite::error::SqliteClientError>(())
-    })
+    }
+    Ok(())
 }
 
 fn ensure_table(db_path: &str) -> Result<(), SyncError> {
@@ -798,6 +935,204 @@ mod tests {
             tx.txid(),
         )
     }
+    #[test]
+    fn rewind_skips_retained_ironwood_checkpoints_with_pruned_leaves() {
+        use std::num::NonZeroU32;
+        use zcash_client_backend::data_api::{
+            anchor_retention::AnchorRetentionInterval,
+            testing::{
+                orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, IronwoodFvk,
+                TestBuilder,
+            },
+            WalletWrite,
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_primitives::block::BlockHash;
+        use zcash_protocol::value::Zatoshis;
+
+        let mut chain = TestBuilder::new()
+            .with_data_store_factory(TestDbFactory::default())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .with_anchor_retention_interval(AnchorRetentionInterval::custom(
+                NonZeroU32::new(16).unwrap(),
+            ))
+            .build();
+        let other = IronwoodFvk(OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(
+            &[42; 32],
+        )));
+        let start = chain.sapling_activation_height();
+        // The first grid block has an action. The next two are idle and
+        // borrow a position from a preceding block. More than 100 subsequent
+        // action checkpoints in this batch age out their source checkpoints.
+        for offset in 0..180 {
+            if matches!(offset, 14 | 16 | 30 | 32) {
+                chain.generate_empty_block();
+            } else {
+                chain.generate_next_block(
+                    &other,
+                    AddressType::DefaultExternal,
+                    Zatoshis::const_from_u64(10_000),
+                );
+            }
+        }
+        chain.scan_cached_blocks(start, 180);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("wallet.db");
+        let path = file.to_str().unwrap();
+        chain
+            .wallet()
+            .conn()
+            .execute("VACUUM INTO ?1", [path])
+            .unwrap();
+        let mut db = crate::wallet::db::open_wallet_db_with_timeout(
+            path,
+            WalletNetwork::Regtest,
+            SYNC_DB_BUSY_TIMEOUT,
+        )
+        .unwrap();
+        // The backend wrote these rows itself. Each idle block's checkpoint
+        // points at a leaf the batch has already merged into its parent.
+        for offset in [32, 16] {
+            let expected = start + offset;
+            let error = db.truncate_to_height(expected).unwrap_err();
+            assert!(matches!(
+                error,
+                SqliteClientError::TruncateCommitmentTree {
+                    pool: zcash_protocol::ShieldedPool::Ironwood,
+                    height,
+                    error: shardtree::error::ShardTreeError::Query(
+                        shardtree::error::QueryError::CheckpointPruned
+                    ),
+                } if height == expected
+            ));
+        }
+        let old_tip = u64::from(u32::from(start + 179));
+        super::super::mark_witness_check_clean(path, old_tip).unwrap();
+        // Discovery at a skipped checkpoint must be re-done at the new tip.
+        let account = chain.test_account().unwrap().id();
+        ensure_table(path).unwrap();
+        save(
+            path,
+            account,
+            0,
+            Progress::default(),
+            u32::from(start + 16),
+            &[1; 32],
+            true,
+        )
+        .unwrap();
+        assert!(load(path, account, 0).unwrap().is_some());
+
+        // One failed attempt: the pool's other pruned checkpoint is skipped
+        // without another truncation.
+        let (actual, pruned_attempts) =
+            truncate_counting_pruned(path, &mut db, start + 33).unwrap();
+        assert_eq!((actual, pruned_attempts), (start, 1));
+        assert!(load(path, account, 0).unwrap().is_none());
+        // A replacement chain at the old tip must still check witnesses.
+        assert!(matches!(
+            super::super::witness_check_decision(
+                &mut crate::wallet::db::WalletDbReader::new(path),
+                old_tip,
+                false,
+            ),
+            super::super::WitnessCheckDecision::Run(_)
+        ));
+        assert_eq!(
+            db.block_max_scanned().unwrap().unwrap().block_height(),
+            actual
+        );
+    }
+
+    #[test]
+    fn rewind_skips_adjacent_pruned_ironwood_checkpoints_from_a_synced_wallet() {
+        use incrementalmerkletree::{Address, Level};
+        use orchard::tree::MerkleHashOrchard;
+        use shardtree::error::{QueryError, ShardTreeError};
+        use zcash_client_backend::data_api::{WalletCommitmentTrees, WalletWrite};
+        use zcash_client_sqlite::wallet::commitment_tree::Error as TreeStoreError;
+
+        let (_dir, path, _, mut db, _) = ledger_fixture();
+        // Only the geometry matters. These are the checkpoint positions and
+        // covering nodes from the failed rewind; no wallet data is required.
+        let checkpoints: &[(u32, u32)] = &[
+            (3_592_512, 1_396_579),
+            (3_592_944, 1_397_160),
+            (3_592_970, 1_397_224),
+            (3_592_981, 1_397_243),
+            (3_593_023, 1_397_307),
+            (3_593_132, 1_397_474),
+            (3_593_247, 1_397_721),
+            (3_593_278, 1_397_779),
+            (3_593_316, 1_397_861),
+            (3_593_318, 1_397_861),
+            (3_593_326, 1_397_882),
+            (3_593_362, 1_397_941),
+            (3_593_376, 1_397_958),
+        ];
+        db.with_ironwood_tree_mut::<_, _, ShardTreeError<TreeStoreError>>(|tree| {
+            for (level, start) in [
+                (2, 1_396_576),
+                (8, 1_396_992),
+                (9, 1_397_248),
+                (7, 1_397_760),
+                (6, 1_397_888),
+                (0, 1_397_958),
+            ] {
+                tree.insert(
+                    Address::from_parts(Level::new(level), start >> level),
+                    MerkleHashOrchard::from_bytes(&[0; 32]).unwrap(),
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap()
+        .expect("Ironwood is active");
+
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for &(height, position) in checkpoints {
+            conn.execute(
+                "INSERT INTO blocks (height, hash, time, sapling_tree, sapling_commitment_tree_size,
+                                     orchard_commitment_tree_size, ironwood_commitment_tree_size)
+                 VALUES (?1, zeroblob(32), 0, X'000000', 0, 0, ?2)",
+                rusqlite::params![height, position + 1],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO ironwood_tree_checkpoints (checkpoint_id, position) VALUES (?1, ?2)",
+                [height, position],
+            )
+            .unwrap();
+        }
+        let requested = BlockHeight::from_u32(3_593_367);
+        assert!(matches!(
+            db.truncate_to_height(requested),
+            Err(SqliteClientError::TruncateCommitmentTree {
+                pool: zcash_protocol::ShieldedPool::Ironwood,
+                height,
+                error: ShardTreeError::Query(QueryError::CheckpointPruned),
+            }) if height == BlockHeight::from_u32(3_593_362)
+        ));
+        assert_eq!(
+            db.block_max_scanned().unwrap().unwrap().block_height(),
+            BlockHeight::from_u32(3_593_376)
+        );
+        // Eleven checkpoints are unusable. The twelfth ends exactly at a
+        // compressed subtree boundary, so it can be retained intact. Only the
+        // first is attempted; the other ten are skipped without a truncation.
+        let (actual, pruned_attempts) =
+            truncate_counting_pruned(&path, &mut db, requested).unwrap();
+        assert_eq!(
+            (actual, pruned_attempts),
+            (BlockHeight::from_u32(3_592_512), 1)
+        );
+        assert_eq!(
+            db.block_max_scanned().unwrap().unwrap().block_height(),
+            actual
+        );
+    }
+
     #[test]
     fn rewind_invalidates_both_query_caches_even_after_discovery_anchor() {
         use crate::wallet::transparent_receive_cache::{self as cache};

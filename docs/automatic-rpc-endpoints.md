@@ -176,6 +176,104 @@ inconclusive; it is not header-chain or consensus verification. The existing Rus
 sync policy for adopting its own tip RPC into the wallet DB is separate from
 this birthday and probe-cache boundary.
 
+## Gift Card birthdays
+
+Gift Cards keep their pre-confirmation sharing flow. Before a new card secret is
+saved or funding is submitted, Automatic and public presets use
+`getGiftCardBirthday` to retain the verified tip alongside its birthday and
+prefer fresh mainnet tips from two distinct
+operators within five blocks. When other operators cannot
+supply usable replies, two explicit regions of one operator may agree instead.
+A single endpoint never suffices. This policy is separate from latency-oriented
+selection and best-effort ordinary-account birthday comparison.
+
+Automatic uses the existing pool of Stardust, Zec Rocks and Zcash Labs servers.
+Within each operator, recent success/latency and the current server guide order;
+recent transport failures rank later. Unknown candidates and operator order
+rotate between attempts rather than pinning two fixed regions. All eligible
+regions can be tried within the budget. Every operator gets a first opportunity
+before regional retries, and independent collection keeps at most one pending
+request per operator. Explicit presets use only already allowed fallbacks;
+Custom has a separate single-server trust policy described below. The explicitly
+enabled regtest lane retains its controlled single-node behavior. Public
+candidates receive only public chain metadata, never an address, TXID, seed or
+wallet-derived height.
+
+Gift issuance has its own settings, separate from ordinary Automatic selection:
+the total wall budget is thirty seconds direct / sixty seconds on Tor, starting
+after route readiness. Each request is capped at ten seconds direct / twenty
+seconds on Tor, shortened when needed to fit remaining work in the total budget.
+At most three requests run concurrently direct and two on Tor. Queued operators
+retain an opportunity before repeated regions. A native full-response probe is
+used for each URL, so the ordinary first-success 250 ms cutoff does not terminate
+slower peers.
+
+The first half of the budget prioritizes independent operators; regional fallback
+opens afterwards, or earlier when independent work is exhausted. The transition
+preserves in-flight requests and their original deadlines instead of cancelling
+and reconnecting. Already received replies are processed before considering
+regional fallback, so an independent conflict cannot be hidden in the completion
+queue. Successful agreement returns immediately, and final success, failure or
+cancellation cancels outstanding probes.
+
+A receipt still expires after five seconds. While peers are pending, the
+collector wakes on expiry and re-reads a previously responsive endpoint when a
+slot is available; it never renews a timestamp without a new response. One stale
+receipt permits at most one refresh per phase, so an invalid/stale refresh cannot
+create a tight retry loop. The shared total deadline bounds all refreshes and
+retries. Exhausting usable candidates may fail sooner than that deadline.
+Results retain a monotonic completion time: drain replies completed within the
+budget even if the event loop resumes after the deadline. Ignore later replies,
+start no new work after the deadline, and keep the five-second receipt-age check.
+
+Regional fallback requires distinct explicit deployment regions, not merely
+different URLs or UI region categories. Global aliases are not regions because
+they can route to a regional deployment. North and South America remain distinct
+even though Settings groups them together. Valid replies from multiple operators
+that fail to agree cannot be overridden by a regional pair. This evidence is
+retained through the whole check even if a reply ages beyond the comparison
+window; expiration must not disguise disagreement as an unavailable operator.
+Fresh independent agreement can still resolve an outlying reply.
+
+The lower agreeing tip minus ten blocks is the birthday, clamped to Rust's local
+Ironwood activation. Tips below activation or more than ten blocks behind the
+wallet's actual scanned height are excluded; the in-memory RPC tip is not that
+floor. Agreement is a server health check, not header-chain consensus validation.
+Regional fallback trades operator independence for availability explicitly.
+
+For Automatic and public presets, Review may prefetch; concurrent callers and
+batch cards share one proof. Proofs record `independentOperators` or `regionalFallback` for diagnostics. The oldest
+actual receipt timestamp dates a proof; either kind can be reused for one minute
+on the same network/preference/route generation while it meets the scan floor.
+Reuse does not renew its timestamp. Individual observations must still be within
+five seconds when forming agreement; ordinary RPC reuse remains unchanged.
+
+Custom trusts the server selected by the user, even if its URL also appears in
+the preset catalog. Review does not prefetch. Actual creation reads the latest
+height once from the pinned Custom URL, using the configured Tor/direct route,
+and preserves that raw positive-u32 height. It does not consult activation or
+scanned-height floors, subtract ten blocks, or use a public agreement cache.
+Batch cards share that creation-time height. A failed or timed-out read fails
+creation without peer probes, fallback, another URL, or automatic reselection.
+Lock, background, reset and route/preference changes revoke pending creation;
+a late reply cannot save a card or retarget the accepted read.
+
+Proofs are not persisted. Lock, mobile background, reset, shutdown, disposal and
+route/preference changes revoke collection, cache and route-scoped failure hints.
+Creation carries its captured epoch and actual agreeing tip through native account
+generation, batch fee estimation and first secret persistence. Recheck the latest
+wallet scan floor after verification and at persistence; activation clamping means
+it is incorrect to reconstruct the original tip by adding ten to the birthday.
+Custom carries cancellation checks but never a public scan-floor check.
+
+Single drafts, software funding and batches validate inside the recovery-store
+queue after reads and encoding. The same synchronous guard reaches the native
+secure-store write edge after the secret-mutation queue, encryption and keyring
+coordination. Revocation before native write dispatch prevents that write; an
+already dispatched write is allowed to finish. The guard is not serialized and
+does not gate recovery metadata after transaction submission. Issued links,
+observers and claim caches are never rewritten by this change.
+
 ## Rechecks and failures
 
 An isolated or legacy-cache winner is provisional until independent peers corroborate

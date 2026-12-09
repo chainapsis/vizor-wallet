@@ -998,7 +998,7 @@ mod tests {
 
         fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
             match nu {
-                NetworkUpgrade::Nu6_3 => None,
+                NetworkUpgrade::Nu6_3 | NetworkUpgrade::Nu7 | NetworkUpgrade::Nu8 => None,
                 _ => Some(BlockHeight::from_u32(1)),
             }
         }
@@ -1820,7 +1820,11 @@ mod tests {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch("CREATE TRIGGER interrupt_outbox BEFORE UPDATE ON vizor_ledger_signed_operations WHEN NEW.state = 'result_pending_ack' BEGIN SELECT RAISE(ABORT, 'interrupted outcome write'); END").unwrap();
         let server =
-            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(200).await;
+            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+                WalletNetwork::Regtest,
+                200,
+            )
+            .await;
         assert!(broadcast(
             &path,
             &server.url,

@@ -8,11 +8,9 @@ import 'package:flutter/material.dart'
     show
         Colors,
         CircularProgressIndicator,
-        Dialog,
         Divider,
         LinearProgressIndicator,
-        Scaffold,
-        showDialog;
+        Scaffold;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,8 +57,10 @@ import '../../../services/qr_scanner.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
-import '../../keystone/widgets/keystone_scan_help_overlay.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../keystone/widgets/keystone_signing_focus.dart';
+import '../../keystone/widgets/keystone_signing_qr.dart';
+import '../../keystone/widgets/keystone_scan_help.dart';
 import '../models/ironwood_migration_presentation.dart';
 import '../models/mobile_ironwood_migration_status_entry.dart';
 import '../providers/ironwood_migration_announcement_provider.dart';

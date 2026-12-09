@@ -1,3 +1,4 @@
+import 'keystone_signing_capture.dart';
 import 'endpoint_selection_capture.dart';
 import 'deferred_creation_capture.dart';
 import 'near_intents_service_notice_capture.dart';
@@ -71,6 +72,7 @@ import 'review_info_capture.dart';
 import 'slippage_ux_capture.dart';
 import 'swap_asset_icons_capture.dart';
 import 'swap_activity_capture.dart';
+import 'swap_unused_zec_capture.dart';
 
 typedef FigmaCompareScenarioBuilder = Widget Function(BuildContext context);
 
@@ -88,6 +90,7 @@ class FigmaCompareScenario {
     this.renderShadows = false,
     this.outsideScaffold = false,
     this.platform,
+    this.tapBeforeCaptureKeys = const [],
   });
 
   final String id;
@@ -104,6 +107,9 @@ class FigmaCompareScenario {
   /// production MaterialApp.builder, without a capture-only Material ancestor.
   final bool outsideScaffold;
   final TargetPlatform? platform;
+
+  /// Deterministic input actions for the widget-test capture renderer.
+  final List<String> tapBeforeCaptureKeys;
 }
 
 /// Deterministic previews for the screens changed on the current branch.
@@ -112,6 +118,264 @@ class FigmaCompareScenario {
 /// storage, network, wallet, and Rust state. Widgetbook fixtures are preferred
 /// because they are already used to review the same UI states.
 const figmaCompareScenarios = <FigmaCompareScenario>[
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-off',
+    description: 'Desktop send transparent-input option disabled',
+    builder: buildTransparentInputsDesktopUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-on',
+    description: 'Desktop send transparent-input option enabled',
+    builder: buildTransparentInputsDesktopUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-off',
+    description: 'Desktop send option off with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-contact-on',
+    description: 'Desktop send option on with contact match',
+    builder: buildTransparentInputsDesktopContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-off',
+    description: 'Desktop send option off with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-long-contact-on',
+    description: 'Desktop send option on with long-contact match',
+    builder: buildTransparentInputsDesktopLongContactUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-off',
+    description: 'Desktop send option off with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'send-transparent-inputs-own-account-on',
+    description: 'Desktop send option on with own-account match',
+    builder: buildTransparentInputsDesktopOwnAccountUseCase,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-off',
+    description: 'Mobile recipient transparent-input option disabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-on',
+    description: 'Mobile recipient transparent-input option enabled',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['send_transparent_inputs_checkbox'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-focused',
+    description: 'Focused mobile recipient with the transparent-input option',
+    builder: buildTransparentInputsMobileUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-contact-focused',
+    description: 'Focused mobile recipient with a contact name and option',
+    builder: buildTransparentInputsMobileContactUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-own-account-focused',
+    description: 'Focused mobile recipient with an own-account name and option',
+    builder: buildTransparentInputsMobileOwnAccountUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-transparent-inputs-own-account-focused-on',
+    description:
+        'Focused mobile own-account recipient with the option selected',
+    builder: buildTransparentInputsMobileOwnAccountUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: [
+      'mobile_send_address_field',
+      'send_transparent_inputs_checkbox',
+    ],
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-send-recipient-error-focused',
+    description: 'Focused mobile recipient with a validation error',
+    builder: buildTransparentInputsMobileErrorUseCase,
+    desktop: false,
+    mobile: true,
+    allowFocus: true,
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_send_address_field'],
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-send',
+    description: 'Keystone send signing',
+    builder: buildCaptureDesktopKeystoneSend,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-send-focus',
+    description: 'Keystone send signing focus',
+    builder: buildCaptureDesktopKeystoneSend,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-one',
+    description: 'Keystone tex-one signing',
+    builder: buildCaptureDesktopKeystoneTexOne,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-one-focus',
+    description: 'Keystone tex-one signing focus',
+    builder: buildCaptureDesktopKeystoneTexOne,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-two',
+    description: 'Keystone tex-two signing',
+    builder: buildCaptureDesktopKeystoneTexTwo,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-tex-two-focus',
+    description: 'Keystone tex-two signing focus',
+    builder: buildCaptureDesktopKeystoneTexTwo,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-shield',
+    description: 'Keystone shield signing',
+    builder: buildCaptureDesktopKeystoneShield,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-shield-focus',
+    description: 'Keystone shield signing focus',
+    builder: buildCaptureDesktopKeystoneShield,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-swap',
+    description: 'Keystone swap signing',
+    builder: buildCaptureDesktopKeystoneSwap,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-swap-focus',
+    description: 'Keystone swap signing focus',
+    builder: buildCaptureDesktopKeystoneSwap,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-gift',
+    description: 'Keystone gift signing',
+    builder: buildCaptureDesktopKeystoneGift,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-desktop-gift-focus',
+    description: 'Keystone gift signing focus',
+    builder: buildCaptureDesktopKeystoneGift,
+    allowPointer: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-send',
+    description: 'Keystone send signing',
+    builder: buildCaptureMobileKeystoneSend,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-tex-one',
+    description: 'Keystone tex-one signing',
+    builder: buildCaptureMobileKeystoneTexOne,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-tex-two',
+    description: 'Keystone tex-two signing',
+    builder: buildCaptureMobileKeystoneTexTwo,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-shield',
+    description: 'Keystone shield signing',
+    builder: buildCaptureMobileKeystoneShield,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-swap',
+    description: 'Keystone swap signing',
+    builder: buildCaptureMobileKeystoneSwap,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-gift',
+    description: 'Keystone gift signing',
+    builder: buildCaptureMobileKeystoneGift,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-migration-prep',
+    description: 'Keystone migration-prep signing',
+    builder: buildCaptureMobileKeystoneMigrationPrep,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'qr-report-mobile-migration-batch',
+    description: 'Keystone migration-batch signing',
+    builder: buildCaptureMobileKeystoneMigrationBatch,
+    desktop: false,
+    mobile: true,
+  ),
   FigmaCompareScenario(
     id: 'copy-desktop-reset-countdown',
     description: 'Localized reset button before the safety delay expires',
@@ -340,6 +604,26 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildSwapActivityExpiredCapture,
     mobile: true,
     allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'activity-swap-unused-zec',
+    description: 'Completed exact-output Swap with its unused ZEC returned',
+    builder: buildSwapUnusedZecCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'activity-pay-unused-zec',
+    description: 'Completed Pay with its unused ZEC returned',
+    builder: buildPayUnusedZecCapture,
+    mobile: true,
+    allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'activity-feed-unused-zec',
+    description: 'Completed Swap and Pay rows whose unused ZEC came back',
+    builder: buildSwapUnusedZecActivityCapture,
+    mobile: true,
   ),
   FigmaCompareScenario(
     id: 'activity-swap-refunded',
@@ -1861,6 +2145,11 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     desktop: false,
     mobile: true,
     allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-keystone-signing-ready',
+    description: 'Shared Keystone signing QR with enlargement',
+    builder: buildDesktopKeystoneSigningReadyUseCase,
   ),
   FigmaCompareScenario(
     id: 'mobile-gift-card-keystone-loading',
@@ -3608,6 +3897,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'desktop-voting-keystone-request',
     description: 'Desktop coinholder voting Keystone request QR',
     builder: buildDesktopVotingKeystoneRequestUseCase,
+    allowFocus: true,
+    allowPointer: true,
   ),
   FigmaCompareScenario(
     id: 'desktop-voting-review',
@@ -3851,6 +4142,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'ironwood-migration-immediate-keystone-request',
     description: 'Immediate migration Keystone request modal',
     builder: buildIronwoodMigrationImmediateKeystoneRequestUseCase,
+    allowPointer: true,
+    allowFocus: true,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-immediate-keystone-scanner',
@@ -3861,6 +4154,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'ironwood-migration-private-keystone-request',
     description: 'Private migration Keystone request QR',
     builder: buildIronwoodMigrationPrivateKeystoneRequestUseCase,
+    allowPointer: true,
+    allowFocus: true,
   ),
   FigmaCompareScenario(
     id: 'ironwood-migration-analyzing',

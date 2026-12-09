@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,7 +22,6 @@ import 'package:zcash_wallet/src/features/address_book/models/address_book_conta
 import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
-import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
@@ -56,6 +56,316 @@ void main() {
 
   tearDownAll(RustLib.dispose);
 
+  testWidgets(
+    'transparent input option appears only for eligible validated recipients',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(_sendHarness());
+        await tester.pumpAndSettle();
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        expect(option, findsNothing);
+        await tester.enterText(
+          _editableIn('send_address_field'),
+          _transparentAddress,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_hint')),
+          findsOneWidget,
+        );
+        for (final address in [
+          _texAddress,
+          _shieldedAddress,
+          _otherNetworkAddress,
+          _malformedAddress,
+          '',
+        ]) {
+          await tester.enterText(_editableIn('send_address_field'), address);
+          await tester.pumpAndSettle();
+          expect(option, findsNothing, reason: address);
+        }
+        await tester.enterText(
+          _editableIn('send_address_field'),
+          _transparentAddress,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(option).flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  for (final (kind, name, ownAccount) in [
+    ('unnamed', null, false),
+    ('contact', 'Exchange deposit', false),
+    ('own account', 'Loyal Envoy', true),
+    (
+      'long contact',
+      'Exchange deposit account with a very long saved recipient name that exceeds the input width',
+      false,
+    ),
+  ]) {
+    testWidgets('transparent input option clears the $kind address message', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'matched-transparent-recipient',
+            source: 'test',
+            address: _transparentAddress,
+          ),
+          addressBookRepository: _FakeAddressBookRepository([
+            if (name != null && !ownAccount)
+              _contact(
+                id: 'recipient',
+                label: name,
+                network: AddressBookNetwork.zcash,
+                address: _transparentAddress,
+              ),
+          ]),
+          ownAccounts: Future.value({
+            if (ownAccount)
+              _transparentAddress: AccountInfo(
+                uuid: 'own-recipient',
+                name: name!,
+                order: 1,
+              ),
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('send_address_field'));
+      final message = find.descendant(
+        of: field,
+        matching: find.byKey(const ValueKey('app-text-field-message-row')),
+      );
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      for (var selected = 0; selected < 2; selected++) {
+        if (name == null) {
+          expect(message, findsNothing);
+          expect(
+            tester.getTopLeft(option).dy - tester.getBottomLeft(field).dy,
+            AppSpacing.xs,
+          );
+        } else {
+          expect(
+            find.descendant(of: field, matching: find.text(name)),
+            findsOneWidget,
+          );
+          expect(
+            tester.getTopLeft(option).dy,
+            greaterThanOrEqualTo(
+              tester.getBottomLeft(message).dy + AppSpacing.xs,
+            ),
+          );
+        }
+        if (selected == 0) {
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final ownAccount in [false, true]) {
+    testWidgets(
+      'transparent input spacing updates when ${ownAccount ? 'own accounts' : 'contacts'} finish loading',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final contacts = _DelayedAddressBookRepository();
+        final accounts = Completer<Map<String, AccountInfo>>();
+        await tester.pumpWidget(
+          _sendHarness(
+            prefill: const SendPrefillArgs(
+              id: 'loading-recipient',
+              source: 'test',
+              address: _transparentAddress,
+            ),
+            addressBookRepository: contacts,
+            ownAccounts: accounts.future,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final field = find.byKey(const ValueKey('send_address_field'));
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
+        );
+        expect(
+          tester.getTopLeft(option).dy - tester.getBottomLeft(field).dy,
+          AppSpacing.xs,
+        );
+        contacts.complete([
+          if (!ownAccount)
+            _contact(
+              id: 'recipient',
+              label: 'Exchange deposit',
+              network: AddressBookNetwork.zcash,
+              address: _transparentAddress,
+            ),
+        ]);
+        accounts.complete({
+          if (ownAccount)
+            _transparentAddress: const AccountInfo(
+              uuid: 'own-recipient',
+              name: 'Loyal Envoy',
+              order: 1,
+            ),
+        });
+        await tester.pumpAndSettle();
+        final message = find.descendant(
+          of: field,
+          matching: find.byKey(const ValueKey('app-text-field-message-row')),
+        );
+        expect(message, findsOneWidget);
+        expect(
+          tester.getTopLeft(option).dy,
+          greaterThanOrEqualTo(
+            tester.getBottomLeft(message).dy + AppSpacing.xs,
+          ),
+        );
+      },
+    );
+  }
+
+  testWidgets('recipient without the option keeps the existing field spacing', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        prefill: const SendPrefillArgs(
+          id: 'shielded-spacing',
+          source: 'test',
+          address: _shieldedAddress,
+        ),
+        addressBookRepository: _FakeAddressBookRepository([
+          _contact(
+            id: 'recipient',
+            label: 'Saved recipient',
+            network: AddressBookNetwork.zcash,
+            address: _shieldedAddress,
+          ),
+        ]),
+        ownAccounts: Future.value(const {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved recipient'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('send_amount_field'))).dy -
+          tester
+              .getBottomLeft(find.byKey(const ValueKey('send_address_field')))
+              .dy,
+      20 + AppSpacing.s,
+    );
+  });
+
+  testWidgets(
+    'opt-in t1 quotes and proposes TEX while review keeps the original address',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? reviewed;
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'opt-in',
+            source: 'test',
+            address: _transparentAddress,
+            amountText: '1',
+          ),
+          onReviewArgs: (args) => reviewed = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateFeeToAddress, _transparentAddress);
+      await tester.tap(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateFeeToAddress, _texAddress);
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastProposeToAddress, _texAddress);
+      expect(reviewed?.address, _transparentAddress);
+      expect(reviewed?.requiresTransparentInputs, isTrue);
+      expect(reviewed?.usesTexFlow, isTrue);
+    },
+  );
+
+  testWidgets(
+    'changing the payee while an opted-in proposal waits discards it',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final gate = Completer<void>();
+      rustApi.proposalGate = gate;
+      SendReviewArgs? reviewed;
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'held-opt-in',
+            source: 'test',
+            address: _transparentAddress,
+            amountText: '1',
+          ),
+          onReviewArgs: (args) => reviewed = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(rustApi.proposeSendCalls, 1);
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _shieldedAddress,
+      );
+      await tester.pump();
+      gate.complete();
+      await tester.runAsync(
+        () async => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(reviewed, isNull);
+      expect(rustApi.discardCalls, 1);
+    },
+  );
+
   testWidgets('starts Orchard proving-key warmup when send loads', (
     tester,
   ) async {
@@ -70,7 +380,11 @@ void main() {
   });
 
   group('a payment link in the address field', () {
-    const link = 'zcash:$_shieldedAddress?amount=0.25&label=Coffee%20shop';
+    const link =
+        'zcash:$_shieldedAddress?amount=0.25&label=Coffee%20shop&memo=aGk_';
+    const batch =
+        'zcash:$_shieldedAddress?amount=0.1'
+        '&address.1=$_otherShieldedAddress&amount.1=0.2';
 
     PaymentRequestFlowState? flow(WidgetTester tester) =>
         ProviderScope.containerOf(
@@ -90,6 +404,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(flow(tester)?.prefill.address, _shieldedAddress);
+      expect(flow(tester)?.prefill.amountText, '0.25');
+      expect(flow(tester)?.prefill.memoText, 'hi?');
       expect(
         flow(tester)?.prefill.requestSource,
         PaymentRequestSource.pastedLink,
@@ -140,31 +456,74 @@ void main() {
       expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
     });
 
-    testWidgets('a request the wallet cannot answer keeps its first address', (
+    testWidgets('a pasted batch leaves an empty composer alone', (
       tester,
     ) async {
       await pumpScreen(tester);
 
-      await tester.enterText(
-        _editableIn('send_address_field'),
-        'zcash:$_shieldedAddress?amount=0.1'
-        '&address.1=$_shieldedAddress&amount.1=0.2',
-      );
+      await tester.enterText(_editableIn('send_address_field'), batch);
       await tester.pumpAndSettle();
 
       expect(flow(tester), isNull);
-      expect(_fieldText(tester, 'send_address_field'), _shieldedAddress);
+      expect(_fieldText(tester, 'send_address_field'), isEmpty);
       expect(
-        find.text(
-          sendScanDowngradeMessage(
-            testL10n,
-            SendScanDowngrade.multipleRecipients,
-            pasted: true,
-          )!,
-        ),
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
         findsOneWidget,
       );
     });
+
+    testWidgets('Cmd+V over part of an address leaves all send fields intact', (
+      tester,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {'text': batch},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _sendHarness(
+          prefill: const SendPrefillArgs(
+            id: 'existing-send',
+            source: kPaymentUriPrefillSource,
+            address: _otherShieldedAddress,
+            amountText: '0.75',
+            memoText: 'Existing memo',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final addressInput = _editableIn('send_address_field');
+      await tester.tap(addressInput);
+      await tester.pump();
+      final controller = tester.widget<EditableText>(addressInput).controller;
+      const selection = TextSelection(baseOffset: 4, extentOffset: 12);
+      controller.selection = selection;
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendScanMultipleRecipientsUnsupported),
+        findsOneWidget,
+      );
+      expect(controller.text, _otherShieldedAddress);
+      expect(controller.selection, selection);
+      expect(_fieldText(tester, 'send_amount_field'), '0.75');
+      expect(_fieldText(tester, 'send_memo_field'), 'Existing memo');
+      expect(flow(tester), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('an edit that completes a link opens it', (tester) async {
       await pumpScreen(tester);
@@ -2011,6 +2370,7 @@ MigrationStatus _migrationStatus(String phase) {
 Widget _sendHarness({
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
+  Future<Map<String, AccountInfo>>? ownAccounts,
   AppBootstrapState? bootstrap,
   BigInt? spendableBalance,
   BigInt? displaySpendableBalance,
@@ -2063,8 +2423,10 @@ Widget _sendHarness({
         ),
       if (privacyModeEnabled)
         privacyModeProvider.overrideWith(() => _FixedPrivacy(true)),
-      if (realReview)
-        ownAccountAddressesProvider.overrideWith((ref) async => {}),
+      if (realReview || ownAccounts != null)
+        ownAccountAddressesProvider.overrideWith(
+          (ref) => ownAccounts ?? Future.value(const <String, AccountInfo>{}),
+        ),
       if (realReview)
         zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       sendWalletDbPathProvider.overrideWithValue(() async => '/tmp/test.db'),
@@ -2369,7 +2731,9 @@ class _RustApiFake implements RustLibApi {
   int estimateSendMaxCalls = 0;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
+  Completer<void>? proposalGate;
   String? lastProposeToAddress;
+  String? lastEstimateFeeToAddress;
   String? lastProposeMemo;
   BigInt? lastProposeAmountZatoshi;
   String? lastEstimateSendMaxToAddress;
@@ -2382,7 +2746,9 @@ class _RustApiFake implements RustLibApi {
     estimateSendMaxCalls = 0;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
+    proposalGate = null;
     lastProposeToAddress = null;
+    lastEstimateFeeToAddress = null;
     lastProposeMemo = null;
     lastProposeAmountZatoshi = null;
     lastEstimateSendMaxToAddress = null;
@@ -2421,6 +2787,7 @@ class _RustApiFake implements RustLibApi {
         isValid: true,
         addressType: 'transparent',
         wrongNetwork: false,
+        texAddress: _texAddress,
       );
     }
     return const AddressValidationResult(
@@ -2439,6 +2806,7 @@ class _RustApiFake implements RustLibApi {
     required BigInt amountZatoshi,
     String? memo,
   }) async {
+    lastEstimateFeeToAddress = toAddress;
     return BigInt.from(10000);
   }
 
@@ -2474,6 +2842,7 @@ class _RustApiFake implements RustLibApi {
     lastProposeToAddress = toAddress;
     lastProposeMemo = memo;
     lastProposeAmountZatoshi = amountZatoshi;
+    await proposalGate?.future;
     if (proposalError case final error?) throw error;
     return ProposalResult(
       proposalId: BigInt.one,

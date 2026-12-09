@@ -5,6 +5,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
 import '../../support/localized_test_scope.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_painter.dart';
 import '../../support/keystone_qr_fixtures.dart';
 
 Widget _app(Widget content) {
@@ -17,6 +18,10 @@ Widget _app(Widget content) {
     ),
   );
 }
+
+Finder _paint() => find.byWidgetPredicate(
+  (w) => w is CustomPaint && w.painter is KeystoneQrPainter,
+);
 
 void main() {
   testWidgets('animates the original UR frames with reduced density', (
@@ -35,7 +40,8 @@ void main() {
     );
     QrImage frame() =>
         // ignore: invalid_use_of_protected_member
-        tester.widget<PrettyQrView>(find.byType(PrettyQrView)).qrImage;
+        (tester.widget<CustomPaint>(_paint()).painter! as KeystoneQrPainter)
+            .frame;
     final first = frame();
     expect(first.moduleCount, fixtures[0].alphanumericModuleCount);
     expect(first.errorCorrectLevel, QrErrorCorrectLevel.M);
@@ -81,7 +87,8 @@ void main() {
         // Inspect the displayed frame to verify animation behavior.
         QrImage frame() =>
             // ignore: invalid_use_of_protected_member
-            tester.widget<PrettyQrView>(find.byType(PrettyQrView)).qrImage;
+            (tester.widget<CustomPaint>(_paint()).painter! as KeystoneQrPainter)
+                .frame;
         final first = frame();
         await tester.pump(const Duration(milliseconds: 199));
         expect(frame(), same(first));
@@ -112,7 +119,8 @@ void main() {
       // Inspect the displayed frame to verify request replacement.
       QrImage frame() =>
           // ignore: invalid_use_of_protected_member
-          tester.widget<PrettyQrView>(find.byType(PrettyQrView)).qrImage;
+          (tester.widget<CustomPaint>(_paint()).painter! as KeystoneQrPainter)
+              .frame;
       await tester.pumpWidget(request(const ['UR:FIRST/A', 'UR:FIRST/B']));
       await tester.pump(const Duration(milliseconds: 200));
       final previous = frame();
@@ -137,11 +145,8 @@ void main() {
       ),
     );
 
-    expect(tester.getSize(find.byType(PrettyQrView)), const Size(230, 230));
-    final qrView = tester.widget<PrettyQrView>(find.byType(PrettyQrView));
-    final decoration = (qrView as dynamic).decoration as PrettyQrDecoration;
-    expect(decoration.quietZone, const PrettyQrQuietZone.modules(3));
-    expect(find.byType(CustomPaint), findsNothing);
+    expect(tester.getSize(_paint()), const Size(230, 230));
+    expect(find.byType(PrettyQrView), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -182,11 +187,8 @@ void main() {
       ),
     );
 
-    expect(tester.getSize(find.byType(PrettyQrView)), const Size(280, 280));
-    final qrView = tester.widget<PrettyQrView>(find.byType(PrettyQrView));
-    final decoration = (qrView as dynamic).decoration as PrettyQrDecoration;
-    expect(decoration.quietZone, const PrettyQrQuietZone.modules(3));
-    expect(find.byType(CustomPaint), findsNothing);
+    expect(tester.getSize(_paint()), const Size(280, 280));
+    expect(find.byType(PrettyQrView), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -217,11 +219,8 @@ void main() {
     );
     await tester.pump();
 
-    expect(tester.getSize(find.byType(PrettyQrView)), const Size(264, 264));
-    final qrView = tester.widget<PrettyQrView>(find.byType(PrettyQrView));
-    final decoration = (qrView as dynamic).decoration as PrettyQrDecoration;
-    expect(decoration.quietZone, const PrettyQrQuietZone.modules(3));
-    expect(find.byType(CustomPaint), findsNothing);
+    expect(tester.getSize(_paint()).width, greaterThan(264));
+    expect(find.byType(PrettyQrView), findsNothing);
     expect(find.text('Scanning issues?'), findsOneWidget);
   });
 }

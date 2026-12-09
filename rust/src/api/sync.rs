@@ -992,6 +992,8 @@ pub struct AddressValidationResult {
     pub is_valid: bool,
     pub address_type: String,
     pub wrong_network: bool,
+    /// Equivalent TEX address for a valid P2PKH recipient; absent for every other kind.
+    pub tex_address: Option<String>,
 }
 
 // ======================== Panic Guard ========================
@@ -1280,24 +1282,28 @@ pub fn validate_address(
     catch(|| {
         let network = keys::parse_network(&network)?;
         match wallet_sync::validate_address(&address, network) {
-            Ok(wallet_sync::AddressValidation::Valid { address_type }) => {
-                Ok(AddressValidationResult {
-                    is_valid: true,
-                    address_type,
-                    wrong_network: false,
-                })
-            }
+            Ok(wallet_sync::AddressValidation::Valid {
+                address_type,
+                tex_address,
+            }) => Ok(AddressValidationResult {
+                is_valid: true,
+                address_type,
+                wrong_network: false,
+                tex_address,
+            }),
             Ok(wallet_sync::AddressValidation::WrongNetwork { address_type }) => {
                 Ok(AddressValidationResult {
                     is_valid: false,
                     address_type,
                     wrong_network: true,
+                    tex_address: None,
                 })
             }
             Err(_) => Ok(AddressValidationResult {
                 is_valid: false,
                 address_type: "invalid".into(),
                 wrong_network: false,
+                tex_address: None,
             }),
         }
     })

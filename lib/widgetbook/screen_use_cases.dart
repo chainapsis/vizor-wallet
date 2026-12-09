@@ -55,6 +55,8 @@ import '../src/core/security/software_wallet_secret.dart';
 import '../src/core/profile_pictures.dart';
 import '../src/core/l10n/app_language.dart';
 import '../src/core/theme/app_theme.dart';
+import 'keystone_use_cases.dart' show keystonePreviewUrParts;
+import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../src/core/widgets/app_icon.dart';
 import '../src/core/zcash/spendable_wait.dart';
 import '../src/core/widgets/app_button.dart';
@@ -3774,7 +3776,13 @@ Widget _buildMobileIronwoodMigrationKeystoneSigningUseCase(
         scanProgress: state == MobileIronwoodKeystoneSigningViewState.scanner
             ? 0.42
             : null,
-        qrCode: const _KeystoneMigrationQrPreview(),
+        qrParts: keystonePreviewUrParts(),
+        qrBuilder: (size) => KeystonePcztQrStage(
+          phase: KeystonePcztQrStagePhase.ready,
+          urParts: keystonePreviewUrParts(),
+          error: null,
+          size: size,
+        ),
         camera: const _KeystoneMigrationCameraPreview(),
         onNext: () {},
         onCancel: () {},
@@ -3784,18 +3792,6 @@ Widget _buildMobileIronwoodMigrationKeystoneSigningUseCase(
       ),
     ),
   );
-}
-
-class _KeystoneMigrationQrPreview extends StatelessWidget {
-  const _KeystoneMigrationQrPreview();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: Color(0xFFFFFFFF),
-      child: Center(child: AppIcon(AppIcons.qr, size: 128)),
-    );
-  }
 }
 
 class _KeystoneMigrationCameraPreview extends StatelessWidget {
@@ -4065,6 +4061,15 @@ class _ShieldMotionPreview extends StatelessWidget {
     child: child,
   );
 }
+
+/// Deterministic account/providers for full-screen signing captures.
+Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
+    _buildDesktopHomeUseCase(
+      previewChild: child,
+      accountState: _accountsDesignState,
+      syncState: _homeSyncedState(orchardBalance: BigInt.from(250000000)),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+    );
 
 Widget _buildDesktopHomeUseCase({
   Widget? previewChild,
@@ -5300,9 +5305,7 @@ class _IronwoodMigrationHarnessState extends State<_IronwoodMigrationHarness> {
                 ],
                 signingBatchLimit: 1,
               ),
-              previewUrParts: const [
-                'ur:zcash-sign-request/preview-immediate-transaction',
-              ],
+              previewUrParts: keystonePreviewUrParts(),
               previewStartScanning: widget.previewImmediateKeystoneScanner,
             );
           },
@@ -5327,9 +5330,7 @@ class _IronwoodMigrationHarnessState extends State<_IronwoodMigrationHarness> {
               ],
               signingBatchLimit: 1,
             ),
-            previewUrParts: const [
-              'ur:zcash-sign-request/preview-private-split-1',
-            ],
+            previewUrParts: keystonePreviewUrParts(),
           ),
         ),
         GoRoute(

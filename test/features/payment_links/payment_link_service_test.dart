@@ -3231,7 +3231,13 @@ class _FakePaymentLinkRecoveryStorage implements PaymentLinkRecoveryStorage {
   Future<String?> read() async => value;
 
   @override
-  Future<void> write(String nextValue) async => value = nextValue;
+  Future<void> write(
+    String nextValue, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
+    value = nextValue;
+  }
 }
 
 class _RecordingPaymentLinkRecoveryStorage
@@ -3245,7 +3251,11 @@ class _RecordingPaymentLinkRecoveryStorage
   Future<String?> read() async => null;
 
   @override
-  Future<void> write(String value) async {
+  Future<void> write(
+    String value, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     writeCount += 1;
   }
 }

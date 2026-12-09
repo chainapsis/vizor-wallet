@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/features/activity/activity_amount_text.dart';
 import 'package:zcash_wallet/src/features/activity/activity_row_mapper.dart';
 import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_mapper.dart';
@@ -416,8 +417,107 @@ void main() {
     expect(row!.statusText, 'Completed');
     expect(row!.leadingProgressValue, isNull);
     expect(row!.childRows, hasLength(1));
-    expect(row!.childRows.single.stableId, 'swap:swap-private:deposited');
+    expect(row!.childRows.single.stableId, 'swap:swap-private:delivered');
     expect(row!.childRows.single.amountText, '••• USDC');
+  });
+
+  testWidgets('swap rows cut provider ZEC amounts to four decimals', (
+    tester,
+  ) async {
+    final rows = <ActivityRowData>[];
+    SwapActivityRowItem item(String id, String deposited, {bool pay = false}) =>
+        SwapActivityRowItem(
+          intentId: id,
+          providerLabel: 'NEAR Intents',
+          sellAmountText: '1.0000 ZEC',
+          receiveEstimateText: '700 USDT',
+          status: SwapIntentStatus.refunded,
+          direction: SwapDirection.zecToExternal,
+          externalAsset: SwapAsset.usdt,
+          activityTimestamp: null,
+          refundedAmountText: deposited,
+          payMode: pay,
+        );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Builder(
+            builder: (context) {
+              rows
+                ..clear()
+                ..addAll([
+                  for (final entry in [
+                    item('long', '725.18640253 ZEC'),
+                    item('small', '0.00312345 ZEC'),
+                    item('pay', '725.18640253 ZEC', pay: true),
+                  ])
+                    buildSwapActivityRow(context: context, item: entry),
+                ]);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(rows.map((row) => row.amountText), [
+      activityAmountTextForFormFactor('725.1864 ZEC'),
+      // Under 0.01 ZEC every digit stays, as on transaction rows.
+      activityAmountTextForFormFactor('0.00312345 ZEC'),
+      activityAmountTextForFormFactor('725.1864 ZEC'),
+    ]);
+  });
+
+  testWidgets('a swap whose unused ZEC came back keeps its own row', (
+    tester,
+  ) async {
+    final rows = <ActivityRowData>[];
+    SwapActivityRowItem item({bool payMode = false}) => SwapActivityRowItem(
+      intentId: 'swap-unused',
+      providerLabel: 'NEAR Intents',
+      sellAmountText: '1.00 ZEC',
+      receiveEstimateText: '700 USDT',
+      status: SwapIntentStatus.complete,
+      direction: SwapDirection.zecToExternal,
+      externalAsset: SwapAsset.usdt,
+      activityTimestamp: null,
+      depositedAmountText: '1.02 ZEC',
+      refundedAmountText: '0.0199 ZEC',
+      payMode: payMode,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Builder(
+            builder: (context) {
+              rows
+                ..clear()
+                ..addAll([
+                  for (final payMode in [false, true])
+                    buildSwapActivityRow(
+                      context: context,
+                      item: item(payMode: payMode),
+                    ),
+                ]);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    // The swap shows what it used; the record shows what came back.
+    expect(rows.first.amountText, activityAmountTextForFormFactor('-1.00 ZEC'));
+    expect(rows.first.childRows.map((child) => child.stableId), [
+      'swap:swap-unused:delivered',
+    ]);
+    expect(rows.last.childRows, isEmpty);
   });
 
   testWidgets('masks external and Pay rows with their own symbol', (
@@ -764,7 +864,7 @@ void main() {
 
     expect(row!.timestampText, formatActivityTimestamp(testL10n, createdAt));
     expect(row!.childRows, hasLength(1));
-    expect(row!.childRows.single.title, 'Deposited USDC');
+    expect(row!.childRows.single.title, 'Delivered USDC');
     expect(row!.childRows.single.amountText, '+0.21 USDC');
     expect(row!.childRows.single.leadingIconName, AppIcons.swapArrows);
     // The result sub row carries no secondary status/timestamp line.
@@ -1157,7 +1257,7 @@ void main() {
       ),
     );
 
-    expect(item.receiveWalletTxidHex, destinationWalletOrder);
+    expect(item.receiveWalletTxidHexes, [destinationWalletOrder]);
     expect(item.depositWalletTxidHex, expectedDepositWalletOrder);
     expect(item.depositWalletTxidHex, isNotNull);
     // The raw display-order hash is preserved untouched on the record-derived
@@ -1200,6 +1300,153 @@ void main() {
     );
   });
 
+  group('legs named by any hash 1Click reported', () {
+    const depositDisplay =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const refundDisplay =
+        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    const payoutDisplay =
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    const otherChain =
+        '0xc92b81429b0cfa62bc134d82efa24e2eaa3637303697924d3b96f822618f47e4';
+
+    SwapActivityRowItem item({
+      required SwapDirection direction,
+      SwapIntentStatus status = SwapIntentStatus.complete,
+      List<String> origin = const [],
+      required List<String> destination,
+    }) => SwapActivityRowItem.fromRecord(
+      SwapIntentRecord(
+        id: 'swap',
+        providerLabel: 'NEAR Intents',
+        pairText: 'ZEC -> USDT',
+        sellAmountText: '735.72314394 ZEC',
+        receiveEstimateText: '507505 USDT',
+        status: status,
+        nextAction: 'Swap complete',
+        direction: direction,
+        externalAsset: SwapAsset.usdt,
+        depositTxHash: direction == SwapDirection.zecToExternal
+            ? depositDisplay
+            : null,
+        originChainTxHash: origin.firstOrNull,
+        destinationChainTxHash: destination.firstOrNull,
+        originChainTxHashes: origin,
+        destinationChainTxHashes: destination,
+      ),
+    );
+
+    rust_sync.TransactionInfo walletTx(String display, {required int delta}) =>
+        rust_sync.TransactionInfo(
+          txidHex: swapChainTxidToWalletTxidHex(display)!,
+          minedHeight: BigInt.from(3623805),
+          expiredUnmined: false,
+          accountBalanceDelta: delta,
+          fee: BigInt.zero,
+          feeState: rust_sync.TransactionFeeState.notApplicable,
+          detailsComplete: true,
+          provisional: false,
+          amountIncludesFee: false,
+          blockTime: BigInt.from(1800000000),
+          isTransparent: false,
+          txKind: delta > 0 ? 'received' : 'sent',
+          displayAmount: BigInt.from(delta.abs()),
+          displayPool: 'shielded',
+          createdTime: BigInt.from(1800000000),
+        );
+
+    final deposit = walletTx(depositDisplay, delta: -75039380105);
+    final refund = walletTx(refundDisplay, delta: 1467033711);
+
+    test('a ZEC refund listed first under the destination joins its swap', () {
+      final swap = item(
+        direction: SwapDirection.zecToExternal,
+        origin: const [depositDisplay],
+        destination: const [refundDisplay, otherChain],
+      );
+      final absorption = matchSwapActivityLegAbsorption(
+        swapItems: [swap],
+        transactions: [refund, deposit],
+      );
+
+      // The refund is the swap's unused ZEC, never its payout.
+      expect(absorption.absorbs(refund), isTrue);
+      expect(absorption.absorbs(deposit), isTrue);
+      expect(absorption.receiveTxByIntent, isEmpty);
+      expect(
+        matchSwapRefundLegs(swapItems: [swap], transactions: [deposit, refund]),
+        {'swap': refund},
+      );
+    });
+
+    test('a refunded swap keeps its refund receipt beside its Sent row', () {
+      final swap = item(
+        direction: SwapDirection.zecToExternal,
+        status: SwapIntentStatus.refunded,
+        origin: const [depositDisplay],
+        destination: const [refundDisplay],
+      );
+      final absorption = matchSwapActivityLegAbsorption(
+        swapItems: [swap],
+        transactions: [refund, deposit],
+      );
+
+      // Both legs stay standalone, so the debit shown has its credit.
+      expect(absorption.absorbs(deposit), isFalse);
+      expect(absorption.absorbs(refund), isFalse);
+    });
+
+    test('a refund filed under the origin is found as well', () {
+      final swap = item(
+        direction: SwapDirection.zecToExternal,
+        origin: const [depositDisplay, refundDisplay],
+        destination: const [otherChain],
+      );
+      expect(
+        matchSwapRefundLegs(swapItems: [swap], transactions: [deposit, refund]),
+        {'swap': refund},
+      );
+    });
+
+    test('only an incoming transaction of a completed swap is its refund', () {
+      final completed = item(
+        direction: SwapDirection.zecToExternal,
+        origin: const [depositDisplay],
+        destination: const [otherChain],
+      );
+      expect(
+        matchSwapRefundLegs(swapItems: [completed], transactions: [deposit]),
+        isEmpty,
+      );
+      final processing = item(
+        direction: SwapDirection.zecToExternal,
+        status: SwapIntentStatus.processing,
+        origin: const [depositDisplay],
+        destination: const [refundDisplay],
+      );
+      expect(
+        matchSwapRefundLegs(swapItems: [processing], transactions: [refund]),
+        isEmpty,
+      );
+    });
+
+    test('a payout listed after another chain hash is still matched', () {
+      final payout = walletTx(payoutDisplay, delta: 412000000);
+      final swap = item(
+        direction: SwapDirection.externalToZec,
+        destination: const [otherChain, payoutDisplay],
+      );
+      final absorption = matchSwapActivityLegAbsorption(
+        swapItems: [swap],
+        transactions: [payout],
+      );
+
+      expect(absorption.absorbs(payout), isTrue);
+      expect(absorption.receiveTxByIntent['swap'], payout);
+      expect(swap.refundWalletTxidHexes, isEmpty);
+    });
+  });
+
   test('leg absorption matches payouts and gated deposits', () {
     const receiveDisplayOrder =
         'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
@@ -1231,9 +1478,9 @@ void main() {
             : SwapDirection.zecToExternal,
         externalAsset: SwapAsset.usdc,
         activityTimestamp: null,
-        receiveWalletTxidHex: swapChainTxidToWalletTxidHex(
+        receiveWalletTxidHexes: swapChainTxidsToWalletTxidHexes([
           destinationChainTxHash,
-        ),
+        ]),
         depositWalletTxidHex: swapChainTxidToWalletTxidHex(depositTxHash),
         hasConfirmedDepositEvidence: hasConfirmedDepositEvidence,
         payMode: payMode,

@@ -92,102 +92,107 @@ void main() {
     );
   });
 
-  testWidgets('sizes the QR full-screen surface to the Figma mobile frame', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(393, 852);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'preserves the mobile QR pattern when reserving whole pixel modules',
+    (tester) async {
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-    final router = GoRouter(
-      initialLocation: '/',
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, _) => Center(
-            child: TextButton(
-              key: const ValueKey('open_signing'),
-              onPressed: () => context.push('/sign'),
-              child: const Text('Open signing'),
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, _) => Center(
+              child: TextButton(
+                key: const ValueKey('open_signing'),
+                onPressed: () => context.push('/sign'),
+                child: const Text('Open signing'),
+              ),
             ),
           ),
-        ),
-        GoRoute(
-          path: '/sign',
-          builder: (_, _) => MobileKeystonePcztSigningFlow(
-            title: 'Confirm transaction',
-            description: 'Scan with Keystone.',
-            keyPrefix: 'test_keystone_sign',
-            preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
-              urParts: const ['ur:zcash-pczt/test'],
-              pcztWithProofs: Future.value(const [1, 2, 3]),
+          GoRoute(
+            path: '/sign',
+            builder: (_, _) => MobileKeystonePcztSigningFlow(
+              title: 'Confirm transaction',
+              description: 'Scan with Keystone.',
+              keyPrefix: 'test_keystone_sign',
+              preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
+                urParts: const ['ur:zcash-pczt/test'],
+                pcztWithProofs: Future.value(const [1, 2, 3]),
+              ),
+              onSigned: (_, _, _, _) async {},
+              friendlyError: (_) => 'Keystone signing failed.',
             ),
-            onSigned: (_, _, _, _) async {},
-            friendlyError: (_) => 'Keystone signing failed.',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.light, child: child!),
           ),
         ),
-      ],
-    );
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp.router(
-          localizationsDelegates: appLocalizationsDelegates,
-          routerConfig: router,
-          builder: (_, child) =>
-              AppTheme(data: AppThemeData.light, child: child!),
+      await tester.tap(find.byKey(const ValueKey('open_signing')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(find.byKey(const ValueKey('test_keystone_sign_screen'))),
+        const Size(393, 852),
+      );
+      expect(
+        tester.getSize(
+          find.byKey(const ValueKey('test_keystone_sign_qr_frame')),
         ),
-      ),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('open_signing')));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.getSize(find.byKey(const ValueKey('test_keystone_sign_screen'))),
-      const Size(393, 852),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('test_keystone_sign_qr_frame'))),
-      const Size(320, 320),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('test_keystone_sign_qr_stage'))),
-      const Size(320, 320),
-    );
-    expect(
-      tester.getSize(
-        find.byKey(const ValueKey('test_keystone_sign_progress_track')),
-      ),
-      const Size(196, 6),
-    );
-    expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey('test_keystone_sign_progress_fill')),
-          )
-          .width,
-      closeTo(98, 0.01),
-    );
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is AppIcon &&
-            widget.name == AppIcons.keystoneScan &&
-            widget.size == 18.3335,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is AppIcon &&
-            widget.name == AppIcons.chevronForward &&
-            widget.size == 20,
-      ),
-      findsOneWidget,
-    );
-  });
+        const Size(330, 330),
+      );
+      expect(
+        tester.getSize(
+          find.byKey(const ValueKey('test_keystone_sign_qr_stage')),
+        ),
+        const Size(330, 330),
+      );
+      expect(
+        tester.getSize(
+          find.byKey(const ValueKey('test_keystone_sign_progress_track')),
+        ),
+        const Size(196, 6),
+      );
+      expect(
+        tester
+            .getSize(
+              find.byKey(const ValueKey('test_keystone_sign_progress_fill')),
+            )
+            .width,
+        closeTo(98, 0.01),
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is AppIcon &&
+              widget.name == AppIcons.keystoneScan &&
+              widget.size == 18.3335,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is AppIcon &&
+              widget.name == AppIcons.chevronForward &&
+              widget.size == 20,
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('does not clip the scan-optimized QR surface', (tester) async {
     final router = GoRouter(

@@ -1163,7 +1163,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final giftCardSource = uuid == null
         ? null
         : ref.watch(giftCardActivityIndexProvider(uuid));
-    final swapSource = uuid == null
+    // Like Activity, Home leaves swaps out while the feature is off.
+    final swapSource = uuid == null || !payEnabled
         ? null
         : ref.watch(swapActivityRowItemsProvider(uuid));
     final giftCardActivityIndex =
@@ -1203,7 +1204,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               watchSwapFindingPayout(
                 ref,
                 accountUuid: uuid,
-                awaitingTxid: item.payoutAwaitingDiscovery,
+                awaitingTxids: item.payoutAwaitingDiscovery,
               ),
         );
     ActivityEntry transactionEntry(

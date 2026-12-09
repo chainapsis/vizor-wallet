@@ -29,7 +29,8 @@ import '../../../providers/voting/voting_submission_job_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../../keystone/services/keystone_qr_sizing.dart';
-import '../../keystone/widgets/keystone_scan_help_overlay.dart';
+import '../../keystone/widgets/keystone_scan_help.dart';
+import '../../keystone/widgets/keystone_signing_focus.dart';
 import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../voting_error_messages.dart';
@@ -1740,15 +1741,17 @@ class _KeystoneSigningPanelState extends State<_KeystoneSigningPanel> {
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
-            KeystoneScanHelpOverlay(
+            KeystonePcztQrStage(
+              phase: qrPhase,
+              urParts: urParts,
+              error: qrError,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            KeystoneScanHelp(
+              urParts: urParts,
               visible:
                   qrPhase == KeystonePcztQrStagePhase.ready &&
                   urParts.isNotEmpty,
-              child: KeystonePcztQrStage(
-                phase: qrPhase,
-                urParts: urParts,
-                error: qrError,
-              ),
             ),
             if (scanError != null) ...[
               const SizedBox(height: AppSpacing.xs),

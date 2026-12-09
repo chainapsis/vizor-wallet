@@ -1,6 +1,8 @@
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
 import 'package:zcash_wallet/src/core/navigation/incoming_link_entry_policy.dart';
 import 'dart:async';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/gift_card_check_progress_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
@@ -48,6 +50,42 @@ import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart'
 import '../../support/test_l10n.dart';
 
 void main() {
+  for (final custom in [false, true]) {
+    testWidgets(
+      'Review prefetch follows public versus Custom policy (custom=$custom)',
+      (tester) async {
+        var reads = 0;
+        final base = paymentLinksBootstrap;
+        await pumpPaymentLinksScreen(
+          tester,
+          bootstrap: AppBootstrapState(
+            initialLocation: base.initialLocation,
+            initialAccountState: base.initialAccountState,
+            initialSyncSnapshot: base.initialSyncSnapshot,
+            network: base.network,
+            rpcEndpointConfig: custom
+                ? const RpcEndpointConfig(
+                    networkName: 'main',
+                    lightwalletdUrl: 'https://us.zec.stardust.rest:443',
+                    presetId: kCustomRpcEndpointPresetId,
+                  )
+                : base.rpcEndpointConfig,
+            themeMode: base.themeMode,
+            privacyModeEnabled: base.privacyModeEnabled,
+            isPasswordConfigured: base.isPasswordConfigured,
+            isUnlocked: base.isUnlocked,
+            passwordRotationRecoveryFailed: base.passwordRotationRecoveryFailed,
+          ),
+          fundingBirthday: () async {
+            reads++;
+            return 3620254;
+          },
+        );
+        await _reviewSingleCardForFeeTransition(tester);
+        expect(reads, custom ? 0 : 1);
+      },
+    );
+  }
   registerGiftCardEntryChecks(mobile: false);
   registerGiftCardLocalGroupChecks(mobile: false);
   for (final notifyDisplay in [true, false]) {

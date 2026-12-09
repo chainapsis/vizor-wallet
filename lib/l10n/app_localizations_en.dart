@@ -570,8 +570,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return 'Deposited $symbol';
+  String activitySwapDeliveredAsset(String symbol) {
+    return 'Delivered $symbol';
   }
 
   @override
@@ -2643,6 +2643,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneConfirmSelection => 'Confirm selection';
+
+  @override
+  String get keystoneEnlargeQr => 'Enlarge QR';
 
   @override
   String get keystoneFirmwareBody =>
@@ -8891,6 +8894,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendCalculatingMax => 'Calculating max amount';
 
   @override
+  String get sendChangeRecipient => 'Change recipient';
+
+  @override
   String get sendContactPickerEmpty => 'No Zcash contacts';
 
   @override
@@ -9442,10 +9448,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pasted the address only — the payment request couldn\'t be read';
 
   @override
-  String get sendScanDowngradePastedMultipleRecipients =>
-      'Pasted the first recipient only — this request asks for more than one';
-
-  @override
   String get sendScanDowngradePastedUnsupportedMemo =>
       'Pasted the address only — the request\'s message couldn\'t be read';
 
@@ -9454,12 +9456,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scanned the address only — the payment request couldn\'t be read';
 
   @override
-  String get sendScanDowngradeScannedMultipleRecipients =>
-      'Scanned the first recipient only — this request asks for more than one';
-
-  @override
   String get sendScanDowngradeScannedUnsupportedMemo =>
       'Scanned the address only — the request\'s message couldn\'t be read';
+
+  @override
+  String get sendScanMultipleRecipientsUnsupported =>
+      'Vizor doesn’t support payment requests with multiple recipients.';
 
   @override
   String get sendScanNotZcashAddress => 'This QR code isn\'t a Zcash address.';
@@ -9573,6 +9575,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendTitle(String currency) {
     return 'Send $currency';
   }
+
+  @override
+  String get sendTransparentInputsHint =>
+      'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.';
+
+  @override
+  String get sendTransparentInputsRequired => 'Unshield and send';
 
   @override
   String get sendUseMax => 'Use Max';
@@ -11044,6 +11053,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get swapActivityTooltipStatusDetail =>
       'Details are based on the latest swap record and provider status.';
+
+  @override
+  String swapActivityUnusedAsset(String symbol) {
+    return 'Unused $symbol';
+  }
 
   @override
   String get swapActivityYouPaid => 'You paid';

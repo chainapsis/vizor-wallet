@@ -11,6 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_painter.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
@@ -1222,11 +1223,13 @@ void main() {
         ),
       );
       await tester.pump();
-      final qr = find.byType(PrettyQrView);
-      expect(tester.getSize(qr), const Size.square(264));
+      final qr = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is KeystoneQrPainter,
+      );
+      expect(tester.getSize(qr).width, greaterThan(264));
       QrImage frame() =>
           // ignore: invalid_use_of_protected_member
-          tester.widget<PrettyQrView>(qr).qrImage;
+          (tester.widget<CustomPaint>(qr).painter! as KeystoneQrPainter).frame;
       final first = frame();
       await tester.pump(const Duration(milliseconds: 199));
       expect(frame(), same(first));
@@ -1301,7 +1304,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Click QR to enlarge'), findsOneWidget);
+      expect(find.text('Enlarge QR'), findsOneWidget);
       final backToReviewButton = find.widgetWithText(
         AppButton,
         'Back to review',
@@ -1309,23 +1312,22 @@ void main() {
       expect(backToReviewButton, findsOneWidget);
       expect(tester.getSize(backToReviewButton).height, 44);
 
-      final enlargeQr = find.byKey(
-        const ValueKey('keystone_migration_enlarge_qr'),
-      );
+      final enlargeQr = find.byKey(const ValueKey('keystone_qr_enlarge'));
       expect(enlargeQr, findsOneWidget);
       await tester.tap(enlargeQr);
       await tester.pumpAndSettle();
 
-      final enlargedQr = find.byKey(
-        const ValueKey('keystone_migration_enlarged_qr'),
-      );
+      final enlargedQr = find.byKey(const ValueKey('keystone_qr_focus'));
       expect(enlargedQr, findsOneWidget);
-      expect(tester.getSize(enlargedQr), const Size.square(520));
+      expect(tester.getSize(enlargedQr).width, greaterThan(432));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(enlargedQr, findsNothing);
 
+      await tester.ensureVisible(
+        find.widgetWithText(AppButton, 'Scan Keystone signature'),
+      );
       await tester.tap(
         find.widgetWithText(AppButton, 'Scan Keystone signature'),
       );

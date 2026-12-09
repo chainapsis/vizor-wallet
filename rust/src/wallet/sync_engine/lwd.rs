@@ -19,8 +19,7 @@ use std::{future::Future, time::Duration};
 use futures::{Stream, StreamExt};
 use http::Uri;
 use hyper_util::client::legacy::connect::HttpConnector;
-use incrementalmerkletree::Address;
-use shardtree::{error::ShardTreeError, store::ShardStore};
+use rusqlite::{Connection, OptionalExtension};
 use tonic::{
     transport::{Channel, ClientTlsConfig, Endpoint},
     Request, Response, Status,
@@ -31,15 +30,17 @@ use zcash_client_backend::{
     proto::compact_formats::CompactBlock,
     proto::service::{
         self, compact_tx_streamer_client::CompactTxStreamerClient, BlockId, BlockRange, ChainSpec,
-        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, RawTransaction,
-        SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
+        Empty, GetAddressUtxosArg, GetAddressUtxosReply, GetSubtreeRootsArg, LightdInfo,
+        RawTransaction, SendResponse, TransparentAddressBlockFilter, TreeState, TxFilter,
     },
 };
-use zcash_client_sqlite::wallet::commitment_tree;
 use zcash_primitives::{block::BlockHash, transaction::TxId};
 use zcash_protocol::consensus::{BlockHeight, NetworkUpgrade, Parameters};
 
-use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
+use crate::wallet::{
+    db::{open_readonly_conn_with_timeout, with_wallet_db_write_lock, SYNC_DB_BUSY_TIMEOUT},
+    network::WalletNetwork,
+};
 
 use super::block_source::MemoryBlockSource;
 use super::{elapsed, SyncError, WalletDatabase};
@@ -531,6 +532,27 @@ pub(crate) async fn get_latest_block(
     .map_err(|e| status_to_network_error("get_latest_block", e))
 }
 
+/// Return server metadata (`GetLightdInfo`) with a bounded response wait.
+pub(crate) async fn get_lightd_info(
+    client: &mut CompactTxStreamerClient<Channel>,
+) -> Result<LightdInfo, SyncError> {
+    get_lightd_info_with_timeout(client, LIGHTWALLETD_UNARY_RPC_TIMEOUT).await
+}
+
+/// Return server metadata (`GetLightdInfo`) with a caller-chosen timeout.
+pub(crate) async fn get_lightd_info_with_timeout(
+    client: &mut CompactTxStreamerClient<Channel>,
+    timeout: Duration,
+) -> Result<LightdInfo, SyncError> {
+    await_tonic_response(
+        "get_lightd_info",
+        timeout,
+        client.get_lightd_info(timed_request(Empty {}, timeout)),
+    )
+    .await
+    .map_err(|e| status_to_network_error("get_lightd_info", e))
+}
+
 /// Fetch and validate the hash of one compact block.
 ///
 /// This is the fallback for conforming lightwalletd servers that omit the
@@ -777,94 +799,175 @@ pub(crate) async fn next_stream_message<T>(
     await_stream_message(label, LIGHTWALLETD_STREAM_IDLE_TIMEOUT, stream.message()).await
 }
 
-/// The subtree index a root download starts from, given the stored shard
-/// roots in index order. The last shard is incomplete and the next range
-/// should overlap the last complete one, so this is the second-to-last
-/// root's index, or 0 with fewer than two roots. It is the rule
-/// `zcash_client_sqlite` uses for `WalletSummary::next_*_subtree_index`.
-fn next_subtree_index(roots: &[Address]) -> u64 {
-    roots.iter().rev().nth(1).map_or(0, |addr| addr.index())
+fn first_missing_subtree_root(
+    conn: &Connection,
+    pool: &str,
+    before_index: u64,
+) -> Result<Option<u64>, SyncError> {
+    conn.query_row(
+        &format!(
+            "SELECT MIN(shard_index) FROM {pool}_tree_shards
+             WHERE subtree_end_height IS NULL AND shard_index < ?1"
+        ),
+        [before_index],
+        |row| row.get(0),
+    )
+    .map_err(|e| SyncError::db(format!("{pool} missing subtree roots: {e}")))
 }
 
-/// The Sapling, Orchard and Ironwood start indices for
-/// [`download_subtree_roots`], read from the stored shard roots: the values
-/// of the wallet summary's `next_*_subtree_index` without the summary's
-/// balance and scan-progress queries. Ironwood is read only when `ironwood`
-/// is set and is 0 otherwise.
-pub(super) fn next_subtree_indices(
-    db: &mut WalletDatabase,
-    ironwood: bool,
-) -> Result<(u64, u64, u64), SyncError> {
-    type TreeError = ShardTreeError<commitment_tree::Error>;
-    let sapling = db
-        .with_sapling_tree_mut::<_, _, TreeError>(|tree| {
-            tree.store()
-                .get_shard_roots()
-                .map_err(ShardTreeError::Storage)
-        })
-        .map_err(|e| SyncError::db(format!("sapling shard roots: {e}")))?;
-    let orchard = db
-        .with_orchard_tree_mut::<_, _, TreeError>(|tree| {
-            tree.store()
-                .get_shard_roots()
-                .map_err(ShardTreeError::Storage)
-        })
-        .map_err(|e| SyncError::db(format!("orchard shard roots: {e}")))?;
-    let ironwood = if ironwood {
-        db.with_ironwood_tree_mut::<_, _, TreeError>(|tree| {
-            tree.store()
-                .get_shard_roots()
-                .map_err(ShardTreeError::Storage)
-        })
-        .map_err(|e| SyncError::db(format!("ironwood shard roots: {e}")))?
-        .map_or(0, |roots| next_subtree_index(&roots))
-    } else {
-        0
-    };
+/// Keep the overlap at the second-to-last stored shard for reorg recovery.
+/// Local scanning can create multiple shard rows without completion heights,
+/// so start earlier if a completed shard before the overlap needs its root.
+/// The overlap already covers the highest shard, complete or partial.
+pub(super) fn next_subtree_index(conn: &Connection, pool: &str) -> Result<u64, SyncError> {
+    let overlap = conn
+        .query_row(
+            &format!(
+                "SELECT shard_index FROM {pool}_tree_shards ORDER BY shard_index DESC LIMIT 1 OFFSET 1"
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| SyncError::db(format!("{pool} shard roots: {e}")))?
+        .unwrap_or(0);
+    Ok(first_missing_subtree_root(conn, pool, overlap)?.unwrap_or(overlap))
+}
+
+fn next_subtree_indices(db_path: &str, ironwood: bool) -> Result<(u64, u64, u64), SyncError> {
+    let conn = open_readonly_conn_with_timeout(db_path, Some(SYNC_DB_BUSY_TIMEOUT))
+        .map_err(SyncError::db)?;
     Ok((
-        next_subtree_index(&sapling),
-        next_subtree_index(&orchard),
-        ironwood,
+        next_subtree_index(&conn, "sapling")?,
+        next_subtree_index(&conn, "orchard")?,
+        if ironwood {
+            next_subtree_index(&conn, "ironwood")?
+        } else {
+            0
+        },
     ))
 }
 
-/// Pulls the latest shielded subtree roots from lightwalletd
-/// and writes them into `db` via `put_*_subtree_roots`. The starting
-/// index for each protocol comes from the shard roots already stored in
-/// `db` ([`next_subtree_indices`]), so a follow-up sync only fetches
-/// roots for subtrees the wallet has not seen yet.
-///
-/// Every byte slice from the wire is length-checked: a subtree root
-/// is exactly 32 bytes, and a short or long payload is rejected as a
-/// `SyncError::parse` rather than being sliced with a hard-coded
-/// range (which would panic before `try_into` could catch the
-/// mismatch).
-pub(super) async fn download_subtree_roots(
-    client: &mut CompactTxStreamerClient<Channel>,
-    db: &mut WalletDatabase,
-    network: WalletNetwork,
-    chain_tip: BlockHeight,
-) -> Result<(), SyncError> {
-    let ironwood_enabled = ironwood_sync_enabled(network, chain_tip);
-    let (sap_start, orch_start, ironwood_start) = next_subtree_indices(db, ironwood_enabled)?;
-    if ironwood_enabled {
-        log::info!(
-            "[{}] sync: subtree roots start: sapling={}, orchard={}, ironwood={}",
-            elapsed(),
-            sap_start,
-            orch_start,
-            ironwood_start
-        );
-    } else {
-        log::info!(
-            "[{}] sync: subtree roots start: sapling={}, orchard={}",
-            elapsed(),
-            sap_start,
-            orch_start
-        );
-    }
+/// Limit skipping to short catch-ups. A catch-up can still complete multiple
+/// shards, which the next sync must check for missing completion heights.
+const SUBTREE_ROOTS_SKIP_MAX_GAP: u32 = 1_000;
 
-    // Sapling
+/// How far below the scanned tip the newest stored root must end before a
+/// sync may rely on it. A reorg the wallet can recover from cannot reach it,
+/// so the download's overlap would return the same root.
+const SUBTREE_ROOT_SETTLED_DEPTH: u32 = 100;
+
+/// One pool's stored roots against the wallet's tree after its last
+/// scanned block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PoolRoots {
+    /// Leaves in the wallet's tree after its last scanned block.
+    tree_size: u32,
+    /// One past the highest index with a downloaded root.
+    rooted_shard_limit: u64,
+    /// End height of the newest downloaded root.
+    latest_root_end: Option<u32>,
+}
+
+/// Whether a download could add or change nothing the sync uses. Only a
+/// first attempt on a fully scanned wallet with a short gap qualifies, and
+/// only while every shard the wallet has completed has its root and the
+/// newest root is settled. The first sync after a shard completes downloads
+/// as before, so its end height still reaches note stabilization.
+fn subtree_roots_settled(
+    max_scanned: u32,
+    fully_scanned: u32,
+    tip: u32,
+    pools: &[PoolRoots],
+) -> bool {
+    const SHARD_HEIGHT: u8 = zcash_client_backend::data_api::ORCHARD_SHARD_HEIGHT;
+    const _: () = assert!(
+        zcash_client_backend::data_api::SAPLING_SHARD_HEIGHT == SHARD_HEIGHT
+            && zcash_client_backend::data_api::IRONWOOD_SHARD_HEIGHT == SHARD_HEIGHT
+    );
+    fully_scanned == max_scanned
+        && tip.saturating_sub(max_scanned) <= SUBTREE_ROOTS_SKIP_MAX_GAP
+        && pools.iter().all(|pool| {
+            u64::from(pool.tree_size) >> SHARD_HEIGHT <= pool.rooted_shard_limit
+                && pool.latest_root_end.is_some_and(|end| {
+                    max_scanned >= end.saturating_add(SUBTREE_ROOT_SETTLED_DEPTH)
+                })
+        })
+}
+
+/// Reads [`subtree_roots_settled`]'s inputs for the pools the sync covers.
+/// A wallet with no scanned block, or a pool without a tree size or root,
+/// never qualifies.
+fn stored_subtree_roots_settled(
+    db_path: &str,
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    tip: BlockHeight,
+) -> Result<bool, SyncError> {
+    use zcash_client_backend::data_api::WalletRead;
+    let (Some(max), Some(full)) = (
+        db.block_max_scanned()
+            .map_err(|e| SyncError::db(format!("block_max_scanned: {e}")))?,
+        db.block_fully_scanned()
+            .map_err(|e| SyncError::db(format!("block_fully_scanned: {e}")))?,
+    ) else {
+        return Ok(false);
+    };
+    let conn = open_readonly_conn_with_timeout(db_path, Some(SYNC_DB_BUSY_TIMEOUT))
+        .map_err(SyncError::db)?;
+    let mut pools = vec![
+        ("sapling", max.sapling_tree_size()),
+        ("orchard", max.orchard_tree_size()),
+    ];
+    if ironwood_sync_enabled(network, tip) {
+        pools.push(("ironwood", max.ironwood_tree_size()));
+    }
+    let mut states = Vec::with_capacity(pools.len());
+    for (pool, tree_size) in pools {
+        let Some(tree_size) = tree_size else {
+            return Ok(false);
+        };
+        let (highest, latest_root_end): (Option<u64>, Option<u32>) = conn
+            .query_row(
+                &format!(
+                    "SELECT MAX(shard_index), MAX(subtree_end_height) FROM {pool}_tree_shards
+                     WHERE subtree_end_height IS NOT NULL"
+                ),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| SyncError::db(format!("{pool} shard roots: {e}")))?;
+        let rooted_shard_limit = highest.map_or(0, |index| index + 1);
+        if first_missing_subtree_root(&conn, pool, rooted_shard_limit)?.is_some() {
+            return Ok(false);
+        }
+        states.push(PoolRoots {
+            tree_size,
+            rooted_shard_limit,
+            latest_root_end,
+        });
+    }
+    Ok(subtree_roots_settled(
+        u32::from(max.block_height()),
+        u32::from(full.block_height()),
+        u32::from(tip),
+        &states,
+    ))
+}
+
+pub(super) struct FetchedSubtreeRoots {
+    sap_start: u64,
+    sapling: Vec<CommitmentTreeRoot<sapling_crypto::Node>>,
+    orch_start: u64,
+    orchard: Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>,
+    ironwood_start: u64,
+    ironwood: Option<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>>,
+}
+
+async fn fetch_sapling_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
+    sap_start: u64,
+) -> Result<Vec<CommitmentTreeRoot<sapling_crypto::Node>>, SyncError> {
     let mut stream = await_tonic_stream(
         "sapling subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -898,19 +1001,13 @@ pub(super) async fn download_subtree_roots(
             node,
         ));
     }
-    log::info!(
-        "[{}] sync: downloaded {} sapling subtree roots",
-        elapsed(),
-        roots.len()
-    );
-    if !roots.is_empty() {
-        with_wallet_db_write_lock("sync_engine.put_sapling_subtree_roots", || {
-            db.put_sapling_subtree_roots(sap_start, roots.as_slice())
-                .map_err(|e| SyncError::db(format!("put_sapling_subtree_roots: {e}")))
-        })?;
-    }
+    Ok(roots)
+}
 
-    // Orchard
+async fn fetch_orchard_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
+    orch_start: u64,
+) -> Result<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>, SyncError> {
     let mut stream = await_tonic_stream(
         "orchard subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -938,32 +1035,13 @@ pub(super) async fn download_subtree_roots(
             node,
         ));
     }
-    log::info!(
-        "[{}] sync: downloaded {} orchard subtree roots",
-        elapsed(),
-        roots.len()
-    );
-    if !roots.is_empty() {
-        with_wallet_db_write_lock("sync_engine.put_orchard_subtree_roots", || {
-            db.put_orchard_subtree_roots(orch_start, roots.as_slice())
-                .map_err(|e| SyncError::db(format!("put_orchard_subtree_roots: {e}")))
-        })?;
-    }
-
-    if ironwood_enabled {
-        download_ironwood_subtree_roots(client, db, ironwood_start).await?;
-    }
-
-    log::info!("[{}] sync: subtree roots done", elapsed());
-    Ok(())
+    Ok(roots)
 }
 
-/// Fetches only the missing completed Ironwood subtrees.
-pub(super) async fn download_ironwood_subtree_roots(
-    client: &mut CompactTxStreamerClient<Channel>,
-    db: &mut WalletDatabase,
+async fn fetch_ironwood_subtree_roots(
+    mut client: CompactTxStreamerClient<Channel>,
     ironwood_start: u64,
-) -> Result<(), SyncError> {
+) -> Result<Vec<CommitmentTreeRoot<orchard::tree::MerkleHashOrchard>>, SyncError> {
     let mut stream = await_tonic_stream(
         "ironwood subtree roots",
         LIGHTWALLETD_STREAM_START_TIMEOUT,
@@ -992,6 +1070,177 @@ pub(super) async fn download_ironwood_subtree_roots(
             node,
         ));
     }
+    Ok(roots)
+}
+
+/// Fetches Sapling, Orchard, and (when enabled) Ironwood subtree roots
+/// concurrently over the shared HTTP/2 channel without touching SQLite.
+pub(super) async fn fetch_subtree_roots(
+    client: CompactTxStreamerClient<Channel>,
+    plan: SubtreeRootFetchPlan,
+) -> Result<FetchedSubtreeRoots, SyncError> {
+    let SubtreeRootFetchPlan {
+        sap_start,
+        orch_start,
+        ironwood_start,
+    } = plan;
+    let sap_fut = fetch_sapling_subtree_roots(client.clone(), sap_start);
+    let orch_fut = fetch_orchard_subtree_roots(client.clone(), orch_start);
+    let ironwood_fut = async {
+        match ironwood_start {
+            Some(start) => Ok(Some(fetch_ironwood_subtree_roots(client, start).await?)),
+            None => Ok(None),
+        }
+    };
+
+    let (sapling, orchard, ironwood) = tokio::try_join!(sap_fut, orch_fut, ironwood_fut)?;
+    Ok(FetchedSubtreeRoots {
+        sap_start,
+        sapling,
+        orch_start,
+        orchard,
+        ironwood_start: ironwood_start.unwrap_or(0),
+        ironwood,
+    })
+}
+
+/// Persists previously fetched subtree roots into `db`.
+pub(super) fn persist_subtree_roots(
+    db: &mut WalletDatabase,
+    fetched: FetchedSubtreeRoots,
+) -> Result<(), SyncError> {
+    log::info!(
+        "[{}] sync: downloaded {} sapling subtree roots",
+        elapsed(),
+        fetched.sapling.len()
+    );
+    if !fetched.sapling.is_empty() {
+        with_wallet_db_write_lock("sync_engine.put_sapling_subtree_roots", || {
+            db.put_sapling_subtree_roots(fetched.sap_start, fetched.sapling.as_slice())
+                .map_err(|e| SyncError::db(format!("put_sapling_subtree_roots: {e}")))
+        })?;
+    }
+
+    log::info!(
+        "[{}] sync: downloaded {} orchard subtree roots",
+        elapsed(),
+        fetched.orchard.len()
+    );
+    if !fetched.orchard.is_empty() {
+        with_wallet_db_write_lock("sync_engine.put_orchard_subtree_roots", || {
+            db.put_orchard_subtree_roots(fetched.orch_start, fetched.orchard.as_slice())
+                .map_err(|e| SyncError::db(format!("put_orchard_subtree_roots: {e}")))
+        })?;
+    }
+
+    if let Some(ironwood) = fetched.ironwood {
+        log::info!(
+            "[{}] sync: downloaded {} ironwood subtree roots",
+            elapsed(),
+            ironwood.len()
+        );
+        if !ironwood.is_empty() {
+            with_wallet_db_write_lock("sync_engine.put_ironwood_subtree_roots", || {
+                db.put_ironwood_subtree_roots(fetched.ironwood_start, ironwood.as_slice())
+                    .map_err(|e| SyncError::db(format!("put_ironwood_subtree_roots: {e}")))
+            })?;
+        }
+    }
+
+    log::info!("[{}] sync: subtree roots done", elapsed());
+    Ok(())
+}
+
+/// The cursor for each pool, computed before starting any network work.
+pub(super) struct SubtreeRootFetchPlan {
+    sap_start: u64,
+    orch_start: u64,
+    ironwood_start: Option<u64>,
+}
+
+/// Preserve the settled-root fast path on the first attempt. A retry or an
+/// unreadable eligibility check must still download roots.
+pub(super) fn prepare_subtree_root_fetch(
+    db_path: &str,
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    tip: BlockHeight,
+    fresh_circuit: bool,
+) -> Option<SubtreeRootFetchPlan> {
+    if !fresh_circuit {
+        match stored_subtree_roots_settled(db_path, db, network, tip) {
+            Ok(true) => {
+                log::info!(
+                    "[{}] sync: subtree roots settled; download skipped",
+                    elapsed()
+                );
+                return None;
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!("[{}] sync: subtree root skip check failed: {e}", elapsed()),
+        }
+    }
+    Some(subtree_root_fetch_plan(db_path, network, tip))
+}
+
+fn subtree_root_fetch_plan(
+    db_path: &str,
+    network: WalletNetwork,
+    chain_tip: BlockHeight,
+) -> SubtreeRootFetchPlan {
+    let ironwood_enabled = ironwood_sync_enabled(network, chain_tip);
+    let (sap_start, orch_start, ironwood_start) = next_subtree_indices(db_path, ironwood_enabled)
+        .unwrap_or_else(|e| {
+            log::warn!(
+                "[{}] sync: fetching subtree roots from zero: {e}",
+                elapsed()
+            );
+            (0, 0, 0)
+        });
+    if ironwood_enabled {
+        log::info!(
+            "[{}] sync: subtree roots start: sapling={}, orchard={}, ironwood={}",
+            elapsed(),
+            sap_start,
+            orch_start,
+            ironwood_start
+        );
+    } else {
+        log::info!(
+            "[{}] sync: subtree roots start: sapling={}, orchard={}",
+            elapsed(),
+            sap_start,
+            orch_start
+        );
+    }
+    SubtreeRootFetchPlan {
+        sap_start,
+        orch_start,
+        ironwood_start: ironwood_enabled.then_some(ironwood_start),
+    }
+}
+
+/// Pulls overlapping, missing and new roots without the settled-root skip.
+/// Payment-link claims use this path even when normal sync could skip it.
+pub(super) async fn download_subtree_roots(
+    client: &mut CompactTxStreamerClient<Channel>,
+    db_path: &str,
+    db: &mut WalletDatabase,
+    network: WalletNetwork,
+    chain_tip: BlockHeight,
+) -> Result<(), SyncError> {
+    let plan = subtree_root_fetch_plan(db_path, network, chain_tip);
+    let fetched = fetch_subtree_roots(client.clone(), plan).await?;
+    persist_subtree_roots(db, fetched)
+}
+
+/// Fetches completed Ironwood subtree roots from `ironwood_start`.
+pub(super) async fn download_ironwood_subtree_roots(
+    client: &mut CompactTxStreamerClient<Channel>,
+    db: &mut WalletDatabase,
+    ironwood_start: u64,
+) -> Result<(), SyncError> {
+    let roots = fetch_ironwood_subtree_roots(client.clone(), ironwood_start).await?;
     log::info!(
         "[{}] sync: downloaded {} ironwood subtree roots",
         elapsed(),
@@ -1020,19 +1269,22 @@ pub(super) async fn download_ironwood_subtree_roots(
 /// returning `Ok(None)`, not as an `Err` — the caller should not
 /// treat that case as a failure.
 ///
+/// The observer owns the start timeout. lightwalletd v0.6.1 and v0.6.3
+/// can withhold response headers until they send the first mempool
+/// transaction or end the stream at the next block. The observer gives
+/// that wait three block spacings and counts timeouts as quiet retries.
+///
 /// This helper stays a thin wrapper on `client.get_mempool_stream`
 /// so that error-to-`SyncError::Network` mapping lives in the
 /// same place as every other lwd gRPC call.
 pub(crate) async fn start_mempool_stream(
     client: &mut CompactTxStreamerClient<Channel>,
 ) -> Result<tonic::Streaming<RawTransaction>, SyncError> {
-    await_tonic_stream(
-        "get_mempool_stream",
-        LIGHTWALLETD_STREAM_START_TIMEOUT,
-        client.get_mempool_stream(Request::new(Empty {})),
-    )
-    .await
-    .map_err(|e| status_to_network_error("get_mempool_stream", e))
+    client
+        .get_mempool_stream(Request::new(Empty {}))
+        .await
+        .map(Response::into_inner)
+        .map_err(|e| status_to_network_error("get_mempool_stream", e))
 }
 
 /// Streams compact blocks in `[start, end]` (inclusive) from
@@ -1699,30 +1951,33 @@ mod tests {
         );
     }
 
-    fn shard_roots(indices: &[u64]) -> Vec<Address> {
-        indices
-            .iter()
-            .map(|&index| Address::from_parts(incrementalmerkletree::Level::new(16), index))
-            .collect()
-    }
-
-    #[test]
-    fn next_subtree_index_is_the_second_to_last_shard_root() {
-        assert_eq!(next_subtree_index(&[]), 0);
-        assert_eq!(next_subtree_index(&shard_roots(&[0])), 0);
-        assert_eq!(next_subtree_index(&shard_roots(&[7])), 0);
-        assert_eq!(next_subtree_index(&shard_roots(&[0, 1])), 0);
-        assert_eq!(next_subtree_index(&shard_roots(&[0, 1, 2])), 1);
-        // The index is the stored address, not the position in the list.
-        assert_eq!(next_subtree_index(&shard_roots(&[4, 9, 12])), 9);
+    async fn sync_subtree_roots(
+        client: &mut CompactTxStreamerClient<Channel>,
+        db_path: &str,
+        db: &mut WalletDatabase,
+        network: WalletNetwork,
+        tip: BlockHeight,
+        fresh_circuit: bool,
+    ) -> Result<(), SyncError> {
+        if let Some(plan) = prepare_subtree_root_fetch(db_path, db, network, tip, fresh_circuit) {
+            let fetched = fetch_subtree_roots(client.clone(), plan).await?;
+            persist_subtree_roots(db, fetched)?;
+        }
+        Ok(())
     }
 
     const ROOTS_BIRTHDAY: u32 = 2_000_000;
+    const ROOTS_SCAN_HEIGHT: u32 = ROOTS_BIRTHDAY + 200;
+    const SHARD_SIZE: u32 = 1 << zcash_client_backend::data_api::ORCHARD_SHARD_HEIGHT;
+
+    fn test_root_hash<H: incrementalmerkletree::Hashable>(index: u32) -> H {
+        H::empty_root(incrementalmerkletree::Level::new(index as u8))
+    }
 
     /// A wallet with one account and `counts` (Sapling, Orchard, Ironwood)
     /// downloaded subtree roots, the last completed after the birthday.
     fn wallet_with_roots(counts: (u32, u32, u32)) -> (tempfile::TempDir, WalletDatabase) {
-        use incrementalmerkletree::{Hashable, Level};
+        use incrementalmerkletree::Hashable;
         use orchard::tree::MerkleHashOrchard;
         use zcash_client_backend::data_api::WalletWrite;
 
@@ -1754,7 +2009,7 @@ mod tests {
             (0..count)
                 .map(|i| {
                     let end = ROOTS_BIRTHDAY + 5 + 10 * i - 10 * (count - 1);
-                    let hash = H::empty_root(Level::new(i as u8));
+                    let hash = test_root_hash(i);
                     CommitmentTreeRoot::from_parts(BlockHeight::from_u32(end), hash)
                 })
                 .collect()
@@ -1770,6 +2025,380 @@ mod tests {
     }
 
     #[test]
+    fn subtree_roots_stay_settled_only_while_no_new_root_can_exist() {
+        const SHARD: u64 = 1 << 16;
+        // Three rooted shards; the wallet is inside the fourth.
+        let pool = |tree_size: u64, latest_root_end| PoolRoots {
+            tree_size: tree_size as u32,
+            rooted_shard_limit: 3,
+            latest_root_end,
+        };
+        let settled =
+            |max, full, tip, pools: &[PoolRoots]| subtree_roots_settled(max, full, tip, pools);
+        let open = pool(3 * SHARD + 10, Some(800));
+        assert!(settled(1_000, 1_000, 1_001, &[open, open, open]));
+        assert!(settled(1_000, 1_000, 2_000, &[open]), "a 1,000-block gap");
+        assert!(!settled(1_000, 1_000, 2_001, &[open]), "a longer gap");
+        assert!(
+            !settled(1_000, 900, 1_001, &[open]),
+            "unscanned blocks below the tip"
+        );
+        // The fourth shard completed in scanned blocks without its root.
+        assert!(!settled(
+            1_000,
+            1_000,
+            1_001,
+            &[open, pool(4 * SHARD, Some(800))]
+        ));
+        assert!(settled(
+            1_000,
+            1_000,
+            1_001,
+            &[pool(4 * SHARD - 1, Some(800))]
+        ));
+        // The newest root is within reorg reach of the scanned tip.
+        assert!(!settled(1_000, 1_000, 1_001, &[pool(3 * SHARD, Some(901))]));
+        assert!(settled(1_000, 1_000, 1_001, &[pool(3 * SHARD, Some(900))]));
+        assert!(
+            !settled(1_000, 1_000, 1_001, &[pool(10, None)]),
+            "no root yet"
+        );
+    }
+
+    #[test]
+    fn a_wallet_without_scanned_blocks_downloads_its_roots() {
+        let (dir, db) = wallet_with_roots((5, 3, 4));
+        let path = dir.path().join("wallet.db");
+        assert!(!stored_subtree_roots_settled(
+            path.to_str().unwrap(),
+            &db,
+            WalletNetwork::Main,
+            BlockHeight::from_u32(3_600_000),
+        )
+        .unwrap());
+    }
+
+    fn store_scanned_tip(conn: &Connection, height: u32, orchard_tree_size: u32) {
+        conn.execute(
+            "INSERT INTO blocks (
+                height, hash, time, sapling_tree,
+                sapling_commitment_tree_size, orchard_commitment_tree_size
+             ) VALUES (?1, zeroblob(32), 0, X'', ?2, ?3)",
+            rusqlite::params![height, 3 * SHARD_SIZE, orchard_tree_size],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM scan_queue", []).unwrap();
+        conn.execute(
+            "INSERT INTO scan_queue (block_range_start, block_range_end, priority)
+             VALUES (?1, ?2, 10)",
+            [ROOTS_BIRTHDAY, height + 1],
+        )
+        .unwrap();
+    }
+
+    fn orchard_subtree_end(conn: &Connection, index: u32) -> Option<u32> {
+        conn.query_row(
+            "SELECT subtree_end_height FROM orchard_tree_shards WHERE shard_index = ?1",
+            [index],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    async fn orchard_root_server(
+        end_heights: Vec<u32>,
+    ) -> (
+        CompactTxStreamerClient<Channel>,
+        Arc<std::sync::Mutex<Vec<GetSubtreeRootsArg>>>,
+    ) {
+        orchard_root_server_with_barrier(end_heights, None).await
+    }
+
+    async fn orchard_root_server_with_barrier(
+        end_heights: Vec<u32>,
+        response_barrier: Option<Arc<tokio::sync::Barrier>>,
+    ) -> (
+        CompactTxStreamerClient<Channel>,
+        Arc<std::sync::Mutex<Vec<GetSubtreeRootsArg>>>,
+    ) {
+        use crate::wallet::sync_engine::test_lwd::grpc_frame;
+        use bytes::Bytes;
+        use http_body_util::{BodyExt, Full};
+        use hyper_util::rt::{TokioExecutor, TokioIo};
+        use prost::Message;
+        use service::SubtreeRoot;
+
+        struct Connector(Option<tokio::io::DuplexStream>);
+        impl Service<Uri> for Connector {
+            type Response = TokioIo<tokio::io::DuplexStream>;
+            type Error = std::io::Error;
+            type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+            fn poll_ready(
+                &mut self,
+                _: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Result<(), Self::Error>> {
+                std::task::Poll::Ready(Ok(()))
+            }
+
+            fn call(&mut self, _: Uri) -> Self::Future {
+                std::future::ready(Ok(TokioIo::new(self.0.take().unwrap())))
+            }
+        }
+
+        let (client, server) = tokio::io::duplex(8192);
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = requests.clone();
+        let end_heights = Arc::new(end_heights);
+        let service =
+            hyper::service::service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                let recorded = recorded.clone();
+                let end_heights = end_heights.clone();
+                let response_barrier = response_barrier.clone();
+                async move {
+                    assert!(request.uri().path().ends_with("/GetSubtreeRoots"));
+                    let body = request.into_body().collect().await.unwrap().to_bytes();
+                    let args = GetSubtreeRootsArg::decode(&body[5..]).unwrap();
+                    recorded.lock().unwrap().push(args);
+                    if let Some(barrier) = response_barrier {
+                        barrier.wait().await;
+                    }
+                    let mut response = Vec::new();
+                    if args.shielded_protocol == i32::from(service::ShieldedProtocol::Orchard) {
+                        for (index, &height) in end_heights
+                            .iter()
+                            .enumerate()
+                            .skip(args.start_index as usize)
+                        {
+                            let root_hash =
+                                test_root_hash::<orchard::tree::MerkleHashOrchard>(index as u32);
+                            let root = SubtreeRoot {
+                                root_hash: root_hash.to_bytes().to_vec(),
+                                completing_block_height: u64::from(height),
+                                ..Default::default()
+                            };
+                            response.extend_from_slice(&grpc_frame(&root));
+                        }
+                    }
+                    Ok::<_, std::convert::Infallible>(
+                        hyper::Response::builder()
+                            .header("content-type", "application/grpc")
+                            .header("grpc-status", "0")
+                            .body(Full::new(Bytes::from(response)))
+                            .unwrap(),
+                    )
+                }
+            });
+        tokio::spawn(async move {
+            hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                .serve_connection(TokioIo::new(server), service)
+                .await
+                .unwrap();
+        });
+        let channel = Endpoint::from_static("http://lightwalletd.test")
+            .connect_with_connector(Connector(Some(client)))
+            .await
+            .unwrap();
+        (CompactTxStreamerClient::new(channel), requests)
+    }
+
+    #[tokio::test]
+    async fn subtree_root_streams_run_concurrently_for_every_active_pool() {
+        for ironwood_active in [false, true] {
+            let pool_count = if ironwood_active { 3 } else { 2 };
+            // No response is released until every pool's request has arrived.
+            // A sequential fetch would deadlock at the first request.
+            let (client, requests) = orchard_root_server_with_barrier(
+                Vec::new(),
+                Some(Arc::new(tokio::sync::Barrier::new(pool_count))),
+            )
+            .await;
+            let plan = SubtreeRootFetchPlan {
+                sap_start: 1,
+                orch_start: 2,
+                ironwood_start: ironwood_active.then_some(3),
+            };
+            let fetched =
+                tokio::time::timeout(Duration::from_secs(5), fetch_subtree_roots(client, plan))
+                    .await
+                    .expect("all active pool streams must start concurrently")
+                    .unwrap();
+            assert_eq!(fetched.ironwood.is_some(), ironwood_active);
+            let mut actual: Vec<_> = requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|req| (req.shielded_protocol, req.start_index))
+                .collect();
+            actual.sort_unstable();
+            let mut expected = vec![
+                (i32::from(service::ShieldedProtocol::Sapling), 1),
+                (i32::from(service::ShieldedProtocol::Orchard), 2),
+            ];
+            if ironwood_active {
+                expected.push((i32::from(service::ShieldedProtocol::Ironwood), 3));
+            }
+            expected.sort_unstable();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn settled_subtree_roots_are_still_downloaded_on_retry() {
+        let (dir, mut db) = wallet_with_roots((3, 3, 0));
+        let path = dir.path().join("wallet.db");
+        let conn = Connection::open(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+        let tip = BlockHeight::from_u32(ROOTS_SCAN_HEIGHT + 1);
+        store_scanned_tip(&conn, ROOTS_SCAN_HEIGHT, 3 * SHARD_SIZE + 1);
+        assert!(prepare_subtree_root_fetch(path, &db, network, tip, false).is_none());
+
+        let (mut client, requests) = orchard_root_server(Vec::new()).await;
+        sync_subtree_roots(&mut client, path, &mut db, network, tip, true)
+            .await
+            .unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn first_sync_after_shard_completion_downloads_its_root() {
+        let (dir, mut db) = wallet_with_roots((3, 3, 0));
+        let path = dir.path().join("wallet.db");
+        let conn = Connection::open(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+        let completed_at = ROOTS_SCAN_HEIGHT + 1;
+        let tip = BlockHeight::from_u32(completed_at + 1);
+        let (mut client, requests) = orchard_root_server(vec![
+            ROOTS_BIRTHDAY - 15,
+            ROOTS_BIRTHDAY - 5,
+            ROOTS_BIRTHDAY + 5,
+            completed_at,
+        ])
+        .await;
+        conn.execute(
+            "INSERT INTO orchard_tree_shards (shard_index, shard_data)
+             SELECT 3, shard_data FROM orchard_tree_shards WHERE shard_index = 2",
+            [],
+        )
+        .unwrap();
+        store_scanned_tip(&conn, ROOTS_SCAN_HEIGHT, 4 * SHARD_SIZE - 1);
+        sync_subtree_roots(
+            &mut client,
+            path,
+            &mut db,
+            network,
+            completed_at.into(),
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(requests.lock().unwrap().is_empty());
+
+        store_scanned_tip(&conn, completed_at, 4 * SHARD_SIZE);
+        assert_eq!(orchard_subtree_end(&conn, 3), None);
+        sync_subtree_roots(&mut client, path, &mut db, network, tip, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            requests
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|req| req.shielded_protocol == i32::from(service::ShieldedProtocol::Orchard))
+                .unwrap()
+                .start_index,
+            2
+        );
+        assert_eq!(orchard_subtree_end(&conn, 3), Some(completed_at));
+    }
+
+    #[tokio::test]
+    async fn sync_backfills_all_missing_roots_before_the_overlap() {
+        for later_root_downloaded in [false, true] {
+            let (dir, mut db) = wallet_with_roots((3, 6, 0));
+            let path = dir.path().join("wallet.db");
+            let conn = Connection::open(&path).unwrap();
+            let path = path.to_str().unwrap();
+            // Rows written by scanning have no completion height. A previous
+            // download using the old cursor could also have rooted a later row.
+            conn.execute(
+                "UPDATE orchard_tree_shards SET subtree_end_height = NULL
+                 WHERE shard_index BETWEEN 3 AND ?1",
+                [if later_root_downloaded { 4 } else { 5 }],
+            )
+            .unwrap();
+            let completed_shards = if later_root_downloaded { 6 } else { 5 };
+            let end_heights: Vec<_> = (0..completed_shards)
+                .map(|i| ROOTS_BIRTHDAY - 45 + 10 * i)
+                .collect();
+            let (mut client, requests) = orchard_root_server(end_heights.clone()).await;
+            store_scanned_tip(&conn, ROOTS_SCAN_HEIGHT, completed_shards * SHARD_SIZE + 1);
+            sync_subtree_roots(
+                &mut client,
+                path,
+                &mut db,
+                WalletNetwork::Main,
+                (ROOTS_SCAN_HEIGHT + 1).into(),
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|req| req.shielded_protocol
+                        == i32::from(service::ShieldedProtocol::Orchard))
+                    .unwrap()
+                    .start_index,
+                3
+            );
+            for index in 3..=4 {
+                assert_eq!(
+                    orchard_subtree_end(&conn, index),
+                    Some(end_heights[index as usize])
+                );
+            }
+            assert_eq!(orchard_subtree_end(&conn, 5), end_heights.get(5).copied());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_skip_check_still_downloads_roots() {
+        let (dir, mut db) = wallet_with_roots((3, 3, 0));
+        let path = dir.path().join("wallet.db");
+        let conn = Connection::open(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let network = WalletNetwork::Main;
+        let tip = BlockHeight::from_u32(ROOTS_SCAN_HEIGHT + 1);
+        store_scanned_tip(&conn, ROOTS_SCAN_HEIGHT, 3 * SHARD_SIZE + 1);
+        assert!(stored_subtree_roots_settled(path, &db, network, tip).unwrap());
+
+        let (mut client, requests) = orchard_root_server(Vec::new()).await;
+        let missing_path = dir.path().join("missing.db");
+        for (read_path, start_index) in [(missing_path.to_str().unwrap(), 0), (path, 1)] {
+            if read_path == path {
+                conn.execute("UPDATE blocks SET hash = zeroblob(31)", [])
+                    .unwrap();
+            }
+            assert!(stored_subtree_roots_settled(read_path, &db, network, tip).is_err());
+            sync_subtree_roots(&mut client, read_path, &mut db, network, tip, false)
+                .await
+                .unwrap();
+            let starts: Vec<_> = requests
+                .lock()
+                .unwrap()
+                .drain(..)
+                .map(|req| req.start_index)
+                .collect();
+            assert_eq!(starts, [start_index, start_index]);
+        }
+    }
+
+    #[test]
     fn next_subtree_indices_match_the_wallet_summary() {
         use zcash_client_backend::data_api::WalletRead;
 
@@ -1779,7 +2408,9 @@ mod tests {
             ((2, 1, 0), (0, 0, 0)),
             ((5, 3, 4), (3, 1, 2)),
         ] {
-            let (_dir, mut db) = wallet_with_roots(counts);
+            let (dir, db) = wallet_with_roots(counts);
+            let path = dir.path().join("wallet.db");
+            let path = path.to_str().unwrap();
             let summary = db
                 .get_wallet_summary(crate::wallet::confirmations_policy())
                 .unwrap();
@@ -1796,13 +2427,13 @@ mod tests {
                 "summary for {counts:?}",
             );
             assert_eq!(
-                next_subtree_indices(&mut db, true).unwrap(),
+                next_subtree_indices(path, true).unwrap(),
                 expected,
                 "{counts:?}"
             );
             // Before Ironwood activation its tree is not read.
             assert_eq!(
-                next_subtree_indices(&mut db, false).unwrap(),
+                next_subtree_indices(path, false).unwrap(),
                 (expected.0, expected.1, 0),
                 "{counts:?}",
             );

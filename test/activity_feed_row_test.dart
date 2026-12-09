@@ -359,7 +359,7 @@ void main() {
                 tappableActivations += 1;
               },
             ),
-            _row(title: 'Deposited USDC'),
+            _row(title: 'Delivered USDC'),
           ],
         ),
       ],
@@ -387,7 +387,7 @@ void main() {
     );
     expect(
       find.ancestor(
-        of: find.text('Deposited USDC'),
+        of: find.text('Delivered USDC'),
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is MouseRegion &&
@@ -402,7 +402,7 @@ void main() {
     expect(tappableActivations, 1);
 
     // Tapping the inert child must do nothing (no callback to fire).
-    await tester.tap(find.text('Deposited USDC'));
+    await tester.tap(find.text('Delivered USDC'));
     await tester.pump();
     expect(tappableActivations, 1);
   });

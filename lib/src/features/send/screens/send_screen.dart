@@ -46,7 +46,10 @@ import '../models/send_scan_result.dart';
 import '../services/send_amount_conversion.dart';
 import '../services/send_flow.dart';
 import '../services/send_proving_key_warmup.dart';
+import '../widgets/send_recipient_input_formatter.dart';
 import '../widgets/send_recipient_resolver.dart';
+import '../widgets/transparent_inputs_option.dart';
+import '../models/send_recipient_target.dart';
 import '../widgets/send_review_layout.dart' show SendReviewContactRecipient;
 import '../widgets/spendable_wait_breakdown.dart';
 
@@ -234,6 +237,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool _contactPickerOpen = false;
   String? _error;
   String _addressType = '';
+  String? _texAddress;
+  bool _requiresTransparentInputs = false;
 
   /// True when the last validation refused the address only because it belongs
   /// to another Zcash network. `_addressType` stays `'invalid'` in that case so
@@ -360,6 +365,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return;
     }
     _appliedPrefillFingerprint = prefill.fingerprint;
+    _addressSeq++;
+    _texAddress = null;
+    _requiresTransparentInputs = false;
     _maxDebounceTimer?.cancel();
     _addressController.text = prefill.address;
     if (prefill.amountText != null) {
@@ -413,6 +421,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       if (!mounted || seq != _addressSeq) return;
       setState(() {
         _addressType = '';
+        _texAddress = null;
+        _requiresTransparentInputs = false;
         _addressWrongNetwork = false;
       });
       _handleAddressValidationSettled();
@@ -427,6 +437,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       final nextAddressType = result.isValid ? result.addressType : 'invalid';
       setState(() {
         _addressType = nextAddressType;
+        _texAddress = result.isValid ? result.texAddress : null;
         _addressWrongNetwork = result.wrongNetwork;
         if (_isTransparentLikeType(nextAddressType)) {
           _messageExpanded = false;
@@ -443,6 +454,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       if (!mounted || seq != _addressSeq) return;
       setState(() {
         _addressType = 'error';
+        _texAddress = null;
+        _requiresTransparentInputs = false;
         _addressWrongNetwork = false;
       });
       _handleAddressValidationSettled();
@@ -469,6 +482,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     _maxDebounceTimer?.cancel();
     setState(() {
       _addressType = '';
+      _texAddress = null;
+      _requiresTransparentInputs = false;
       _addressWrongNetwork = false;
       _error = null;
       if (_isMaxMode) {
@@ -491,6 +506,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// when [raw] is not a link this can answer, so the field keeps it.
   bool _takePaymentLink(String raw) {
     switch (resolvePastedPaymentLink(raw)) {
+      case SendScanMultipleRecipients():
+        showMultipleRecipientsUnsupported(context);
       case SendScanPaymentRequest(:final prefill):
         _openPaymentRequest(prefill);
       case SendScanAddress(:final address, :final downgrade):
@@ -679,7 +696,27 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool get _isShieldedAddress =>
       _addressType == 'unified' || _addressType == 'sapling';
 
-  bool get _isTexAddress => _addressType == 'tex';
+  SendRecipientTarget get _recipientTarget => SendRecipientTarget(
+    address: _addressController.text.trim(),
+    addressType: _addressType,
+    texAddress: _texAddress,
+    requiresTransparentInputs: _requiresTransparentInputs,
+  );
+
+  String get _transactionAddress => _recipientTarget.transactionAddress;
+  bool get _isTexAddress => _recipientTarget.usesTexFlow;
+
+  void _setRequiresTransparentInputs(bool value) {
+    setState(() {
+      _requiresTransparentInputs = value;
+      _validateSeq++;
+      _maxSeq++;
+      _maxQuote = null;
+      _amountError = null;
+    });
+    _handleAddressValidationSettled();
+  }
+
   bool get _isTransparentLikeAddress => _isTransparentLikeType(_addressType);
 
   bool _isTransparentLikeType(String addressType) =>
@@ -716,7 +753,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final quote = _maxQuote;
     if (quote == null) return false;
     return quote.accountUuid == widget.activeAccountUuid &&
-        quote.address == _addressController.text.trim() &&
+        quote.address == _transactionAddress &&
         quote.memo == _effectiveMemo &&
         parseZecAmount(_amountText.trim()) == quote.amountZatoshi;
   }
@@ -849,7 +886,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   Future<void> _resolveMaxEstimate(int seq) async {
     final accountUuid = widget.activeAccountUuid;
-    final address = _addressController.text.trim();
+    final address = _transactionAddress;
     final memo = _effectiveMemo;
     if (accountUuid == null || !_isMaxMode || seq != _maxSeq) return;
 
@@ -972,7 +1009,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return;
     }
 
-    final address = _addressController.text.trim();
+    final address = _transactionAddress;
     if (address.isEmpty ||
         _addressType == 'invalid' ||
         _addressType == 'error' ||
@@ -1074,6 +1111,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   Future<void> _openReview() async {
     final syncNotifier = ref.read(syncProvider.notifier);
     final proposalAccountUuid = widget.activeAccountUuid;
+    final recipientRevision = _addressSeq;
+    final amountRevision = _validateSeq;
+    final proposalNetwork = ref.read(rpcEndpointProvider).networkName;
     setState(() {
       _isSending = true;
       _error = null;
@@ -1152,6 +1192,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         sendFlowId: _sendFlowId,
         address: address,
         addressType: _addressType,
+        requiresTransparentInputs: _requiresTransparentInputs,
+        texAddress: _texAddress,
         amountZatoshi: amountZatoshi,
         memo: memo.isNotEmpty ? memo : null,
         isPaymentRequest: request != null,
@@ -1160,7 +1202,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       );
       activeProposalId = reviewArgs.proposalId;
 
-      if (!mounted) {
+      if (!mounted ||
+          recipientRevision != _addressSeq ||
+          amountRevision != _validateSeq ||
+          proposalAccountUuid != widget.activeAccountUuid ||
+          proposalNetwork != ref.read(rpcEndpointProvider).networkName) {
         return;
       }
       setState(() => _isSending = false);
@@ -1172,7 +1218,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       );
     } catch (e) {
       log('Send: review preparation error: $e');
-      if (!mounted) return;
+      if (!mounted ||
+          recipientRevision != _addressSeq ||
+          amountRevision != _validateSeq) {
+        return;
+      }
       setState(() {
         _error = friendlyProposeSendError(context.l10n, e.toString());
         _isSending = false;
@@ -1187,11 +1237,20 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           accountUuid: proposalAccountUuid!,
         );
       }
+      if (mounted && !pushedReview) setState(() => _isSending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(rpcEndpointProvider.select((v) => v.networkName), (
+      previous,
+      next,
+    ) {
+      if (previous == next) return;
+      _handleAddressChanged();
+    });
+
     ref.listen<double?>(zecLiveUsdUnitPriceProvider, (previous, next) {
       if (previous == next || !mounted) return;
       _handleZecUsdPriceChanged(next);
@@ -1306,6 +1365,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       'error' => context.l10n.sendAddressValidationFailed,
       _ => matchedRecipientName,
     };
+    final hasAddressMessage = addressMessage?.trim().isNotEmpty ?? false;
     final addressMessageIcon = switch (_addressType) {
       'invalid' || 'error' => AppIcon(
         AppIcons.warning,
@@ -1471,6 +1531,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                     ),
                                     messageText: addressMessage,
                                     messageIcon: addressMessageIcon,
+                                    inputFormatters: [
+                                      sendRecipientInputFormatter(context),
+                                    ],
                                     onChanged: _handleAddressEdited,
                                     onSubmitted: (_) => onFieldSubmitted(),
                                     keyboardType: TextInputType.text,
@@ -1480,6 +1543,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                       _maxDebounceTimer?.cancel();
                                       setState(() {
                                         _addressType = '';
+                                        _texAddress = null;
+                                        _requiresTransparentInputs = false;
                                         _addressWrongNetwork = false;
                                         _error = null;
                                         if (_isMaxMode) {
@@ -1497,9 +1562,26 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                   ),
                                 ),
                           ),
-                          const SizedBox(
-                            height: _singleLineFieldOverlayReserve,
+                          SizedBox(
+                            height: _recipientTarget.canRequireTransparentInputs
+                                ? AppSpacing.xs +
+                                      (hasAddressMessage
+                                          ? _singleLineFieldOverlayReserve
+                                          : 0)
+                                : _singleLineFieldOverlayReserve,
                           ),
+                          if (_recipientTarget.canRequireTransparentInputs)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.s,
+                              ),
+                              child: TransparentInputsOption(
+                                value: _requiresTransparentInputs,
+                                onChanged: _isSending
+                                    ? null
+                                    : _setRequiresTransparentInputs,
+                              ),
+                            ),
                           const SizedBox(height: _singleLineFieldGap),
                           AppTextField(
                             key: const ValueKey('send_amount_field'),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -554,6 +555,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          swapFeatureEnabledProvider.overrideWithValue(true),
           accountProvider.overrideWith(_Accounts.new),
           swapActivityRecordsProvider(
             'a',
@@ -567,6 +569,52 @@ void main() {
         container.read(activityEtaExcludedTxidsProvider),
         contains(activityTxidKey(id)),
       );
+    },
+  );
+
+  test(
+    'while swaps are off no swap is read and every row keeps its ETA',
+    () async {
+      var reads = 0;
+      final sync = FakeSyncNotifier(
+        SyncState(
+          accountUuid: 'a',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          swapFeatureEnabledProvider.overrideWithValue(false),
+          accountProvider.overrideWith(_Accounts.new),
+          giftCardActivityIndexProvider(
+            'a',
+          ).overrideWith((ref) async => GiftCardActivityIndex.empty),
+          swapActivityRecordsProvider('a').overrideWith((ref) async {
+            reads++;
+            return const <SwapIntentRecord>[];
+          }),
+          syncProvider.overrideWith(() => sync),
+          activityEtaClockProvider.overrideWithValue(() => started),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+      final evidence = container.read(pendingActivityEvidenceProvider.notifier);
+      evidence.observe(accountUuid: 'a', txids: ['tx']);
+      evidence.networkChecked(100);
+      await container.read(giftCardActivityIndexProvider('a').future);
+
+      expect(container.read(activityEtaExcludedTxidsProvider), isEmpty);
+      // The estimate shows without waiting on swap records.
+      expect(
+        container.read(activityEtaLabelsProvider)['tx'],
+        ActivityEta.standard,
+      );
+      expect(reads, 0);
     },
   );
 
@@ -587,6 +635,7 @@ void main() {
           giftCardActivityIndexProvider(
             'a',
           ).overrideWith((ref) async => GiftCardActivityIndex.empty),
+          swapFeatureEnabledProvider.overrideWithValue(true),
           swapActivityRecordsProvider('a').overrideWith((ref) async => []),
           syncProvider.overrideWith(() => sync),
           activityEtaClockProvider.overrideWithValue(() => started),
