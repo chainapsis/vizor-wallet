@@ -156,6 +156,9 @@ class _FakeSwapProvider implements SwapProvider {
   /// Deposit addresses still unpaid past their deadline, as 1Click reports a
   /// swap nobody paid. An expired swap checked here stays expired.
   final unpaidDepositAddresses = <String>{};
+
+  /// Statuses reported as they are, by deposit address.
+  final statusSnapshots = <String, SwapIntentSnapshot>{};
   final List<SwapAsset> supportedAssets;
   final Object? submitDepositError;
 
@@ -268,6 +271,7 @@ class _FakeSwapProvider implements SwapProvider {
     statusRequests.add(
       _StatusRequest(depositAddress: intentId, depositMemo: depositMemo),
     );
+    if (statusSnapshots[intentId] case final snapshot?) return snapshot;
     if (unpaidDepositAddresses.contains(intentId)) {
       return SwapIntentSnapshot(
         id: intentId,

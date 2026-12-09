@@ -312,6 +312,33 @@ String? automaticRpcEndpointOperatorForUrl(String url) =>
       _ => null,
     };
 
+/// Explicit deployment regions for Gift Card fallback. UI region groups merge
+/// North/South America, and global aliases may route to a regional deployment,
+/// so neither the UI group nor a different URL alone proves regional diversity.
+enum RpcEndpointVerificationRegion {
+  europe,
+  northAmerica,
+  southAmerica,
+  asiaPacific,
+}
+
+RpcEndpointVerificationRegion? rpcEndpointVerificationRegionForUrl(
+  String url,
+) => switch (Uri.tryParse(url)?.host.toLowerCase()) {
+  'eu.zec.stardust.rest' ||
+  'eu.zec.rocks' ||
+  'eu.fastz.cash' => RpcEndpointVerificationRegion.europe,
+  'us.zec.stardust.rest' ||
+  'na.zec.rocks' ||
+  'na.fastz.cash' => RpcEndpointVerificationRegion.northAmerica,
+  'sa.zec.rocks' ||
+  'sa.fastz.cash' => RpcEndpointVerificationRegion.southAmerica,
+  'kr.zec.stardust.rest' ||
+  'ap.zec.rocks' ||
+  'ap.fastz.cash' => RpcEndpointVerificationRegion.asiaPacific,
+  _ => null,
+};
+
 RpcEndpointPreset? explicitRpcEndpointPresetFor(RpcEndpointConfig config) {
   final presetId = config.presetId?.trim();
   if (presetId == null ||

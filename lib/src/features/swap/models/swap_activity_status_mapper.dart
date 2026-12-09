@@ -117,6 +117,7 @@ class SwapActivityStatusPresentation {
     this.confidential = false,
     required this.showTabs,
     this.oneTimeAddress,
+    this.unusedZec,
   });
 
   final String title;
@@ -172,6 +173,24 @@ class SwapActivityStatusPresentation {
   /// Set when the swap's ZEC side uses a one-time address: the payout when
   /// receiving ZEC, the refund when sending it.
   final OneTimeAddressRole? oneTimeAddress;
+
+  /// The ZEC a completed swap or payment did not use, once the wallet holds
+  /// the transaction that returned it. Shown under the record's details.
+  final SwapUnusedZecPresentation? unusedZec;
+}
+
+/// The unused ZEC under a completed record: its amount (masked in privacy
+/// mode) and the wallet transaction that brought it back.
+class SwapUnusedZecPresentation {
+  const SwapUnusedZecPresentation({
+    required this.amountText,
+    required this.walletTxidHex,
+  });
+
+  final String amountText;
+
+  /// The receipt the record opens, in wallet byte order.
+  final String walletTxidHex;
 }
 
 SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
@@ -183,7 +202,12 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
   BigInt? confirmedDepositFeeZatoshi,
   bool findingPayout = false,
   bool privacyModeEnabled = false,
+  String? refundReturnTxHash,
 }) {
+  final excessRefund = swapExcessRefundOf(
+    intent,
+    returnTxHash: refundReturnTxHash,
+  );
   final sellAsset = swapActivitySellAsset(intent) ?? SwapAsset.zec;
   final receiveAsset = swapActivityReceiveAsset(intent) ?? SwapAsset.usdc;
   final sendsZec = intent.direction != SwapDirection.externalToZec;
@@ -341,6 +365,16 @@ SwapActivityStatusPresentation swapActivityStatusPresentationForIntent(
     // from [payStatus]; desktop renders its dedicated Pay status content.
     // A payout still being found keeps its steps, like any swap in progress.
     showTabs: findingPayout || !intent.status.isTerminal,
+    unusedZec: switch (excessRefund) {
+      final refund? => SwapUnusedZecPresentation(
+        amountText: _activityAmountText(
+          refund.amountText,
+          privacyModeEnabled: privacyModeEnabled,
+        ),
+        walletTxidHex: swapChainTxidToWalletTxidHex(refund.returnTxHash)!,
+      ),
+      null => null,
+    },
   );
 }
 

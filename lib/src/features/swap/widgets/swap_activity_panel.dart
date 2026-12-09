@@ -17,6 +17,8 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
+import '../../activity/screens/activity_transaction_status_screen.dart';
+import '../../activity/screens/mobile/mobile_transaction_status_screen.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -44,6 +46,7 @@ import 'pay_activity_status_content.dart';
 import 'one_time_address_label.dart';
 import 'swap_confidential_ui.dart';
 import 'swap_status_page_content.dart';
+import 'swap_unused_zec_card.dart';
 import '../../../core/l10n/l10n.dart';
 
 /// Which rendering the detail surface uses. The orchestration (intent
@@ -142,6 +145,16 @@ class _SwapActivityDetailSurfaceState
     setState(() => _supportOverlayVisible = true);
   }
 
+  /// Checks the opened swap once if nothing polls what it may still learn
+  /// (see [swapRechecksOnOpen]), even if the screen closes meanwhile.
+  Future<void> _recheckOnOpen(SwapIntent intent) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final refundReceived = await readSwapRefundReceived(container, intent);
+    await container
+        .read(swapStateProvider.notifier)
+        .recheckIntentOnOpen(intent.id, refundReceived: refundReceived);
+  }
+
   void _applyInitialIntent() {
     if (_initialIntentApplied) return;
     final intentId = widget.intentId.trim();
@@ -157,12 +170,8 @@ class _SwapActivityDetailSurfaceState
     final intent = persistedIntent ?? pendingIntent;
     if (intent == null) return;
     if (persistedIntent != null) {
-      final notifier = ref.read(swapStateProvider.notifier);
-      notifier.selectIntent(intentId);
-      // Nothing polls an expired swap, so opening one checks it once.
-      if (persistedIntent.status == SwapIntentStatus.expired) {
-        unawaited(notifier.recheckSelectedExpiredIntent());
-      }
+      ref.read(swapStateProvider.notifier).selectIntent(intentId);
+      unawaited(_recheckOnOpen(persistedIntent));
     }
     final needsAutoSign =
         widget.autoSignZecDeposit &&
@@ -1019,6 +1028,7 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
       state,
       intent,
       findingPayout: findingPayout,
+      refundReturnTxHash: watchSwapRefundReturnTxHash(ref, intent),
       accountDetail: accountInfo == null
           ? null
           : SwapActivityAccountDetail(
@@ -1030,6 +1040,10 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
         depositTransaction,
       ),
       privacyModeEnabled: widget.privacyModeEnabled,
+    );
+    final unusedZecFooter = SwapUnusedZecSlot(
+      unusedZec: presentation.unusedZec,
+      onOpenReceipt: (txidHex) => _openUnusedZecReceipt(txidHex, accountUuid),
     );
     if (widget.layout == SwapActivityDetailLayout.mobile) {
       final recipient = intent.oneClickRecipient?.trim();
@@ -1120,6 +1134,7 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
             _detailsExpanded = !_detailsExpanded;
           });
         },
+        footer: unusedZecFooter,
       );
     }
 
@@ -1159,6 +1174,7 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
             : () => unawaited(
                 launchUrl(txIdUri, mode: LaunchMode.externalApplication),
               ),
+        footer: unusedZecFooter,
       );
     }
 
@@ -1203,6 +1219,38 @@ class _SwapStatusForIntentState extends ConsumerState<_SwapStatusForIntent> {
         text: text,
         toastMessage: context.l10n.commonCopied,
       ),
+      footer: unusedZecFooter,
+    );
+  }
+
+  /// Opens the receipt of the transaction that returned the unused ZEC, as an
+  /// Activity row of it would.
+  void _openUnusedZecReceipt(String txidHex, String? accountUuid) {
+    rust_sync.TransactionInfo? transaction;
+    for (final tx
+        in ref.read(syncProvider).value?.recentTransactions ??
+            const <rust_sync.TransactionInfo>[]) {
+      if (tx.txidHex.toLowerCase() == txidHex) transaction = tx;
+    }
+    final txKind = transaction?.txKind ?? 'received';
+    context.push(
+      Uri(
+        path: '/activity/tx/$txidHex',
+        queryParameters: {'kind': txKind},
+      ).toString(),
+      extra: widget.layout == SwapActivityDetailLayout.mobile
+          ? MobileTransactionStatusArgs(
+              txidHex: txidHex,
+              txKind: txKind,
+              initialTransaction: transaction,
+              sourceAccountUuid: accountUuid,
+            )
+          : ActivityTransactionStatusArgs(
+              txidHex: txidHex,
+              txKind: txKind,
+              initialTransaction: transaction,
+              sourceAccountUuid: accountUuid,
+            ),
     );
   }
 }

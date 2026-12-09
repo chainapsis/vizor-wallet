@@ -1427,18 +1427,26 @@ class SwapNotifier extends Notifier<SwapState> {
     );
   }
 
-  /// Checks the selected swap once if it expired. Nothing polls an expired
-  /// swap, and the provider may still have seen its deposit after the
-  /// deadline. A failure leaves the timeout as it was.
-  Future<void> recheckSelectedExpiredIntent() async {
-    final intentId = state.selectedIntentOrNull?.id;
-    if (intentId == null) return;
-    // A refresh in flight skips expired swaps, so wait for it to end.
+  /// Checks a swap once as its record opens, if nothing polls what it may
+  /// still learn (see [swapRechecksOnOpen]). A failure leaves the record as it
+  /// was.
+  Future<void> recheckIntentOnOpen(
+    String intentId, {
+    required bool refundReceived,
+  }) async {
+    // A check asked for during another refresh would be dropped, so wait.
     while (_statusRefreshInFlight) {
       await _statusRefreshEnded.future;
     }
     final intent = state.intents.swapIntentById(intentId);
-    if (intent?.status != SwapIntentStatus.expired) return;
+    if (intent == null ||
+        !swapRechecksOnOpen(
+          intent,
+          refundReceived: refundReceived,
+          now: DateTime.now().toUtc(),
+        )) {
+      return;
+    }
     await _refreshIntentStatuses(
       intentIds: [intentId],
       showBusy: false,

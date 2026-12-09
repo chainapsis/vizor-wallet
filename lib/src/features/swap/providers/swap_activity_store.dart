@@ -79,28 +79,29 @@ final swapPendingIntentCountProvider = FutureProvider.family<int, String>((
   // recovery finds it, so it blocks removal too until the wallet has its
   // transaction (see [swapPayoutAwaitingDiscovery]). A failed read throws,
   // which the gates treat as a failed check.
-  final awaiting = {
+  final awaiting = [
     for (final intent in intents)
       if (swapPayoutAwaitingDiscovery(
             privateAddress: intent.privateAddress,
             direction: intent.direction,
             status: intent.status,
-            walletTxid: swapChainTxidToWalletTxidHex(
-              intent.destinationChainTxHash,
+            walletTxids: swapPayoutWalletTxids(
+              destinationChainTxHashes: intent.destinationChainTxHashes,
+              destinationChainTxHash: intent.destinationChainTxHash,
             ),
           )
-          case final txid?)
-        txid.toLowerCase(),
-  };
+          case final txids?)
+        {for (final txid in txids) txid.toLowerCase()},
+  ];
   if (awaiting.isEmpty) return open;
   // Counts again once sync brings in new transactions.
   ref.watch(syncProvider.select((value) => value.value?.recentTransactions));
   final rows = await ref.read(swapPayoutRowsLoaderProvider)(
     accountUuid,
-    awaiting.toList(),
+    {for (final txids in awaiting) ...txids}.toList(),
   );
   final found = {for (final row in rows) row.txidHex.toLowerCase()};
-  return open + awaiting.difference(found).length;
+  return open + awaiting.where((txids) => !txids.any(found.contains)).length;
 });
 
 abstract interface class SwapActivityStore {
@@ -305,6 +306,10 @@ Map<String, Object?> _recordToJson(SwapIntentRecord record) {
     'nearIntentHash': record.nearIntentHash,
     'originChainTxHash': record.originChainTxHash,
     'destinationChainTxHash': record.destinationChainTxHash,
+    // Null until a status recorded them, which differs from none reported.
+    'originChainTxHashes': record.originChainTxHashes,
+    'destinationChainTxHashes': record.destinationChainTxHashes,
+    'providerSwapType': record.providerSwapType,
     'providerRefundInfo': _providerRefundInfoToJson(record.providerRefundInfo),
     'fiatValueBasis': _fiatValueBasisToJson(record.fiatValueBasis),
     'lastStatusCheckedAt': record.lastStatusCheckedAt
@@ -363,6 +368,11 @@ SwapIntentRecord _recordFromJson(Map<String, dynamic> json) {
     nearIntentHash: _optionalString(json['nearIntentHash']),
     originChainTxHash: _optionalString(json['originChainTxHash']),
     destinationChainTxHash: _optionalString(json['destinationChainTxHash']),
+    originChainTxHashes: _optionalStringList(json['originChainTxHashes']),
+    destinationChainTxHashes: _optionalStringList(
+      json['destinationChainTxHashes'],
+    ),
+    providerSwapType: _optionalString(json['providerSwapType']),
     providerRefundInfo: _providerRefundInfoFromJson(json['providerRefundInfo']),
     fiatValueBasis: _fiatValueBasisFromJson(json['fiatValueBasis']),
     lastStatusCheckedAt: _optionalDateTime(json['lastStatusCheckedAt']),
@@ -452,6 +462,13 @@ SwapProviderRefundInfo? _providerRefundInfoFromJson(Object? value) {
 String _string(Object? value) => value is String ? value : '';
 
 String? _optionalString(Object? value) => value is String ? value : null;
+
+List<String>? _optionalStringList(Object? value) => value is List
+    ? [
+        for (final item in value)
+          if (item is String) item,
+      ]
+    : null;
 
 String? _requiredString(Object? value) {
   if (value is! String) return null;

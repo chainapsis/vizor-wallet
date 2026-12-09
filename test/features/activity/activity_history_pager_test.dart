@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/activity/activity_history_pager.dart';
 import 'package:zcash_wallet/src/features/activity/gift_card_activity_index.dart';
+import 'package:zcash_wallet/src/features/activity/swap_activity_row_mapper.dart';
+import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust;
 
 rust.TransactionInfo tx(int n, {String kind = 'received'}) =>
@@ -123,6 +125,50 @@ void main() {
       },
     );
   }
+
+  test('a swap\'s refund loads with the swap it is folded into', () async {
+    final source = Source(30);
+    // The refund is the oldest receipt, but it belongs under a recent swap.
+    final refund = source.transactions.last;
+    source.transactions.last = rust.TransactionInfo(
+      txidHex: refund.txidHex,
+      minedHeight: refund.minedHeight,
+      expiredUnmined: false,
+      accountBalanceDelta: refund.accountBalanceDelta,
+      fee: refund.fee,
+      feeState: refund.feeState,
+      detailsComplete: true,
+      provisional: false,
+      amountIncludesFee: false,
+      blockTime: BigInt.from(50000),
+      createdTime: BigInt.zero,
+      isTransparent: false,
+      txKind: 'received',
+      displayAmount: refund.displayAmount,
+      displayPool: 'shielded',
+    );
+    final p = ActivityHistoryPager(
+      source: source,
+      gifts: () => GiftCardActivityIndex.empty,
+      swaps: () => [
+        SwapActivityRowItem(
+          intentId: 'swap',
+          providerLabel: 'NEAR Intents',
+          sellAmountText: '1 ZEC',
+          receiveEstimateText: '70 USDC',
+          status: SwapIntentStatus.complete,
+          direction: SwapDirection.zecToExternal,
+          externalAsset: SwapAsset.usdc,
+          activityTimestamp: DateTime.fromMillisecondsSinceEpoch(200000000),
+          refundWalletTxidHexes: [refund.txidHex],
+        ),
+      ],
+      mobile: false,
+    );
+    addTearDown(p.dispose);
+    await p.load();
+    expect(source.requests.first, contains(refund.txidHex));
+  });
 
   test('large account ordering runs through the background planner', () async {
     final source = Source(1200);

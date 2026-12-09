@@ -83,7 +83,11 @@ class LedgerGiftStorage implements PaymentLinkRecoveryStorage {
   @override
   Future<String?> read() async => data;
   @override
-  Future<void> write(String value) async {
+  Future<void> write(
+    String value, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     await writeGate?.future;
     if (failWrites) throw StateError('storage unavailable');
     data = value;

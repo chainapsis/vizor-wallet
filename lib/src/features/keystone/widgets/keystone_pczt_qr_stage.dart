@@ -52,11 +52,15 @@ class KeystonePcztQrStage extends StatelessWidget {
     required this.error,
     this.size = 230,
     this.scanOptimized = true,
-    this.wholePixelModules = false,
+    bool? wholePixelModules,
     this.quietZone,
     this.playback,
     super.key,
-  }) : assert(!wholePixelModules || (scanOptimized && quietZone == null));
+  }) : wholePixelModules =
+           wholePixelModules ?? (scanOptimized && quietZone == null),
+       assert(
+         wholePixelModules != true || (scanOptimized && quietZone == null),
+       );
 
   final KeystonePcztQrStagePhase phase;
   final List<String> urParts;

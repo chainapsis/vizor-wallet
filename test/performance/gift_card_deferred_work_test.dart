@@ -184,7 +184,11 @@ class _CreatedStorage implements PaymentLinkRecoveryStorage {
   @override
   Future<String?> read() async => value;
   @override
-  Future<void> write(String next) async {
+  Future<void> write(
+    String next, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     value = next;
   }
 

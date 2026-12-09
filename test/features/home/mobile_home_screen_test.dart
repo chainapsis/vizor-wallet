@@ -168,6 +168,18 @@ class _FakeSyncKeepAwakeNotifier extends SyncKeepAwakeNotifier {
   }
 }
 
+class _CountingSwapActivityStore extends _FakeSwapActivityStore {
+  _CountingSwapActivityStore(super.records);
+
+  int loads = 0;
+
+  @override
+  Future<List<SwapIntentRecord>> loadRecords({required String accountUuid}) {
+    loads++;
+    return super.loadRecords(accountUuid: accountUuid);
+  }
+}
+
 class _FakeSwapActivityStore implements SwapActivityStore {
   const _FakeSwapActivityStore(this.records);
 
@@ -3993,6 +4005,110 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('activity tx route $receiveWalletOrder'), findsOneWidget);
+  });
+
+  testWidgets('recent activity folds a swap\'s returned ZEC into its row', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    const depositDisplayOrder =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const refundDisplayOrder =
+        'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    final refundWalletOrder = swapChainTxidToWalletTxidHex(refundDisplayOrder)!;
+
+    await tester.pumpWidget(
+      _app(
+        _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+          recentTransactions: [
+            _receivedZecTx(
+              txidHex: refundWalletOrder,
+              zatoshi: BigInt.from(1990000),
+            ),
+          ],
+        ),
+        swapEnabled: true,
+        swapActivityStore: _FakeSwapActivityStore([
+          SwapIntentRecord(
+            id: 'swap-home-unused',
+            providerLabel: 'NEAR Intents',
+            pairText: 'ZEC -> USDC',
+            sellAmountText: '1.00 ZEC',
+            receiveEstimateText: '70 USDC',
+            status: SwapIntentStatus.complete,
+            nextAction: 'Swap complete',
+            direction: SwapDirection.zecToExternal,
+            externalAsset: SwapAsset.usdc,
+            depositAddress: 't1home-unused',
+            depositTxHash: depositDisplayOrder,
+            providerQuoteId: 'quote-swap-home-unused',
+            originChainTxHashes: const [depositDisplayOrder],
+            destinationChainTxHashes: const ['0xdelivery', refundDisplayOrder],
+            providerRefundInfo: const SwapProviderRefundInfo(
+              depositedAmountText: '1.02 ZEC',
+              refundedAmountText: '0.0199 ZEC',
+            ),
+            accountUuid: 'account-1',
+            createdAt: DateTime.utc(2026, 7, 20, 10),
+            updatedAt: DateTime.utc(2026, 7, 20, 10),
+            completedAt: DateTime.utc(2026, 7, 20, 10, 5),
+          ),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The returned ZEC has no row of its own; the record shows it.
+    expect(find.text('Swapped'), findsOneWidget);
+    expect(find.text('1.00 ZEC'), findsOneWidget);
+    expect(find.text('Unused ZEC'), findsNothing);
+    expect(find.text('Received'), findsNothing);
+  });
+
+  testWidgets('recent activity leaves swaps out while swaps are off', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    const destinationDisplayOrder =
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    final store = _CountingSwapActivityStore([
+      _externalToZecActivityRecord(
+        id: 'swap-home-disabled',
+        destinationChainTxHash: destinationDisplayOrder,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      _app(
+        // A complete sync, so the ETA labels read their sources too.
+        _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+          isSyncComplete: true,
+          recentTransactions: [
+            _receivedZecTx(
+              txidHex: swapChainTxidToWalletTxidHex(destinationDisplayOrder)!,
+              zatoshi: BigInt.from(1213000000),
+            ),
+          ],
+        ),
+        swapEnabled: false,
+        swapActivityStore: store,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The payout reads as an ordinary receipt, as in Activity.
+    expect(find.text('Swapped'), findsNothing);
+    expect(find.text('Received ZEC'), findsNothing);
+    expect(find.text('Received'), findsOneWidget);
+    expect(store.loads, 0);
   });
 
   testWidgets('home checks payouts only for the swaps it shows', (

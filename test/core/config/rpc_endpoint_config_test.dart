@@ -33,6 +33,37 @@ void main() {
     },
   );
 
+  test(
+    'verification regions are explicit and global aliases remain unknown',
+    () {
+      final candidates = automaticRpcEndpointCandidatesFor(
+        defaultRpcEndpointConfig('main'),
+      );
+      final regionalCounts = <String, Set<RpcEndpointVerificationRegion>>{};
+      for (final candidate in candidates) {
+        final url = candidate.normalizedLightwalletdUrl;
+        final operator = automaticRpcEndpointOperatorForUrl(url)!;
+        final region = rpcEndpointVerificationRegionForUrl(url);
+        if (region != null) (regionalCounts[operator] ??= {}).add(region);
+      }
+      expect(regionalCounts['stardust'], hasLength(3));
+      expect(regionalCounts['zec-rocks'], hasLength(4));
+      expect(regionalCounts['zcash-labs'], hasLength(4));
+      for (final url in [
+        'https://zec.rocks:443',
+        'https://rpc.fastz.cash:443',
+        'https://eu.zec.rocks.example:443',
+        'https://unknown.fastz.cash:443',
+      ]) {
+        expect(rpcEndpointVerificationRegionForUrl(url), isNull);
+      }
+      expect(
+        rpcEndpointVerificationRegionForUrl('https://na.zec.rocks:443'),
+        isNot(rpcEndpointVerificationRegionForUrl('https://sa.zec.rocks:443')),
+      );
+    },
+  );
+
   group('normalizeRpcEndpointUrl', () {
     test('normalizes host and explicit port with an https scheme', () {
       expect(normalizeRpcEndpointUrl('zec.rocks:443'), 'https://zec.rocks:443');

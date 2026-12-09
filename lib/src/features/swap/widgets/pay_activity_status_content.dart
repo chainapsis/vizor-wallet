@@ -33,6 +33,7 @@ class PayActivityStatusContent extends StatelessWidget {
     this.activeTab = SwapStatusTab.progress,
     this.onTabChanged,
     this.flowConnector,
+    this.footer,
     super.key,
   });
 
@@ -47,6 +48,10 @@ class PayActivityStatusContent extends StatelessWidget {
   final SwapActivityStatusPresentation? progressPresentation;
   final SwapStatusTab activeTab;
   final ValueChanged<SwapStatusTab>? onTabChanged;
+
+  /// Shown under the details card once the record is final, such as the
+  /// unused ZEC of a completed swap ([SwapUnusedZecSlot]).
+  final Widget? footer;
 
   /// Optional replacement for the amount-to-recipient arrow.
   final Widget? flowConnector;
@@ -131,8 +136,10 @@ class PayActivityStatusContent extends StatelessWidget {
               )
             else
               _detailCard(context),
-          ] else
+          ] else ...[
             _detailCard(context),
+            ?footer,
+          ],
         ],
       ),
     );

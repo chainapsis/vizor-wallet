@@ -531,8 +531,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String activitySwapDepositedAsset(String symbol) {
-    return '已存入 $symbol';
+  String activitySwapDeliveredAsset(String symbol) {
+    return '已到账 $symbol';
   }
 
   @override
@@ -2502,6 +2502,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keystoneConfirmSelection => '确认选择';
+
+  @override
+  String get keystoneEnlargeQr => '放大二维码';
 
   @override
   String get keystoneFirmwareBody => '请确认你的 Keystone 已升级到最新的 Cypherpunk 固件。 ';
@@ -8218,6 +8221,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendCalculatingMax => '正在计算最大金额';
 
   @override
+  String get sendChangeRecipient => '更改收款方';
+
+  @override
   String get sendContactPickerEmpty => '没有 Zcash 联系人';
 
   @override
@@ -8702,21 +8708,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendScanDowngradePastedMalformedRequest => '仅粘贴了地址——无法读取此收款请求';
 
   @override
-  String get sendScanDowngradePastedMultipleRecipients =>
-      '仅粘贴了第一个收款方——此请求包含多个收款方';
-
-  @override
   String get sendScanDowngradePastedUnsupportedMemo => '仅粘贴了地址——无法读取此请求中的留言';
 
   @override
   String get sendScanDowngradeScannedMalformedRequest => '仅扫描了地址——无法读取此收款请求';
 
   @override
-  String get sendScanDowngradeScannedMultipleRecipients =>
-      '仅扫描了第一个收款方——此请求包含多个收款方';
+  String get sendScanDowngradeScannedUnsupportedMemo => '仅扫描了地址——无法读取此请求中的留言';
 
   @override
-  String get sendScanDowngradeScannedUnsupportedMemo => '仅扫描了地址——无法读取此请求中的留言';
+  String get sendScanMultipleRecipientsUnsupported => 'Vizor 不支持有多个收款方的付款请求。';
 
   @override
   String get sendScanNotZcashAddress => '此二维码不是 Zcash 地址。';
@@ -8823,6 +8824,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendTitle(String currency) {
     return '发送 $currency';
   }
+
+  @override
+  String get sendTransparentInputsHint => '向交易所转账？如果交易所的入金说明要求资金来自公开地址，请开启此选项。';
+
+  @override
+  String get sendTransparentInputsRequired => '转为公开余额并发送';
 
   @override
   String get sendUseMax => '最大';
@@ -10195,6 +10202,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get swapActivityTooltipStatusDetail => '详情基于最新的兑换记录和服务商状态。';
+
+  @override
+  String swapActivityUnusedAsset(String symbol) {
+    return '未用完的 $symbol';
+  }
 
   @override
   String get swapActivityYouPaid => '已支付金额';

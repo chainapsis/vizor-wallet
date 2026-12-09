@@ -61,7 +61,7 @@ void main() {
       // cannot be the paramindex-0 payment and there is no single recipient.
       const raw = 'zcash:?address.1=u1real000&%61ddress=u1attacker0';
 
-      expect(normalizeAddressScanPayload(raw), raw);
+      expect(normalizeAddressScanPayload(raw), isNull);
     });
 
     test('refuses a query address appended to a positional address', () {
@@ -106,14 +106,12 @@ void main() {
       expect(normalizeAddressScanPayload(raw), raw);
     });
 
-    test('keeps a positional address beside a higher indexed one', () {
-      // paramindex 0 plus paramindex 1 is a legitimate multi-payment
-      // request, not a repeat, so the positional address still recovers.
+    test('does not recover a single address from a malformed batch', () {
       expect(
         normalizeAddressScanPayload(
-          'zcash:u1real000?address.1=u1second000&memo=not-base64url!',
+          'zcash:u1real000?address.1=u1second000&amount=invalid',
         ),
-        'u1real000',
+        isNull,
       );
     });
 
@@ -139,13 +137,13 @@ void main() {
       );
     });
 
-    test('prefers the lowest indexed zcash address', () {
-      expect(
-        normalizeAddressScanPayload(
-          'zcash:?address.5=u1fifthaddress&address.2=u1secondaddress',
-        ),
-        'u1secondaddress',
-      );
+    test('a ZIP-321 request with multiple payments has no scan address', () {
+      for (final raw in [
+        'zcash:u1first?amount=1&address.1=u1second&amount.1=2',
+        'zcash:?address.5=u1fifthaddress&address.2=u1secondaddress',
+      ]) {
+        expect(normalizeAddressScanPayload(raw), isNull);
+      }
     });
 
     test('recovers an indexed zcash address when the memo is rejected', () {

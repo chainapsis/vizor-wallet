@@ -89,6 +89,111 @@ Widget buildZip321MobileSendReviewRequestUseCase(BuildContext context) {
   return const _MobileSendReviewRequestHarness();
 }
 
+const _transparentInputsAddress = 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC';
+const _transparentInputsTex = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
+
+Widget buildTransparentInputsDesktopUseCase(BuildContext context) =>
+    _transparentInputsDesktopCapture();
+
+Widget buildTransparentInputsDesktopContactUseCase(BuildContext context) =>
+    _transparentInputsDesktopCapture(contactName: 'Exchange deposit');
+
+Widget buildTransparentInputsDesktopLongContactUseCase(
+  BuildContext context,
+) => _transparentInputsDesktopCapture(
+  contactName:
+      'Exchange deposit account with a very long saved recipient name that exceeds the input width',
+);
+
+Widget buildTransparentInputsDesktopOwnAccountUseCase(BuildContext context) =>
+    _transparentInputsDesktopCapture(ownAccount: true);
+
+Widget _transparentInputsDesktopCapture({
+  String? contactName,
+  bool ownAccount = false,
+}) => _DesktopSendPrefillHarness(
+  prefill: const SendPrefillArgs(
+    id: 'transparent-inputs-capture',
+    source: 'capture',
+    address: _transparentInputsAddress,
+    amountText: '0.5',
+  ),
+  contacts: [
+    if (contactName != null)
+      AddressBookContact(
+        id: 'capture-contact',
+        label: contactName,
+        network: AddressBookNetwork.zcash,
+        address: _transparentInputsAddress,
+        profilePictureId: 'pfp-02',
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      ),
+  ],
+  ownAccounts: {
+    if (ownAccount)
+      _transparentInputsAddress: const AccountInfo(
+        uuid: 'capture-own-recipient',
+        name: 'Loyal Envoy',
+        order: 1,
+        profilePictureId: 'pfp-02',
+      ),
+  },
+);
+
+Widget buildTransparentInputsMobileUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture();
+
+Widget buildTransparentInputsMobileContactUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(contactName: 'Exchange deposit');
+
+Widget buildTransparentInputsMobileOwnAccountUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(ownAccount: true);
+
+Widget buildTransparentInputsMobileErrorUseCase(BuildContext context) =>
+    _transparentInputsMobileCapture(invalid: true);
+
+Widget _transparentInputsMobileCapture({
+  String? contactName,
+  bool ownAccount = false,
+  bool invalid = false,
+}) => _captureScope(
+  contacts: [
+    if (contactName != null)
+      AddressBookContact(
+        id: 'capture-mobile-contact',
+        label: contactName,
+        network: AddressBookNetwork.zcash,
+        address: _transparentInputsAddress,
+        profilePictureId: 'pfp-02',
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      ),
+  ],
+  ownAccounts: {
+    if (ownAccount)
+      _transparentInputsAddress: const AccountInfo(
+        uuid: 'capture-account',
+        name: 'Loyal Envoy',
+        order: 0,
+        profilePictureId: 'pfp-01',
+      ),
+  },
+  child: MobileSendScreen(
+    initialRecipient: invalid ? 'not-an-address' : _transparentInputsAddress,
+    validateAddress: invalid
+        ? ({required address, required network}) async =>
+              const rust_sync.AddressValidationResult(
+                isValid: false,
+                addressType: '',
+                wrongNetwork: false,
+              )
+        : _captureValidateAddress,
+    estimateFee: _captureEstimateFee,
+    loadWalletDbPath: () async => '/tmp/capture.db',
+  ),
+);
+
 // --- harnesses --------------------------------------------------------------
 
 const _accountState = AccountState(
@@ -124,21 +229,28 @@ class _CaptureSyncNotifier extends SyncNotifier {
     hasAccountScopedData: true,
     spendableBalance: BigInt.from(500000000),
     totalBalance: BigInt.from(500000000),
+    ironwoodBalance: BigInt.from(500000000),
     percentage: 1,
   );
 }
 
 class _CaptureAddressBookRepository implements AddressBookRepository {
-  const _CaptureAddressBookRepository();
+  const _CaptureAddressBookRepository(this.contacts);
+
+  final List<AddressBookContact> contacts;
 
   @override
-  Future<List<AddressBookContact>> loadContacts() async => const [];
+  Future<List<AddressBookContact>> loadContacts() async => contacts;
 
   @override
   Future<void> saveContacts(List<AddressBookContact> contacts) async {}
 }
 
-Widget _captureScope({required Widget child}) => ProviderScope(
+Widget _captureScope({
+  required Widget child,
+  List<AddressBookContact> contacts = const [],
+  Map<String, AccountInfo> ownAccounts = const {},
+}) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(_bootstrap),
     sendWalletDbPathProvider.overrideWithValue(() async => '/tmp/capture.db'),
@@ -149,9 +261,9 @@ Widget _captureScope({required Widget child}) => ProviderScope(
     zecLiveUsdUnitPriceProvider.overrideWithValue(70),
     syncProvider.overrideWith(_CaptureSyncNotifier.new),
     addressBookRepositoryProvider.overrideWithValue(
-      const _CaptureAddressBookRepository(),
+      _CaptureAddressBookRepository(contacts),
     ),
-    ownAccountAddressesProvider.overrideWith((ref) async => const {}),
+    ownAccountAddressesProvider.overrideWith((ref) async => ownAccounts),
     recentSendRecipientsProvider.overrideWith(
       (ref, accountUuid) async => const [],
     ),
@@ -163,9 +275,15 @@ Widget _captureScope({required Widget child}) => ProviderScope(
 /// injection seam), so the capture installs the same FRB mock the desktop send
 /// widget tests use.
 class _DesktopSendPrefillHarness extends StatefulWidget {
-  const _DesktopSendPrefillHarness({required this.prefill});
+  const _DesktopSendPrefillHarness({
+    required this.prefill,
+    this.contacts = const [],
+    this.ownAccounts = const {},
+  });
 
   final SendPrefillArgs prefill;
+  final List<AddressBookContact> contacts;
+  final Map<String, AccountInfo> ownAccounts;
 
   @override
   State<_DesktopSendPrefillHarness> createState() =>
@@ -204,7 +322,11 @@ class _DesktopSendPrefillHarnessState
 
   @override
   Widget build(BuildContext context) {
-    return _captureScope(child: Router.withConfig(config: _router));
+    return _captureScope(
+      child: Router.withConfig(config: _router),
+      contacts: widget.contacts,
+      ownAccounts: widget.ownAccounts,
+    );
   }
 }
 
@@ -285,10 +407,15 @@ Future<rust_sync.AddressValidationResult> _captureValidateAddress({
   required String address,
   required String network,
 }) async {
-  return const rust_sync.AddressValidationResult(
+  return rust_sync.AddressValidationResult(
     isValid: true,
-    addressType: 'unified',
+    addressType: address == _transparentInputsAddress
+        ? 'transparent'
+        : 'unified',
     wrongNetwork: false,
+    texAddress: address == _transparentInputsAddress
+        ? _transparentInputsTex
+        : null,
   );
 }
 
@@ -328,11 +455,7 @@ class _CaptureRustApi implements RustLibApi {
     required String address,
     required String network,
   }) async {
-    return const rust_sync.AddressValidationResult(
-      isValid: true,
-      addressType: 'unified',
-      wrongNetwork: false,
-    );
+    return _captureValidateAddress(address: address, network: network);
   }
 
   @override

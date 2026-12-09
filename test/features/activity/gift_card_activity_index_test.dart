@@ -520,7 +520,11 @@ class _MemoryRecoveryStorage implements PaymentLinkRecoveryStorage {
   Future<String?> read() async => value;
 
   @override
-  Future<void> write(String value) async {
+  Future<void> write(
+    String value, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     this.value = value;
   }
 }

@@ -1143,7 +1143,7 @@ struct ActivitySummary {
     internal_ironwood_transition: ActivityAmounts,
     own_transparent_output_amount: u64,
     has_own_transparent_output: bool,
-    has_external_transparent_send: bool,
+    has_transparent_send: bool,
 }
 
 type FundingStepMatchKey = (String, i64, u64);
@@ -1151,8 +1151,8 @@ type FundingStepMatchKey = (String, i64, u64);
 #[derive(Default)]
 struct SuppressedFundingStepFees {
     suppressed_funding_txids: HashSet<i64>,
-    extra_fee_by_external_txid: HashMap<i64, Fee>,
-    funding_parent_by_external_txid: HashMap<i64, i64>,
+    extra_fee_by_payment_txid: HashMap<i64, Fee>,
+    funding_parent_by_payment_txid: HashMap<i64, i64>,
 }
 
 struct ClassifiedTx {
@@ -1363,9 +1363,9 @@ fn assemble_history(
             )
         })
         .collect();
-    let external_send_keys = build_external_send_keys(bases, &summaries);
+    let transparent_send_keys = build_transparent_send_keys(bases, &summaries);
     let suppressed_funding_step_fees =
-        build_suppressed_funding_step_fees(bases, &summaries, &external_send_keys);
+        build_suppressed_funding_step_fees(bases, &summaries, &transparent_send_keys);
 
     let bases_by_id: HashMap<i64, &TxBase> = bases
         .iter()
@@ -1381,9 +1381,9 @@ fn assemble_history(
             continue;
         }
 
-        let extra_sent_fee = if summary.has_external_transparent_send {
+        let extra_sent_fee = if summary.has_transparent_send {
             suppressed_funding_step_fees
-                .extra_fee_by_external_txid
+                .extra_fee_by_payment_txid
                 .get(&base.transaction_id)
                 .copied()
                 .unwrap_or(Fee::NotApplicable)
@@ -1393,7 +1393,7 @@ fn assemble_history(
 
         let mut rows = classify_history_tx(base, &summary, extra_sent_fee);
         if let Some(parent_id) = suppressed_funding_step_fees
-            .funding_parent_by_external_txid
+            .funding_parent_by_payment_txid
             .get(&base.transaction_id)
         {
             if let Some(parent) = bases_by_id.get(parent_id) {
@@ -1999,17 +1999,9 @@ fn read_history_outputs<'a>(
                 LIMIT 1
             ) AS sent_to_address,
             NULL AS transparent_receiver_address,
-            (
-                SELECT a.key_scope
-                FROM accounts acc
-                JOIN addresses a ON a.account_id = acc.id
-                WHERE acc.uuid = txo.to_account_uuid
-                  AND (
-                      a.address = txo.to_address
-                      OR a.cached_transparent_receiver_address = txo.to_address
-                  )
-                LIMIT 1
-            ) AS to_key_scope,
+            -- The view retains the receiver scope even when a sent-note TEX
+            -- address encodes it differently from the stored t-address.
+            txo.recipient_key_scope AS to_key_scope,
             txo.value,
             txo.memo,
             (
@@ -2083,29 +2075,18 @@ fn read_outputs_for_tx(
                 LIMIT 1
             ) AS sent_to_address,
             (
-                SELECT a.cached_transparent_receiver_address
-                FROM accounts acc
-                JOIN addresses a ON a.account_id = acc.id
+                SELECT tro.address
+                FROM transparent_received_outputs tro
+                JOIN accounts acc ON acc.id = tro.account_id
                 WHERE acc.uuid = txo.to_account_uuid
                   AND txo.output_pool = 0
-                  AND (
-                      a.address = txo.to_address
-                      OR a.cached_transparent_receiver_address = txo.to_address
-                  )
-                  AND a.cached_transparent_receiver_address IS NOT NULL
+                  AND tro.transaction_id = txo.transaction_id
+                  AND tro.output_index = txo.output_index
                 LIMIT 1
             ) AS transparent_receiver_address,
-            (
-                SELECT a.key_scope
-                FROM accounts acc
-                JOIN addresses a ON a.account_id = acc.id
-                WHERE acc.uuid = txo.to_account_uuid
-                  AND (
-                      a.address = txo.to_address
-                      OR a.cached_transparent_receiver_address = txo.to_address
-                  )
-                LIMIT 1
-            ) AS to_key_scope,
+            -- The view retains the receiver scope even when a sent-note TEX
+            -- address encodes it differently from the stored t-address.
+            txo.recipient_key_scope AS to_key_scope,
             txo.value,
             txo.memo,
             (
@@ -2205,8 +2186,8 @@ fn summarize_activity_outputs(
 
         if visible_sent {
             summary.sent.add_output(output);
-            if output.output_pool == 0 && !to_own {
-                summary.has_external_transparent_send = true;
+            if output.output_pool == TRANSPARENT_POOL {
+                summary.has_transparent_send = true;
             }
         }
         if visible_received {
@@ -2318,7 +2299,7 @@ fn decode_text_memo(memo: Option<&[u8]>) -> Option<String> {
     }
 }
 
-fn build_external_send_keys(
+fn build_transparent_send_keys(
     bases: &[TxBase],
     summaries: &HashMap<Vec<u8>, ActivitySummary>,
 ) -> HashSet<FundingStepMatchKey> {
@@ -2328,7 +2309,7 @@ fn build_external_send_keys(
         let Some(summary) = summaries.get(&base.txid) else {
             continue;
         };
-        let Some(key) = external_send_key(base, summary) else {
+        let Some(key) = transparent_send_key(base, summary) else {
             continue;
         };
         keys.insert(key);
@@ -2340,21 +2321,21 @@ fn build_external_send_keys(
 fn build_suppressed_funding_step_fees(
     bases: &[TxBase],
     summaries: &HashMap<Vec<u8>, ActivitySummary>,
-    external_send_keys: &HashSet<FundingStepMatchKey>,
+    transparent_send_keys: &HashSet<FundingStepMatchKey>,
 ) -> SuppressedFundingStepFees {
     let mut funding_by_key: HashMap<FundingStepMatchKey, Vec<(i64, Fee)>> = HashMap::new();
     let mut external_by_key: HashMap<FundingStepMatchKey, Vec<i64>> = HashMap::new();
 
     for base in bases {
         let summary = summaries.get(&base.txid).cloned().unwrap_or_default();
-        if let Some(key) = external_send_key(base, &summary) {
+        if let Some(key) = transparent_send_key(base, &summary) {
             external_by_key
                 .entry(key)
                 .or_default()
                 .push(base.transaction_id);
         }
 
-        if should_suppress_funding_step(base, &summary, external_send_keys) {
+        if should_suppress_funding_step(base, &summary, transparent_send_keys) {
             if let Some(key) = funding_step_key(base, &summary) {
                 funding_by_key
                     .entry(key)
@@ -2387,13 +2368,13 @@ fn build_suppressed_funding_step_fees(
             external_index += 1;
 
             matched
-                .funding_parent_by_external_txid
+                .funding_parent_by_payment_txid
                 .insert(external_transaction_id, funding_transaction_id);
             matched
                 .suppressed_funding_txids
                 .insert(funding_transaction_id);
             let entry = matched
-                .extra_fee_by_external_txid
+                .extra_fee_by_payment_txid
                 .entry(external_transaction_id)
                 .or_insert(Fee::NotApplicable);
             *entry = entry.plus(funding_fee);
@@ -2403,8 +2384,8 @@ fn build_suppressed_funding_step_fees(
     matched
 }
 
-fn external_send_key(base: &TxBase, summary: &ActivitySummary) -> Option<FundingStepMatchKey> {
-    if !summary.has_external_transparent_send || base.total_spent == 0 || base.transaction_id < 0 {
+fn transparent_send_key(base: &TxBase, summary: &ActivitySummary) -> Option<FundingStepMatchKey> {
+    if !summary.has_transparent_send || base.total_spent == 0 || base.transaction_id < 0 {
         return None;
     }
 
@@ -2430,7 +2411,7 @@ fn funding_step_key(base: &TxBase, summary: &ActivitySummary) -> Option<FundingS
 fn should_suppress_funding_step(
     base: &TxBase,
     summary: &ActivitySummary,
-    external_send_keys: &HashSet<FundingStepMatchKey>,
+    transparent_send_keys: &HashSet<FundingStepMatchKey>,
 ) -> bool {
     !base.is_shielding
         && base.total_spent > 0
@@ -2441,7 +2422,7 @@ fn should_suppress_funding_step(
         && summary.received.amount == 0
         && summary.has_own_transparent_output
         && funding_step_key(base, summary)
-            .map(|key| external_send_keys.contains(&key))
+            .map(|key| transparent_send_keys.contains(&key))
             .unwrap_or(false)
 }
 
@@ -3916,6 +3897,12 @@ mod tests {
                  value INTEGER NOT NULL,
                  memo BLOB
              );
+             CREATE TABLE transparent_received_outputs (
+                 transaction_id INTEGER NOT NULL,
+                 output_index INTEGER NOT NULL,
+                 account_id INTEGER NOT NULL,
+                 address TEXT NOT NULL
+             );
              CREATE TABLE orchard_received_notes (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  transaction_id INTEGER NOT NULL,
@@ -3934,6 +3921,7 @@ mod tests {
                  from_account_uuid BLOB,
                  to_account_uuid BLOB,
                  to_address TEXT,
+                 recipient_key_scope INTEGER,
                  value INTEGER NOT NULL,
                  is_change INTEGER NOT NULL,
                  memo BLOB
@@ -4106,8 +4094,8 @@ mod tests {
         conn.execute(
             "INSERT INTO v_tx_outputs (
                  transaction_id, txid, output_pool, output_index, from_account_uuid,
-                 to_account_uuid, to_address, value, is_change, memo
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 to_account_uuid, to_address, value, is_change, memo, recipient_key_scope
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             rusqlite::params![
                 transaction_id,
                 txid,
@@ -4119,9 +4107,21 @@ mod tests {
                 value,
                 is_change,
                 memo,
+                to_key_scope,
             ],
         )
         .unwrap();
+        if output_pool == TRANSPARENT_POOL {
+            if let (Some(account), Some(address)) = (to_account, to_address) {
+                let account_id = ensure_account_row(&conn, account);
+                conn.execute(
+                    "INSERT INTO transparent_received_outputs
+                     (transaction_id, output_index, account_id, address) VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![transaction_id, output_index, account_id, address],
+                )
+                .unwrap();
+            }
+        }
         output_index
     }
 
@@ -4238,6 +4238,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(changed, 1);
+        conn.execute(
+            "UPDATE transparent_received_outputs SET address = ?3
+             WHERE account_id = ?1 AND address = ?2",
+            rusqlite::params![account_id, address, transparent_address],
+        )
+        .unwrap();
     }
 
     #[test]
@@ -5076,17 +5082,7 @@ mod tests {
                     LIMIT 1
                 ) AS sent_to_address,
                 NULL AS transparent_receiver_address,
-                (
-                    SELECT a.key_scope
-                    FROM accounts acc
-                    JOIN addresses a ON a.account_id = acc.id
-                    WHERE acc.uuid = txo.to_account_uuid
-                      AND (
-                          a.address = txo.to_address
-                          OR a.cached_transparent_receiver_address = txo.to_address
-                      )
-                    LIMIT 1
-                ) AS to_key_scope,
+                txo.recipient_key_scope AS to_key_scope,
                 txo.value,
                 txo.memo,
                 (

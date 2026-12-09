@@ -1047,11 +1047,11 @@ abstract class AppLocalizations {
   /// **'{symbol} on {chain}'**
   String activitySwapAssetOnChain(String symbol, String chain);
 
-  /// Title of the sub-row of a completed swap that shows the deposited asset.
+  /// Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.
   ///
   /// In en, this message translates to:
-  /// **'Deposited {symbol}'**
-  String activitySwapDepositedAsset(String symbol);
+  /// **'Delivered {symbol}'**
+  String activitySwapDeliveredAsset(String symbol);
 
   /// Timestamp of a swap sub-row that settled some minutes ago.
   ///
@@ -4537,6 +4537,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Confirm selection'**
   String get keystoneConfirmSelection;
+
+  /// Button below a Keystone signing request QR, opens a larger QR for the hardware wallet to scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge QR'**
+  String get keystoneEnlargeQr;
 
   /// Sentence ending in a trailing space, followed by an inline link button labelled 'link' that opens the firmware download page. Keep the trailing space.
   ///
@@ -14534,6 +14540,12 @@ abstract class AppLocalizations {
   /// **'Calculating max amount'**
   String get sendCalculatingMax;
 
+  /// Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement.
+  ///
+  /// In en, this message translates to:
+  /// **'Change recipient'**
+  String get sendChangeRecipient;
+
   /// Empty-state title in the contact picker when the user has no Zcash contacts.
   ///
   /// In en, this message translates to:
@@ -15440,12 +15452,6 @@ abstract class AppLocalizations {
   /// **'Pasted the address only — the payment request couldn\'t be read'**
   String get sendScanDowngradePastedMalformedRequest;
 
-  /// Toast shown after a pasted payment link is reduced to its first recipient because the link asks to pay several recipients.
-  ///
-  /// In en, this message translates to:
-  /// **'Pasted the first recipient only — this request asks for more than one'**
-  String get sendScanDowngradePastedMultipleRecipients;
-
   /// Toast shown after a pasted payment link is reduced to its address because the memo it carries cannot be read as text.
   ///
   /// In en, this message translates to:
@@ -15458,17 +15464,17 @@ abstract class AppLocalizations {
   /// **'Scanned the address only — the payment request couldn\'t be read'**
   String get sendScanDowngradeScannedMalformedRequest;
 
-  /// Message shown after a scanned QR payment request is reduced to its first recipient because it asks to pay several recipients.
-  ///
-  /// In en, this message translates to:
-  /// **'Scanned the first recipient only — this request asks for more than one'**
-  String get sendScanDowngradeScannedMultipleRecipients;
-
   /// Message shown after a scanned QR payment request is reduced to its address because the memo it carries cannot be read as text.
   ///
   /// In en, this message translates to:
   /// **'Scanned the address only — the request\'s message couldn\'t be read'**
   String get sendScanDowngradeScannedUnsupportedMemo;
+
+  /// [security] Error when scanning or pasting a payment request that names multiple recipients in Send.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor doesn’t support payment requests with multiple recipients.'**
+  String get sendScanMultipleRecipientsUnsupported;
 
   /// [security] Error in the mobile scanner when the scanned QR code does not hold a Zcash address.
   ///
@@ -15661,6 +15667,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send {currency}'**
   String sendTitle(String currency);
+
+  /// [security] Guidance below the Unshield and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.'**
+  String get sendTransparentInputsHint;
+
+  /// [security] Checkbox label below a validated ordinary P2PKH recipient. Describes sending funds via a transparent address for exchanges that require it. Native TEX has no new UI.
+  ///
+  /// In en, this message translates to:
+  /// **'Unshield and send'**
+  String get sendTransparentInputsRequired;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///
@@ -18065,6 +18083,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Details are based on the latest swap record and provider status.'**
   String get swapActivityTooltipStatusDetail;
+
+  /// Label of the amount a completed swap or payment did not use and returned to the wallet: a card under its record that opens the receipt, and a sub-row under it in Activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Unused {symbol}'**
+  String swapActivityUnusedAsset(String symbol);
 
   /// Label of the amount the user paid, on a completed swap or payment status screen.
   ///

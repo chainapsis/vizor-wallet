@@ -9,6 +9,7 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/navigation/payment_uri_drain_policy.dart';
 import 'package:zcash_wallet/src/core/navigation/shared_payment_inbox.dart';
 import 'package:zcash_wallet/src/core/navigation/shared_payment_intake.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -380,6 +381,54 @@ void main() {
     expect(prefill?.amountText, '0.5');
     expect(prefill?.memoText, 'hi?');
   });
+
+  for (final input in ['OS link', 'Android shared text', 'Android shared QR']) {
+    testWidgets(
+      'a batch from the $input is refused without replacing a request',
+      (tester) async {
+        const batch =
+            'zcash:$_sharedAddress?amount=0.5'
+            '&address.1=u1second&amount.1=1';
+        final (container, router, incomingUris) = await pumpHost(
+          tester,
+          readQrCodes: (_) async => [batch],
+        );
+
+        void deliverBatch(int seq) {
+          switch (input) {
+            case 'OS link':
+              incomingUris.emit(batch);
+            case 'Android shared text':
+              sharedPayments.emit(SharedText(batch, seq: seq));
+            case 'Android shared QR':
+              sharedPayments.emit(SharedImage('/cache/batch.png', seq: seq));
+          }
+        }
+
+        deliverBatch(1);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(PaymentUriNotice.unsupported.text(testL10n)),
+          findsOneWidget,
+        );
+        expect(container.read(paymentRequestFlowProvider), isNull);
+        expect(container.read(paymentUriPrefillProvider), isNull);
+        expect(router.state.uri.path, '/home');
+
+        incomingUris.emit('zcash:$_sharedAddress?amount=0.75&memo=aGk_');
+        await tester.pumpAndSettle();
+        final current = container.read(paymentRequestFlowProvider);
+        expect(current?.prefill.amountText, '0.75');
+        expect(current?.prefill.memoText, 'hi?');
+
+        deliverBatch(2);
+        await tester.pumpAndSettle();
+        expect(container.read(paymentRequestFlowProvider), same(current));
+        expect(container.read(paymentUriPrefillProvider), isNull);
+        expect(router.state.uri.path, '/home');
+      },
+    );
+  }
 
   testWidgets('a shared URI with an unencoded label never opens a request', (
     tester,

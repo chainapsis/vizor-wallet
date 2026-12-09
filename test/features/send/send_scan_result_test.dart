@@ -92,19 +92,22 @@ void main() {
       expect(result, isA<SendScanPaymentRequest>());
     });
 
-    test('a request the parser refuses falls back to the scanned address', () {
-      // Two payments: unsupported, so there is no single request to present.
-      final result = resolveSendScanPayload(
-        'zcash:?address=$_address&amount=0.25'
-        '&address.1=$_address&amount.1=0.5',
-        acceptedAddress: _address,
-      );
-      expect(result, isA<SendScanAddress>());
-      expect((result! as SendScanAddress).address, _address);
-      expect(
-        (result as SendScanAddress).downgrade,
-        SendScanDowngrade.multipleRecipients,
-      );
+    test('refuses a batch even if an address was already validated', () {
+      const requests = [
+        'zcash:$_address?amount=0.25&address.1=u1second&amount.1=0.5',
+        'zcash:?address.2=$_address&address.5=u1second',
+        'zcash:$_address?amount=invalid&address.1=u1second',
+      ];
+      for (final raw in requests) {
+        expect(
+          resolveSendScanPayload(raw, acceptedAddress: _address),
+          isA<SendScanMultipleRecipients>(),
+        );
+        expect(
+          resolvePastedPaymentLink(raw),
+          isA<SendScanMultipleRecipients>(),
+        );
+      }
     });
 
     test('the address the scanner validated wins over re-derivation', () {
@@ -120,23 +123,7 @@ void main() {
     });
   });
 
-  // A refused request still surrenders its address, and the composer takes it.
-  // That is the right recovery, but the payer scanned terms that are now gone,
-  // so the reason travels with the address instead of being dropped in
-  // silence. Which reason matters: only the multi-recipient case has a first
-  // recipient the payer might not have meant.
-  group('a refused request reports why only the address survived', () {
-    test('more than one recipient', () {
-      final result =
-          resolveSendScanPayload(
-                'zcash:?address=$_address&amount=0.25'
-                '&address.1=$_address&amount.1=0.5',
-                acceptedAddress: _address,
-              )!
-              as SendScanAddress;
-      expect(result.downgrade, SendScanDowngrade.multipleRecipients);
-    });
-
+  group('single-recipient downgrades', () {
     test('a memo Vizor cannot read', () {
       // `_w` is base64url for 0xFF, which is not valid UTF-8.
       final result =
@@ -184,14 +171,6 @@ void main() {
 
   group('sendScanDowngradeMessage', () {
     test('names what was left behind, per reason', () {
-      expect(
-        sendScanDowngradeMessage(
-          testL10n,
-          SendScanDowngrade.multipleRecipients,
-        ),
-        'Scanned the first recipient only — this request asks for more than '
-        'one',
-      );
       expect(
         sendScanDowngradeMessage(testL10n, SendScanDowngrade.unsupportedMemo),
         "Scanned the address only — the request's message couldn't be read",

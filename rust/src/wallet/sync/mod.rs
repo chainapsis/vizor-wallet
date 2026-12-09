@@ -512,7 +512,11 @@ pub fn rewind_to_height(db_path: &str, network: WalletNetwork, height: u64) -> R
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddressValidation {
     /// Parses, is a kind we can send to, and is encoded for this network.
-    Valid { address_type: String },
+    Valid {
+        address_type: String,
+        /// Equivalent TEX destination, only for a network-validated P2PKH address.
+        tex_address: Option<String>,
+    },
     /// Parses and is a kind we can send to, but carries another network's
     /// encoding — a `utest1…` pasted into a mainnet wallet, say.
     ///
@@ -555,7 +559,19 @@ pub fn validate_address(
     .to_string();
 
     match parsed.convert_if_network::<Address>(network.network_type()) {
-        Ok(_) => Ok(AddressValidation::Valid { address_type }),
+        Ok(address) => {
+            use zcash_address::ToAddress;
+            let tex_address = match address {
+                Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
+                    hash,
+                )) => Some(ZcashAddress::from_tex(network.network_type(), hash).to_string()),
+                _ => None,
+            };
+            Ok(AddressValidation::Valid {
+                address_type,
+                tex_address,
+            })
+        }
         Err(ConversionError::IncorrectNetwork { .. }) => {
             Ok(AddressValidation::WrongNetwork { address_type })
         }
@@ -1099,12 +1115,10 @@ mod tests {
                               m7lf8rs0vsev9p5mzky52rq4wkr5lhc842vuf5lhn";
 
     fn assert_valid(address: &str, network: WalletNetwork, expected_type: &str) {
-        assert_eq!(
+        assert!(matches!(
             validate_address(address, network).unwrap(),
-            AddressValidation::Valid {
-                address_type: expected_type.to_string()
-            }
-        );
+            AddressValidation::Valid { address_type, .. } if address_type == expected_type
+        ));
     }
 
     fn assert_wrong_network(address: &str, network: WalletNetwork, expected_type: &str) {
@@ -1114,6 +1128,60 @@ mod tests {
                 address_type: expected_type.to_string()
             }
         );
+    }
+
+    #[test]
+    fn validate_address_offers_tex_only_for_network_valid_p2pkh() {
+        use zcash_address::ToAddress;
+        use zcash_protocol::consensus::Parameters;
+        for network in [
+            WalletNetwork::Main,
+            WalletNetwork::Test,
+            WalletNetwork::Regtest,
+        ] {
+            let hash = [7; 20];
+            let address =
+                zcash_address::ZcashAddress::from_transparent_p2pkh(network.network_type(), hash)
+                    .to_string();
+            let AddressValidation::Valid {
+                tex_address: Some(tex),
+                ..
+            } = validate_address(&address, network).unwrap()
+            else {
+                panic!("missing TEX destination");
+            };
+            assert_eq!(
+                tex,
+                zcash_address::ZcashAddress::from_tex(network.network_type(), hash).to_string()
+            );
+            assert!(matches!(
+                validate_address(&tex, network).unwrap(),
+                AddressValidation::Valid {
+                    tex_address: None,
+                    ..
+                }
+            ));
+            let p2sh =
+                zcash_address::ZcashAddress::from_transparent_p2sh(network.network_type(), hash)
+                    .to_string();
+            assert!(matches!(
+                validate_address(&p2sh, network).unwrap(),
+                AddressValidation::Valid {
+                    tex_address: None,
+                    ..
+                }
+            ));
+        }
+        let mainnet = zcash_address::ZcashAddress::from_transparent_p2pkh(
+            zcash_protocol::consensus::NetworkType::Main,
+            [7; 20],
+        )
+        .to_string();
+        assert!(matches!(
+            validate_address(&mainnet, WalletNetwork::Test).unwrap(),
+            AddressValidation::WrongNetwork { .. }
+        ));
+        assert!(validate_address("t1invalid", WalletNetwork::Main).is_err());
     }
 
     #[test]

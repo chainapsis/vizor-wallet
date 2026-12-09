@@ -205,16 +205,25 @@ fn send_proposal_is_expired<P: Parameters>(
     current_target_height >= send_proposal_lock_expiry(network, min_target_height)
 }
 
-pub(super) async fn live_send_expiry_height(
+pub(super) struct LiveSendContext {
+    pub(super) network: crate::wallet::network::RuntimeNetwork,
+    pub(super) expiry_height: BlockHeight,
+}
+
+pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
     min_target_height: BlockHeight,
-) -> Result<BlockHeight, String> {
-    let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
+) -> Result<LiveSendContext, String> {
+    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
-    let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
-    send_expiry_height_for_live_tip(&network, min_target_height, tip)
+    let expiry_height =
+        send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
+    Ok(LiveSendContext {
+        network: resolved.network,
+        expiry_height,
+    })
 }
 
 fn send_expiry_height_for_live_tip<P: Parameters>(
@@ -1490,24 +1499,41 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
-    let live_tip = {
-        let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-            .await
-            .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
-        u32::try_from(tip.height).map_err(|_| "Shielding PCZT chain tip exceeds u32")?
-    };
-    create_shield_transparent_pczt_for_live_tip(
+    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
+        .await
+        .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
+    create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
+        resolved.network,
         account_uuid,
         send_flow_id,
-        Some(live_tip),
+        Some(resolved.tip_height),
     )
 }
 
+#[cfg(test)]
 fn create_shield_transparent_pczt_for_live_tip(
     db_path: &str,
     network: WalletNetwork,
+    account_uuid: &str,
+    send_flow_id: &str,
+    live_tip: Option<u32>,
+) -> Result<ShieldTransparentPcztResult, WalletFailure> {
+    create_shield_transparent_pczt_for_live_context(
+        db_path,
+        network,
+        crate::wallet::network::RuntimeNetwork::from_base(network),
+        account_uuid,
+        send_flow_id,
+        live_tip,
+    )
+}
+
+fn create_shield_transparent_pczt_for_live_context(
+    db_path: &str,
+    network: WalletNetwork,
+    runtime_network: crate::wallet::network::RuntimeNetwork,
     account_uuid: &str,
     send_flow_id: &str,
     live_tip: Option<u32>,
@@ -1545,14 +1571,17 @@ fn create_shield_transparent_pczt_for_live_tip(
         let expiry_height = live_tip
             .map(|tip| {
                 shielding_expiry_for_proposal(
-                    &network,
+                    &runtime_network,
                     BlockHeight::from(proposal.min_target_height()),
                     tip,
                 )
             })
             .transpose()?;
         let lock_expiry = expiry_height.unwrap_or_else(|| {
-            send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()))
+            send_proposal_lock_expiry(
+                &runtime_network,
+                BlockHeight::from(proposal.min_target_height()),
+            )
         });
         let inputs = proposal
             .steps()
@@ -1577,7 +1606,7 @@ fn create_shield_transparent_pczt_for_live_tip(
         reservation = Some(proposal_id);
         let pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             &mut db,
-            &network,
+            &runtime_network,
             account_id,
             OvkPolicy::Sender,
             &proposal,
@@ -1622,12 +1651,11 @@ pub(crate) async fn shield_transparent_balance(
     seed: SecretVec<u8>,
 ) -> Result<ShieldTransparentResult, WalletFailure> {
     let shielding_threshold = shielding_threshold()?;
-    let live_tip = {
-        let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-            .await
-            .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
-        u32::try_from(tip.height).map_err(|_| "Shielding chain tip exceeds u32")?
-    };
+    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
+        .await
+        .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
+    let runtime_network = resolved.network;
+    let live_tip = resolved.tip_height;
 
     let (txids, fee_zatoshi, shielded_zatoshi) = with_wallet_db_write_lock(
         "send.shield_transparent_balance.create_transactions",
@@ -1661,13 +1689,13 @@ pub(crate) async fn shield_transparent_balance(
             let spend_prover = NoOpSpendProver;
             let output_prover = NoOpOutputProver;
             let expiry_height = shielding_expiry_for_proposal(
-                &network,
+                &runtime_network,
                 BlockHeight::from(proposal.min_target_height()),
                 live_tip,
             )?;
             let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                 &mut db,
-                &network,
+                &runtime_network,
                 &spend_prover,
                 &output_prover,
                 &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1793,18 +1821,19 @@ async fn execute_stored_proposal(
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_expiry_height =
-        match live_send_expiry_height(lightwalletd_url, network, min_target_height).await {
-            Ok(height) => height,
-            Err(error) => {
-                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                    Ok(()) => Err(error),
-                    Err(cleanup_error) => Err(format!(
-                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                    )),
-                };
-            }
-        };
+    let live_send = match live_send_context(lightwalletd_url, network, min_target_height).await {
+        Ok(live_send) => live_send,
+        Err(error) => {
+            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(format!(
+                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                )),
+            };
+        }
+    };
+    let runtime_network = live_send.network;
+    let live_expiry_height = live_send.expiry_height;
 
     // Scope DB writes and signing material so they are dropped before network I/O (broadcast).
     let send_flow_id_for_create = send_flow_id.clone();
@@ -1827,9 +1856,10 @@ async fn execute_stored_proposal(
                 .map_err(|e| format!("Read wallet target height before send: {e}"))?
                 .ok_or("Wallet must sync before executing a send proposal")?;
             let current_target_height = BlockHeight::from(target_height);
-            if send_proposal_is_expired(&network, min_target_height, current_target_height) {
+            if send_proposal_is_expired(&runtime_network, min_target_height, current_target_height)
+            {
                 return Err(expired_send_proposal_error(
-                    &network,
+                    &runtime_network,
                     current_target_height,
                     "Send proposal expired; review the payment and create a new proposal",
                 ));
@@ -1871,7 +1901,7 @@ async fn execute_stored_proposal(
                         LocalTxProver::new(std::path::Path::new(sp), std::path::Path::new(op));
                     create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &network,
+                        &runtime_network,
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1886,7 +1916,7 @@ async fn execute_stored_proposal(
                     let output_prover = NoOpOutputProver;
                     create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &network,
+                        &runtime_network,
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),

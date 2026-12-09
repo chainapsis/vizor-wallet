@@ -374,7 +374,9 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
         use prost::Message;
         let this = self.clone();
         Box::pin(async move {
-            let message = if req.uri().path().ends_with("/GetLatestBlock") {
+            let message = if req.uri().path().ends_with("/GetLatestBlock")
+                || req.uri().path().ends_with("/GetLightdInfo")
+            {
                 this.calls.lock().unwrap().push("tip");
                 if *this.tip_unavailable.lock().unwrap() {
                     return Ok(http::Response::builder()
@@ -391,11 +393,32 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                         next_tips.remove(0)
                     }
                 };
-                zcash_client_backend::proto::service::BlockId {
-                    height,
-                    hash: vec![1; 32],
+                if req.uri().path().ends_with("/GetLightdInfo") {
+                    let consensus_branch_id = u32::try_from(height)
+                        .ok()
+                        .filter(|&h| h > 0)
+                        .map(|h| {
+                            let branch = zcash_protocol::consensus::BranchId::for_height(
+                                &WalletNetwork::Regtest,
+                                zcash_protocol::consensus::BlockHeight::from_u32(h),
+                            );
+                            format!("{:08x}", u32::from(branch))
+                        })
+                        .unwrap_or_default();
+                    zcash_client_backend::proto::service::LightdInfo {
+                        chain_name: "regtest".to_string(),
+                        block_height: height,
+                        consensus_branch_id,
+                        ..Default::default()
+                    }
+                    .encode_to_vec()
+                } else {
+                    zcash_client_backend::proto::service::BlockId {
+                        height,
+                        hash: vec![1; 32],
+                    }
+                    .encode_to_vec()
                 }
-                .encode_to_vec()
             } else {
                 assert!(req.uri().path().ends_with("/SendTransaction"));
                 this.calls.lock().unwrap().push("send");

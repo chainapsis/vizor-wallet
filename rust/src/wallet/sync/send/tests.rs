@@ -290,6 +290,7 @@ impl Parameters for ExpiryTestNetwork {
     ) -> Option<BlockHeight> {
         match nu {
             zcash_protocol::consensus::NetworkUpgrade::Nu7 => self.nu7.map(BlockHeight::from_u32),
+            zcash_protocol::consensus::NetworkUpgrade::Nu8 => None,
             _ => Some(BlockHeight::from_u32(1)),
         }
     }

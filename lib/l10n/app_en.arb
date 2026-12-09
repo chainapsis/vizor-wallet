@@ -730,9 +730,9 @@
       }
     }
   },
-  "activitySwapDepositedAsset": "Deposited {symbol}",
-  "@activitySwapDepositedAsset": {
-    "description": "Title of the sub-row of a completed swap that shows the deposited asset.",
+  "activitySwapDeliveredAsset": "Delivered {symbol}",
+  "@activitySwapDeliveredAsset": {
+    "description": "Title of the sub-row of a completed swap that sent ZEC: the asset delivered to the recipient.",
     "placeholders": {
       "symbol": {
         "type": "String",
@@ -3461,6 +3461,10 @@
   "keystoneConfirmSelection": "Confirm selection",
   "@keystoneConfirmSelection": {
     "description": "Button that confirms the chosen Keystone account and continues the import."
+  },
+  "keystoneEnlargeQr": "Enlarge QR",
+  "@keystoneEnlargeQr": {
+    "description": "Button below a Keystone signing request QR, opens a larger QR for the hardware wallet to scan."
   },
   "keystoneFirmwareBody": "Make sure your Keystone is on the latest Cypherpunk firmware. ",
   "@keystoneFirmwareBody": {
@@ -11309,6 +11313,10 @@
   "@sendCalculatingMax": {
     "description": "Message shown while the maximum sendable amount is still being calculated."
   },
+  "sendChangeRecipient": "Change recipient",
+  "@sendChangeRecipient": {
+    "description": "Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement."
+  },
   "sendContactPickerEmpty": "No Zcash contacts",
   "@sendContactPickerEmpty": {
     "description": "Empty-state title in the contact picker when the user has no Zcash contacts."
@@ -11983,10 +11991,6 @@
   "@sendScanDowngradePastedMalformedRequest": {
     "description": "Toast shown after a pasted payment link is reduced to its address because the rest of the request is malformed or unsupported."
   },
-  "sendScanDowngradePastedMultipleRecipients": "Pasted the first recipient only — this request asks for more than one",
-  "@sendScanDowngradePastedMultipleRecipients": {
-    "description": "Toast shown after a pasted payment link is reduced to its first recipient because the link asks to pay several recipients."
-  },
   "sendScanDowngradePastedUnsupportedMemo": "Pasted the address only — the request's message couldn't be read",
   "@sendScanDowngradePastedUnsupportedMemo": {
     "description": "Toast shown after a pasted payment link is reduced to its address because the memo it carries cannot be read as text."
@@ -11995,13 +11999,13 @@
   "@sendScanDowngradeScannedMalformedRequest": {
     "description": "Message shown after a scanned QR payment request is reduced to its address because the rest of the request is malformed or unsupported."
   },
-  "sendScanDowngradeScannedMultipleRecipients": "Scanned the first recipient only — this request asks for more than one",
-  "@sendScanDowngradeScannedMultipleRecipients": {
-    "description": "Message shown after a scanned QR payment request is reduced to its first recipient because it asks to pay several recipients."
-  },
   "sendScanDowngradeScannedUnsupportedMemo": "Scanned the address only — the request's message couldn't be read",
   "@sendScanDowngradeScannedUnsupportedMemo": {
     "description": "Message shown after a scanned QR payment request is reduced to its address because the memo it carries cannot be read as text."
+  },
+  "sendScanMultipleRecipientsUnsupported": "Vizor doesn’t support payment requests with multiple recipients.",
+  "@sendScanMultipleRecipientsUnsupported": {
+    "description": "[security] Error when scanning or pasting a payment request that names multiple recipients in Send."
   },
   "sendScanNotZcashAddress": "This QR code isn't a Zcash address.",
   "@sendScanNotZcashAddress": {
@@ -12158,6 +12162,14 @@
         "type": "String"
       }
     }
+  },
+  "sendTransparentInputsHint": "Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.",
+  "@sendTransparentInputsHint": {
+    "description": "[security] Guidance below the Unshield and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI."
+  },
+  "sendTransparentInputsRequired": "Unshield and send",
+  "@sendTransparentInputsRequired": {
+    "description": "[security] Checkbox label below a validated ordinary P2PKH recipient. Describes sending funds via a transparent address for exchanges that require it. Native TEX has no new UI."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {
@@ -14093,6 +14105,15 @@
   "swapActivityTooltipStatusDetail": "Details are based on the latest swap record and provider status.",
   "@swapActivityTooltipStatusDetail": {
     "description": "Tooltip of a status detail row without its own explanation."
+  },
+  "swapActivityUnusedAsset": "Unused {symbol}",
+  "@swapActivityUnusedAsset": {
+    "description": "Label of the amount a completed swap or payment did not use and returned to the wallet: a card under its record that opens the receipt, and a sub-row under it in Activity.",
+    "placeholders": {
+      "symbol": {
+        "type": "String"
+      }
+    }
   },
   "swapActivityYouPaid": "You paid",
   "@swapActivityYouPaid": {

@@ -26,6 +26,7 @@ void runFigmaCompareCaptureTest({
   FigmaCompareConfiguration? overrideConfiguration,
   Future<void> Function(WidgetTester tester)? beforeCapture,
   TargetPlatform mobilePlatform = TargetPlatform.iOS,
+  bool captureRootOverlay = false,
 }) {
   final languageTag = overrideConfiguration?.language?.tag;
   final testName =
@@ -113,13 +114,17 @@ void runFigmaCompareCaptureTest({
     await loadFigmaCompareFonts();
     final language = configuration.language;
     final captureBoundaryKey = GlobalKey();
+    final app = FigmaCompareApp(
+      scenario: scenario,
+      themeMode: configuration.themeMode,
+      captureBoundaryKey: captureRootOverlay ? GlobalKey() : captureBoundaryKey,
+      locale: language?.locale,
+    );
+    // Pageless dialogs live in the root Navigator, outside the scenario body.
     await tester.pumpWidget(
-      FigmaCompareApp(
-        scenario: scenario,
-        themeMode: configuration.themeMode,
-        captureBoundaryKey: captureBoundaryKey,
-        locale: language?.locale,
-      ),
+      captureRootOverlay
+          ? RepaintBoundary(key: captureBoundaryKey, child: app)
+          : app,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -173,6 +178,14 @@ void runFigmaCompareCaptureTest({
         find.byKey(const ValueKey('swap_deposit_recovery_details')),
         findsOneWidget,
       );
+    }
+
+    for (final key in scenario.tapBeforeCaptureKeys) {
+      final target = find.byKey(ValueKey(key));
+      expect(target.hitTestable(), findsOneWidget);
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
     }
 
     if (scenario.scrollToEnd) {

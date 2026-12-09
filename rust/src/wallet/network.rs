@@ -2,7 +2,13 @@
 use std::cell::Cell;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU32, Ordering};
-use zcash_protocol::consensus::{BlockHeight, Network, NetworkType, NetworkUpgrade, Parameters};
+use zcash_protocol::consensus::{
+    BlockHeight, BranchId, Network, NetworkType, NetworkUpgrade, Parameters,
+};
+
+/// Compiled-in unscheduled network upgrades eligible for stateless send-time
+/// activation from `GetLightdInfo`.
+pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[NetworkUpgrade::Nu8];
 
 // Keep ordinary regtest builds Orchard-only unless an Ironwood E2E explicitly
 // configures a controlled activation height.
@@ -107,9 +113,112 @@ impl Parameters for WalletNetwork {
                 | NetworkUpgrade::Nu6_2 => Some(BlockHeight::from_u32(1)),
                 NetworkUpgrade::Nu6_3 => Some(regtest_nu6_3_activation_height()),
                 NetworkUpgrade::Nu7 => regtest_nu7_activation_height(),
+                NetworkUpgrade::Nu8 => None,
             },
         }
     }
+}
+
+/// Stack-scoped [`Parameters`] for a single send or broadcast check.
+///
+/// Overrides at most one allowlisted unscheduled upgrade without mutating
+/// global [`WalletNetwork`] state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RuntimeNetwork {
+    base: WalletNetwork,
+    upgrade_override: Option<(NetworkUpgrade, BlockHeight)>,
+}
+
+impl RuntimeNetwork {
+    pub(crate) fn from_base(base: WalletNetwork) -> Self {
+        Self {
+            base,
+            upgrade_override: None,
+        }
+    }
+
+    pub(crate) fn with_upgrade_activation(
+        base: WalletNetwork,
+        upgrade: NetworkUpgrade,
+        activation_height: BlockHeight,
+    ) -> Self {
+        Self {
+            base,
+            upgrade_override: Some((upgrade, activation_height)),
+        }
+    }
+}
+
+impl Parameters for RuntimeNetwork {
+    fn network_type(&self) -> NetworkType {
+        self.base.network_type()
+    }
+
+    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        if let Some((overridden, height)) = self.upgrade_override {
+            if overridden == nu {
+                return Some(height);
+            }
+        }
+        self.base.activation_height(nu)
+    }
+}
+
+fn preceding_upgrade(nu: NetworkUpgrade) -> Option<NetworkUpgrade> {
+    match nu {
+        NetworkUpgrade::Overwinter => None,
+        NetworkUpgrade::Sapling => Some(NetworkUpgrade::Overwinter),
+        NetworkUpgrade::Blossom => Some(NetworkUpgrade::Sapling),
+        NetworkUpgrade::Heartwood => Some(NetworkUpgrade::Blossom),
+        NetworkUpgrade::Canopy => Some(NetworkUpgrade::Heartwood),
+        NetworkUpgrade::Nu5 => Some(NetworkUpgrade::Canopy),
+        NetworkUpgrade::Nu6 => Some(NetworkUpgrade::Nu5),
+        NetworkUpgrade::Nu6_1 => Some(NetworkUpgrade::Nu6),
+        NetworkUpgrade::Nu6_2 => Some(NetworkUpgrade::Nu6_1),
+        NetworkUpgrade::Nu6_3 => Some(NetworkUpgrade::Nu6_2),
+        NetworkUpgrade::Nu7 => Some(NetworkUpgrade::Nu6_3),
+        NetworkUpgrade::Nu8 => Some(NetworkUpgrade::Nu7),
+    }
+}
+
+/// Whether consensus branch `earlier` strictly precedes `later`.
+pub(crate) fn branch_precedes(earlier: BranchId, later: BranchId) -> bool {
+    if earlier == later {
+        return false;
+    }
+    let Some(later_nu) = later.network_upgrade() else {
+        return false;
+    };
+    let Some(earlier_nu) = earlier.network_upgrade() else {
+        return true; // Sprout precedes every upgrade.
+    };
+    let mut cursor = preceding_upgrade(later_nu);
+    while let Some(nu) = cursor {
+        if nu == earlier_nu {
+            return true;
+        }
+        cursor = preceding_upgrade(nu);
+    }
+    false
+}
+
+/// Highest statically-known activation height on `network` strictly preceding
+/// `upgrade` (excluding regtest's `u32::MAX` inactive sentinel).
+pub(crate) fn highest_known_activation_before(
+    network: WalletNetwork,
+    upgrade: NetworkUpgrade,
+) -> Option<u32> {
+    let mut best = None;
+    let mut cursor = preceding_upgrade(upgrade);
+    while let Some(nu) = cursor {
+        if let Some(height) = network.activation_height(nu).map(u32::from) {
+            if height != u32::MAX {
+                best = Some(best.map_or(height, |prev: u32| prev.max(height)));
+            }
+        }
+        cursor = preceding_upgrade(nu);
+    }
+    best
 }
 
 #[cfg(test)]
@@ -127,6 +236,20 @@ mod regtest_tests {
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu7),
             Some(BlockHeight::from_u32(1200))
+        );
+        assert_eq!(network.activation_height(NetworkUpgrade::Nu8), None);
+    }
+
+    #[test]
+    fn nu8_follows_nu7_and_is_allowlisted() {
+        assert_eq!(RPC_UPGRADE_ALLOWLIST, &[NetworkUpgrade::Nu8]);
+        assert!(branch_precedes(BranchId::Nu7, BranchId::Nu8));
+        assert!(!branch_precedes(BranchId::Nu8, BranchId::Nu7));
+        assert_eq!(
+            highest_known_activation_before(WalletNetwork::Main, NetworkUpgrade::Nu8),
+            WalletNetwork::Main
+                .activation_height(NetworkUpgrade::Nu7)
+                .map(u32::from)
         );
     }
 }

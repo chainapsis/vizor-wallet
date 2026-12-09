@@ -39,6 +39,11 @@ Future<SendScanResult?> showMobileSendScanSheet(
     builder: (sheetContext) => MobileAddressScanCard(
       controller: controller,
       resolve: (raw) async {
+        if (hasMultipleZcashRecipients(raw)) {
+          return MobileScanOutcome.rejected(
+            l10n.sendScanMultipleRecipientsUnsupported,
+          );
+        }
         final outcome = await resolver(raw);
         acceptedRaw = outcome.isAccepted ? raw : null;
         return outcome;

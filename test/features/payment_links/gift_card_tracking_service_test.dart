@@ -15,7 +15,11 @@ class MemoryStorage implements PaymentLinkRecoveryStorage {
   @override
   Future<String?> read() async => value;
   @override
-  Future<void> write(String text) async {
+  Future<void> write(
+    String text, {
+    void Function()? validateBeforeWrite,
+  }) async {
+    validateBeforeWrite?.call();
     if (fail) throw StateError('disk full');
     value = text;
   }

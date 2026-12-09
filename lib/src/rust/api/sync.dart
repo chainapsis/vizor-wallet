@@ -1533,15 +1533,22 @@ class AddressValidationResult {
   final String addressType;
   final bool wrongNetwork;
 
+  /// Equivalent TEX address for a valid P2PKH recipient; absent for every other kind.
+  final String? texAddress;
+
   const AddressValidationResult({
     required this.isValid,
     required this.addressType,
     required this.wrongNetwork,
+    this.texAddress,
   });
 
   @override
   int get hashCode =>
-      isValid.hashCode ^ addressType.hashCode ^ wrongNetwork.hashCode;
+      isValid.hashCode ^
+      addressType.hashCode ^
+      wrongNetwork.hashCode ^
+      texAddress.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1550,7 +1557,8 @@ class AddressValidationResult {
           runtimeType == other.runtimeType &&
           isValid == other.isValid &&
           addressType == other.addressType &&
-          wrongNetwork == other.wrongNetwork;
+          wrongNetwork == other.wrongNetwork &&
+          texAddress == other.texAddress;
 }
 
 /// The durable transparent policy a reconciliation applied.

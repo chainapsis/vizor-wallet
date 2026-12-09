@@ -13526,12 +13526,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AddressValidationResult dco_decode_address_validation_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return AddressValidationResult(
       isValid: dco_decode_bool(arr[0]),
       addressType: dco_decode_String(arr[1]),
       wrongNetwork: dco_decode_bool(arr[2]),
+      texAddress: dco_decode_opt_String(arr[3]),
     );
   }
 
@@ -18078,10 +18079,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_isValid = sse_decode_bool(deserializer);
     var var_addressType = sse_decode_String(deserializer);
     var var_wrongNetwork = sse_decode_bool(deserializer);
+    var var_texAddress = sse_decode_opt_String(deserializer);
     return AddressValidationResult(
       isValid: var_isValid,
       addressType: var_addressType,
       wrongNetwork: var_wrongNetwork,
+      texAddress: var_texAddress,
     );
   }
 
@@ -24064,6 +24067,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.isValid, serializer);
     sse_encode_String(self.addressType, serializer);
     sse_encode_bool(self.wrongNetwork, serializer);
+    sse_encode_opt_String(self.texAddress, serializer);
   }
 
   @protected

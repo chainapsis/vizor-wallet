@@ -88,6 +88,44 @@ void main() {
     expect(resolveSwapRecordForDisplay(record).status, SwapIntentStatus.failed);
   });
 
+  test('a status adds its chain hashes to the ones already recorded', () {
+    final intent = _intentFromRecord(
+      const SwapIntentRecord(
+        id: 'swap-record',
+        providerLabel: 'NEAR Intents',
+        pairText: 'ZEC -> USDC',
+        sellAmountText: '0.0030 ZEC',
+        receiveEstimateText: '0.21 USDC',
+        status: SwapIntentStatus.processing,
+        nextAction: 'Swap is processing',
+        originChainTxHashes: ['deposit'],
+        destinationChainTxHashes: ['0xdelivery'],
+      ),
+    );
+    final snapshot = _pendingDepositSnapshot();
+    final updated = updateSwapIntentFromSnapshot(
+      intent,
+      SwapIntentSnapshot(
+        id: snapshot.id,
+        providerLabel: snapshot.providerLabel,
+        pairText: snapshot.pairText,
+        sellAmountText: snapshot.sellAmountText,
+        receiveEstimateText: snapshot.receiveEstimateText,
+        status: SwapIntentStatus.complete,
+        nextAction: snapshot.nextAction,
+        depositInstruction: snapshot.depositInstruction,
+        providerSwapType: 'EXACT_OUTPUT',
+        originChainTxHashes: const ['DEPOSIT'],
+        destinationChainTxHashes: const ['refund', '0xdelivery'],
+      ),
+    );
+
+    // Order stays as first reported, and a hash is kept once.
+    expect(updated.originChainTxHashes, ['deposit']);
+    expect(updated.destinationChainTxHashes, ['0xdelivery', 'refund']);
+    expect(updated.providerSwapType, 'EXACT_OUTPUT');
+  });
+
   test('new FAILED snapshot with a refund resolves to refunded', () {
     final intent = _intentFromRecord(
       const SwapIntentRecord(

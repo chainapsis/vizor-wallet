@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/app_theme.dart';
 
-class AppPaneModalOverlay extends StatelessWidget {
+class AppPaneModalOverlay extends StatefulWidget {
   const AppPaneModalOverlay({
     required this.child,
     required this.onDismiss,
@@ -26,6 +26,41 @@ class AppPaneModalOverlay extends StatelessWidget {
   final bool barrierDismissible;
 
   @override
+  State<AppPaneModalOverlay> createState() => _AppPaneModalOverlayState();
+}
+
+class _AppPaneModalOverlayState extends State<AppPaneModalOverlay> {
+  final _focusScope = FocusScopeNode(
+    debugLabel: 'Pane modal',
+    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+  );
+  bool _needsInitialFocus = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!_needsInitialFocus || route?.isCurrent == false) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_needsInitialFocus ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      // A scope's autofocus can be ignored when the page already has focus.
+      // Request it explicitly, preserving any child that has autofocused.
+      _focusScope.requestFocus();
+      _needsInitialFocus = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusScope.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
 
@@ -33,33 +68,32 @@ class AppPaneModalOverlay extends StatelessWidget {
       child: PopScope<void>(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) onDismiss();
+          if (!didPop) widget.onDismiss();
         },
-        child: Focus(
-          autofocus: true,
+        child: FocusScope(
+          node: _focusScope,
           onKeyEvent: (_, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              onDismiss();
+            if (event.logicalKey == LogicalKeyboardKey.escape) {
+              if (event is KeyDownEvent) widget.onDismiss();
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
           },
           child: _ModalClip(
-            borderRadius: borderRadius,
+            borderRadius: widget.borderRadius,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: barrierDismissible ? onDismiss : null,
+              onTap: widget.barrierDismissible ? widget.onDismiss : null,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: scrimColor ?? colors.background.neutralScrim,
+                  color: widget.scrimColor ?? colors.background.neutralScrim,
                 ),
                 child: Align(
-                  alignment: alignment,
+                  alignment: widget.alignment,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {},
-                    child: child,
+                    child: widget.child,
                   ),
                 ),
               ),
