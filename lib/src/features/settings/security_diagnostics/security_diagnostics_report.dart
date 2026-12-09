@@ -246,8 +246,9 @@ String buildBalanceSyncReport({
   ].join('\n');
 }
 
-/// A send failed or is stuck: sends not yet mined, with the heights that
-/// decide whether they can still be mined. Recipients are left out.
+/// A send failed or is stuck: sends not yet mined, with the times and heights
+/// that decide whether they can still be mined. Amounts and recipients are
+/// left out, as its consent says: they would tie each ID to a value.
 String buildStuckSendReport({
   required SupportDiagnosticsCommon common,
   required SupportDiagnosticsSync sync,
@@ -259,21 +260,27 @@ String buildStuckSendReport({
     ..._syncLines(sync),
     'unmined.count: ${unmined.length}',
     for (var i = 0; i < unmined.length; i++) ...[
-      ..._sendLines('unmined[$i]', unmined[i]),
+      ..._sendLines('unmined[$i]', unmined[i], withAmounts: false),
       'unmined[$i].state: ${unmined[i].expiredUnmined ? 'expired' : 'pending'}',
     ],
   ].join('\n');
 }
 
-List<String> _sendLines(String key, rust_sync.SecurityDiagnosticSend send) => [
+List<String> _sendLines(
+  String key,
+  rust_sync.SecurityDiagnosticSend send, {
+  bool withAmounts = true,
+}) => [
   '$key: ${zcashDisplayTxidHex(send.txidHex, ZcashExplorerTxidOrder.protocol)}',
   '$key.created: ${_or(send.created)}',
   '$key.targetHeight: ${_or(send.targetHeight)}',
   '$key.minedHeight: ${_or(send.minedHeight)}',
   '$key.blockTime: ${_seconds(send.blockTime)}',
   '$key.expiryHeight: ${_or(send.expiryHeight)}',
-  '$key.balanceDeltaZat: ${_or(send.accountBalanceDelta)}',
-  '$key.recipients: ${send.recipients.length}',
+  if (withAmounts) ...[
+    '$key.balanceDeltaZat: ${_or(send.accountBalanceDelta)}',
+    '$key.recipients: ${send.recipients.length}',
+  ],
 ];
 
 List<String> _syncLines(SupportDiagnosticsSync sync) => [

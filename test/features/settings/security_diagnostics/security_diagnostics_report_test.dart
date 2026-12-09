@@ -294,8 +294,11 @@ void main() {
     expect(report, contains('unmined[0].created: 2026-12-08 09:12:40'));
     expect(report, contains('unmined[0].minedHeight: none'));
     expect(report, contains('unmined[0].state: expired'));
-    expect(report, isNot(contains('recipient[')));
+    expect(report, isNot(contains('recipient')));
     expect(report, isNot(contains('addressLength')));
+    // Its consent promises IDs, times and heights only.
+    expect(report, isNot(contains('Zat')));
+    expect(report, isNot(contains('350010000')));
     _expectKeyValueLines(report);
   });
 

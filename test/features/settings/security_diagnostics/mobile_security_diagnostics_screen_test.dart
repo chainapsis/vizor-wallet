@@ -63,7 +63,9 @@ rust_sync.SecurityDiagnosticSend _send(String txid, {int? minedHeight}) =>
     );
 
 class _Source extends SupportDiagnosticsSource {
-  _Source({this.pages, this.failSends = false});
+  _Source({this.pages, this.failSends = false, this.walletBalance});
+
+  final rust_sync.WalletBalance? walletBalance;
 
   /// Pages of sends keyed by the cursor that requests them.
   final Map<String?, rust_sync.SecurityDiagnostics>? pages;
@@ -101,7 +103,7 @@ class _Source extends SupportDiagnosticsSource {
   @override
   Future<rust_sync.WalletBalance> balance(WidgetRef ref) async {
     reads++;
-    throw StateError('balance unavailable in this test');
+    return walletBalance ?? (throw StateError('no balance in this test'));
   }
 
   @override
@@ -289,28 +291,55 @@ void main() {
   testWidgets('the preview hides amounts in privacy mode but copies them', (
     tester,
   ) async {
+    final zero = BigInt.zero;
+    final balance = rust_sync.WalletBalance(
+      availability: rust_sync.WalletBalanceAvailability.available,
+      transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+      transparentPrivate: false,
+      transparent: zero,
+      sapling: zero,
+      orchard: BigInt.from(25000000),
+      ironwood: zero,
+      transparentLocked: zero,
+      saplingLocked: zero,
+      orchardLocked: zero,
+      ironwoodLocked: zero,
+      transparentPending: zero,
+      saplingPending: zero,
+      orchardPending: zero,
+      ironwoodPending: zero,
+      changePendingConfirmation: zero,
+      valuePendingSpendability: zero,
+      uneconomicValue: zero,
+      spendable: BigInt.from(25000000),
+      locked: zero,
+      total: BigInt.from(25000000),
+      pendingSpendable: const [],
+      pendingSpendableTipHeight: 3643105,
+    );
     final copied = <String>[];
     await tester.pumpWidget(
-      _app(source: _Source(), copied: copied, privacyMode: true),
+      _app(
+        source: _Source(walletBalance: balance),
+        copied: copied,
+        privacyMode: true,
+      ),
     );
-    await _open(tester, 'stuck-send');
+    await _open(tester, 'balance-sync');
 
     final shown = tester
         .widget<Text>(
           find.byKey(const ValueKey('security_diagnostics_report_preview')),
         )
         .data!;
-    expect(
-      shown,
-      contains('unmined[0].balanceDeltaZat: ${fixedPrivacyMask()}'),
-    );
-    expect(shown, isNot(contains('350010000')));
+    expect(shown, contains('balance.spendableZat: ${fixedPrivacyMask()}'));
+    expect(shown, isNot(contains('25000000')));
 
     await tester.tap(
       find.byKey(const ValueKey('security_diagnostics_copy_report')),
     );
     await tester.pumpAndSettle();
-    expect(copied.single, contains('unmined[0].balanceDeltaZat: -350010000'));
+    expect(copied.single, contains('balance.spendableZat: 25000000'));
   });
 
   testWidgets('the stuck-send topic reports unmined sends', (tester) async {
@@ -323,6 +352,7 @@ void main() {
         .data!;
     expect(text, contains('unmined.count: 1'));
     expect(text, contains('unmined[0].state: pending'));
+    expect(text, isNot(contains('balanceDeltaZat')));
   });
 
   testWidgets('every report shows where to send it', (tester) async {
