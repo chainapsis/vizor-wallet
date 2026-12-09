@@ -81,10 +81,10 @@ background changed. Regenerate native PNG/ICO outputs on macOS with
 
 | Component | Revision |
 | --- | --- |
-| Common | `2fa25a91a675030609b2b9351dd604a5f6adcf87` |
+| Common | `84530b7b9f5d14aafdb775e038dbb0d97a9a72d9` |
 | Zakura node | `cdec8bf6d721bdcaaba4d2c69acee42f5bfb2efa` |
 | ztreamer | `37b2f5e95d99fe1fdf20f765cbecd23c83487c19` |
-| Wallet libraries used by Vizor and voting | `cf1caba6abddebebaca56a72e9ceda3cd615dc9d` |
+| Wallet libraries used by Vizor and voting | `f9826e90dfa6136025e61ebca74aec438accdbe2` |
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |

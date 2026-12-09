@@ -104,12 +104,11 @@ mod tests {
     }
 
     fn make_pczt(outputs: Vec<PqPcztOutput>, height: BlockHeight) -> Pczt {
-        use sha2::{Digest, Sha256};
         let mut body = Vec::with_capacity(42);
         body.push(0x28);
         body.extend_from_slice(&[0x33u8; 40]);
         body.push(0xba);
-        let commitment: [u8; 32] = Sha256::digest(&body).into();
+        let commitment = transparent::pq::output::commitment_to(&body);
         let input = PqPcztInput::parse(
             [0x55u8; 32],
             0,
