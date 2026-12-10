@@ -278,6 +278,49 @@ fn prepare_tex_pczt_for_keystone(
     serialize_signer_view(apply_signer_redaction(pczt, false))
 }
 
+/// A height no later than the one `tx` was built for, from the transaction
+/// alone: its expiry less the longest expiry window. A hardware transaction
+/// expires that window after its target height, or sooner at the end of its
+/// consensus branch, so this never exceeds the target. `None` without an
+/// expiry height.
+fn earliest_inclusion_bound(
+    network: &WalletNetwork,
+    tx: &Transaction,
+) -> Option<zcash_protocol::consensus::BlockHeight> {
+    use zcash_primitives::transaction::builder::default_tx_expiry_delta;
+    use zcash_protocol::consensus::BlockHeight;
+
+    let expiry = u32::from(tx.expiry_height());
+    if expiry == 0 {
+        return None;
+    }
+    // The window can differ on either side of an upgrade: take the longer.
+    let at_expiry = default_tx_expiry_delta(network, BlockHeight::from_u32(expiry));
+    let before = default_tx_expiry_delta(
+        network,
+        BlockHeight::from_u32(expiry.saturating_sub(at_expiry)),
+    );
+    Some(BlockHeight::from_u32(
+        expiry.saturating_sub(at_expiry.max(before)).max(1),
+    ))
+}
+
+/// Records that this wallet built `tx`, after chain-style storage that does
+/// not. A transaction without an expiry height gets no record.
+pub(crate) fn record_creation_of_fallback_round<DbT>(
+    db: &mut DbT,
+    network: &WalletNetwork,
+    tx: &Transaction,
+) -> Result<(), DbT::Error>
+where
+    DbT: zcash_client_backend::data_api::status::TransactionStatusWrite,
+{
+    match earliest_inclusion_bound(network, tx) {
+        Some(earliest) => db.record_transaction_created(tx.txid(), earliest),
+        None => Ok(()),
+    }
+}
+
 pub(crate) struct ExtractedPcztTransaction {
     pub txid: TxId,
     pub raw_tx: Vec<u8>,
@@ -2099,6 +2142,21 @@ async fn store_and_broadcast_pczts_inner(
                             index + 1
                         ))
                     })?;
+                    // Chain-style storage does not say this wallet built
+                    // the transaction. Without that, private status cannot
+                    // tell a transaction that is not mined yet from a
+                    // missing answer, and the sync fails on it.
+                    record_creation_of_fallback_round(
+                        transactional_db,
+                        &network,
+                        &item.extracted.tx,
+                    )
+                    .map_err(|error| {
+                        AtomicPcztStoreError::Store(format!(
+                            "Record creation of broadcast PCZT round {}: {error}",
+                            index + 1
+                        ))
+                    })?;
                 }
                 Ok::<(), AtomicPcztStoreError>(())
             })
@@ -2452,6 +2510,13 @@ async fn ensure_pczt_submission_unexpired(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
+    if let Some(error) = pczt_fresh_submission_future_branch_error(
+        &resolved.network,
+        tx,
+        u64::from(resolved.tip_height),
+    ) {
+        return Err(PcztSubmissionError::TipUnavailable(error));
+    }
     match pczt_broadcast_branch_and_expiry_error(
         &resolved.network,
         tx,
@@ -2460,6 +2525,29 @@ async fn ensure_pczt_submission_unexpired(
         Some(error) => Err(PcztSubmissionError::Expired(error)),
         None => Ok(()),
     }
+}
+
+/// Refuses to submit a signed transaction whose consensus branch is not yet
+/// active at the server's fresh next block, so it is not broadcast into a node
+/// rejection that would be retained as an ambiguous spend.
+fn pczt_fresh_submission_future_branch_error<P: Parameters>(
+    network: &P,
+    tx: &Transaction,
+    current_height: u64,
+) -> Option<String> {
+    use zcash_protocol::consensus::{BlockHeight, BranchId};
+
+    let next_height = u32::try_from(current_height.saturating_add(1)).unwrap_or(u32::MAX);
+    let expected_branch = BranchId::for_height(network, BlockHeight::from_u32(next_height));
+    let tx_branch = tx.consensus_branch_id();
+    if tx_branch != expected_branch
+        && !crate::wallet::network::branch_precedes(tx_branch, expected_branch)
+    {
+        return Some(format!(
+            "Transaction consensus branch ({tx_branch:?}) is not yet active at next block {next_height} (expected {expected_branch:?}); try again after activation or switch server"
+        ));
+    }
+    None
 }
 
 /// Refuses a signed transaction whose consensus branch no longer matches the
@@ -2703,6 +2791,66 @@ mod tests {
             pczt_broadcast_branch_and_expiry_error(&pending_nu7, &newer_branch_tx, u64::from(tip))
                 .is_none()
         );
+        // The fresh pre-submission check must refuse that future-branch tx
+        // before calling SendTransaction.
+        assert!(pczt_fresh_submission_future_branch_error(
+            &pending_nu7,
+            &newer_branch_tx,
+            u64::from(tip)
+        )
+        .is_some());
+        assert!(pczt_fresh_submission_future_branch_error(
+            &pending_nu7,
+            &newer_branch_tx,
+            u64::from(tip + 1)
+        )
+        .is_none());
+    }
+
+    #[tokio::test]
+    async fn pczt_fresh_submission_refuses_future_branch_before_broadcast() {
+        use crate::network_privacy;
+        use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+        use zcash_protocol::consensus::BranchId;
+
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_600_000u32;
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(
+            u64::from(tip),
+        )
+        .await;
+        let scope = TipRequestScope::capture();
+        let transport = crate::wallet::sync_engine::open_isolated_lwd_transport(&server.url)
+            .await
+            .unwrap();
+        let nu8_tx = TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu8,
+            0,
+            BlockHeight::from_u32(tip + 40),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+
+        let error = ensure_pczt_submission_unexpired(
+            &transport,
+            &server.url,
+            WalletNetwork::Main,
+            scope,
+            &nu8_tx,
+        )
+        .await
+        .unwrap_err();
+        match error {
+            PcztSubmissionError::TipUnavailable(message) => {
+                assert!(message.contains("not yet active"), "{message}");
+            }
+            _ => panic!("future-branch tx must be refused before broadcast"),
+        }
     }
 
     #[test]
@@ -3032,6 +3180,69 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(db.chain_height().unwrap(), Some(BlockHeight::from_u32(110)));
+    }
+
+    /// A hardware round kept through chain-style storage still records that
+    /// this wallet built it, so its private status lookup carries a creation
+    /// bound: without one, a transaction that is not mined yet fails the sync.
+    #[test]
+    fn a_fallback_stored_round_keeps_a_creation_bound() {
+        use zcash_client_backend::data_api::status::{
+            TransactionStatusMode, TransactionStatusRead, TransactionStatusWork,
+        };
+        use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
+        use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+        use zcash_protocol::consensus::BranchId;
+
+        let network = WalletNetwork::Regtest;
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("wallet.db");
+        let db_path = db_path.to_str().unwrap();
+        let seed = crate::wallet::keys::mnemonic_to_seed(&crate::wallet::keys::generate_mnemonic())
+            .unwrap();
+        crate::wallet::keys::init_db_and_create_account(db_path, network, &seed, Some(100), "test")
+            .unwrap();
+        let mut db = open_wallet_db(db_path, network).unwrap();
+        db.update_chain_tip(BlockHeight::from_u32(110)).unwrap();
+        db.set_status_mode(TransactionStatusMode::Private);
+
+        let tx_expiring_at = |expiry| {
+            TransactionData::<Authorized>::from_parts(
+                TxVersion::V5,
+                BranchId::Nu5,
+                0,
+                BlockHeight::from_u32(expiry),
+                None,
+                None,
+                None,
+                None,
+            )
+            .freeze()
+            .unwrap()
+        };
+        let bound = |db: &crate::wallet::sync::WalletDatabase, txid| match db
+            .transaction_status_work_for(txid)
+            .unwrap()
+        {
+            TransactionStatusWork::Private(request) => request.earliest_possible_inclusion(),
+            TransactionStatusWork::Public(_) => panic!("status work is private"),
+        };
+
+        let tx = tx_expiring_at(150);
+        let expected = earliest_inclusion_bound(&network, &tx).unwrap();
+        assert!(expected < tx.expiry_height());
+        decrypt_and_store_transaction(&network, &mut db, &tx, None).unwrap();
+        assert_eq!(bound(&db, tx.txid()), None, "chain-style storage alone");
+        record_creation_of_fallback_round(&mut db, &network, &tx).unwrap();
+        let recorded = bound(&db, tx.txid()).expect("a creation bound");
+        assert!(recorded <= expected);
+
+        // Without an expiry height nothing bounds when it was built.
+        let unbounded = tx_expiring_at(0);
+        assert_eq!(earliest_inclusion_bound(&network, &unbounded), None);
+        decrypt_and_store_transaction(&network, &mut db, &unbounded, None).unwrap();
+        record_creation_of_fallback_round(&mut db, &network, &unbounded).unwrap();
+        assert_eq!(bound(&db, unbounded.txid()), None);
     }
 
     #[test]

@@ -12,8 +12,6 @@ import 'fake_rust_api_shapes.dart' as rust_api;
 import 'package:zcash_wallet/src/rust/api/voting_session.dart' as rust_session;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/delegate.dart'
     as rust_delegate;
-import 'package:zcash_wallet/src/rust/third_party/zcash_voting/vote.dart'
-    as rust_vote;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_wire;
 
@@ -109,7 +107,7 @@ abstract interface class FakeRoundStepApi {
     required rust_api.ApiChainRecoveryMode recoveryMode,
   });
 
-  Future<rust_vote.VanWitness> generateVanWitness({
+  Future<rust_api.VanWitness> generateVanWitness({
     required String dbPath,
     required String accountUuid,
     required String roundId,
@@ -124,7 +122,7 @@ abstract interface class FakeRoundStepApi {
     required String roundId,
     required int bundleIndex,
     required List<int> storedHotkeySecret,
-    required rust_vote.VanWitness vanWitness,
+    required rust_api.VanWitness vanWitness,
     required List<VotingDraftVote> draftVotes,
     required bool singleShare,
     required int maxProofConcurrency,

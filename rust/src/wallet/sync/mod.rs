@@ -30,6 +30,8 @@ pub(crate) mod hardware_authority;
 mod migration;
 mod migration_wallet_ops;
 mod pczt;
+#[cfg(test)]
+pub(crate) use pczt::record_creation_of_fallback_round;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
 pub(crate) mod proposal_locks;
 mod send;
@@ -94,8 +96,8 @@ pub(crate) use send::{
 };
 pub use send::{
     broadcast_due_orchard_migration_transactions, broadcast_one_due_orchard_migration_transaction,
-    estimate_fee, estimate_payment_link_batch_fee, execute_proposal,
-    execute_proposal_with_seed_loader, ExecuteProposalResult, IronwoodMigrationResult,
+    estimate_fee, estimate_payment_link_batch_fee, execute_proposal_with_seed_loader,
+    ExecuteProposalResult, IronwoodMigrationResult,
 };
 pub(crate) use send::{
     create_shield_transparent_pczt, get_ledger_shielding_progress, get_shield_transparent_status,
