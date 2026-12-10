@@ -449,7 +449,7 @@ fn send_checks_by_tip_around_the_upgrade() {
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
     let network = WalletNetwork::Test;
     let activation = network
-        .activation_height(consensus::NetworkUpgrade::Nu7)
+        .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
     for tip in activation - 30..activation + 5 {
@@ -2873,6 +2873,34 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
         false,
     )
     .expect("fabricated payment-pool proposal should build")
+}
+
+#[test]
+fn sapling_deposits_are_refused_once_nu8_is_active() {
+    use zcash_protocol::consensus::NetworkUpgrade;
+
+    let sapling = fabricated_proposal_with_payment_pool(PoolType::SAPLING);
+    let orchard = fabricated_proposal_with_payment_pool(PoolType::ORCHARD);
+    let target = BlockHeight::from(sapling.min_target_height());
+    let nu8_active = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target,
+    );
+    let nu8_pending = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target + 1,
+    );
+
+    assert_eq!(
+        refuse_sapling_deposit_after_nu8(&nu8_active, &sapling)
+            .unwrap_err()
+            .code,
+        Some(crate::wallet::failure::FailureCode::SaplingDepositAfterNu8)
+    );
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_pending, &sapling).is_ok());
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &orchard).is_ok());
 }
 
 #[test]

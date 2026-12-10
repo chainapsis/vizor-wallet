@@ -2410,6 +2410,7 @@
   "sendErrorPartiallySent": "此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。",
   "sendErrorRejectedTryAgain": "网络拒绝了此交易。请重试。",
   "sendErrorRejectedTryLater": "网络拒绝了此交易。请稍后重试。",
+  "sendErrorSaplingRecipientClosed": "网络升级后，Sapling 地址无法再接收新资金。请向收款方索取统一地址。",
   "sendErrorSendFailed": "发送失败。请重试。",
   "sendErrorSyncFinishing": "正在完成钱包同步，请稍后重试。",
   "sendFeeAboutSemantics": "关于交易手续费",

@@ -10,6 +10,9 @@ use zcash_protocol::consensus::{
 /// activation from `GetLightdInfo`.
 pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[NetworkUpgrade::Nu8];
 
+/// Testnet NU8 activation height, matching Zakura's Testnet parameters.
+const TESTNET_NU8_ACTIVATION_HEIGHT: u32 = 4_726_000;
+
 // Keep ordinary regtest builds Orchard-only unless an Ironwood E2E explicitly
 // configures a controlled activation height.
 const DEFAULT_REGTEST_NU6_3_ACTIVATION_HEIGHT: u32 = u32::MAX;
@@ -100,7 +103,13 @@ impl Parameters for WalletNetwork {
     fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
         match self {
             Self::Main => Network::MainNetwork.activation_height(nu),
-            Self::Test => Network::TestNetwork.activation_height(nu),
+            // Testnet's NU8 height is final. Building it in keeps paths that
+            // use compiled-in heights (Ironwood migrations, the iOS background
+            // outbox) on the NU8 branch after activation.
+            Self::Test => match nu {
+                NetworkUpgrade::Nu8 => Some(BlockHeight::from_u32(TESTNET_NU8_ACTIVATION_HEIGHT)),
+                _ => Network::TestNetwork.activation_height(nu),
+            },
             Self::Regtest => match nu {
                 NetworkUpgrade::Overwinter
                 | NetworkUpgrade::Sapling

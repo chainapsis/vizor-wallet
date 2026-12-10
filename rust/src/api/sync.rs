@@ -132,6 +132,9 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A payment into Sapling after NU8, which consensus refuses. Retrying
+    /// cannot help; the recipient needs another address.
+    SaplingDepositAfterNu8,
 }
 
 /// An error from a call whose failures the app acts on. Its Dart
@@ -184,6 +187,9 @@ impl From<WalletFailure> for ApiWalletError {
                 }
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
+                }
+                Some(FailureCode::SaplingDepositAfterNu8) => {
+                    ApiWalletErrorCode::SaplingDepositAfterNu8
                 }
             },
             message: failure.message,
@@ -1894,7 +1900,7 @@ pub fn execute_proposal(
     mnemonic_bytes: Vec<u8>,
     spend_params_path: Option<String>,
     output_params_path: Option<String>,
-) -> Result<ExecuteProposalResult, String> {
+) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
 
@@ -1935,7 +1941,7 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
     password: String,
     spend_params_path: Option<String>,
     output_params_path: Option<String>,
-) -> Result<ExecuteProposalResult, String> {
+) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
         let password = Zeroizing::new(password.into_bytes());
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
@@ -3754,17 +3760,17 @@ pub fn create_pczt_from_proposal(
     network: String,
     proposal_id: u64,
     send_flow_id: String,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        rt.block_on(wallet_sync::create_pczt_from_proposal(
+        Ok(rt.block_on(wallet_sync::create_pczt_from_proposal(
             &db_path,
             &lightwalletd_url,
             network,
             proposal_id,
             &send_flow_id,
-        ))
+        ))?)
     })
 }
 

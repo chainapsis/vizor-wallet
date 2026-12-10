@@ -1335,7 +1335,7 @@ mod tests {
         match result {
             Err(msg) => {
                 assert!(
-                    msg.contains("Proposal not found"),
+                    msg.message.contains("Proposal not found"),
                     "expected 'Proposal not found' error, got: {msg}"
                 );
             }

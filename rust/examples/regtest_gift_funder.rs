@@ -52,7 +52,8 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
             let result = sync::execute_proposal(
                 db.clone(), url.clone(), proposal.proposal_id, flow,
                 MNEMONIC.as_bytes().to_vec(), None, None,
-            )?;
+            )
+            .map_err(|error| error.message)?;
             if result.status != "broadcasted" || result.broadcasted_count != result.total_count {
                 return Err(format!("Gift funding did not fully broadcast: {} {:?}", result.status, result.message));
             }

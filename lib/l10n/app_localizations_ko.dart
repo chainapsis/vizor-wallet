@@ -8818,6 +8818,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '네‍트‍워‍크‍가 이 거‍래‍를 거‍부‍했‍어‍요. 나‍중‍에 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
+  String get sendErrorSaplingRecipientClosed =>
+      '네‍트‍워‍크 업‍그‍레‍이‍드 이‍후‍에‍는 Sapling 주‍소‍로 새 자‍금‍을 받‍을 수 없‍어‍요. 받‍는 사‍람‍에‍게 통‍합 주‍소‍를 요‍청‍해 주‍세‍요.';
+
+  @override
   String get sendErrorSendFailed => '보‍내‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override

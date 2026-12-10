@@ -11373,6 +11373,10 @@
   "@sendErrorRejectedTryLater": {
     "description": "Error when the network rejected the transaction at broadcast time."
   },
+  "sendErrorSaplingRecipientClosed": "Sapling addresses can’t receive new funds after the network upgrade. Ask the recipient for a unified address.",
+  "@sendErrorSaplingRecipientClosed": {
+    "description": "Error when a send to a Sapling address is refused because the network upgrade closed the Sapling pool to new funds. Retrying cannot help. 'Sapling' is a Zcash pool name."
+  },
   "sendErrorSendFailed": "Send failed. Try again.",
   "@sendErrorSendFailed": {
     "description": "Generic error when a send could not be completed."

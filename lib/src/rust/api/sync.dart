@@ -1920,6 +1920,10 @@ enum ApiWalletErrorCode {
 
   /// A Gift Card group too large for a Ledger to sign.
   paymentLinkBatchLedgerTooLarge,
+
+  /// A payment into Sapling after NU8, which consensus refuses. Retrying
+  /// cannot help; the recipient needs another address.
+  saplingDepositAfterNu8,
 }
 
 class BlockMetaInfo {

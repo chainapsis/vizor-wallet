@@ -305,7 +305,7 @@ fn send_seed_loading_failure_follows_tip_and_releases_inputs() {
         None,
     ));
     match result {
-        Err(error) => assert_eq!(error, "synthetic seed loading failure"),
+        Err(error) => assert_eq!(error, "synthetic seed loading failure".into()),
         Ok(_) => panic!("seed loading failure must reject the send"),
     }
     assert_eq!(lwd.count("/SendTransaction"), 0);
@@ -345,7 +345,7 @@ fn send_tip_failure_skips_seed_loading_and_releases_inputs() {
     match result {
         Err(error) => assert_eq!(
             error,
-            "Read live chain tip before transaction construction: parse: GetLightdInfo blockHeight exceeds u32"
+            "Read live chain tip before transaction construction: parse: GetLightdInfo blockHeight exceeds u32".into()
         ),
         Ok(_) => panic!("an invalid live tip must reject the send"),
     }
@@ -392,7 +392,7 @@ fn send_cancelled_during_tip_skips_seed_loading_and_releases_inputs() {
         None,
     ));
     match result {
-        Err(error) => assert_eq!(error, "Proposal input lock not found"),
+        Err(error) => assert_eq!(error, "Proposal input lock not found".into()),
         Ok(_) => panic!("a cancelled proposal must reject the send"),
     }
     assert!(!loaded.get());
@@ -433,7 +433,10 @@ fn send_wrong_wallet_skips_tip_and_seed_loading() {
         None,
     ));
     match result {
-        Err(error) => assert_eq!(error, "Proposal belongs to a different wallet database"),
+        Err(error) => assert_eq!(
+            error,
+            "Proposal belongs to a different wallet database".into()
+        ),
         Ok(_) => panic!("a different wallet must reject the send"),
     }
     assert!(!loaded.get());
