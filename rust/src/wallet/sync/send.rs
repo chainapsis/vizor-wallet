@@ -13,9 +13,9 @@
 //!      NOT store the result. Safe to call on every keystroke in the
 //!      amount field.
 //!
-//!   3. [`execute_proposal`] — consume the stored proposal, derive
-//!      the USK from the supplied seed (scoped + zeroized before
-//!      network I/O), build + sign the transaction(s), and broadcast
+//!   3. [`execute_proposal_with_seed_loader`] — consume the stored proposal,
+//!      check the live tip, then load the seed and derive the USK to build
+//!      and sign the transaction(s). Retire the seed before broadcasting
 //!      them via `send_transaction` gRPC. Once transaction creation
 //!      succeeds, broadcast failures are returned as a structured
 //!      pending-broadcast result instead of a fatal send failure.
@@ -500,7 +500,7 @@ impl MigrationBroadcastPolicy<'_> {
 }
 
 /// Result of a successful [`propose_send`]. `proposal_id` is the
-/// handle the caller feeds back to [`execute_proposal`] or
+/// handle the caller feeds back to [`execute_proposal_with_seed_loader`] or
 /// `create_pczt_from_proposal`. `needs_sapling_params` tells the UI
 /// whether it has to download the Sapling proving parameters (~50MB)
 /// before the send can actually complete; `fee_zatoshi` lets the
@@ -1416,9 +1416,9 @@ pub(crate) fn estimate_send_max_for_purpose(
     // librustzcash's max-spend proposal path no longer takes a proposed tx
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
-    let spend_pools = ordinary_send_spend_pools(
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?,
-    );
+    let orchard_reserved_for_migration =
+        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+    let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
         network,
@@ -1428,7 +1428,75 @@ pub(crate) fn estimate_send_max_for_purpose(
         &spend_pools,
         purpose.confirmations_policy(),
     )?;
-    summarize_send_max_proposal(&proposal)
+    let quote = summarize_send_max_proposal(&proposal)?;
+
+    // `propose_send` adds a change output that the quote does not count, so
+    // hold the quote to the pass-1 proposal that `propose_send` makes for it.
+    let proposed_tx_version =
+        proposed_tx_version_for_wallet_db(&db, network, "estimating send-max")?;
+    let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
+    let spend_policy = ordinary_send_spend_policy(orchard_reserved_for_migration);
+    realizable_send_max(quote, |amount_zatoshi| {
+        send_max_attempt(select_send_proposal(
+            &db,
+            network,
+            account_id,
+            build_send_request(to_address, amount_zatoshi, memo_str)?,
+            &BTreeSet::new(),
+            &migration_locks,
+            &spend_policy,
+            proposed_tx_version,
+            purpose.confirmations_policy(),
+            None,
+        )?)
+    })
+}
+
+/// The selector's answer to a send-max amount: the estimate of the proposal,
+/// or the zatoshis that the selected notes fall short by.
+fn send_max_attempt<DbErrT, SelectorErrT, FeeErrT, NoteRef>(
+    proposed: Result<
+        Proposal<WalletFeeRule, NoteRef>,
+        InputSelectorError<DbErrT, SelectorErrT, FeeErrT, NoteRef>,
+    >,
+) -> Result<Result<SendMaxEstimateResult, u64>, String>
+where
+    InputSelectorError<DbErrT, SelectorErrT, FeeErrT, NoteRef>: std::fmt::Display,
+{
+    match proposed {
+        Ok(proposal) => Ok(Ok(summarize_send_max_proposal(&proposal)?)),
+        Err(InputSelectorError::InsufficientFunds {
+            available,
+            required,
+        }) => Ok(Err(u64::from(required).saturating_sub(u64::from(available)))),
+        Err(e) => Err(format!("Propose max failed: {e}")),
+    }
+}
+
+/// How many amounts [`realizable_send_max`] tries.
+const SEND_MAX_QUOTE_ATTEMPTS: usize = 4;
+
+/// Lowers a send-max `quote` until the send flow's selector accepts it, as
+/// `CardInput::estimate_max` does for Gift Cards.
+///
+/// The quote counts no change output, but the change strategy always adds a
+/// zero-valued one. From NU6.3 the Orchard builder gives it an action of its
+/// own, so a quote that spends two or more legacy Orchard notes is one action
+/// short. A quote that the selector accepts is returned unchanged.
+fn realizable_send_max(
+    quote: SendMaxEstimateResult,
+    mut propose: impl FnMut(u64) -> Result<Result<SendMaxEstimateResult, u64>, String>,
+) -> Result<SendMaxEstimateResult, String> {
+    let mut amount_zatoshi = quote.amount_zatoshi;
+    for _ in 0..SEND_MAX_QUOTE_ATTEMPTS {
+        match propose(amount_zatoshi)? {
+            Ok(_) if amount_zatoshi == quote.amount_zatoshi => return Ok(quote),
+            Ok(estimate) => return Ok(estimate),
+            Err(shortfall) if shortfall == 0 || shortfall >= amount_zatoshi => break,
+            Err(shortfall) => amount_zatoshi -= shortfall,
+        }
+    }
+    Err("Insufficient shielded balance to cover fee".to_string())
 }
 
 /// Dry-run the transparent shielding proposal path without creating or
@@ -1693,19 +1761,24 @@ fn create_shield_transparent_pczt_for_live_context(
 /// internal shielded address. This is intentionally a one-shot API:
 /// unlike normal sends there is no confirmation screen, proposal ID,
 /// or hardware-wallet branch.
-pub(crate) async fn shield_transparent_balance(
+pub(crate) async fn shield_transparent_balance<F>(
     db_path: &str,
     lightwalletd_url: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    seed: SecretVec<u8>,
-) -> Result<ShieldTransparentResult, WalletFailure> {
+    load_seed: F,
+) -> Result<ShieldTransparentResult, WalletFailure>
+where
+    F: FnOnce() -> Result<SecretVec<u8>, String>,
+{
     let shielding_threshold = shielding_threshold()?;
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
     let runtime_network = resolved.network;
     let live_tip = resolved.tip_height;
+
+    let seed = load_seed()?;
 
     let (txids, fee_zatoshi, shielded_zatoshi) = with_wallet_db_write_lock(
         "send.shield_transparent_balance.create_transactions",
@@ -1774,31 +1847,6 @@ pub(crate) async fn shield_transparent_balance(
 /// before any fallible work, mirroring `create_pczt_from_proposal`
 /// in `sync/pczt.rs`. A second call with the same id returns
 /// "Proposal not found".
-pub async fn execute_proposal(
-    db_path: &str,
-    lightwalletd_url: &str,
-    proposal_id: u64,
-    send_flow_id: &str,
-    seed: SecretVec<u8>,
-    spend_params_path: Option<&str>,
-    output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, WalletFailure> {
-    let stored = consume_stored_proposal(
-        proposal_id,
-        send_flow_id,
-        "Proposal not found (expired or already executed)",
-    )?;
-    execute_stored_proposal(
-        db_path,
-        lightwalletd_url,
-        stored,
-        seed,
-        spend_params_path,
-        output_params_path,
-    )
-    .await
-}
-
 pub async fn execute_proposal_with_seed_loader<F>(
     db_path: &str,
     lightwalletd_url: &str,
@@ -1816,37 +1864,28 @@ where
         send_flow_id,
         "Proposal not found (expired or already executed)",
     )?;
-    let seed = match load_seed(stored.network, stored.account_id) {
-        Ok(seed) => seed,
-        Err(error) => {
-            return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true) {
-                Ok(()) => Err(error.into()),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )
-                .into()),
-            };
-        }
-    };
     execute_stored_proposal(
         db_path,
         lightwalletd_url,
         stored,
-        seed,
+        load_seed,
         spend_params_path,
         output_params_path,
     )
     .await
 }
 
-async fn execute_stored_proposal(
+async fn execute_stored_proposal<F>(
     db_path: &str,
     lightwalletd_url: &str,
     stored: StoredProposal,
-    seed: SecretVec<u8>,
+    load_seed: F,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, WalletFailure> {
+) -> Result<ExecuteProposalResult, WalletFailure>
+where
+    F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
+{
     let network = stored.network;
     let proposal_id = stored.proposal_id;
     let send_flow_id = stored.send_flow_id.clone();
@@ -1890,6 +1929,30 @@ async fn execute_stored_proposal(
     };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
+
+    // A cancellation while the tip was in flight retires the capability before
+    // the loader may read secrets. The DB-lock check below still protects the
+    // interval between this check and transaction creation.
+    let seed = match stored_proposal_lock(proposal_id, &send_flow_id).and_then(|current_lock| {
+        if current_lock.owner != proposal_lock.owner
+            || current_lock.db_path != proposal_lock.db_path
+            || current_lock.network != proposal_lock.network
+        {
+            return Err("Send proposal input lock changed while refreshing chain tip".into());
+        }
+        load_seed(network, stored.account_id)
+    }) {
+        Ok(seed) => seed,
+        Err(error) => {
+            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                Ok(()) => Err(error.into()),
+                Err(cleanup_error) => Err(format!(
+                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                )
+                .into()),
+            };
+        }
+    };
 
     // Scope DB writes and signing material so they are dropped before network I/O (broadcast).
     let send_flow_id_for_create = send_flow_id.clone();
@@ -4583,6 +4646,52 @@ fn propose_send_with_reserved_notes(
     confirmations_policy: ConfirmationsPolicy,
     change_memo: Option<MemoBytes>,
 ) -> Result<Proposal<WalletFeeRule, ReceivedNoteId>, String> {
+    // Only swap funding sets a change memo (see `zip317_helper`).
+    let swap_funding = change_memo.is_some();
+    select_send_proposal(
+        db,
+        network,
+        account_id,
+        request,
+        reserved,
+        migration_locks,
+        spend_policy,
+        proposed_tx_version,
+        confirmations_policy,
+        change_memo,
+    )?
+    .map_err(|e| match e {
+        InputSelectorError::InsufficientFunds { .. } if swap_funding => {
+            format!("{SWAP_FUNDING_NEEDS_IRONWOOD}: {e}")
+        }
+        e => format!("Propose failed: {e}"),
+    })
+}
+
+/// The selector's error for a send proposal over the wallet's notes.
+type SendProposalError = InputSelectorError<
+    <WalletDatabase as InputSource>::Error,
+    zcash_client_backend::data_api::wallet::input_selection::GreedyInputSelectorError,
+    <WalletFeeRule as FeeRule>::Error,
+    ReceivedNoteId,
+>;
+
+/// [`propose_send_with_reserved_notes`] with the selector's own error, so a
+/// caller can read an `InsufficientFunds` shortfall. The outer error is a
+/// wallet read failure.
+#[allow(clippy::too_many_arguments)]
+fn select_send_proposal(
+    db: &WalletDatabase,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    request: TransactionRequest,
+    reserved: &BTreeSet<ReceivedNoteId>,
+    migration_locks: &BTreeSet<(String, u32)>,
+    spend_policy: &SpendPolicy,
+    proposed_tx_version: Option<TxVersion>,
+    confirmations_policy: ConfirmationsPolicy,
+    change_memo: Option<MemoBytes>,
+) -> Result<Result<Proposal<WalletFeeRule, ReceivedNoteId>, SendProposalError>, String> {
     let (target_height, anchor_height) = db
         .get_target_and_anchor_heights(confirmations_policy.trusted())
         .map_err(|e| format!("Read chain state for proposal: {e}"))?
@@ -4599,35 +4708,26 @@ fn propose_send_with_reserved_notes(
         .ok_or("Account not found")?;
     let is_ledger = crate::wallet::keys::hardware_signer_kind(account.source())
         == Some(crate::wallet::keys::HardwareSignerKind::Ledger);
-    // Only swap funding sets a change memo (see `zip317_helper`).
-    let swap_funding = change_memo.is_some();
     let (change_strategy, input_selector) = zip317_helper::<ReservedInputSource<'_, WalletDatabase>>(
         ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height)),
         change_memo,
         is_ledger,
     );
 
-    input_selector
-        .propose_transaction(
-            &network,
-            &reserved_db,
-            target_height,
-            anchor_height,
-            confirmations_policy,
-            account_id,
-            request,
-            &change_strategy,
-            // Reserved-note sends never fall back to transparent UTXOs
-            // (the default policy permits shielded pools only).
-            spend_policy,
-            proposed_tx_version,
-        )
-        .map_err(|e| match e {
-            InputSelectorError::InsufficientFunds { .. } if swap_funding => {
-                format!("{SWAP_FUNDING_NEEDS_IRONWOOD}: {e}")
-            }
-            e => format!("Propose failed: {e}"),
-        })
+    Ok(input_selector.propose_transaction(
+        &network,
+        &reserved_db,
+        target_height,
+        anchor_height,
+        confirmations_policy,
+        account_id,
+        request,
+        &change_strategy,
+        // Reserved-note sends never fall back to transparent UTXOs
+        // (the default policy permits shielded pools only).
+        spend_policy,
+        proposed_tx_version,
+    ))
 }
 
 fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
@@ -7830,6 +7930,33 @@ mod tests;
 mod tip_request_scope_tests {
     use super::*;
     use crate::network_privacy;
+
+    #[tokio::test]
+    async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        // Mainnet resolves the live tip through upgrade metadata before loading secrets.
+        for tip in [3_000_000, u64::from(u32::MAX) + 1] {
+            let server =
+                sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
+            let loaded = std::cell::Cell::new(false);
+            let result = shield_transparent_balance(
+                "unused-wallet.db",
+                &server.url,
+                WalletNetwork::Main,
+                "unused-account",
+                || {
+                    loaded.set(true);
+                    assert_eq!(server.count("/GetLightdInfo"), 1);
+                    Err("synthetic seed loading failure".into())
+                },
+            )
+            .await;
+            assert!(result.is_err());
+            assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
+            assert_eq!(server.count("/GetLightdInfo"), 1);
+            assert_eq!(server.count("/SendTransaction"), 0);
+        }
+    }
 
     #[tokio::test]
     async fn migration_stop_retained_client_keeps_its_original_route_scope() {

@@ -21,8 +21,8 @@ fvm flutter test --tags mobile --run-skipped --dart-define=VIZOR_FORM_FACTOR=mob
 # Rust tests (run from project root or rust/)
 cd rust && cargo test
 
-# After changing Rust API files (rust/src/api/*.rs). Use the wrapper;
-# bare flutter_rust_bridge_codegen fails on rustc's expanded `super let`.
+# After changing Rust API files (rust/src/api/*.rs), use the wrapper.
+# It applies and checks secret-input guards, as well as FRB inspection shims.
 scripts/generate-rust-bridge.sh
 
 # Clear app from iOS simulator (keychain + state + uninstall)
@@ -33,6 +33,28 @@ scripts/generate-rust-bridge.sh
 # Run in a separate terminal:
 log stream --predicate 'subsystem == "frb_user"' --level info
 
+```
+
+## Rust Bridge Generation and Secret Inputs
+
+- Always generate with `scripts/generate-rust-bridge.sh` and codegen **2.11.1**.
+  The wrapper applies and checks secret-input guards that bare codegen omits.
+  Only one-shot generation, `--check`, and `--help` are supported; do not bypass
+  failures with bare codegen or alternate configs/output paths.
+- When adding a secret-bearing async API or changing a factory signature,
+  update `scripts/rust_bridge_secret_inputs.json`, the AST rules in
+  `tools/rust-bridge-guard`, and regression tests together. Review the adapter
+  when upgrading FRB or changing generation settings.
+- After interrupted generation, run the wrapper with `--check` before building.
+  It recovers pending output changes. If recovery reports conflicting edits,
+  preserve the journal/backups and reconcile the named files before retrying.
+
+Validate bridge-tooling changes with:
+
+```bash
+scripts/generate-rust-bridge.sh --check
+python3 -m unittest discover -s scripts -p 'test_rust_bridge*.py'
+cargo test --locked --manifest-path rust/Cargo.toml --test async_secret_inputs
 ```
 
 ## Design Token Form Factor (VIZOR_FORM_FACTOR)
@@ -1048,7 +1070,10 @@ development; breaking them is a correctness or data-loss regression):
    `decrypt_and_store_transaction` — the same path sync uses when it
    discovers one of our sent txs on-chain. Correctness is preserved
    (spent notes get marked spent via nullifier matching) at the cost of
-   some PCZT-only display metadata. Only if both paths fail do we
+   some PCZT-only display metadata. The fallback also records that this
+   wallet built the transaction (`record_creation_of_fallback_round`);
+   under Private queries every hardware TEX pair takes the fallback, and
+   without that record its status lookup fails the sync. Only if both paths fail do we
    return an error, and the error message must tell the user the tx is
    on the network and not to retry.
 

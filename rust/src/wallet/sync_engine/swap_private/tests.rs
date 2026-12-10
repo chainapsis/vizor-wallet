@@ -230,24 +230,219 @@ fn now() -> i64 {
 
 /// Builds, broadcasts and stores a proposal with the app's send path, against a
 /// lightwalletd that reports `tip` and accepts the broadcast.
+/// Mainnet send resolution reads the live tip with its upgrade metadata.
 fn execute(wallet: &Wallet, account: &fixture::Account, proposal: u64, flow: &str, tip: u32) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let lwd = runtime.block_on(
         crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(u64::from(tip)),
     );
     let result = runtime
-        .block_on(crate::wallet::sync::execute_proposal(
+        .block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
             &wallet.path,
             &lwd.url,
             proposal,
             flow,
-            account.seed(),
+            |network, account_id| {
+                assert_eq!(network, NETWORK);
+                assert_eq!(account_id, account.id);
+                assert_eq!(lwd.count("/GetLightdInfo"), 1);
+                Ok(account.seed())
+            },
             None,
             None,
         ))
         .unwrap();
     assert_eq!(result.broadcasted_count, 1, "{:?}", result.message);
     assert_eq!(lwd.count("/SendTransaction"), 1);
+}
+
+fn seed_loading_proposal(wallet: &Wallet, account: &fixture::Account, flow: &str) -> u64 {
+    let recipient = zcash_keys::address::Address::Transparent(
+        transparent::address::TransparentAddress::PublicKeyHash([23; 20]),
+    )
+    .encode(&NETWORK);
+    crate::wallet::sync::propose_send(
+        &wallet.path,
+        NETWORK,
+        &account.uuid,
+        flow,
+        &recipient,
+        1_000_000,
+        None,
+    )
+    .unwrap()
+    .proposal_id
+}
+
+#[test]
+fn send_seed_loading_failure_follows_tip_and_releases_inputs() {
+    isolated!(send_seed_loading_failure_follows_tip_and_releases_inputs);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    chain.pay(&account.parent(), 21_000_000, false);
+    chain.mine(12);
+    wallet.scan(&chain);
+    let proposal = seed_loading_proposal(&wallet, &account, "seed-load");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(u64::from(
+            chain.tip(),
+        )),
+    );
+    let result = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
+        &wallet.path,
+        &lwd.url,
+        proposal,
+        "seed-load",
+        |network, account_id| {
+            assert_eq!(network, NETWORK);
+            assert_eq!(account_id, account.id);
+            assert_eq!(lwd.count("/GetLightdInfo"), 1);
+            Err("synthetic seed loading failure".into())
+        },
+        None,
+        None,
+    ));
+    match result {
+        Err(error) => assert_eq!(error, "synthetic seed loading failure".into()),
+        Ok(_) => panic!("seed loading failure must reject the send"),
+    }
+    assert_eq!(lwd.count("/SendTransaction"), 0);
+    let retry = seed_loading_proposal(&wallet, &account, "seed-retry");
+    crate::wallet::sync::discard_proposal(retry, "seed-retry").unwrap();
+}
+
+#[test]
+fn send_tip_failure_skips_seed_loading_and_releases_inputs() {
+    isolated!(send_tip_failure_skips_seed_loading_and_releases_inputs);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    chain.pay(&account.parent(), 21_000_000, false);
+    chain.mine(12);
+    wallet.scan(&chain);
+    let proposal = seed_loading_proposal(&wallet, &account, "tip-failure");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(
+            u64::from(u32::MAX) + 1,
+        ),
+    );
+    let loaded = std::cell::Cell::new(false);
+    let result = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
+        &wallet.path,
+        &lwd.url,
+        proposal,
+        "tip-failure",
+        |_, _| {
+            loaded.set(true);
+            Ok(account.seed())
+        },
+        None,
+        None,
+    ));
+    match result {
+        Err(error) => assert_eq!(
+            error,
+            "Read live chain tip before transaction construction: parse: GetLightdInfo blockHeight exceeds u32".into()
+        ),
+        Ok(_) => panic!("an invalid live tip must reject the send"),
+    }
+    assert!(!loaded.get());
+    assert_eq!(lwd.count("/GetLightdInfo"), 1);
+    assert_eq!(lwd.count("/SendTransaction"), 0);
+    let retry = seed_loading_proposal(&wallet, &account, "tip-retry");
+    crate::wallet::sync::discard_proposal(retry, "tip-retry").unwrap();
+}
+
+#[test]
+fn send_cancelled_during_tip_skips_seed_loading_and_releases_inputs() {
+    isolated!(send_cancelled_during_tip_skips_seed_loading_and_releases_inputs);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    chain.pay(&account.parent(), 21_000_000, false);
+    chain.mine(12);
+    wallet.scan(&chain);
+    let proposal = seed_loading_proposal(&wallet, &account, "cancel-tip");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_with(
+            Vec::new(),
+            u64::from(chain.tip()),
+            move |rpc| {
+                if rpc.ends_with("/GetLightdInfo") {
+                    crate::wallet::sync::discard_proposal(proposal, "cancel-tip").unwrap();
+                }
+            },
+        ),
+    );
+    let loaded = std::cell::Cell::new(false);
+    let result = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
+        &wallet.path,
+        &lwd.url,
+        proposal,
+        "cancel-tip",
+        |_, _| {
+            loaded.set(true);
+            Ok(account.seed())
+        },
+        None,
+        None,
+    ));
+    match result {
+        Err(error) => assert_eq!(error, "Proposal input lock not found".into()),
+        Ok(_) => panic!("a cancelled proposal must reject the send"),
+    }
+    assert!(!loaded.get());
+    assert_eq!(lwd.count("/GetLightdInfo"), 1);
+    assert_eq!(lwd.count("/SendTransaction"), 0);
+    let retry = seed_loading_proposal(&wallet, &account, "cancel-retry");
+    crate::wallet::sync::discard_proposal(retry, "cancel-retry").unwrap();
+}
+
+#[test]
+fn send_wrong_wallet_skips_tip_and_seed_loading() {
+    isolated!(send_wrong_wallet_skips_tip_and_seed_loading);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    chain.pay(&account.parent(), 21_000_000, false);
+    chain.mine(12);
+    wallet.scan(&chain);
+    let proposal = seed_loading_proposal(&wallet, &account, "wrong-wallet");
+    let other_wallet = Wallet::new(5, activation());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(u64::from(
+            chain.tip(),
+        )),
+    );
+    let loaded = std::cell::Cell::new(false);
+    let result = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
+        &other_wallet.path,
+        &lwd.url,
+        proposal,
+        "wrong-wallet",
+        |_, _| {
+            loaded.set(true);
+            Ok(account.seed())
+        },
+        None,
+        None,
+    ));
+    match result {
+        Err(error) => assert_eq!(
+            error,
+            "Proposal belongs to a different wallet database".into()
+        ),
+        Ok(_) => panic!("a different wallet must reject the send"),
+    }
+    assert!(!loaded.get());
+    assert!(lwd.requests().is_empty());
+    let retry = seed_loading_proposal(&wallet, &account, "wallet-retry");
+    crate::wallet::sync::discard_proposal(retry, "wallet-retry").unwrap();
 }
 
 /// A swap deposit the app funded and the chain mined.

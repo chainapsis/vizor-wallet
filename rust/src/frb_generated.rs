@@ -994,7 +994,8 @@ fn wire__crate__api__voting__build_keystone_delegation_requests_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_indices = <Vec<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1002,7 +1003,7 @@ fn wire__crate__api__voting__build_keystone_delegation_requests_impl(
                     (move || async move {
                         let output_ok = crate::api::voting::build_keystone_delegation_requests(
                             api_ctx,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_indices,
                         )
                         .await?;
@@ -1434,7 +1435,7 @@ fn wire__crate__api__sync__complete_orchard_migration_denominations_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             let api_approved_schedule =
                 <Vec<crate::api::sync::MigrationScheduledTransfer>>::sse_decode(&mut deserializer);
@@ -1450,7 +1451,7 @@ fn wire__crate__api__sync__complete_orchard_migration_denominations_pczt_impl(
                                 api_account_uuid,
                                 api_request_id,
                                 api_signed_messages,
-                                api_password,
+                                std::mem::take(&mut *api_password),
                                 api_salt_base64,
                                 api_approved_schedule,
                             )
@@ -1547,7 +1548,7 @@ fn wire__crate__api__sync__complete_orchard_migration_single_qr_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1561,7 +1562,7 @@ fn wire__crate__api__sync__complete_orchard_migration_single_qr_pczt_impl(
                                 api_account_uuid,
                                 api_request_id,
                                 api_signed_messages,
-                                api_password,
+                                std::mem::take(&mut *api_password),
                                 api_salt_base64,
                             )
                             .await?;
@@ -7452,7 +7453,8 @@ fn wire__crate__api__voting__precompute_delegation_proof_impl(
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
             let api_pir_server_urls = <Vec<String>>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -7461,7 +7463,7 @@ fn wire__crate__api__voting__precompute_delegation_proof_impl(
                         let output_ok = crate::api::voting::precompute_delegation_proof(
                             api_ctx,
                             api_pir_server_urls,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_index,
                         )
                         .await?;
@@ -8509,7 +8511,8 @@ fn wire__crate__api__voting__recover_rejected_ledger_delegation_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             let api_rejected_sighash = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -8518,7 +8521,7 @@ fn wire__crate__api__voting__recover_rejected_ledger_delegation_impl(
                     (move || async move {
                         let output_ok = crate::api::voting::recover_rejected_ledger_delegation(
                             api_ctx,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_index,
                             api_rejected_sighash,
                         )

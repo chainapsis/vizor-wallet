@@ -35,6 +35,7 @@ const kSyncPhasePreflight = 'preflight';
 const kSyncPhaseSetup = 'setup';
 const kSyncPhaseActiveUtxo = 'active_utxo';
 const kSyncPhaseChainPrepare = 'chain_prepare';
+const kSyncPhaseWitnessCheck = 'witness_check';
 
 bool isSyncPreparationPhase(String phase) =>
     phase == kSyncPhasePreflight ||

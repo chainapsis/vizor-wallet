@@ -1396,6 +1396,7 @@ checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
 dependencies = [
  "opaque-debug",
  "polyval 0.6.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -2564,6 +2565,7 @@ dependencies = [
  "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash 0.5.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3082,6 +3084,7 @@ dependencies = [
  "flutter_rust_bridge",
  "futures",
  "getrandom 0.2.17",
+ "ghash",
  "hex",
  "hidapi",
  "http",
@@ -3099,6 +3102,7 @@ dependencies = [
  "nonempty",
  "oslog",
  "pbkdf2",
+ "polyval 0.6.2",
  "prost 0.13.5",
  "prost 0.14.4",
  "rand 0.8.8",
@@ -3127,6 +3131,7 @@ dependencies = [
  "ur-registry",
  "url",
  "uuid",
+ "vizor-rust-bridge-guard",
  "vote-commitment-tree",
  "voting-crypto-deps",
  "zakura-address",
@@ -4230,6 +4235,17 @@ checksum = "d674d135b4a8c1d7e813e2f8d1c9a58308aee4a680323066025e53132218bd91"
 dependencies = [
  "proc-macro2",
  "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "vizor-rust-bridge-guard"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
  "syn 2.0.119",
 ]
 
@@ -6463,10 +6479,11 @@ dependencies = [
 
 [[package]]
 name = "zeroize"
-version = "1.9.0"
+version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

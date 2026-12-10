@@ -86,12 +86,11 @@ pub(crate) use error::SyncError;
 use error::{RecoveryStrategy, MAX_REWINDS_PER_RUN};
 pub(crate) use lwd::{
     dispatch_signal::Dispatched, get_compact_block_hash, get_latest_block, get_lightd_info,
-    get_lightd_info_with_timeout, next_stream_message,
-    open_background_direct_lwd_channel, open_background_direct_lwd_transport,
-    open_isolated_lwd_channel, open_isolated_lwd_transport, open_lwd_channel,
-    open_lwd_channel_with_cancel, open_lwd_transport, open_lwd_transport_with_cancel,
-    send_transaction, send_transaction_signalling, send_transaction_with_status,
-    transparent_lookup::TransparentLookupGate,
+    get_lightd_info_with_timeout, next_stream_message, open_background_direct_lwd_channel,
+    open_background_direct_lwd_transport, open_isolated_lwd_channel, open_isolated_lwd_transport,
+    open_lwd_channel, open_lwd_channel_with_cancel, open_lwd_transport,
+    open_lwd_transport_with_cancel, send_transaction, send_transaction_signalling,
+    send_transaction_with_status, transparent_lookup::TransparentLookupGate,
 };
 use lwd::{
     download_blocks, get_tree_state, get_tree_state_for_block, open_block_download_lwd_transport,
@@ -208,6 +207,7 @@ pub struct SyncProgressEvent {
     /// - `"active_utxo"` — refreshing the active account's transparent UTXOs
     /// - `"chain_prepare"` — resubmission, subtree, and scan-range preparation
     /// - `"download"` — downloading compact blocks from lightwalletd
+    /// - `"witness_check"` — checking shielded witness availability
     /// - `"scan"` — running `scan_cached_blocks` (CPU-intensive)
     /// - `""` — completion event or unspecified
     pub phase: String,
@@ -771,10 +771,12 @@ impl DirectBlockRoute {
 /// route, Tor when it is on, which the loop waits for after the scan: a
 /// restore runs thousands of history batches, and on an iPhone restore five
 /// of those checks timed out, three after the full 20 seconds. Batches within
-/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check after every batch,
-/// so tip promotion, resubmission and the completion check near the tip are
-/// unchanged. The schedule depends only on time and the batch's height, so
-/// the requests still carry no wallet state.
+/// [`HISTORY_TIP_CHECK_DISTANCE`] of the tip still check at most once per
+/// [`FINAL_TIP_REFRESH_MIN_AGE`], avoiding redundant back-to-back tip RPCs on
+/// fast near-tip batches. A batch without a post-batch check still requires
+/// completion tip validation unless it proves the recent startup tip hash via
+/// [`batch_verifies_recent_initial_tip`]. The schedule depends only on public
+/// chain state and time, so the requests still carry no wallet state.
 const HISTORY_TIP_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 const HISTORY_TIP_CHECK_DISTANCE: u64 = 10_000;
 
@@ -784,8 +786,31 @@ fn post_batch_tip_check_due(
     tip: u64,
     since_last_check: std::time::Duration,
 ) -> bool {
-    batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+    (batch_end.saturating_add(HISTORY_TIP_CHECK_DISTANCE) >= tip
+        && since_last_check >= FINAL_TIP_REFRESH_MIN_AGE)
         || since_last_check >= HISTORY_TIP_CHECK_EVERY
+}
+
+/// Whether a downloaded batch ending at `batch_last_height` already proves
+/// chain-tip identity against the startup `initial_tip` within the completion
+/// grace window, letting a short warm sync skip a redundant post-batch
+/// `GetLatestBlock` round trip. Depends only on the public chain tip, elapsed
+/// time, and rewind count — never on wallet state.
+fn batch_verifies_recent_initial_tip(
+    current_tip_height: u64,
+    batch_last_height: u64,
+    initial_tip_height: u64,
+    initial_tip_hash: &[u8],
+    batch_last_hash: Option<&[u8]>,
+    initial_tip_age: std::time::Duration,
+    rewinds_this_run: u32,
+) -> bool {
+    rewinds_this_run == 0
+        && current_tip_height == initial_tip_height
+        && batch_last_height == initial_tip_height
+        && !initial_tip_hash.is_empty()
+        && initial_tip_age < FINAL_TIP_REFRESH_MIN_AGE
+        && batch_last_hash == Some(initial_tip_hash)
 }
 
 /// How often a sync session logs where its time went, in debug builds only.
@@ -1498,16 +1523,58 @@ fn validate_complete_tip_hash(
     }
 }
 
+// Compare data_version on the same autocommit connection across the whole
+// inspection. Any other connection's commit invalidates the result, even if
+// unrelated to witnesses. A replacement file has its own version sequence.
+struct WitnessInspection<'a> {
+    path: &'a str,
+    file: crate::wallet::db::WalletFileId,
+    observer: rusqlite::Connection,
+    version: i64,
+}
+
+impl<'a> WitnessInspection<'a> {
+    fn version(conn: &rusqlite::Connection) -> Result<i64, SyncError> {
+        conn.query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|e| SyncError::db(format!("read wallet change counter: {e}")))
+    }
+
+    fn start(path: &'a str) -> Result<Self, SyncError> {
+        let file = crate::wallet::db::wallet_file_id(path)
+            .map_err(|e| SyncError::db(format!("identify wallet for witness check: {e}")))?;
+        let observer = open_readonly_conn_with_timeout(path, Some(SYNC_DB_BUSY_TIMEOUT))
+            .map_err(SyncError::db)?;
+        let version = Self::version(&observer)?;
+        Ok(Self {
+            path,
+            file,
+            observer,
+            version,
+        })
+    }
+
+    fn still_current(&self) -> Result<bool, SyncError> {
+        let file = crate::wallet::db::wallet_file_id(self.path)
+            .map_err(|e| SyncError::db(format!("recheck wallet identity: {e}")))?;
+        if file != self.file {
+            return Err(SyncError::db("wallet replaced during witness check"));
+        }
+        Ok(Self::version(&self.observer)? == self.version)
+    }
+}
+
 fn queue_witness_repairs_if_needed(
     reader: &mut WalletDbReader<'_>,
     db: &mut WalletDatabase,
     current_tip_height: u64,
     repair_passes_this_run: &mut u32,
     force_check: bool,
+    on_check: impl FnOnce(),
 ) -> Result<Option<u64>, SyncError> {
     let db_data_path = reader.path();
     match witness_check_decision(reader, current_tip_height, force_check) {
         WitnessCheckDecision::Run(reason) => {
+            on_check();
             log::info!(
                 "[{}] sync: witness repair check running ({})",
                 elapsed(),
@@ -1528,36 +1595,61 @@ fn queue_witness_repairs_if_needed(
         }
     }
 
-    let rescan_ranges = with_wallet_db_write_lock("sync_engine.check_witnesses", || {
-        let result = db.check_witnesses();
-        // An orphan's old position can now be inside the replacement tree. In
-        // that case the SDK can return repair ranges instead of NotContained.
-        let may_have_stale_positions = match &result {
-            Ok(ranges) => !ranges.is_empty(),
-            Err(error) => is_witness_position_beyond_tree(error),
-        };
-        if may_have_stale_positions {
-            let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
-            if cleared > 0 {
-                log::warn!(
-                    "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
-                    elapsed(),
-                    cleared,
-                );
-                return db.check_witnesses().map_err(|error| {
-                    SyncError::db(format!(
-                        "check_witnesses after clearing unmined note positions: {error}"
-                    ))
-                });
-            }
-        }
-        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))
-    })?;
+    let inspection = WitnessInspection::start(db_data_path)?;
+    let mut snapshot =
+        open_wallet_db_readonly_with_timeout(db_data_path, *db.params(), SYNC_DB_BUSY_TIMEOUT)
+            .map_err(SyncError::db)?;
+    let inspected = snapshot.check_witnesses();
+    drop(snapshot);
 
+    with_wallet_db_write_lock("sync_engine.apply_witness_check", || {
+        // Fall back to the original serialized check on contention. This
+        // bounds retries even when foreground writes keep arriving.
+        let result = if inspection.still_current()? {
+            inspected
+        } else {
+            db.check_witnesses()
+        };
+        apply_witness_check(
+            db_data_path,
+            db,
+            current_tip_height,
+            repair_passes_this_run,
+            result,
+        )
+    })
+}
+
+// The caller holds the writer lock from the version check through the
+// clean marker or repair queue update.
+fn apply_witness_check(
+    db_data_path: &str,
+    db: &mut WalletDatabase,
+    current_tip_height: u64,
+    repair_passes_this_run: &mut u32,
+    mut result: Result<Vec<std::ops::Range<BlockHeight>>, SqliteClientError>,
+) -> Result<Option<u64>, SyncError> {
+    // An orphan's old position can now be inside the replacement tree. In
+    // that case the SDK can return repair ranges instead of NotContained.
+    let may_have_stale_positions = match &result {
+        Ok(ranges) => !ranges.is_empty(),
+        Err(error) => is_witness_position_beyond_tree(error),
+    };
+    if may_have_stale_positions {
+        let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
+        if cleared > 0 {
+            log::warn!(
+                "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
+                elapsed(),
+                cleared,
+            );
+            result = db.check_witnesses();
+        }
+    }
+    let rescan_ranges =
+        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))?;
     let Some(nonempty_ranges) = NonEmpty::from_vec(rescan_ranges) else {
-        if let Err(e) = with_wallet_db_write_lock("sync_engine.mark_witness_check_clean", || {
-            mark_witness_check_clean(db_data_path, current_tip_height)
-        }) {
+        if let Err(e) = mark_witness_check_clean(db_data_path, current_tip_height) {
             log::warn!(
                 "[{}] sync: witness repair clean marker update failed: {e}",
                 elapsed(),
@@ -1597,10 +1689,8 @@ fn queue_witness_repairs_if_needed(
         repair_blocks,
     );
 
-    with_wallet_db_write_lock("sync_engine.queue_witness_repairs", || {
-        db.queue_rescans(nonempty_ranges, ScanPriority::Verify)
-            .map_err(|e| SyncError::db(format!("queue witness rescans: {e}")))
-    })?;
+    db.queue_rescans(nonempty_ranges, ScanPriority::Verify)
+        .map_err(|e| SyncError::db(format!("queue witness rescans: {e}")))?;
 
     let post_ranges = db
         .suggest_scan_ranges()
@@ -1623,6 +1713,7 @@ async fn repair_anchor_root_mismatch_if_needed(
     network: WalletNetwork,
     current_tip_height: u64,
     repair_passes_this_run: &mut u32,
+    prefetched_anchor: Option<(u64, zcash_client_backend::proto::service::TreeState)>,
 ) -> Result<Option<u64>, SyncError> {
     let Some((target_height, anchor_height)) = db
         .get_target_and_anchor_heights(ConfirmationsPolicy::default().trusted())
@@ -1647,10 +1738,23 @@ async fn repair_anchor_root_mismatch_if_needed(
         None
     };
 
-    let anchor_chain_state = get_tree_state(client, u32::from(anchor_height) as u64)
-        .await?
-        .to_chain_state()
-        .map_err(|e| SyncError::parse(format!("parse anchor tree state: {e}")))?;
+    let anchor_height_u64 = u32::from(anchor_height) as u64;
+    let stored_anchor_hash = db
+        .get_block_hash(anchor_height)
+        .map_err(|e| SyncError::db(format!("get_block_hash({anchor_height}): {e}")))?;
+    let anchor_chain_state = match prefetched_anchor
+        .filter(|(h, _)| *h == anchor_height_u64)
+        .and_then(|(_, ts)| ts.to_chain_state().ok())
+        .filter(|cs| {
+            cs.block_height() == anchor_height
+                && stored_anchor_hash.is_some_and(|expected| cs.block_hash() == expected)
+        }) {
+        Some(cs) => cs,
+        None => get_tree_state(client, anchor_height_u64)
+            .await?
+            .to_chain_state()
+            .map_err(|e| SyncError::parse(format!("parse anchor tree state: {e}")))?,
+    };
     if anchor_chain_state.block_height() != anchor_height {
         return Err(SyncError::parse(format!(
             "lightwalletd returned tree state for height {}, requested {anchor_height}",
@@ -3290,6 +3394,43 @@ impl Drop for TipPrefetch {
     }
 }
 
+/// Incremental subtree-root streams started concurrently with startup
+/// transparent UTXO refresh so both share one RTT window. Dropping it aborts
+/// the background task on any early error or cancellation exit.
+struct SubtreeFetch {
+    handle: Option<tokio::task::JoinHandle<Result<lwd::FetchedSubtreeRoots, SyncError>>>,
+}
+
+impl SubtreeFetch {
+    fn spawn(client: CompactTxStreamerClient<Channel>, plan: lwd::SubtreeRootFetchPlan) -> Self {
+        Self {
+            handle: Some(tokio::spawn(lwd::fetch_subtree_roots(client, plan))),
+        }
+    }
+
+    async fn resolve(
+        mut self,
+        should_exit: &impl Fn() -> bool,
+    ) -> Option<Result<lwd::FetchedSubtreeRoots, SyncError>> {
+        let handle = self.handle.as_mut()?;
+        let result = unless_exiting(should_exit, handle).await?;
+        self.handle = None;
+        Some(result.unwrap_or_else(|error| {
+            Err(SyncError::other(format!(
+                "subtree root fetch task failed: {error}"
+            )))
+        }))
+    }
+}
+
+impl Drop for SubtreeFetch {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
 /// The post-batch tip and when it was requested, or `None` when cancellation
 /// or a mode handoff won. A tip proved unchanged counts as validated when it
 /// was requested, so the final tip check before completion stays as strict as
@@ -3952,6 +4093,8 @@ async fn run_sync_impl(
     };
     let tip = tip_result?;
     let initial_tip_observed_at = std::time::Instant::now();
+    let initial_tip_height_u64 = tip.height;
+    let initial_tip_hash = tip.hash.clone();
 
     let tip_height = block_height_from_u64(tip.height, "lightwalletd chain tip")?;
     let db_tip_height = sync::wallet_scan_heights(&mut db)
@@ -4058,6 +4201,13 @@ async fn run_sync_impl(
     if should_exit() {
         return Ok(());
     }
+
+    // Decide whether roots are needed before starting the network work. The
+    // UTXO refresh and resubmission below do not modify shielded shard tables,
+    // so the overlap/backfill cursors stay valid while the streams run.
+    let mut subtree_fetch =
+        lwd::prepare_subtree_root_fetch(db_data_path, &db, network, tip_height, fresh_circuit)
+            .map(|plan| SubtreeFetch::spawn(client.clone(), plan));
 
     let active_utxo_progress = |completed, total| {
         progress_fn(preparation_progress_event(
@@ -4195,24 +4345,23 @@ async fn run_sync_impl(
         .await;
     }
 
-    // 3. Refresh subtree roots unless the stored roots are settled.
-    let Some(subtree_roots) = unless_exiting(
-        &should_exit,
-        lwd::sync_subtree_roots(
-            &mut client,
-            db_data_path,
-            &mut db,
-            network,
-            tip_height,
-            fresh_circuit,
-        ),
-    )
-    .await
-    else {
-        log::info!("[{}] sync: exiting during subtree root download", elapsed());
+    if should_exit() {
+        log::info!(
+            "[{}] sync: exiting before subtree root persistence",
+            elapsed()
+        );
         return Ok(());
-    };
-    subtree_roots?;
+    }
+
+    // 3. Download subtree roots (incremental) — streams ran in parallel with
+    //    `refresh_utxos` above; join and persist the results now.
+    if let Some(fetch) = subtree_fetch.take() {
+        let Some(fetched) = fetch.resolve(&should_exit).await else {
+            log::info!("[{}] sync: exiting during subtree root download", elapsed());
+            return Ok(());
+        };
+        lwd::persist_subtree_roots(&mut db, fetched?)?;
+    }
 
     if migration_anchor_retention_required {
         with_wallet_db_write_lock(
@@ -4432,6 +4581,32 @@ async fn run_sync_impl(
     // in leaves it for the history batches it holds
     // (`take_queued_batch`).
     let mut prefetch: VecDeque<Prefetch<ScanBatch>> = VecDeque::new();
+    // Prefetched anchor `TreeState` overlapped with the tip batch download so
+    // `repair_anchor_root_mismatch_if_needed` does not add a serial RTT at the
+    // end of warm sync while keeping 100% identical anchor root verification.
+    // Aborted on drop and cleared on every reorg/rewind path so a stale fork's
+    // tree state can never survive into completion after a rewind.
+    struct AnchorTreeStatePrefetch(
+        Option<(
+            u64,
+            tokio::task::JoinHandle<
+                Result<zcash_client_backend::proto::service::TreeState, SyncError>,
+            >,
+        )>,
+    );
+    impl AnchorTreeStatePrefetch {
+        fn clear(&mut self) {
+            if let Some((_, handle)) = self.0.take() {
+                handle.abort();
+            }
+        }
+    }
+    impl Drop for AnchorTreeStatePrefetch {
+        fn drop(&mut self) {
+            self.clear();
+        }
+    }
+    let mut anchor_tree_state_prefetch = AnchorTreeStatePrefetch(None);
     // Trial decryption of the next queued batch, started before this batch is
     // written so that it runs while `put_blocks` does. Keyed by the batch's
     // range; `scan_decrypted_blocks` decrypts again unless it covers exactly
@@ -4576,6 +4751,7 @@ async fn run_sync_impl(
                             }
                             main_rewinds_this_run += 1;
                             prefetch.clear();
+                            anchor_tree_state_prefetch.clear();
                             let (actual_height, repair_ranges, pending_blocks) =
                                 rewind_for_confirmed_tip_reorg(
                                     db_data_path,
@@ -4739,6 +4915,7 @@ async fn run_sync_impl(
                             }
                             main_rewinds_this_run += 1;
                             prefetch.clear();
+                            anchor_tree_state_prefetch.clear();
                             let (actual_height, repair_ranges, repair_pending_blocks) =
                                 rewind_for_confirmed_tip_reorg(
                                     db_data_path,
@@ -4776,6 +4953,20 @@ async fn run_sync_impl(
                     current_tip_height,
                     &mut witness_repair_passes_this_run,
                     force_witness_check_this_run,
+                    || {
+                        progress_fn(SyncProgressEvent {
+                            scanned_height: current_tip_height,
+                            remaining_scan_blocks: Some(0),
+                            ..preparation_progress_event(
+                                current_tip_height,
+                                "witness_check",
+                                0,
+                                0,
+                                job.fraction(),
+                                job.id(),
+                            )
+                        });
+                    },
                 )? {
                     force_witness_check_this_run = true;
                     initial_total = repair_pending_blocks;
@@ -4789,17 +4980,44 @@ async fn run_sync_impl(
                         ));
                     }
                     prefetch.clear();
+                    anchor_tree_state_prefetch.clear();
                     continue;
-                } else if let Some(repair_pending_blocks) = repair_anchor_root_mismatch_if_needed(
-                    db_data_path,
-                    &mut client,
-                    &mut db,
-                    network,
-                    current_tip_height,
-                    &mut anchor_root_repair_passes_this_run,
-                )
-                .await?
-                {
+                } else if let Some(repair_pending_blocks) = {
+                    let prefetched_anchor = match anchor_tree_state_prefetch.0.take() {
+                        Some((h, mut handle)) => {
+                            let Some(res) = unless_exiting(&should_exit, &mut handle).await else {
+                                handle.abort();
+                                log::info!(
+                                    "[{}] sync: exiting while awaiting prefetched anchor tree state",
+                                    elapsed()
+                                );
+                                return Ok(());
+                            };
+                            match res {
+                                Ok(Ok(ts)) => Some((h, ts)),
+                                _ => None,
+                            }
+                        }
+                        None => None,
+                    };
+                    if should_exit() {
+                        log::info!(
+                            "[{}] sync: exiting before completion anchor root check",
+                            elapsed()
+                        );
+                        return Ok(());
+                    }
+                    repair_anchor_root_mismatch_if_needed(
+                        db_data_path,
+                        &mut client,
+                        &mut db,
+                        network,
+                        current_tip_height,
+                        &mut anchor_root_repair_passes_this_run,
+                        prefetched_anchor,
+                    )
+                    .await?
+                } {
                     force_witness_check_this_run = true;
                     initial_total = repair_pending_blocks;
                     prev_remaining = repair_pending_blocks;
@@ -4812,6 +5030,7 @@ async fn run_sync_impl(
                         ));
                     }
                     prefetch.clear();
+                    anchor_tree_state_prefetch.clear();
                     continue;
                 } else {
                     // A previous attempt may have scanned its final batch before
@@ -5043,6 +5262,28 @@ async fn run_sync_impl(
         // A queued batch reaches the fresh download only when it failed.
         let queued_direct_failed = batch_is_direct && queued.is_some();
         let mut direct_failed = false;
+        // When downloading the batch that reaches `current_tip_height`, overlap the
+        // completion anchor `GetTreeState` RPC with `GetBlockRange` over the same
+        // HTTP/2 channel so anchor-root verification adds 0 ms of serial RTT.
+        if !should_exit() && u64::from(u32::from(end - 1)) == current_tip_height {
+            let trusted_confs = u64::from(u32::from(ConfirmationsPolicy::default().trusted()));
+            let predicted_anchor = current_tip_height.saturating_sub(trusted_confs);
+            let already_fetching = anchor_tree_state_prefetch
+                .0
+                .as_ref()
+                .is_some_and(|(h, _)| *h == predicted_anchor);
+            if predicted_anchor > 0 && !already_fetching {
+                anchor_tree_state_prefetch.clear();
+                let mut anchor_client = client.clone();
+                anchor_tree_state_prefetch.0 = Some((
+                    predicted_anchor,
+                    tokio::spawn(async move {
+                        get_tree_state(&mut anchor_client, predicted_anchor).await
+                    }),
+                ));
+            }
+        }
+
         let download_started = std::time::Instant::now();
         let batch = resolve_prefetched_or_download(queued, start, end, &should_exit, || {
             let (block_client, client, direct_failed) =
@@ -5149,11 +5390,22 @@ async fn run_sync_impl(
                 );
             }
         }
-        let tip_check_due = post_batch_tip_check_due(
-            u64::from(u32::from(end)),
+        let batch_last_hash = block_source.block_at(end - 1).map(|b| b.hash);
+        let batch_verifies_initial_tip = batch_verifies_recent_initial_tip(
             current_tip_height,
-            last_post_batch_tip_check.elapsed(),
+            u64::from(u32::from(end - 1)),
+            initial_tip_height_u64,
+            &initial_tip_hash,
+            batch_last_hash.as_deref(),
+            initial_tip_observed_at.elapsed(),
+            main_rewinds_this_run.saturating_add(verify_rewinds_this_run),
         );
+        let tip_check_due = !batch_verifies_initial_tip
+            && post_batch_tip_check_due(
+                u64::from(u32::from(end)),
+                current_tip_height,
+                last_post_batch_tip_check.elapsed(),
+            );
         if tip_check_due {
             last_post_batch_tip_check = std::time::Instant::now();
         }
@@ -5441,6 +5693,7 @@ async fn run_sync_impl(
                         }
                     }
                     prefetch.clear();
+                    anchor_tree_state_prefetch.clear();
                     continue;
                 }
                 RecoveryStrategy::RetryWithBackoff | RecoveryStrategy::Fatal => {
@@ -5669,6 +5922,7 @@ async fn run_sync_impl(
                             }
                             main_rewinds_this_run += 1;
                             prefetch.clear();
+                            anchor_tree_state_prefetch.clear();
                             let (actual_height, repair_ranges, pending_blocks) =
                                 rewind_for_confirmed_tip_reorg(
                                     db_data_path,
@@ -5731,6 +5985,21 @@ async fn run_sync_impl(
                     );
                 }
             }
+        } else if batch_verifies_initial_tip {
+            // The batch scanned cleanly up to the startup `initial_tip` and
+            // proved its block hash, so tip identity is verified as of
+            // `initial_tip_observed_at`. If scanning pushed elapsed time past
+            // `FINAL_TIP_REFRESH_MIN_AGE`, queue drain still refreshes the tip;
+            // any status lookups and released-tx resubmission run at queue
+            // drain against a fresh tip when needed.
+            completion_tip_validation_required = false;
+            last_completion_tip_validation = initial_tip_observed_at;
+        } else {
+            // A batch scanned without a post-batch tip check must not rely on a
+            // pre-batch Unchanged tip observation to skip completion validation;
+            // otherwise a same-height reorg during a fast batch could complete
+            // on the old chain before `FINAL_TIP_REFRESH_MIN_AGE` expires.
+            completion_tip_validation_required = true;
         }
         if should_exit() {
             log::info!("[{}] sync: exiting after post-batch pass", elapsed());
@@ -6541,17 +6810,105 @@ mod tests {
             tip,
             HISTORY_TIP_CHECK_EVERY
         ));
-        // Near the tip: after every batch.
-        assert!(post_batch_tip_check_due(
+        // Near the tip: respect FINAL_TIP_REFRESH_MIN_AGE cooldown so fast
+        // back-to-back batches do not spam GetLatestBlock.
+        assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE,
             tip,
             second
         ));
-        assert!(post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip - HISTORY_TIP_CHECK_DISTANCE,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
+        assert!(!post_batch_tip_check_due(tip, tip, second));
+        assert!(post_batch_tip_check_due(
+            tip,
+            tip,
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
         assert!(!post_batch_tip_check_due(
             tip - HISTORY_TIP_CHECK_DISTANCE - 1,
             tip,
-            second
+            FINAL_TIP_REFRESH_MIN_AGE
+        ));
+    }
+
+    #[test]
+    fn warm_tip_batch_matching_recent_initial_hash_bypasses_post_batch_tip_check() {
+        let tip = 3_500_000;
+        let hash = [0xab; 32];
+        let other_hash = [0xcd; 32];
+        let recent = std::time::Duration::from_secs(1);
+
+        // Matching height, hash, fresh initial tip, and no rewinds: bypasses post-batch check.
+        assert!(batch_verifies_recent_initial_tip(
+            tip,
+            tip,
+            tip,
+            &hash,
+            Some(&hash),
+            recent,
+            0
+        ));
+        // Stale initial tip (>= 5s), hash mismatch, empty hash, wrong height,
+        // advanced tip, or any prior rewind all disable the shortcut. The
+        // normal cooldown still applies; a skipped check then requires tip
+        // validation at completion.
+        assert!(!batch_verifies_recent_initial_tip(
+            tip,
+            tip,
+            tip,
+            &hash,
+            Some(&hash),
+            FINAL_TIP_REFRESH_MIN_AGE,
+            0
+        ));
+        assert!(!batch_verifies_recent_initial_tip(
+            tip,
+            tip,
+            tip,
+            &hash,
+            Some(&other_hash),
+            recent,
+            0
+        ));
+        assert!(!batch_verifies_recent_initial_tip(
+            tip,
+            tip,
+            tip,
+            &[],
+            Some(&[]),
+            recent,
+            0
+        ));
+        assert!(!batch_verifies_recent_initial_tip(
+            tip,
+            tip - 1,
+            tip,
+            &hash,
+            Some(&hash),
+            recent,
+            0
+        ));
+        assert!(!batch_verifies_recent_initial_tip(
+            tip + 1,
+            tip,
+            tip,
+            &hash,
+            Some(&hash),
+            recent,
+            0
+        ));
+        assert!(!batch_verifies_recent_initial_tip(
+            tip,
+            tip,
+            tip,
+            &hash,
+            Some(&hash),
+            recent,
+            1
         ));
     }
 
@@ -6812,6 +7169,38 @@ mod tests {
         assert!(!refresh_tip_for_queued_range(3_513_789, &mut refreshed_for));
         // A later block queues a new range: refresh again.
         assert!(refresh_tip_for_queued_range(3_513_790, &mut refreshed_for));
+    }
+
+    #[tokio::test]
+    async fn subtree_fetch_aborts_on_drop_and_cancellation() {
+        struct SignalOnDrop(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for SignalOnDrop {
+            fn drop(&mut self) {
+                let _ = self.0.take().unwrap().send(());
+            }
+        }
+
+        for cancel in [false, true] {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (ended, aborted) = tokio::sync::oneshot::channel();
+            let fetch = SubtreeFetch {
+                handle: Some(tokio::spawn(async move {
+                    let _signal = SignalOnDrop(Some(ended));
+                    let _ = started.send(());
+                    std::future::pending().await
+                })),
+            };
+            ready.await.unwrap();
+            if cancel {
+                assert!(fetch.resolve(&|| true).await.is_none());
+            } else {
+                drop(fetch);
+            }
+            tokio::time::timeout(Duration::from_secs(5), aborted)
+                .await
+                .expect("the subtree task must not outlive its owner")
+                .unwrap();
+        }
     }
 
     fn spawn_tip_prefetch(lwd: &test_lwd::CapturingLwd) -> TipPrefetch {
@@ -8906,6 +9295,30 @@ mod tests {
     }
 
     #[test]
+    fn witness_inspection_detects_commits_and_replaced_wallets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer
+            .execute_batch("CREATE TABLE notes (id INTEGER)")
+            .unwrap();
+        let check = WitnessInspection::start(path).unwrap();
+        writer
+            .execute_batch("BEGIN; INSERT INTO notes VALUES (1); ROLLBACK;")
+            .unwrap();
+        assert!(check.still_current().unwrap());
+        writer.execute("INSERT INTO notes VALUES (2)", []).unwrap();
+        assert!(!check.still_current().unwrap());
+        #[cfg(unix)]
+        {
+            std::fs::rename(path, dir.path().join("old.db")).unwrap();
+            drop(rusqlite::Connection::open(path).unwrap());
+            assert!(check.still_current().is_err());
+        }
+    }
+
+    #[test]
     fn orphaned_orchard_position_does_not_queue_witness_repairs() {
         use zcash_client_backend::data_api::testing::{
             orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, TestBuilder,
@@ -8968,6 +9381,7 @@ mod tests {
         };
         assert_eq!(history(path), 0);
         let mut passes = 0;
+        let mut checking = false;
         let tip = u64::from(u32::from(tip));
         assert_eq!(
             queue_witness_repairs_if_needed(
@@ -8976,10 +9390,12 @@ mod tests {
                 tip,
                 &mut passes,
                 true,
+                || checking = true,
             )
             .unwrap(),
             None
         );
+        assert!(checking);
         assert_eq!(passes, 0);
         assert!(db.check_witnesses().unwrap().is_empty());
         assert_eq!(history(path), 1);
@@ -9177,6 +9593,7 @@ mod tests {
                 tip_height,
                 &mut passes,
                 true,
+                || {},
             )
             .unwrap(),
             None

@@ -1347,6 +1347,199 @@ mod tests {
         assert_eq!(requests.lock().unwrap().len(), 2, "and asks it");
     }
 
+    /// The fixture transaction with `expiry` as its expiry height, which
+    /// gives it its own txid.
+    fn expiring_test_tx(expiry: u32) -> (Transaction, Vec<u8>) {
+        let (_, mut raw) = transparent_fee_test_tx_and_bytes();
+        // A v4 transaction ends with expiry (4), value balance (8) and three
+        // empty counts.
+        let at = raw.len() - 15;
+        raw[at..at + 4].copy_from_slice(&expiry.to_le_bytes());
+        (Transaction::read(&raw[..], BranchId::Sapling).unwrap(), raw)
+    }
+
+    /// Queues private status work for a transaction this wallet built at
+    /// height 105 that expires at `expiry`, as a sent ZIP 320 payment round
+    /// has. `reconfirm_mined` keeps the work eligible however old it is.
+    fn queue_created_status(path: &std::path::Path, expiry: u32) -> TxId {
+        let (tx, raw) = expiring_test_tx(expiry);
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute(
+            "INSERT INTO transactions
+                (txid, raw, expiry_height, target_height, min_observed_height)
+             VALUES (?1, ?2, ?3, 105, 105)
+             ON CONFLICT (txid) DO UPDATE SET
+                expiry_height = excluded.expiry_height, target_height = 105",
+            rusqlite::params![tx.txid().as_ref(), raw, expiry],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tx_retrieval_queue (txid, query_type, reconfirm_mined)
+             VALUES (?1, 0, 1)",
+            rusqlite::params![tx.txid().as_ref()],
+        )
+        .unwrap();
+        tx.txid()
+    }
+
+    /// A transaction this wallet built is absent from the status snapshot
+    /// until it is mined. Its missing record does not fail the sync: the
+    /// other lookups are still asked, and it waits for the next block like
+    /// any other answer.
+    #[tokio::test]
+    async fn a_missing_record_of_a_created_transaction_waits_without_failing_the_sync() {
+        use super::super::content_failures;
+        use zakura_pir_client::status::policy::{StatusError, StatusObservation};
+
+        let (file, mut db, imported) = unmined_private_status_db();
+        let path = file.path().to_str().unwrap().to_owned();
+        // Leave only work the wallet created.
+        rusqlite::Connection::open(file.path())
+            .unwrap()
+            .execute(
+                "DELETE FROM tx_retrieval_queue WHERE txid = ?1",
+                [imported.as_ref()],
+            )
+            .unwrap();
+        queue_created_status(file.path(), 150);
+        queue_created_status(file.path(), 151);
+        content_failures::at_tip(&path, 100);
+        let private = status_source(Err(StatusError::CoverageIncomplete));
+        let requests = private.requests.clone();
+        let public = status_source(Ok(StatusObservation::NotFound));
+        let public_opens = public.opens.clone();
+        let mut reader = super::super::status::RoutedStatusReader::new(public, private);
+        let mut sync = async |db: &mut WalletDatabase| {
+            let work = db.transaction_status_work().unwrap();
+            super::super::status::run_requests(
+                &mut reader,
+                db,
+                &work,
+                &allowed_gate(),
+                &mut std::collections::HashSet::new(),
+                &mut false,
+                &path,
+                &mut std::collections::HashSet::new(),
+                &|| false,
+            )
+            .await
+        };
+        let restart_units = |db: &WalletDatabase| {
+            super::super::super::recovery_status_for(db, &path, String::new())
+                .unwrap()
+                .status
+        };
+
+        sync(&mut db).await.unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 2, "both are asked");
+        assert_eq!(
+            requests.lock().unwrap()[0]
+                .coverage
+                .earliest_possible_inclusion,
+            Some(105)
+        );
+        assert_eq!(restart_units(&db), 0);
+        sync(&mut db).await.unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 2, "not asked again here");
+
+        content_failures::at_tip(&path, 101);
+        assert_eq!(restart_units(&db), 2, "the next block counts them");
+        sync(&mut db).await.unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 4, "and asks them");
+        assert_eq!(public_opens.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(db.transaction_status_work().unwrap().len(), 2);
+    }
+
+    /// The wait is bounded by the wallet's own data. Status work revived for a
+    /// transaction that expired long ago would otherwise be asked at every
+    /// block, so it keeps the feedback gate.
+    #[tokio::test]
+    async fn a_created_transaction_long_past_expiry_keeps_the_feedback_gate() {
+        use zakura_pir_client::status::policy::{StatusError, StatusObservation};
+
+        // The fixture's chain tip is 110.
+        for (expiry, waits) in [(11, true), (10, false), (0, false)] {
+            let (file, mut db, imported) = unmined_private_status_db();
+            rusqlite::Connection::open(file.path())
+                .unwrap()
+                .execute(
+                    "DELETE FROM tx_retrieval_queue WHERE txid = ?1",
+                    [imported.as_ref()],
+                )
+                .unwrap();
+            queue_created_status(file.path(), expiry);
+            let mut reader = super::super::status::RoutedStatusReader::new(
+                status_source(Ok(StatusObservation::NotFound)),
+                status_source(Err(StatusError::CoverageIncomplete)),
+            );
+            let work = db.transaction_status_work().unwrap();
+            assert_eq!(work.len(), 1, "expiry {expiry}");
+            let result = super::super::status::run_requests(
+                &mut reader,
+                &mut db,
+                &work,
+                &allowed_gate(),
+                &mut std::collections::HashSet::new(),
+                &mut false,
+                file.path().to_str().unwrap(),
+                &mut std::collections::HashSet::new(),
+                &|| false,
+            )
+            .await;
+            if waits {
+                result.unwrap();
+            } else {
+                assert!(
+                    matches!(result, Err(SyncError::PrivateStatusCoverageIncomplete)),
+                    "expiry {expiry}: {result:?}"
+                );
+            }
+        }
+    }
+
+    /// Through a whole checkpoint: after the missing record of a created
+    /// transaction, the checkpoint succeeds and its payload drain still runs.
+    #[tokio::test]
+    async fn a_checkpoint_continues_past_a_created_transaction_without_a_record() {
+        use super::super::content_failures;
+        use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+        use zakura_pir_client::status::policy::StatusError;
+        use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+        use zcash_client_backend::data_api::WalletRead;
+
+        let (_dir, path, _) =
+            crate::wallet::sync::private_shielding_tests::wallet_with_a_private_memo_query();
+        let network = WalletNetwork::Regtest;
+        let policy = super::super::EnhancementPolicy::current(network)
+            .with_private_queries()
+            .with_transparent_mode(TransparentLedgerMode::PrivateRequired);
+        let mut db = crate::wallet::db::open_wallet_db_with_timeout(
+            &path,
+            network,
+            crate::wallet::db::SYNC_DB_BUSY_TIMEOUT,
+        )
+        .unwrap();
+        let tip = u32::from(db.chain_height().unwrap().unwrap());
+        queue_created_status(std::path::Path::new(&path), tip + 20);
+        let status = status_source(Err(StatusError::CoverageIncomplete));
+        let requests = status.requests.clone();
+        let mut lwd = CapturingLwd::start(Vec::new()).await;
+        let enhance = RefusingEnhance::default();
+        content_failures::at_tip(&path, 1_000);
+
+        let mut session = super::EnhancementSession::with_policy(network, &path, policy);
+        session.payload.set_endpoint("https://example.test");
+        session
+            .checkpoint_with(&mut db, &mut lwd.client, None, status, &enhance, &|| false)
+            .await
+            .unwrap();
+        assert_eq!(requests.lock().unwrap().len(), 1, "the status is asked");
+        assert!(
+            enhance.0.load(std::sync::atomic::Ordering::SeqCst) > 0,
+            "the payload drain still asks the memo query"
+        );
+    }
+
     /// An Enhance transport that refuses every request and counts them.
     #[derive(Default)]
     struct RefusingEnhance(std::sync::atomic::AtomicUsize);

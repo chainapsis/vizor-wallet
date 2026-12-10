@@ -291,14 +291,33 @@ transaction eligible for the ordinary recovery backoff. Only malformed
 contents of a row received in a valid query envelope suppress that transaction
 until the next block. Neither path permits a public fallback.
 
-`CoverageIncomplete` is an explicit feedback gate. `GetStatus` work is
-expected to be highly unlikely in private mode, so Vizor surfaces a clear
-Settings action and pauses automatic sync instead of silently weakening
-privacy. A missing record is a reply about its transaction, so the sync is not
-retried at the same tip and the transaction is not asked again until the next
-block. If production users encounter the gate, its
-complete negative-coverage recovery needs a dedicated design; there is no
-automatic public fallback.
+A missing record is a reply about its transaction, so the transaction is not
+asked again until the next block, whatever follows.
+
+A transaction this wallet built is normally absent until it is mined. The
+payment round of a ZIP 320 (TEX) send is one on every send: it has no shielded
+part, so only a status lookup can see it mined. Its `CoverageIncomplete` does
+not fail the sync. The lookup waits for the next block, and the rest of the
+checkpoint runs. This applies while the wallet holds a creation bound for the
+transaction and its expiry height is at most 100 blocks behind the wallet's
+chain tip (`coverage_may_arrive`), which is decided from wallet data alone, so
+a reply cannot choose the outcome.
+
+A hardware send stores each signed round on its own. Under the private
+policy the library refuses a ZIP 320 payment round stored that way, because
+its ephemeral input was not made in the same storage batch, and both rounds
+are kept through chain-style storage instead. That storage records no
+creation bound, so `sync/pczt.rs` records one itself
+(`record_creation_of_fallback_round`), from the transaction's expiry.
+
+Every other `CoverageIncomplete` is an explicit feedback gate: a transaction
+without a creation bound (one this wallet did not build), without an expiry
+height, or revived by a rewind after that window.
+Such `GetStatus` work is expected to be highly unlikely in private mode, so
+Vizor surfaces a clear Settings action and pauses automatic sync instead of
+silently weakening privacy, and the sync is not retried at the same tip. If
+production users encounter the gate, its complete negative-coverage recovery
+needs a dedicated design; there is no automatic public fallback.
 
 ## Transparent history and fees
 

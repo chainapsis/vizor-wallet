@@ -5426,3 +5426,222 @@ fn fee_rebuild_waits_for_upgrade_stop_but_reprices_new_branch_replacements() {
         }
     }
 }
+
+/// A wallet whose only spendable notes are the given legacy Orchard notes.
+struct LegacyOrchardNotes(Vec<ReceivedNote<u32, orchard::Note>>);
+
+impl LegacyOrchardNotes {
+    fn selected(&self, sources: &[ShieldedPool], exclude: &[u32]) -> ReceivedNotes<u32> {
+        let notes = if sources.contains(&ShieldedPool::Orchard) {
+            self.0
+                .iter()
+                .filter(|note| !exclude.contains(note.internal_note_id()))
+                .cloned()
+                .collect()
+        } else {
+            vec![]
+        };
+        ReceivedNotes::new(vec![], notes, vec![])
+    }
+}
+
+impl InputSource for LegacyOrchardNotes {
+    type Error = String;
+    type AccountId = u32;
+    type NoteRef = u32;
+
+    fn get_spendable_note(
+        &self,
+        _txid: &TxId,
+        _protocol: ShieldedPool,
+        _index: u32,
+        _target_height: TargetHeight,
+        _lock_filter: LockFilter<'_>,
+    ) -> Result<Option<ReceivedNote<Self::NoteRef, Note>>, Self::Error> {
+        Ok(None)
+    }
+
+    fn select_spendable_notes(
+        &self,
+        _account: Self::AccountId,
+        _target_value: TargetValue,
+        sources: &[ShieldedPool],
+        _target_height: TargetHeight,
+        _confirmations_policy: ConfirmationsPolicy,
+        exclude: &[Self::NoteRef],
+        _lock_filter: LockFilter<'_>,
+    ) -> Result<ReceivedNotes<Self::NoteRef>, Self::Error> {
+        Ok(self.selected(sources, exclude))
+    }
+
+    fn select_spendable_notes_for_consolidation(
+        &self,
+        _account: Self::AccountId,
+        _value: Zatoshis,
+        source: ShieldedPool,
+        _target_height: TargetHeight,
+        _confirmations_policy: ConfirmationsPolicy,
+        exclude: &[Self::NoteRef],
+        _lock_filter: LockFilter<'_>,
+        _max_additional_notes: usize,
+    ) -> Result<ConsolidationNotes<Self::NoteRef>, Self::Error> {
+        Ok(ConsolidationNotes::from_parts(
+            self.selected(&[source], exclude),
+            ReceivedNotes::empty(),
+        ))
+    }
+
+    fn select_unspent_notes(
+        &self,
+        _account: Self::AccountId,
+        sources: &[ShieldedPool],
+        _target_height: TargetHeight,
+        exclude: &[Self::NoteRef],
+        _lock_filter: LockFilter<'_>,
+    ) -> Result<ReceivedNotes<Self::NoteRef>, Self::Error> {
+        Ok(self.selected(sources, exclude))
+    }
+
+    fn get_account_metadata(
+        &self,
+        _account: Self::AccountId,
+        _selector: &NoteFilter,
+        _target_height: TargetHeight,
+        exclude: &[Self::NoteRef],
+        _lock_filter: LockFilter<'_>,
+    ) -> Result<AccountMeta, Self::Error> {
+        let selected = self.selected(&[ShieldedPool::Orchard], exclude);
+        Ok(AccountMeta::new(
+            None,
+            Some(zcash_client_backend::data_api::PoolMeta::new(
+                selected.orchard().len(),
+                selected.total_value().map_err(|e| e.to_string())?,
+            )),
+            None,
+        ))
+    }
+}
+
+/// The send-max quote for `note_count` legacy Orchard notes of 100,000
+/// zatoshis and a transparent recipient, with NU6.3 active, and the answer of
+/// the send flow's selector and change strategy to a proposal of an amount.
+fn legacy_orchard_send_max(
+    note_count: u32,
+) -> (
+    SendMaxEstimateResult,
+    impl FnMut(u64) -> Result<Result<SendMaxEstimateResult, u64>, String>,
+) {
+    let network = WalletNetwork::Regtest;
+    let target_height = TargetHeight::from(BlockHeight::from_u32(1_000));
+    let anchor_height = BlockHeight::from_u32(900);
+    let notes: Vec<_> = (0..note_count)
+        .map(|index| consolidation_test_orchard_note(7 + index, 7 + index as u8))
+        .collect();
+    let to = Address::Transparent(taddr(9)).to_zcash_address(&network);
+    let fee_rule =
+        move || ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height));
+
+    let quote = summarize_send_max_proposal(
+        &build_transparent_recipient_send_max_proposal_from_notes(
+            network,
+            target_height,
+            anchor_height,
+            to.clone(),
+            None,
+            ReceivedNotes::new(vec![], notes.clone(), vec![]),
+            fee_rule(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    let source = LegacyOrchardNotes(notes);
+    let propose = move |amount_zatoshi| {
+        let (change_strategy, selector) =
+            zip317_helper::<LegacyOrchardNotes>(fee_rule(), None, false);
+        send_max_attempt(selector.propose_transaction(
+            &network,
+            &source,
+            target_height,
+            anchor_height,
+            confirmations_policy(),
+            0u32,
+            build_send_request(&to.encode(), amount_zatoshi, None)?,
+            &change_strategy,
+            &ordinary_send_spend_policy(false),
+            Some(TxVersion::V6),
+        ))
+    };
+    (quote, propose)
+}
+
+// One note: the change output fits in the padding of the Orchard bundle.
+#[test]
+fn send_max_quote_for_one_legacy_orchard_note_is_unchanged() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(400).unwrap();
+    let (quote, mut propose) = legacy_orchard_send_max(1);
+    let (quoted_amount, quoted_fee) = (quote.amount_zatoshi, quote.fee_zatoshi);
+    assert!(propose(quoted_amount).unwrap().is_ok());
+
+    let max = realizable_send_max(quote, &mut propose).unwrap();
+    assert_eq!(max.amount_zatoshi, quoted_amount);
+    assert_eq!(max.fee_zatoshi, quoted_fee);
+}
+
+// Two notes and the change output make three Orchard actions from NU6.3,
+// where the quote counts two.
+#[test]
+fn send_max_quote_pays_for_the_change_action_of_two_legacy_orchard_notes() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(400).unwrap();
+    let (quote, mut propose) = legacy_orchard_send_max(2);
+    let quoted_amount = quote.amount_zatoshi;
+    assert_eq!(quoted_amount + quote.fee_zatoshi, 200_000);
+    assert_eq!(propose(quoted_amount).unwrap().err(), Some(5_000));
+
+    let max = realizable_send_max(quote, &mut propose).unwrap();
+    assert_eq!(max.amount_zatoshi, quoted_amount - 5_000);
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 200_000);
+    assert!(propose(max.amount_zatoshi).unwrap().is_ok());
+}
+
+// The same shortfall at the NU7 marginal fee, for two and for three notes.
+#[test]
+fn send_max_quote_pays_for_the_change_action_after_nu7() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(400).unwrap();
+    crate::wallet::network::configure_regtest_nu7_activation_height(500).unwrap();
+    for note_count in [2, 3] {
+        let input_total = 100_000 * u64::from(note_count);
+        let (quote, mut propose) = legacy_orchard_send_max(note_count);
+        let quoted_amount = quote.amount_zatoshi;
+        assert_eq!(propose(quoted_amount).unwrap().err(), Some(1_000));
+
+        let max = realizable_send_max(quote, &mut propose).unwrap();
+        assert_eq!(max.amount_zatoshi, quoted_amount - 1_000);
+        assert_eq!(max.amount_zatoshi + max.fee_zatoshi, input_total);
+        assert!(propose(max.amount_zatoshi).unwrap().is_ok());
+    }
+}
+
+#[test]
+fn send_max_quote_fails_when_no_amount_is_proposable() {
+    let quote = || SendMaxEstimateResult {
+        amount_zatoshi: 10_000,
+        fee_zatoshi: 5_000,
+        needs_sapling_params: false,
+    };
+    // The shortfall is as large as the amount.
+    assert!(realizable_send_max(quote(), |_| Ok(Err(10_000))).is_err());
+
+    // The shortfall never ends.
+    let mut attempts = 0;
+    let result = realizable_send_max(quote(), |_| {
+        attempts += 1;
+        Ok(Err(1))
+    });
+    assert!(result.is_err());
+    assert_eq!(attempts, SEND_MAX_QUOTE_ATTEMPTS);
+
+    // A failure of the selector itself is passed on.
+    let result = realizable_send_max(quote(), |_| Err("selector failed".to_string()));
+    assert_eq!(result.err().as_deref(), Some("selector failed"));
+}

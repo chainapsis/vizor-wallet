@@ -83,6 +83,17 @@ class SyncStatusLabel {
         semanticsLabel: l10n.syncFailedSemantics(reason),
       );
     }
+    // Witness inspection has no measured total. The scan fraction can
+    // already be complete while the wallet is still checking its notes.
+    if (sync.isSyncing &&
+        !sync.isSyncComplete &&
+        sync.phase == kSyncPhaseWitnessCheck) {
+      return SyncStatusLabel(
+        kind: SyncStatusKind.syncing,
+        label: l10n.commonCheckingEllipsis,
+        semanticsLabel: l10n.commonCheckingEllipsis,
+      );
+    }
     if (shortCatchUp && !sync.isChecking) {
       return SyncStatusLabel(
         kind: SyncStatusKind.catchingUp,

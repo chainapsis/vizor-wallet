@@ -1903,16 +1903,18 @@ pub fn execute_proposal(
 ) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
-        let r = rt.block_on(wallet_sync::execute_proposal(
+        let r = rt.block_on(wallet_sync::execute_proposal_with_seed_loader(
             &db_path,
             &lightwalletd_url,
             proposal_id,
             &send_flow_id,
-            seed,
+            move |_, _| {
+                let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+                drop(mnemonic_bytes);
+                Ok(seed)
+            },
             spend_params_path.as_deref(),
             output_params_path.as_deref(),
         ))?;
@@ -2464,8 +2466,8 @@ pub fn prepare_orchard_migration_outbox(
     salt_base64: String,
 ) -> Result<IronwoodMigrationResult, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let result = rt.block_on(wallet_sync::IronwoodMigrationResult::prepare_outbox(
             &db_path,
@@ -2495,8 +2497,8 @@ pub fn export_orchard_migration_outbox(
     salt_base64: String,
 ) -> Result<Option<MigrationOutboxBatch>, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
         wallet_sync::IronwoodMigrationResult::export_outbox(
             &db_path,
             network,
@@ -2579,8 +2581,8 @@ pub fn broadcast_due_orchard_migration_transactions(
     salt_base64: String,
 ) -> Result<IronwoodMigrationResult, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(wallet_sync::broadcast_due_orchard_migration_transactions(
             &db_path,
@@ -2618,8 +2620,8 @@ pub fn broadcast_one_due_orchard_migration_transaction(
     wallet_open_tip_height: Option<u32>,
 ) -> Result<IronwoodMigrationResult, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(
             wallet_sync::broadcast_one_due_orchard_migration_transaction(
@@ -2730,7 +2732,7 @@ fn to_wallet_signed_messages(
         .collect()
 }
 
-pub async fn complete_orchard_migration_denominations_pczt(
+pub fn complete_orchard_migration_denominations_pczt(
     db_path: String,
     lightwalletd_url: String,
     network: String,
@@ -2740,31 +2742,34 @@ pub async fn complete_orchard_migration_denominations_pczt(
     password: String,
     salt_base64: String,
     approved_schedule: Vec<MigrationScheduledTransfer>,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let password = Zeroizing::new(password.into_bytes());
-    let signed_messages = to_wallet_signed_messages(signed_messages)?;
-    let r = wallet_sync::complete_orchard_migration_denominations_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        signed_messages,
-        password.as_slice(),
-        &salt_base64,
-        to_wallet_migration_schedule(approved_schedule),
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
+) -> impl std::future::Future<Output = Result<IronwoodMigrationResult, String>> {
+    // Protect the owned input now, before the returned future can be dropped.
+    let password = zeroize::Zeroizing::new(password);
+    async move {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let signed_messages = to_wallet_signed_messages(signed_messages)?;
+        let r = wallet_sync::complete_orchard_migration_denominations_pczt(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            signed_messages,
+            password.as_bytes(),
+            &salt_base64,
+            to_wallet_migration_schedule(approved_schedule),
+        )
+        .await?;
+        Ok(IronwoodMigrationResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            fee_zatoshi: r.fee_zatoshi,
+            migrated_zatoshi: r.migrated_zatoshi,
+        })
+    }
 }
 
 /// Prepares the split and migration PCZTs for one Keystone signing session.
@@ -2805,7 +2810,7 @@ pub fn prepare_orchard_migration_single_qr_pczt(
     })
 }
 
-pub async fn complete_orchard_migration_single_qr_pczt(
+pub fn complete_orchard_migration_single_qr_pczt(
     db_path: String,
     lightwalletd_url: String,
     network: String,
@@ -2814,30 +2819,33 @@ pub async fn complete_orchard_migration_single_qr_pczt(
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
     password: String,
     salt_base64: String,
-) -> Result<IronwoodMigrationResult, String> {
-    let network = parse_network_and_migrate(&db_path, &network)?;
-    let password = Zeroizing::new(password.into_bytes());
-    let signed_messages = to_wallet_signed_messages(signed_messages)?;
-    let r = wallet_sync::complete_orchard_migration_single_qr_pczt(
-        &db_path,
-        &lightwalletd_url,
-        network,
-        &account_uuid,
-        &request_id,
-        signed_messages,
-        password.as_slice(),
-        &salt_base64,
-    )
-    .await?;
-    Ok(IronwoodMigrationResult {
-        txids: r.txids,
-        status: r.status,
-        broadcasted_count: r.broadcasted_count,
-        total_count: r.total_count,
-        message: r.message,
-        fee_zatoshi: r.fee_zatoshi,
-        migrated_zatoshi: r.migrated_zatoshi,
-    })
+) -> impl std::future::Future<Output = Result<IronwoodMigrationResult, String>> {
+    // Protect the owned input now, before the returned future can be dropped.
+    let password = zeroize::Zeroizing::new(password);
+    async move {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let signed_messages = to_wallet_signed_messages(signed_messages)?;
+        let r = wallet_sync::complete_orchard_migration_single_qr_pczt(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            signed_messages,
+            password.as_bytes(),
+            &salt_base64,
+        )
+        .await?;
+        Ok(IronwoodMigrationResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            fee_zatoshi: r.fee_zatoshi,
+            migrated_zatoshi: r.migrated_zatoshi,
+        })
+    }
 }
 
 pub fn prepare_orchard_migration_batch_pczt(
@@ -2898,8 +2906,8 @@ pub fn complete_orchard_migration_batch_pczt(
     salt_base64: String,
 ) -> Result<IronwoodMigrationResult, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
         let signed_messages = to_wallet_signed_messages(signed_messages)?;
         let r = wallet_sync::complete_orchard_migration_batch_pczt(
             &db_path,
@@ -2933,12 +2941,12 @@ pub fn migrate_orchard_to_ironwood_with_macos_stored_mnemonic(
     space_preparation_broadcasts: bool,
 ) -> Result<IronwoodMigrationResult, String> {
     catch(|| {
+        let password_bytes = Zeroizing::new(password.into_bytes());
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let password_bytes = password.into_bytes();
         let seed = secret_store::seed_from_macos_stored_mnemonic(
             network,
             &account_uuid,
-            Zeroizing::new(password_bytes.clone()),
+            password_bytes.clone(),
         )?;
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
@@ -2948,7 +2956,7 @@ pub fn migrate_orchard_to_ironwood_with_macos_stored_mnemonic(
             network,
             &account_uuid,
             seed,
-            Zeroizing::new(password_bytes),
+            password_bytes,
             &salt_base64,
             to_wallet_migration_schedule(approved_schedule),
             wallet_sync::PreparationTimingPolicy::from_spacing_enabled(
@@ -3047,10 +3055,8 @@ pub fn shield_transparent_balance(
     mnemonic_bytes: Vec<u8>,
 ) -> Result<ShieldTransparentResult, ApiWalletError> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
-        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
-        drop(mnemonic_bytes);
+        let network = parse_network_and_migrate(&db_path, &network)?;
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(wallet_sync::shield_transparent_balance(
@@ -3058,7 +3064,11 @@ pub fn shield_transparent_balance(
             &lightwalletd_url,
             network,
             &account_uuid,
-            seed,
+            move || {
+                let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+                drop(mnemonic_bytes);
+                Ok(seed)
+            },
         ))?;
         Ok(ShieldTransparentResult {
             txids: r.txids,
@@ -3083,9 +3093,8 @@ pub fn shield_transparent_balance_with_macos_stored_mnemonic(
     password: String,
 ) -> Result<ShieldTransparentResult, ApiWalletError> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
         let password = Zeroizing::new(password.into_bytes());
-        let seed = secret_store::seed_from_macos_stored_mnemonic(network, &account_uuid, password)?;
+        let network = parse_network_and_migrate(&db_path, &network)?;
 
         let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
         let r = rt.block_on(wallet_sync::shield_transparent_balance(
@@ -3093,7 +3102,7 @@ pub fn shield_transparent_balance_with_macos_stored_mnemonic(
             &lightwalletd_url,
             network,
             &account_uuid,
-            seed,
+            || secret_store::seed_from_macos_stored_mnemonic(network, &account_uuid, password),
         ))?;
         Ok(ShieldTransparentResult {
             txids: r.txids,
