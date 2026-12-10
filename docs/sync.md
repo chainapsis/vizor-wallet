@@ -87,6 +87,13 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    next block and the checkpoint continues (`status::coverage_may_arrive`). A
    ZIP 320 payment round is such a transaction on every TEX send. Imported
    transactions and those without an expiry keep the failure.
+   Private Ironwood payload recovery drains sorted positions in batches of at
+   most 4,096, keeping each PIR row together. Successful replies are stored as
+   they arrive; uncovered positions stay pending without a public fallback.
+   Between batches, 30-second-old routing is refreshed; if it remains stale,
+   unfinished work waits for the next checkpoint. HTTP 409/410 forces one
+   refresh and retry of unfinished work. Cancellation or request refusal stops
+   the drain.
 6. Progress streamed to Dart via FRB `StreamSink` per batch. Each event has a
    `kind` (`SyncEventKind` in `sync_engine/mod.rs`, which replaced the old
    `is_complete` flag): `Progress`, `Completed`, or `FollowupUpdated`.
