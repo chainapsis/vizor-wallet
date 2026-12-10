@@ -80,7 +80,13 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    transaction back from later checkpoints for 30 s, then 60 s, 120 s and
    300 s, and a sync that ends with it held completes and leaves it for the
    next sync, as private payload work is. A local database failure while
-   storing a payload still fails the attempt.
+   storing a payload still fails the attempt. Private Ironwood payload recovery
+   drains sorted positions in batches of at most 4,096, keeping each PIR row
+   together. Successful replies are stored as they arrive; uncovered positions
+   stay pending without a public fallback. Between batches, 30-second-old
+   routing is refreshed; if it remains stale, unfinished work waits for the next
+   checkpoint. HTTP 409/410 forces one refresh and retry of unfinished work.
+   Cancellation or request refusal stops the drain.
 6. Progress streamed to Dart via FRB `StreamSink` per batch. Each event has a
    `kind` (`SyncEventKind` in `sync_engine/mod.rs`, which replaced the old
    `is_complete` flag): `Progress`, `Completed`, or `FollowupUpdated`.
