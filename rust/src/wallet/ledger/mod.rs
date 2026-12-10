@@ -660,6 +660,17 @@ fn is_zcash_app(name: &str) -> bool {
     name == ZCASH_APP_NAME
 }
 
+/// Whether `name` is the Zcash app this process pairs with, or with
+/// `ledger-bonsai` also the testnet build that Regtest testing runs.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn is_zcash_app(name: &str) -> bool {
+    #[cfg(feature = "ledger-bonsai")]
+    if name == ZCASH_TESTNET_APP_NAME {
+        return true;
+    }
+    name == zcash_app_name()
+}
+
 fn is_dashboard_app(name: &str) -> bool {
     DASHBOARD_APP_NAMES.contains(&name)
 }

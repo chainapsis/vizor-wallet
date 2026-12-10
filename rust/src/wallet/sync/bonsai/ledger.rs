@@ -17,12 +17,13 @@ use device::{set_up_keys, sign_payment};
 #[cfg(test)]
 use tests::{set_up_keys, sign_payment};
 use zakura_pq_keys::{
-    PqKeyOrigin, PqProfile, PqProvisioningSigner, PqPublicKeyRecord, PqScheme, PqSignature,
+    PqKeyOrigin, PqKeyScope, PqProvisioningSigner, PqPublicKeyRecord, PqSignature,
     PqSignerCapabilities,
 };
 
-/// The coin type the Regtest build of the Zcash app derives under.
-const REGTEST_COIN_TYPE: u32 = 1;
+/// The coin type the testnet build of the Zcash app derives under. Bonsai runs on
+/// Regtest or a Testnet fork, and that build serves both.
+const TESTNET_COIN_TYPE: u32 = 1;
 
 /// The account's ZIP 32 index when it is a Ledger account, else `None`.
 pub(super) fn account_index(
@@ -53,7 +54,21 @@ pub(crate) async fn refresh(
     uuid: &str,
     app_version: String,
 ) -> Result<bool, String> {
-    refresh_inner(path, url, uuid, Some(KeySource::Ledger(app_version))).await
+    let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
+        .await
+        .map_err(error)?;
+    let complete = refresh_inner(
+        path,
+        &mut client,
+        uuid,
+        Some(KeySource::Ledger(app_version)),
+    )
+    .await?
+    .is_none();
+    if complete {
+        rebroadcast_account(path, &mut client, url, uuid).await;
+    }
+    Ok(complete)
 }
 
 fn schema(conn: &rusqlite::Connection) -> Result<(), String> {
@@ -75,7 +90,7 @@ fn stored_keys(path: &str, id: AccountUuid) -> Result<Vec<LedgerBonsaiKey>, Stri
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     schema(&conn)?;
     let account = {
-        let db = open_wallet_db_for_read(path, WalletNetwork::Regtest)?;
+        let db = open_wallet_db_for_read(path, bonsai_network())?;
         account_index(&db, id)?.ok_or("Not a Ledger account")?
     };
     let mut stmt = conn
@@ -127,12 +142,12 @@ fn store(path: &str, id: AccountUuid, keys: &[LedgerBonsaiKey]) -> Result<(), St
 fn device_account(path: &str, id: AccountUuid) -> Result<DeviceAccountKey, String> {
     let metadata = keys::get_ledger_account_signing_metadata(
         path,
-        WalletNetwork::Regtest,
+        bonsai_network(),
         &id.expose_uuid().to_string(),
     )?;
     Ok(DeviceAccountKey {
         account_index: metadata.account_index,
-        coin_type: REGTEST_COIN_TYPE,
+        coin_type: TESTNET_COIN_TYPE,
         public_key: metadata.device_public_key,
     })
 }
@@ -167,9 +182,10 @@ pub(super) fn provision(
             .map(|key| {
                 Ok(PqPublicKeyRecord {
                     origin: PqKeyOrigin {
-                        network: NetworkType::Regtest,
+                        network: bonsai_network().network_type(),
                         account,
                         policy: PqKeyPolicy::first_slice(),
+                        scope: PqKeyScope::External,
                         index: PqKeyIndex::new(key.index).ok_or("Invalid key index")?,
                     },
                     public_key: key.public_key,
@@ -194,12 +210,13 @@ struct SetUpKeys {
 impl PqSigner for SetUpKeys {
     type Error = String;
 
-    /// The one policy the device derives: Bonsai, regular profile.
+    /// The one policy the device derives, the first slice's.
     fn capabilities(&self) -> PqSignerCapabilities {
+        let policy = PqKeyPolicy::first_slice();
         PqSignerCapabilities {
-            network: NetworkType::Regtest,
-            schemes: vec![PqScheme::Bonsai],
-            profiles: vec![PqProfile::Regular],
+            network: bonsai_network().network_type(),
+            schemes: vec![policy.scheme],
+            profiles: vec![policy.profile],
             max_keygen_batch: None,
             max_sign_batch: None,
         }

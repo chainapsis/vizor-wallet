@@ -712,6 +712,37 @@ mod tests {
         };
         assert_eq!(error, LEDGER_BONSAI_UNAVAILABLE);
     }
+
+    /// A default build refuses Ledger Bonsai before touching the wallet.
+    #[cfg(not(feature = "ledger-bonsai"))]
+    #[test]
+    fn default_build_refuses_ledger_bonsai() {
+        use super::*;
+        assert!(!ledger_bonsai_enabled());
+        assert!(!ledger_bonsai_owns_proposal(1, "flow".into()));
+        let missing = || "/nonexistent/wallet.db".to_string();
+        assert_eq!(
+            ledger_bonsai_refresh(
+                missing(),
+                "regtest".into(),
+                String::new(),
+                String::new(),
+                String::new()
+            ),
+            Err(LEDGER_BONSAI_UNAVAILABLE.into())
+        );
+        let Err(error) = ledger_bonsai_execute_proposal(
+            missing(),
+            "regtest".into(),
+            String::new(),
+            1,
+            "flow".into(),
+            String::new(),
+        ) else {
+            panic!("a default build must not execute a Ledger Bonsai payment");
+        };
+        assert_eq!(error, LEDGER_BONSAI_UNAVAILABLE);
+    }
 }
 
 /// Operation-local signing events. Closing the observer must not cancel signing.

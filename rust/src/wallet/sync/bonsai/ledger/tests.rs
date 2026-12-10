@@ -155,9 +155,10 @@ impl Device for SeedDevice {
                     .index;
                 let request = PqSignRequest {
                     origin: zakura_pq_keys::PqKeyOrigin {
-                        network: NetworkType::Regtest,
+                        network: zcash_protocol::consensus::NetworkType::Regtest,
                         account: self.account,
                         policy: PqKeyPolicy::first_slice(),
+                        scope: zakura_pq_keys::PqKeyScope::External,
                         index: PqKeyIndex::new(index).unwrap(),
                     },
                     message: digest.clone(),

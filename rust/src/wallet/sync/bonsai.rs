@@ -547,7 +547,7 @@ async fn discover(
         let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
             .await
             .map_err(error)?;
-        let stopped_at = refresh_inner(path, &mut client, uuid, seed).await?;
+        let stopped_at = refresh_inner(path, &mut client, uuid, seed.map(KeySource::Seed)).await?;
         Ok((client, stopped_at))
     })
     .await?;
@@ -588,6 +588,17 @@ async fn rebroadcast_account(
     }
 }
 
+/// What provisions an account's next Bonsai keys during discovery.
+enum KeySource {
+    Seed(SecretVec<u8>),
+    /// The paired Ledger, whose Zcash app reported this version.
+    #[cfg(feature = "bonsai-hardware")]
+    Ledger(String),
+}
+
+/// Discovers `uuid`'s Bonsai receipts, provisioning keys from `source`. Without a
+/// source, provisions from stored hardware keys, then returns the key range discovery
+/// stopped at for another signer to provide.
 async fn refresh_inner(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -622,9 +633,6 @@ async fn refresh_inner(
             }
             BonsaiSync::Provision(range) => {
                 let seed = match source.as_ref() {
-                    // Partial coverage cannot establish that the inputs remain unspent.
-                    // Retain signed bytes until the signer completes discovery.
-                    None => return Ok(false),
                     Some(KeySource::Seed(seed)) => seed,
                     #[cfg(feature = "ledger-bonsai")]
                     Some(KeySource::Ledger(app_version)) => {
@@ -632,6 +640,14 @@ async fn refresh_inner(
                             ledger::provision(path, &mut db, id, range, app_version)
                         })?;
                         continue;
+                    }
+                    None => {
+                        if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                            continue;
+                        }
+                        // Partial coverage cannot establish that the inputs remain unspent.
+                        // Retain signed bytes until the signer completes discovery.
+                        return Ok(Some(range));
                     }
                 };
                 verify_seed(&db, id, seed)?;
@@ -1704,8 +1720,8 @@ async fn execute(
         .await
 }
 
-/// Signs a Ledger account's reviewed payment on the device, then stores and
-/// broadcasts it like [`execute`].
+/// Signs a Ledger account's reviewed payment on the device, then stores and broadcasts
+/// it like [`execute`].
 #[cfg(feature = "ledger-bonsai")]
 pub(crate) async fn execute_ledger(
     path: &str,
@@ -1714,7 +1730,17 @@ pub(crate) async fn execute_ledger(
     flow: &str,
     app_version: String,
 ) -> Result<send::ExecuteProposalResult, String> {
-    execute_with(path, url, handle, flow, Authority::Ledger(app_version)).await
+    authorize(path, url, handle, flow, move |path, r, db, _, height| {
+        if ledger::account_index(db, r.account)?.is_none() {
+            return Err("This account is not a Ledger account".into());
+        }
+        let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        signing_checks::inputs(path, r, &pczt)?;
+        ledger::sign(path, r, &mut pczt, &app_version)?;
+        Ok(pczt.serialize())
+    })
+    .await
 }
 
 async fn execute_in_context(

@@ -17,6 +17,9 @@ VIZOR_BONSAI_REGTEST=1 VIZOR_LEDGER_BONSAI=1 fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest ...
 ```
 
+For a Bonsai Testnet fork, build for Testnet with the fork's activation height
+instead (see [Private Testnet fork](../bonsai-regtest.md#private-testnet-fork)).
+
 Rust tests:
 
 ```bash
@@ -28,14 +31,15 @@ desktop build with the feature.
 
 ## Device
 
-- A Regtest build of the Zcash app with Bonsai support. It names itself
-  `Zcash Test` and derives under coin type 1. Readiness accepts that name only
-  in a feature build.
+- The testnet build of the Zcash app with Bonsai support. It names itself
+  `Zcash Test` and derives under coin type 1, on Regtest and on a Bonsai
+  Testnet fork alike. On Regtest, readiness accepts that name only in a feature
+  build.
 - Desktop USB, or Speculos through `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` in a
   debug build (see [Speculos](speculos.md)). Bluetooth and mobile are not
   supported.
 - Pairing works as on mainnet: the device shares the account's UFVK, now on
-  Regtest too.
+  Regtest and a Bonsai Testnet fork too.
 
 ## How it works
 

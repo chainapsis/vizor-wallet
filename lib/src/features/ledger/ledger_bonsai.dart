@@ -15,11 +15,10 @@ final ledgerBonsaiEnabledProvider = Provider<bool>((_) {
   }
 });
 
-/// Whether [account] can hold Quantum-Safe funds: any software account, and a
-/// Ledger account when [ledgerBonsai] is on. Keystone accounts never can.
+/// Whether [account] can hold Quantum-Safe funds: any software or Keystone
+/// account, and a Ledger account when [ledgerBonsai] is on.
 bool quantumSafeAccountSupported(AccountInfo? account, bool ledgerBonsai) =>
-    account != null &&
-    (!account.isHardware || (ledgerBonsai && account.isLedger));
+    account != null && (!account.isLedger || ledgerBonsai);
 
 /// The Zcash app version Rust checks again before using the device:
 /// [readyVersion] from app readiness, or read from the device when readiness
