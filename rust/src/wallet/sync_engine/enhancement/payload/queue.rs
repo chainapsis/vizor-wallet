@@ -24,7 +24,13 @@ pub(in crate::wallet::sync_engine) fn queue_stored_transactions(
     let transaction_hashes: Array = Rc::new(
         blocks
             .transaction_hashes()
-            .map(|hash| Value::Blob(hash.to_vec()))
+            .map_err(|error| {
+                SyncError::parse(format!(
+                    "decode cached blocks for stored-transaction queue: {error}"
+                ))
+            })?
+            .into_iter()
+            .map(Value::Blob)
             .collect(),
     );
     let connection =
