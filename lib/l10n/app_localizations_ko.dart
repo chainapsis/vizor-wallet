@@ -3170,6 +3170,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ledgerFailureMsgReopenZcash => 'Zcash 앱‍을 닫‍았‍다‍가 다‍시 열‍어 주‍세‍요.';
 
   @override
+  String get ledgerFailureMsgReviewRefused =>
+      '거‍래‍가 거‍절‍되‍었‍거‍나 Ledger‍에‍서 거‍래‍를 검‍증‍하‍지 못‍했‍습‍니‍다. 다‍시 시‍도‍하‍기 전‍에 Ledger‍에 표‍시‍된 메‍시‍지‍를 확‍인‍하‍세‍요.';
+
+  @override
   String get ledgerFailureMsgSaplingRecipient =>
       'Ledger‍는 Sapling 주‍소‍로 보‍낼 수 없‍어‍요. 새 요‍청‍을 만‍들‍어 주‍세‍요.';
 

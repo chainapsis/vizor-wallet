@@ -40,6 +40,15 @@ const ledgerMemoHashUnsupportedError =
 /// latest firmware.
 const kLedgerNu7AppVersion = '3.10.0';
 
+/// The app can reproduce the entered unified address from output metadata.
+const kLedgerUserAddressAppVersion = '3.11.0';
+
+bool ledgerSupportsUserAddress(String? appVersion) =>
+    appVersion != null && _atLeast(appVersion, kLedgerUserAddressAppVersion);
+
+bool ledgerDefersOutputRefusal(String? appVersion) =>
+    appVersion != null && _atLeast(appVersion, '3.11.1');
+
 /// Shown when Rust refuses either for an older app. Keep this identical to
 /// `LEDGER_APP_UPDATE_REQUIRED` in `rust/src/wallet/ledger/parse.rs`.
 const ledgerAppUpdateRequiredError =
@@ -84,6 +93,7 @@ LedgerAppSupport ledgerAppSupport(String? appVersion) {
     memoHash: ledgerSupportsMemoHash(appVersion),
     nu7Branch: fromNu7App,
     orchardToIronwood: fromNu7App,
+    userAddress: ledgerSupportsUserAddress(appVersion),
   );
 }
 

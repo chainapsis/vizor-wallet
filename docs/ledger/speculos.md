@@ -21,6 +21,10 @@ scripts/e2e/ledger-speculos-docker.sh smoke
 # Export UFVK and sign/finalize a PCZT on the same emulator, without Flutter UI.
 scripts/e2e/ledger-speculos-docker.sh signing-smoke
 
+# Check whole UA display, output classification, refusal, and unchanged-PCZT retry.
+VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
+  scripts/e2e/ledger-speculos-docker.sh address-smoke
+
 # All default desktop scenarios; macOS windows are hidden by default.
 scripts/e2e/ledger-speculos-docker.sh desktop
 
@@ -65,7 +69,7 @@ VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
 
 - Signing smoke checks the account public key before any PCZT APDU, rejects a
   mismatched expected key, and then signs/finalizes through the production API.
-- Its pre-Ironwood fixture activates NU6.2 and leaves NU6.3/NU7 inactive, so a
+- Its pre-Ironwood fixture activates NU6.2 and leaves NU6.3/NU7/NU8 inactive, so a
   newly added SDK upgrade cannot silently turn this V5 smoke into an unsupported
   future-branch transaction.
 - UFVK export needs a four-second status-screen wait in the Rust harness and
@@ -110,6 +114,92 @@ VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
   production broadcast. Externally managed mobile endpoints need their own
   forwarding; the Docker runner keeps APIs on host loopback, not the LAN.
 - Custom images/ELFs and other host architectures require separate validation.
+- The fixture records the actual device app version. Flutter runners pass it to
+  the integration test instead of assuming 3.10.0; review-refusal copy assertions
+  follow that version. `versions.txt` labels the automatic build's source as
+  `default_app_commit`, which is not the provenance of an externally supplied ELF.
+
+### Address-extension compatibility checks
+
+Keep the existing 3.10.0 build as the old-packet regression. For 3.11.0 and 3.11.2,
+use a Nano S+ ELF built from the corresponding official release source with the
+existing `VIZOR_LEDGER_SPECULOS_ELF` override. The automatic builder above remains
+pinned to 3.10.0; its toolchain and target-output path do not prove a 3.11.2 build.
+
+Run the same signing scenarios once per firmware, recording the actual firmware
+version and the ELF's source commit/hash beside the results. Include:
+
+- an Orchard-only UA and a multi-receiver UA: 3.11.0+ shows the entered whole UA
+  with no missing-user-address warning; 3.10.0 receives the original packets;
+- a transparent receiver selected from a UA, and a legacy transparent/TEX payment;
+- internal change, shielding and four Gift Card recipients, including dummy outputs;
+- approval, refusal at review, and retry without recreating the PCZT or its proofs;
+- USB production signing and mobile signing on Android and iOS.
+
+Compare the displayed address with the original complete UA, not just a prefix or
+suffix. A valid UA the firmware cannot reproduce must retain its existing display
+and warning. A 3.11.1+ `Transaction cannot be verified` rejection must use the neutral
+review-refusal guidance. Physical USB/Bluetooth behavior still requires real devices.
+
+The broader checklist above includes journeys beyond the focused `address-smoke`
+lane. Run E2E only when requested, and retain container/device-forwarding cleanup.
+
+### Address-extension results, 2026-12-10
+
+The Nano S+ Speculos lane passed six signing cases on each app below. The ELFs
+were reused from clean local checkouts at these official release commits; this
+run did not rebuild firmware. The actual app version was queried from each ELF.
+
+| App | Source commit | Signing cases | Address extension |
+| --- | --- | --- | --- |
+| 3.10.0 | `2db9d5a900f27074ba19b90a7217dcc4318a5f24` | 6 passed | Absent; original packets |
+| 3.11.0 | `e2f212f493fcf49fb83bf34149c9cea505f74174` | 6 passed | Whole original UA displayed |
+| 3.11.1 | `631cbec7bcbca23e9266e3909127b5321424643b` | 6 passed | Whole original UA displayed |
+| 3.11.2 | `c2d4ac37486298d57c732c363bbabaaa0e6246a2` | 6 passed | Whole original UA displayed |
+
+Cases use synthetic Ironwood spends and a transparent input: an Orchard-only UA,
+a multi-receiver UA, a transparent receiver selected from a UA, a valid UA with an
+unknown receiver, internal change, and four external recipients plus change.
+Known UAs are compared in full across the device's paginated address text.
+Unsupported UAs keep the missing-address warning on 3.11.x. Internal change and
+zero-valued padding are not displayed as payments. Each signature is verified by
+the production mobile finalizer. This does not test historical Orchard output
+construction, chain broadcast, or physical transports.
+
+Each app also passed review refusal followed by approval of the exact same PCZT.
+3.11.1 and 3.11.2 additionally displayed `Transaction cannot be verified` and
+returned review Deny for an intentionally invalid recovery ciphertext. Public
+commitment metadata was left intact, so this exercises deferred output refusal
+rather than an immediate malformed-packet rejection.
+
+The APDU counts were identical with and without address extensions: 23 for each
+two-action Ironwood case, 11 for the transparent case, and 47 for four recipients
+plus change. Desktop production-transport signing smoke also passed on 3.10.0 and
+3.11.2. The Flutter macOS `imports and sends with Ledger through Speculos` journey
+also passed on 3.11.2: account import, actual device refusal, neutral failure
+guidance, approval retry, native checkpointing, and one loopback broadcast. Its
+assertions confirm one PCZT creation across retry and no checkpoint or broadcast
+before approval. It uses a transparent fixture without proof generation.
+
+The follow-up 3.11.2 Flutter macOS Gift Card journey uses the real SDK proposal,
+PCZT creation, Ironwood proof generation, and production Ledger signer. It creates
+four recipients plus change, refuses the first review on the device, retries, and
+broadcasts once to the loopback service. A counting wrapper calls the real funding
+service: PCZT creation, proof generation, and successful proof completion each
+remain at one across the refusal and retry. No checkpoint or broadcast happens
+before approval; checkpoint, broadcast, and acknowledgement each happen once after.
+The shared review helper compares all four complete original UAs across the
+device's address pages and fails if an address-verification warning appears.
+
+The common Flutter review helper now handles the pre-review address warning and
+its Continue/Reject choices. Its six HTTP-backed regression cases also ensure
+that refusal-description text is not mistaken for a button, a verification failure
+cannot report approval, and missing address pages prevent approval. The updated
+Rust path passed the six 3.10.0 device regression cases after disabling additional
+key lookup and output decryption on older apps. Native Android/iOS E2E and historical
+Orchard output construction remain outside these runs.
+`address-smoke/results.json`, per-case screen text, device logs, source
+commits, and ELF SHA-256 hashes are retained in the printed run directories.
 
 ### Desktop voting through final tally
 

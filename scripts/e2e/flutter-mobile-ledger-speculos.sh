@@ -56,6 +56,7 @@ cargo run --manifest-path rust/Cargo.toml --quiet \
   --metadata "$FIXTURE_JSON" ${migration_fixture_args[@]+"${migration_fixture_args[@]}"}
 
 FIXTURE_UFVK="$(jq -r '.ufvk' "$FIXTURE_JSON")"
+FIXTURE_APP_VERSION="$(jq -er '.appVersion' "$FIXTURE_JSON")"
 FIXTURE_SEED_FINGERPRINT="$(jq -r '.seedFingerprint' "$FIXTURE_JSON")"
 FIXTURE_ACCOUNT_UUID="$(jq -r '.accountUuid' "$FIXTURE_JSON")"
 FIXTURE_TRANSPARENT_ADDRESS="$(jq -r '.transparentAddress' "$FIXTURE_JSON")"
@@ -93,6 +94,7 @@ run_flutter_scenario() {
     --run-skipped \
     --plain-name "$test_name" \
     --dart-define=VIZOR_FORM_FACTOR=mobile \
+    --dart-define=VIZOR_LEDGER_E2E_APP_VERSION="$FIXTURE_APP_VERSION" \
     --dart-define=VIZOR_LEDGER_E2E_UFVK_API_URL="$UFVK_API_URL" \
     --dart-define=VIZOR_LEDGER_E2E_SIGNING_API_URL="$SIGNING_API_URL" \
     --dart-define=VIZOR_LEDGER_E2E_UFVK="$FIXTURE_UFVK" \

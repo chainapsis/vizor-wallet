@@ -13449,10 +13449,12 @@ impl SseDecode for crate::wallet::ledger::LedgerAppSupport {
         let mut var_memoHash = <bool>::sse_decode(deserializer);
         let mut var_nu7Branch = <bool>::sse_decode(deserializer);
         let mut var_orchardToIronwood = <bool>::sse_decode(deserializer);
+        let mut var_userAddress = <bool>::sse_decode(deserializer);
         return crate::wallet::ledger::LedgerAppSupport {
             memo_hash: var_memoHash,
             nu7_branch: var_nu7Branch,
             orchard_to_ironwood: var_orchardToIronwood,
+            user_address: var_userAddress,
         };
     }
 }
@@ -20067,6 +20069,7 @@ impl flutter_rust_bridge::IntoDart for crate::wallet::ledger::LedgerAppSupport {
             self.memo_hash.into_into_dart().into_dart(),
             self.nu7_branch.into_into_dart().into_dart(),
             self.orchard_to_ironwood.into_into_dart().into_dart(),
+            self.user_address.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -24445,6 +24448,7 @@ impl SseEncode for crate::wallet::ledger::LedgerAppSupport {
         <bool>::sse_encode(self.memo_hash, serializer);
         <bool>::sse_encode(self.nu7_branch, serializer);
         <bool>::sse_encode(self.orchard_to_ironwood, serializer);
+        <bool>::sse_encode(self.user_address, serializer);
     }
 }
 

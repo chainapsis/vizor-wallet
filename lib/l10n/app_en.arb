@@ -4141,6 +4141,8 @@
   "@ledgerFailureMsgReopenZcash": {
     "description": "Message asking the user to close and reopen the Zcash app on the Ledger."
   },
+  "ledgerFailureMsgReviewRefused": "The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.",
+  "@ledgerFailureMsgReviewRefused": {"description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."},
   "ledgerFailureMsgSaplingRecipient": "Your Ledger can’t send to a Sapling address. Create a new request.",
   "@ledgerFailureMsgSaplingRecipient": {
     "description": "Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name."

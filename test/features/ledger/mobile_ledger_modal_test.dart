@@ -54,6 +54,47 @@ class _PairingEvidenceBle extends fixture.FakeBle
 }
 
 void main() {
+  testWidgets('review refusal fits the mobile signing surface with retry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var retries = 0;
+    final c = fixture.containerFor(fixture.FakeBle(), fixture.FakeAccounts());
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: harness(
+          MobileLedgerSigningSurface(
+            canLeave: true,
+            onBack: () {},
+            child: LedgerSigningModal(
+              phase: LedgerSigningModalPhase.failed,
+              accountUuid: 'a',
+              failure: LedgerSigningFailurePresentation(
+                title: testL10n.commonLedgerNeedsAttention,
+                statusLabel: testL10n.commonActionNeeded,
+                actionNeeded: true,
+                message: testL10n.ledgerFailureMsgReviewRefused,
+                showDeviceAppPrompt: false,
+                actionLabel: testL10n.commonTryAgain,
+              ),
+              onCancel: () {},
+              onFailureAction: () => retries++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await frames(tester);
+    expect(find.text(testL10n.ledgerFailureMsgReviewRefused), findsOneWidget);
+    await tester.tap(find.text(testL10n.commonTryAgain));
+    expect(retries, 1);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'Android late key loss updates the existing recovery sheet only',
     (tester) async {

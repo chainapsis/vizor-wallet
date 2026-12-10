@@ -178,10 +178,15 @@ pub fn ledger_build_pczt_signing_apdu_plan(
     Ok(LedgerPcztApduPlan {
         device_account_key_request: to_apdu_command(expected.device_key().request()?),
         expected_device_public_key: expected.device_public_key.to_vec(),
-        commands: ledger::build_pczt_signing_plan(&pczt_bytes, app_support)?
-            .into_iter()
-            .map(to_apdu_command)
-            .collect(),
+        commands: ledger::build_account_signing_plan(
+            &pczt_bytes,
+            false,
+            app_support,
+            ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
+        )?
+        .into_iter()
+        .map(to_apdu_command)
+        .collect(),
     })
 }
 
@@ -198,10 +203,15 @@ pub fn ledger_build_pczt_full_signing_apdu_plan(
     Ok(LedgerPcztApduPlan {
         device_account_key_request: to_apdu_command(expected.device_key().request()?),
         expected_device_public_key: expected.device_public_key.to_vec(),
-        commands: ledger::build_pczt_full_signing_plan(&pczt_bytes, app_support)?
-            .into_iter()
-            .map(to_apdu_command)
-            .collect(),
+        commands: ledger::build_account_signing_plan(
+            &pczt_bytes,
+            true,
+            app_support,
+            ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
+        )?
+        .into_iter()
+        .map(to_apdu_command)
+        .collect(),
     })
 }
 
@@ -281,6 +291,7 @@ pub fn ledger_sign_pczt(
         app_support,
         app_version.as_deref(),
         &expected.device_key(),
+        ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
     )?)
 }
 
@@ -323,6 +334,7 @@ pub fn ledger_sign_pczt_full(
         app_support,
         app_version.as_deref(),
         &expected.device_key(),
+        ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
     )
     .map_err(|error| {
         log::error!(
@@ -488,6 +500,26 @@ fn expected_ledger_account(
     })
 }
 
+// Viewing keys stay inside Rust; no seed or device exchange is needed for output classification.
+fn ledger_viewing_key(
+    db_path: &str,
+    network: &str,
+    account_uuid: &str,
+    app_support: LedgerAppSupport,
+) -> Result<Option<orchard::keys::FullViewingKey>, String> {
+    if !app_support.user_address {
+        return Ok(None);
+    }
+    let network = crate::wallet::keys::parse_network(network)?;
+    let (ufvk, _) = crate::wallet::keys::get_account_viewing_keys(db_path, network, account_uuid)?;
+    zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
+        .map_err(|_| "Ledger account viewing key is invalid".to_string())?
+        .orchard()
+        .cloned()
+        .ok_or_else(|| "Ledger account has no Orchard viewing key".into())
+        .map(Some)
+}
+
 fn require_mainnet(network: &str) -> Result<(), String> {
     if network.trim() == "main" {
         Ok(())
@@ -499,6 +531,19 @@ fn require_mainnet(network: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{ledger_account_fingerprint, ledger_account_viewing_keys_match, require_mainnet};
+
+    #[test]
+    fn old_app_does_not_load_output_classification_keys() {
+        // Neither network parsing nor opening a database is needed for this feature.
+        assert!(super::ledger_viewing_key(
+            "unused.db",
+            "not-a-network",
+            "not-an-account",
+            super::LedgerAppSupport::OLDEST,
+        )
+        .unwrap()
+        .is_none());
+    }
 
     #[test]
     fn account_fingerprint_is_stable_and_account_scoped() {
@@ -567,6 +612,7 @@ pub fn ledger_sign_with_progress(
                     app_support,
                     app_version.as_deref(),
                     &expected.device_key(),
+                    ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
                 )?)?,
             )
         } else {
@@ -577,6 +623,7 @@ pub fn ledger_sign_with_progress(
                     app_support,
                     app_version.as_deref(),
                     &expected.device_key(),
+                    ledger_viewing_key(&db_path, &network, &account_uuid, app_support)?.as_ref(),
                 )?),
                 vec![],
             )

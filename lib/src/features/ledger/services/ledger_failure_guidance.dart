@@ -56,6 +56,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   Object error, {
   LedgerRequestKind requestKind = LedgerRequestKind.send,
 }) {
+  if (error.toString().contains(LedgerReviewRefused.prefix)) {
+    return LedgerFailureGuidance(l10n.ledgerFailureMsgReviewRefused);
+  }
   if (isLedgerMemoHashUnsupported(error)) {
     return LedgerFailureGuidance(l10n.ledgerFailureMsgMemoHashUnsupported);
   }
