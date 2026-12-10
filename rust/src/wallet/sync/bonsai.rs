@@ -234,6 +234,7 @@ impl Drop for DraftReservation<'_> {
 
 fn schema(path: &str) -> Result<(), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
+    // `ext_vizor_bonsai_device_keys`: see `keystone::KEYS_PER_ROUND`.
     conn.execute_batch("CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_payments (
         proposal_id BLOB PRIMARY KEY,
         account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
@@ -241,6 +242,11 @@ fn schema(path: &str) -> Result<(), String> {
         txid TEXT, created INTEGER NOT NULL DEFAULT (unixepoch()), submitted INTEGER NOT NULL DEFAULT 0,
         owner_process TEXT NOT NULL, last_attempt INTEGER NOT NULL DEFAULT 0,
         source_pool TEXT NOT NULL, recipient_owned INTEGER NOT NULL, expiry_height INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
+        account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
+        key_index INTEGER NOT NULL, public_key BLOB NOT NULL,
+        PRIMARY KEY(account_uuid, key_index)
     );").map_err(error)?;
     let has_pool = conn
         .prepare("PRAGMA table_info(ext_vizor_bonsai_payments)")
@@ -378,7 +384,8 @@ pub(crate) async fn refresh_at(
 
 /// Runs discovery over a new channel to `url`, provisioning keys from `seed` when it is
 /// given. Without a seed, returns the key range discovery stopped at, for another signer
-/// to provide. Completed discovery retries pending payments, as in [`refresh`].
+/// to provide, once stored Keystone keys run out (see [`keystone::provision_stored`]).
+/// Completed discovery retries pending payments, as in [`refresh`].
 async fn discover(
     path: &str,
     url: &str,
@@ -463,6 +470,9 @@ async fn refresh_inner(
             }
             BonsaiSync::Provision(range) => {
                 let Some(seed) = seed.as_ref() else {
+                    if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                        continue;
+                    }
                     // Partial coverage cannot establish that the inputs remain unspent.
                     // Retain signed bytes until the signer completes discovery.
                     return Ok(Some(range));
