@@ -56,6 +56,19 @@ both configurations and build a new signed source tag; there is no runtime
 manifest lookup. Ordinary local Regtest builds retain their explicit height
 defines and localhost E2E presets.
 
+For a local preview of another generation, save its published `/v1/network`
+manifest, then build from that snapshot. Use a separate OS user or a clean
+test device so the preview opens a fresh wallet database and keychain.
+
+```sh
+python3 scripts/bonsai_fork_config.py fork-manifest.json --network "$FORK_NAME" > fork-defines.json
+VIZOR_BONSAI_REGTEST=1 fvm flutter build macos --release --dart-define-from-file=fork-defines.json
+```
+
+This sets the fork's gRPC endpoint, NU8 height, and transaction explorer
+together. Before distributing a reset build, verify the wallet-library signer
+against the fork with a funded PQ transparent spend.
+
 Vizor Bonsai has a green-background desktop icon and separate package, data,
 keychain and process identities. macOS uses `com.keplr.vizor.bonsai`; Windows
 uses the same package ID with the `VizorBonsai` storage prefix; Linux uses
