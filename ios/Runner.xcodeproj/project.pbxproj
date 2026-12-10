@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A9E010020000000000000001 /* StorefrontHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E010020000000000000002 /* StorefrontHandler.swift */; };
 		A71AB0020000000000000003 /* NativeSideTabBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0020000000000000004 /* NativeSideTabBarTests.swift */; };
 		A71AB0020000000000000001 /* NativeSideTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0020000000000000002 /* NativeSideTabBar.swift */; };
 		A71AB0010000000000000001 /* NativeTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71AB0010000000000000002 /* NativeTabBar.swift */; };
@@ -96,6 +97,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A9E010020000000000000002 /* StorefrontHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorefrontHandler.swift; sourceTree = "<group>"; };
 		A71AB0020000000000000004 /* NativeSideTabBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSideTabBarTests.swift; sourceTree = "<group>"; };
 		A71AB0020000000000000002 /* NativeSideTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSideTabBar.swift; sourceTree = "<group>"; };
 		A71AB0010000000000000002 /* NativeTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTabBar.swift; sourceTree = "<group>"; };
@@ -326,6 +328,7 @@
 				A71AB0010000000000000002 /* NativeTabBar.swift */,
 				A71AB0020000000000000002 /* NativeSideTabBar.swift */,
 				A9E010010000000000000002 /* AppReviewHandler.swift */,
+				A9E010020000000000000002 /* StorefrontHandler.swift */,
 				ZSYNC000ED2DC5600515810 /* zcash_sync.h */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -612,6 +615,7 @@
 				A71AB0010000000000000001 /* NativeTabBar.swift in Sources */,
 				A71AB0020000000000000001 /* NativeSideTabBar.swift in Sources */,
 				A9E010010000000000000001 /* AppReviewHandler.swift in Sources */,
+				A9E010020000000000000001 /* StorefrontHandler.swift in Sources */,
 				OUTBOX010000000000000001 /* BackgroundMigrationOutbox.swift in Sources */,
 				OUTBOX010000000000000002 /* BackgroundMigrationOutboxStore.swift in Sources */,
 				OUTBOX010000000000000004 /* BackgroundMigrationOutboxRunner.swift in Sources */,

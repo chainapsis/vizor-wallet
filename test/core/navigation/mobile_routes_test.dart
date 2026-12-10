@@ -12,6 +12,7 @@ import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
+import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar_root.dart';
 import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
@@ -1888,6 +1889,120 @@ void main() {
       expect(find.bySemanticsLabel(label), findsWidgets);
     }
   });
+
+  testWidgets('storefront changes hide only Swap navigation and preserve Pay', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final countries = StreamController<String?>.broadcast();
+    addTearDown(countries.close);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(
+        router,
+        overrides: [
+          iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+          iosStorefrontCountryCodeProvider.overrideWith(
+            (ref) => countries.stream,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void expectTabs(List<String> paths) {
+      final shell = tester.widget<AppMobileShell>(find.byType(AppMobileShell));
+      expect(shell.nativeTabBar!.items.map((item) => item.id), paths);
+    }
+
+    expectTabs(['/home', '/activity', '/settings']);
+    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
+    final home = tester.element(find.byType(MobileHomeScreen));
+    countries.add('USA');
+    await tester.pumpAndSettle();
+    expectTabs(['/home', '/swap', '/activity', '/settings']);
+    countries.add('KOR');
+    await tester.pumpAndSettle();
+    expectTabs(['/home', '/activity', '/settings']);
+    expect(find.bySemanticsLabel('Swap'), findsNothing);
+    expect(tester.element(find.byType(MobileHomeScreen)), same(home));
+    // Sidebar and tab bar use the same policy when the layout expands.
+    tester.view.physicalSize = const Size(900, 720);
+    await tester.pumpAndSettle();
+    final sidebar = find.byType(MobileWalletSidebar);
+    expect(sidebar, findsOneWidget);
+    expect(
+      find.descendant(of: sidebar, matching: find.text('Swap')),
+      findsNothing,
+    );
+    countries.add('NZL');
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sidebar, matching: find.text('Swap')),
+      findsOneWidget,
+    );
+    countries.add(null);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sidebar, matching: find.text('Swap')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'storefront changes update native tabs and preserve destination identity',
+    (tester) async {
+      final native = NativeTabBarFixture();
+      addTearDown(native.dispose);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final countries = StreamController<String?>.broadcast();
+      addTearDown(countries.close);
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(
+          router,
+          nativeRoot: true,
+          overrides: [
+            iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+            iosStorefrontCountryCodeProvider.overrideWith(
+              (ref) => countries.stream,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      List<String> items() => (native.latest['items'] as List)
+          .map((item) => item['id'] as String)
+          .toList();
+      expect(items(), ['/home', '/activity', '/settings']);
+      countries.add('USA');
+      await tester.pumpAndSettle();
+      expect(items(), ['/home', '/swap', '/activity', '/settings']);
+      countries.add('KOR');
+      await tester.pumpAndSettle();
+      expect(items(), ['/home', '/activity', '/settings']);
+      await native.send('select', {'id': '/activity'});
+      await tester.pumpAndSettle();
+      expect(mobileVisiblePath(router), '/activity');
+      await native.send('select', {'id': '/settings'});
+      await tester.pumpAndSettle();
+      expect(mobileVisiblePath(router), '/settings');
+      countries.add('NZL');
+      await tester.pumpAndSettle();
+      expect(items(), ['/home', '/swap', '/activity', '/settings']);
+      expect(native.latest['selectedId'], '/settings');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('home error shortcut switches to the settings tab', (
     tester,
