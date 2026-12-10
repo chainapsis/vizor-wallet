@@ -8,7 +8,7 @@
 //! keeps only the root.
 
 use pczt::v3::Pczt;
-use sha2::Digest;
+use transparent::pq::{single_key, ParameterSet};
 use zcash_primitives::transaction::Transaction;
 
 use super::{
@@ -303,7 +303,10 @@ pub(super) fn commands(
                         .iter()
                         .find(|key| key.index == origin.key_index())
                         .ok_or("The payment's change goes to a key this Ledger has not set up")?;
-                    if *output.txout().commitment() != single_key_commitment(&key.public_key) {
+                    let commitment =
+                        single_key::commitment(ParameterSet::Bonsai, &key.public_key)
+                            .map_err(debug)?;
+                    if *output.txout().commitment() != commitment {
                         return Err("The payment's change does not pay its Ledger key".into());
                     }
                     entry.push(1);
@@ -553,16 +556,6 @@ fn input_public_key(body: &[u8]) -> Result<[u8; PUBLIC_KEY], String> {
         }
         _ => Err("Ledger signs only single-key Bonsai coins".into()),
     }
-}
-
-/// The script commitment of a single-key Bonsai coin.
-fn single_key_commitment(public_key: &[u8; PUBLIC_KEY]) -> [u8; 32] {
-    sha2::Sha256::new()
-        .chain_update([0x28])
-        .chain_update(public_key)
-        .chain_update([0xba])
-        .finalize()
-        .into()
 }
 
 /// A coin as v7 encodes it: value, format, scheme and script commitment.
