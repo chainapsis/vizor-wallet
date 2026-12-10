@@ -1152,7 +1152,7 @@ The sync engine should use only the parent facade:
 - `EnhancementSession::run_checkpoint`
 - `EnhancementSession::run_batch_checkpoint`
 - `EnhancementSession::run_payload_recovery`
-- `queue_stored_transactions`
+- `queue_stored_transactions_on_conn`
 - `phase`
 
 iOS read-only FFI and migration reconciliation use the explicit `status`
