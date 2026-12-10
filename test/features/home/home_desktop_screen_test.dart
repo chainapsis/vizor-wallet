@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -102,13 +103,21 @@ void main() {
       await loader.load();
     }
   });
-  for (final (kind, shown) in [
-    (HardwareSignerKind.keystone, findsOneWidget),
-    (HardwareSignerKind.ledger, findsNothing),
+  for (final (kind, ledgerBonsai, shown) in [
+    (HardwareSignerKind.keystone, false, findsOneWidget),
+    (HardwareSignerKind.ledger, false, findsNothing),
+    // Only a Ledger Bonsai build sets up Bonsai keys on a Ledger.
+    (HardwareSignerKind.ledger, true, findsOneWidget),
   ]) {
-    testWidgets('Quantum-Safe breakdown row for $kind', (tester) async {
+    testWidgets('Quantum-Safe breakdown row for $kind'
+        '${ledgerBonsai ? ' in a Ledger Bonsai build' : ''}', (tester) async {
       await tester.pumpWidget(
-        _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
+        _appHarness(
+          '/home',
+          quantumSafe: true,
+          hardwareSignerKind: kind,
+          ledgerBonsai: ledgerBonsai,
+        ),
       );
       await tester.pumpAndSettle();
       await _expandHomeBreakdown(tester);
@@ -2569,11 +2578,13 @@ Widget _appHarness(
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
   bool quantumSafe = false,
+  bool ledgerBonsai = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      ledgerBonsaiEnabledProvider.overrideWithValue(ledgerBonsai),
       if (quantumSafe)
         privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(

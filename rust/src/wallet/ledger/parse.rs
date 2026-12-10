@@ -258,7 +258,7 @@ fn parse_global(pczt: &Pczt) -> Result<Global, String> {
     })
 }
 
-fn convert_transparent_output(
+pub(super) fn convert_transparent_output(
     output: &transparent::pczt::Output,
 ) -> Result<TransparentOutput, String> {
     Ok(TransparentOutput {

@@ -12,6 +12,7 @@ import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
+import '../features/ledger/ledger_bonsai.dart';
 import 'quantum_safe_discovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
@@ -4202,7 +4203,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isLedger == false) {
+            quantumSafeAccountSupported(
+              ref.read(accountProvider).value?.activeAccount,
+              ref.read(ledgerBonsaiEnabledProvider),
+            )) {
           try {
             await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
@@ -4711,7 +4715,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
-        account.isLedger) {
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(ledgerBonsaiEnabledProvider),
+        )) {
       return;
     }
     final accountUuid = account.uuid;
@@ -5127,7 +5134,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return addressType == 'transparent' &&
         fundingPool == null &&
         ref.read(bonsaiConfiguredProvider) &&
-        ref.read(accountProvider).value?.activeAccount?.isLedger == false &&
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(ledgerBonsaiEnabledProvider),
+        ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }
 

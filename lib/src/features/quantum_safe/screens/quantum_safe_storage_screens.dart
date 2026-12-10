@@ -63,10 +63,11 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final empty = total == BigInt.zero;
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    // Rust refuses Keystone conversions: its review lists only transparent and
-    // Bonsai outputs. Keystone moves value with Send and Receive instead.
+    // Rust refuses hardware conversions: Keystone's and Ledger's reviews list
+    // only transparent and Bonsai outputs, so they move value with Send and
+    // Receive instead.
     final converts =
-        ref.watch(accountProvider).value?.activeAccount?.isKeystone != true;
+        ref.watch(accountProvider).value?.activeAccount?.isHardware != true;
     void moveIn() {
       unawaited(AppHaptics.action());
       unawaited(context.push(kQuantumSafeMoveInRoute));

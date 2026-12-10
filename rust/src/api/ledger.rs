@@ -94,6 +94,138 @@ pub fn ledger_cancel_operation() {
     ledger::cancel_operation();
 }
 
+/// Whether this build signs Bonsai (Quantum-Safe) payments with a Ledger. Only
+/// a `ledger-bonsai` desktop build does. Dart offers Ledger Bonsai receive and
+/// send only when this is true.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ledger_bonsai_enabled() -> bool {
+    cfg!(all(
+        feature = "ledger-bonsai",
+        any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        )
+    ))
+}
+
+/// Whether `proposal_id` is a Bonsai payment. A Ledger account signs one with
+/// [`ledger_bonsai_execute_proposal`] instead of the PCZT signing flow.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ledger_bonsai_owns_proposal(proposal_id: u64, send_flow_id: String) -> bool {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        matches!(
+            crate::wallet::sync::bonsai::request_context(proposal_id, &send_flow_id),
+            Ok(Some(_))
+        )
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (proposal_id, send_flow_id);
+        false
+    }
+}
+
+/// Discovers a Ledger account's Bonsai receipts, setting up keys on the device
+/// whenever discovery needs more. Each key takes the device about 11 seconds.
+/// `app_version` is the version app readiness reported.
+pub fn ledger_bonsai_refresh(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+    app_version: String,
+) -> Result<bool, String> {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        parse_ledger_bonsai_network(&db_path, &network)?;
+        tokio::runtime::Runtime::new()
+            .map_err(|e| e.to_string())?
+            .block_on(crate::wallet::sync::bonsai::ledger::refresh(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+                app_version,
+            ))
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (
+            db_path,
+            network,
+            lightwalletd_url,
+            account_uuid,
+            app_version,
+        );
+        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+    }
+}
+
+/// Has the Ledger review and sign a Bonsai payment from
+/// `propose_send`, then stores and broadcasts it.
+pub fn ledger_bonsai_execute_proposal(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    app_version: String,
+) -> Result<crate::api::sync::ExecuteProposalResult, String> {
+    #[cfg(feature = "ledger-bonsai")]
+    {
+        parse_ledger_bonsai_network(&db_path, &network)?;
+        let r = tokio::runtime::Runtime::new()
+            .map_err(|e| e.to_string())?
+            .block_on(crate::wallet::sync::bonsai::execute_ledger(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+                app_version,
+            ))?;
+        Ok(crate::api::sync::ExecuteProposalResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            message: r.message,
+            notices: vec![],
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    }
+    #[cfg(not(feature = "ledger-bonsai"))]
+    {
+        let _ = (
+            db_path,
+            network,
+            lightwalletd_url,
+            proposal_id,
+            send_flow_id,
+            app_version,
+        );
+        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+    }
+}
+
+#[cfg(not(feature = "ledger-bonsai"))]
+const LEDGER_BONSAI_UNAVAILABLE: &str =
+    "Ledger Bonsai signing is unavailable for this wallet derivation";
+
+/// Ledger Bonsai runs wherever this process activated Bonsai: Regtest, or a
+/// Bonsai Testnet fork.
+#[cfg(feature = "ledger-bonsai")]
+fn parse_ledger_bonsai_network(
+    db_path: &str,
+    network: &str,
+) -> Result<crate::wallet::network::WalletNetwork, String> {
+    let network = parse_ledger_db_network(db_path, network)?;
+    if crate::wallet::network::bonsai_activation(network).is_none() {
+        return Err("Quantum-Safe payments are not activated on this network".into());
+    }
+    Ok(network)
+}
+
 /// Reject a PCZT shape that the currently supported Ledger Zcash app cannot
 /// sign correctly. This release gate intentionally sits above the raw
 /// transport signer so a future app build can still be exercised by canaries.
@@ -498,12 +630,16 @@ fn expected_ledger_account(
 }
 
 /// The BIP 44 coin type of the Ledger app that serves `network`: 133 for the
-/// distributed Zcash app on mainnet, or 1 for its testnet build in a process
-/// that serves a Bonsai Testnet fork (see `ledger::pairs_on_testnet`).
+/// distributed Zcash app on mainnet, or 1 for its testnet build. Only a process
+/// that serves a Bonsai Testnet fork pairs on Testnet (see
+/// `ledger::pairs_on_testnet`), and only a `ledger-bonsai` build pairs Regtest,
+/// to test Bonsai signing.
 fn ledger_coin_type(network: &str) -> Result<u32, String> {
     match network.trim() {
         "main" => Ok(133),
         "test" if ledger::pairs_on_testnet() => Ok(1),
+        #[cfg(feature = "ledger-bonsai")]
+        "regtest" => Ok(1),
         _ => Err("Ledger is currently supported only for Zcash mainnet".into()),
     }
 }
@@ -537,12 +673,22 @@ mod tests {
         assert!(require_mainnet("test").unwrap_err().contains("mainnet"));
         assert!(require_mainnet("regtest").unwrap_err().contains("mainnet"));
         assert_eq!(ledger_coin_type("main"), Ok(133));
-        for network in ["test", "regtest"] {
+        // Only a `ledger-bonsai` build pairs Regtest, for Bonsai testing.
+        assert_eq!(
+            ledger_coin_type("regtest").ok(),
+            cfg!(feature = "ledger-bonsai").then_some(1)
+        );
+        let refused: &[&str] = if cfg!(feature = "ledger-bonsai") {
+            &["test"]
+        } else {
+            &["test", "regtest"]
+        };
+        for network in refused {
             assert!(ledger_coin_type(network).unwrap_err().contains("mainnet"));
             assert!(ledger_account_viewing_keys_match(
                 String::new(),
                 String::new(),
-                network.into()
+                (*network).into()
             )
             .unwrap_err()
             .contains("mainnet"));
@@ -554,9 +700,43 @@ mod tests {
     fn a_bonsai_testnet_process_pairs_ledger_on_testnet_over_usb() {
         crate::wallet::network::configure_testnet_bonsai(4_720_144).unwrap();
         assert_eq!(ledger_coin_type("test"), Ok(1));
-        assert!(ledger_coin_type("regtest").is_err());
+        assert_eq!(
+            ledger_coin_type("regtest").ok(),
+            cfg!(feature = "ledger-bonsai").then_some(1)
+        );
         // Bluetooth export still builds mainnet paths, so it stays mainnet only.
         assert!(require_mainnet("test").is_err());
+    }
+
+    /// A default build refuses Ledger Bonsai before touching the wallet.
+    #[cfg(not(feature = "ledger-bonsai"))]
+    #[test]
+    fn default_build_refuses_ledger_bonsai() {
+        use super::*;
+        assert!(!ledger_bonsai_enabled());
+        assert!(!ledger_bonsai_owns_proposal(1, "flow".into()));
+        let missing = || "/nonexistent/wallet.db".to_string();
+        assert_eq!(
+            ledger_bonsai_refresh(
+                missing(),
+                "regtest".into(),
+                String::new(),
+                String::new(),
+                String::new()
+            ),
+            Err(LEDGER_BONSAI_UNAVAILABLE.into())
+        );
+        let Err(error) = ledger_bonsai_execute_proposal(
+            missing(),
+            "regtest".into(),
+            String::new(),
+            1,
+            "flow".into(),
+            String::new(),
+        ) else {
+            panic!("a default build must not execute a Ledger Bonsai payment");
+        };
+        assert_eq!(error, LEDGER_BONSAI_UNAVAILABLE);
     }
 }
 

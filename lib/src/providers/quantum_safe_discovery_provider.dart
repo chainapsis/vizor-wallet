@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/ledger/ledger_bonsai.dart';
+import '../features/ledger/services/ledger_app_readiness_service.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
+import '../rust/api/ledger.dart' as rust_ledger;
 import '../rust/api/sync.dart' as rust_sync;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
@@ -74,7 +77,10 @@ class QuantumSafeDiscovery {
         store.isAuthenticationGenerationCurrent(generation) &&
         !ref.read(appSecurityProvider).requiresUnlock &&
         ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
-        ref.read(accountProvider).value?.activeAccount?.isLedger == false;
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(ledgerBonsaiEnabledProvider),
+        );
     void check() {
       if (!current()) {
         throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
@@ -98,6 +104,24 @@ class QuantumSafeDiscovery {
 
     final path = await ref.read(quantumSafeWalletDbPathProvider)();
     checkEndpoint();
+    if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      // The Ledger sets up any keys discovery needs, so this never asks for
+      // the wallet's secrets.
+      final appVersion = await ledgerBonsaiAppVersion(
+        ref.read(ledgerAppReadinessStateProvider).version,
+      );
+      checkEndpoint();
+      final completed = await rust_ledger.ledgerBonsaiRefresh(
+        dbPath: path,
+        network: endpoint.networkName,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+        accountUuid: accountUuid,
+        appVersion: appVersion,
+      );
+      checkEndpoint();
+      if (!completed) throw StateError('Bonsai key refill is incomplete.');
+      return;
+    }
     final ready = await rust_sync.refreshBonsaiAccount(
       dbPath: path,
       network: endpoint.networkName,

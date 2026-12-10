@@ -21,8 +21,11 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    // Keystone provides its keys over QR before this call. Ledger has no Bonsai keys.
-    if hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Ledger) {
+    // Keystone provides its keys over QR before this call. A `ledger-bonsai` build
+    // issues a Ledger account's receivers from the keys its device set up, and never
+    // takes a seed for one. Other builds give a Ledger no Bonsai keys.
+    let ledger_keys = cfg!(feature = "ledger-bonsai") && mnemonic.is_none();
+    if hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Ledger) && !ledger_keys {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
     }
     if let Some(bytes) = mnemonic {
@@ -232,8 +235,10 @@ mod tests {
             .unwrap();
             drop(db);
 
+            let ledger_keys = cfg!(feature = "ledger-bonsai") && kind == HardwareSignerKind::Ledger;
             let issued = receive_bonsai_address(path, network, &uuid, None);
-            if kind == HardwareSignerKind::Keystone {
+            if kind == HardwareSignerKind::Keystone || ledger_keys {
+                // Issued from keys already provisioned, as the device's would be.
                 assert!(issued.unwrap().unwrap().starts_with("turegtest1"));
             } else {
                 assert_eq!(
@@ -245,6 +250,14 @@ mod tests {
                     db.issue_pq_transparent_receiver(account).unwrap(),
                     IssuedReceiver::Fresh(_),
                 ));
+            }
+            if ledger_keys {
+                // A Ledger's keys come from its device, never from a seed.
+                assert_eq!(
+                    receive_bonsai_address(path, network, &uuid, Some(mnemonic.as_bytes()))
+                        .unwrap_err(),
+                    "Bonsai receive addresses are not supported for hardware accounts",
+                );
             }
         }
     }

@@ -467,6 +467,13 @@ impl LedgerTransport {
     }
 }
 
+#[cfg(feature = "ledger-bonsai")]
+impl super::bonsai::Device for LedgerTransport {
+    fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
+        LedgerTransport::exchange(self, ins, p1, p2, data)
+    }
+}
+
 /// SDK 1.37.0 can return 0x6901 before the Zcash app receives the first
 /// display APDU. Replaying only that rejected APDU is therefore safe.
 fn retry_review_busy<T>(

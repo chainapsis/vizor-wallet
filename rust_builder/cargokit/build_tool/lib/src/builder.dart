@@ -163,6 +163,10 @@ class RustBuilder {
         if (Platform.environment['VIZOR_BONSAI_REGTEST'] == '1') ...[
           '--features', 'bonsai-regtest',
         ],
+        // Ledger Bonsai signing, for testing only. See docs/ledger/bonsai.md.
+        if (Platform.environment['VIZOR_LEDGER_BONSAI'] == '1') ...[
+          '--features', 'ledger-bonsai',
+        ],
         '--manifest-path',
         manifestPath,
         '-p',

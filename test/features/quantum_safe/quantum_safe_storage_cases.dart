@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -45,6 +46,7 @@ Widget _harness(
   required SyncState sync,
   bool bonsai = true,
   HardwareSignerKind? signer,
+  bool ledgerBonsai = false,
   bool hidden = false,
   Future<QuantumSafeMoveIn> Function()? load,
 }) {
@@ -83,6 +85,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      ledgerBonsaiEnabledProvider.overrideWithValue(ledgerBonsai),
       quantumSafeMoveInLoaderProvider.overrideWithValue(
         (ref, account) => load?.call() ?? Future.value(_move),
       ),
@@ -150,28 +153,35 @@ void defineQuantumSafeStorageTests() {
     });
   }
 
-  testWidgets('Keystone storage shows its address without conversions', (
-    tester,
-  ) async {
-    await _pump(
+  // A Ledger holds Quantum-Safe funds only in a Ledger Bonsai build.
+  for (final (signer, ledgerBonsai) in [
+    (HardwareSignerKind.keystone, false),
+    (HardwareSignerKind.ledger, true),
+  ]) {
+    testWidgets('$signer storage shows its address without conversions', (
       tester,
-      _harness(
-        kQuantumSafeStorageRoute,
-        sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
-        signer: HardwareSignerKind.keystone,
-      ),
-    );
-    expect(
-      find.byKey(const ValueKey('quantum_safe_storage_address_row')),
-      findsOneWidget,
-    );
-    for (final key in [
-      'quantum_safe_storage_move_in_row',
-      'quantum_safe_storage_move_out_row',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsNothing);
-    }
-  });
+    ) async {
+      await _pump(
+        tester,
+        _harness(
+          kQuantumSafeStorageRoute,
+          sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
+          signer: signer,
+          ledgerBonsai: ledgerBonsai,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('quantum_safe_storage_address_row')),
+        findsOneWidget,
+      );
+      for (final key in [
+        'quantum_safe_storage_move_in_row',
+        'quantum_safe_storage_move_out_row',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+    });
+  }
 
   testWidgets('empty storage offers Move funds in; move out is disabled', (
     tester,

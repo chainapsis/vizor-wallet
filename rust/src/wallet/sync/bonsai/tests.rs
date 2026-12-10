@@ -5,14 +5,14 @@ use zcash_primitives::transaction::{
     Authorized, TransactionData,
 };
 
-struct Fixture {
+pub(super) struct Fixture {
     file: tempfile::NamedTempFile,
-    uuid: String,
+    pub(super) uuid: String,
     seed: SecretVec<u8>,
-    address: String,
+    pub(super) address: String,
 }
 impl Fixture {
-    fn path(&self) -> &str {
+    pub(super) fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
     fn add_legacy(&self, value: u64) {
@@ -70,6 +70,17 @@ impl Fixture {
         .unwrap();
     }
     fn new() -> Self {
+        Self::build(false)
+    }
+
+    /// The same coin held by a Ledger account, its keys set up by the
+    /// stand-in device in `ledger::tests`.
+    #[cfg(feature = "ledger-bonsai")]
+    pub(super) fn ledger() -> Self {
+        Self::build(true)
+    }
+
+    fn build(ledger: bool) -> Self {
         use crate::wallet::network::{
             configure_bonsai, configure_regtest_nu6_3_activation_height,
             configure_regtest_nu7_activation_height,
@@ -81,9 +92,31 @@ impl Fixture {
         let path = file.path().to_str().unwrap();
         let mnemonic = keys::generate_mnemonic();
         let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
-        let (uuid, _) =
+        let (uuid, _) = if ledger {
+            let ufvk = UnifiedSpendingKey::from_seed(
+                &WalletNetwork::Regtest,
+                seed.expose_secret(),
+                zip32::AccountId::ZERO,
+            )
+            .unwrap()
+            .to_unified_full_viewing_key()
+            .encode(&WalletNetwork::Regtest)
+            .unwrap();
+            keys::import_hardware_account(
+                path,
+                WalletNetwork::Regtest,
+                "Ledger",
+                &ufvk,
+                &[7; 32],
+                0,
+                Some(2),
+                keys::HardwareSignerKind::Ledger,
+            )
+            .unwrap()
+        } else {
             keys::init_db_and_create_account(path, WalletNetwork::Regtest, &seed, None, "Test")
-                .unwrap();
+                .unwrap()
+        };
         let id = keys::parse_account_uuid(&uuid).unwrap();
         let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
         db.update_chain_tip(20.into()).unwrap();
@@ -96,8 +129,16 @@ impl Fixture {
                 range.clone(),
             )
             .unwrap();
-        db.provision_pq_transparent_keys(id, &mut signer, range)
-            .unwrap();
+        if ledger {
+            #[cfg(feature = "ledger-bonsai")]
+            {
+                super::ledger::tests::connect(path, &uuid, &seed);
+                super::ledger::provision(path, &mut db, id, range, "test").unwrap();
+            }
+        } else {
+            db.provision_pq_transparent_keys(id, &mut signer, range)
+                .unwrap();
+        }
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",[vec![0u8;32]]).unwrap();
         let address = match db.issue_pq_transparent_receiver(id).unwrap() {

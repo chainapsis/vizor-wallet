@@ -6,6 +6,8 @@
 
 pub(crate) mod account_identity;
 pub(crate) mod apdu;
+#[cfg(feature = "ledger-bonsai")]
+pub(crate) mod bonsai;
 pub(crate) mod device_account;
 pub(crate) mod limits;
 mod operations;
@@ -81,7 +83,8 @@ impl LedgerAppSupport {
 }
 
 const ZCASH_APP_NAME: &str = "Zcash";
-/// The testnet build of the Zcash app, which derives at coin type 1.
+/// The testnet build of the Zcash app, which derives at coin type 1. Ledger
+/// Bonsai testing on Regtest runs it too.
 const ZCASH_TESTNET_APP_NAME: &str = "Zcash Test";
 const DASHBOARD_APP_NAMES: [&str; 3] = ["BOLOS", "OLOS", "OLOS\0"];
 /// Leads errors where the device's signatures verify against keys other than
@@ -575,7 +578,7 @@ pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     let context = operation.context();
     let app_name = zcash_app_name();
     let current = read_device_app(context)?;
-    if current.name == app_name {
+    if is_zcash_app(&current.name) {
         return Ok(current);
     }
 
@@ -605,7 +608,7 @@ fn require_readiness_app(
     app: &transport::RunningDeviceApp,
     expected_version: &str,
 ) -> Result<(), String> {
-    if app.name == zcash_app_name() && app.version == expected_version {
+    if is_zcash_app(&app.name) && app.version == expected_version {
         Ok(())
     } else {
         Err(LEDGER_APP_CHANGED.into())
@@ -671,6 +674,17 @@ fn zcash_app_name() -> &'static str {
     } else {
         ZCASH_APP_NAME
     }
+}
+
+/// Whether `name` is the Zcash app this process pairs with, or with
+/// `ledger-bonsai` also the testnet build that Regtest testing runs.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn is_zcash_app(name: &str) -> bool {
+    #[cfg(feature = "ledger-bonsai")]
+    if name == ZCASH_TESTNET_APP_NAME {
+        return true;
+    }
+    name == zcash_app_name()
 }
 
 fn is_dashboard_app(name: &str) -> bool {

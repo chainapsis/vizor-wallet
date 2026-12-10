@@ -1,5 +1,7 @@
 import '../../../core/config/bonsai_regtest.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../widgets/quantum_safe_funding_control.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -747,7 +749,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final sync = ref.read(syncProvider).value;
     if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
-        account.isLedger ||
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(ledgerBonsaiEnabledProvider),
+        ) ||
         sync?.accountUuid != widget.activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {
       return null;
@@ -756,6 +761,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     // software-only, so it has no funding choice.
     if (account.isKeystone) {
       return _addressType == 'quantum_safe' ? 'quantum_safe' : null;
+    }
+    // A Ledger signs only Quantum-Safe coins paid to Quantum-Safe addresses.
+    if (account.isLedger) {
+      return _addressType == 'quantum_safe' &&
+              sync!.quantumSafeBalance > BigInt.zero
+          ? _fundingPoolChoice = 'quantum_safe'
+          : null;
     }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
