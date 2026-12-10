@@ -5,7 +5,10 @@ import 'support/test_l10n.dart';
 const _testnetExplorerHost =
     String.fromEnvironment('VIZOR_RELEASE_FLAVOR') == 'bonsai' &&
         String.fromEnvironment('ZCASH_DEFAULT_NETWORK') == 'test'
-    ? 'pqtestnet.zecblock.com'
+    ? String.fromEnvironment(
+        'VIZOR_BONSAI_EXPLORER_HOST',
+        defaultValue: 'pqtestnet.zecblock.com',
+      )
     : 'testnet.zecblock.com';
 
 void main() {
