@@ -66,10 +66,11 @@ class SwapStorefrontAllowlistNotifier extends Notifier<Set<String>> {
     }
 
     void fetchWhenReady() {
-      if (!current() ||
-          !cacheLoaded ||
-          fetchStarted ||
-          !ref.read(swapAllowlistNetworkReadyProvider)) {
+      if (!current() || !cacheLoaded || fetchStarted) return;
+      final ready = ref.read(swapAllowlistNetworkReadyProvider);
+      // Reading a dirty provider may synchronously notify the listener below,
+      // which can claim the launch's fetch before this outer call resumes.
+      if (!current() || fetchStarted || !ready) {
         return;
       }
       fetchStarted = true;
