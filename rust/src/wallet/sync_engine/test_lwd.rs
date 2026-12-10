@@ -172,6 +172,7 @@ impl CapturingLwd {
             served,
             tip_hash,
             false,
+            "main",
         )
         .await
     }
@@ -190,6 +191,26 @@ impl CapturingLwd {
             Served::default(),
             tip_hash.to_vec(),
             true,
+            "regtest",
+        )
+        .await
+    }
+
+    /// Regtest lightwalletd advertising `chain_name = "regtest"` WITHOUT PQ
+    /// transparent indexing support (`pq_transparent_support = false`), so
+    /// tests can distinguish missing PQ support from a network mismatch.
+    #[cfg(feature = "bonsai-regtest")]
+    pub(crate) async fn start_for_bonsai_regtest_without_pq_support(tip_height: u64) -> Self {
+        Self::start_inner_config(
+            Vec::new(),
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            false,
+            "regtest",
         )
         .await
     }
@@ -209,6 +230,7 @@ impl CapturingLwd {
             Served::default(),
             vec![0; 32],
             true,
+            "regtest",
         )
         .await
     }
@@ -226,6 +248,7 @@ impl CapturingLwd {
             Served::default(),
             tip_hash.to_vec(),
             true,
+            "regtest",
         )
         .await
     }
@@ -249,6 +272,7 @@ impl CapturingLwd {
             served,
             vec![0; 32],
             true,
+            "regtest",
         )
         .await
     }
@@ -263,6 +287,7 @@ impl CapturingLwd {
         served: Served,
         tip_hash: Vec<u8>,
         pq: bool,
+        chain_name: &'static str,
     ) -> Self {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let utxos = Arc::new(Mutex::new(
@@ -356,8 +381,7 @@ impl CapturingLwd {
                                 } else if path.ends_with("/GetLightdInfo") {
                                     grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
                                         &LightdInfo {
-                                            chain_name: if pq { "regtest" } else { "main" }
-                                                .to_string(),
+                                            chain_name: chain_name.to_string(),
                                             pq_transparent_support: pq,
                                             ..Default::default()
                                         },
