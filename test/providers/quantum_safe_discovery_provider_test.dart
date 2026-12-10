@@ -376,14 +376,57 @@ void main() {
     lifecycle.resume();
   });
 
-  test('hardware account is refused before network discovery', () async {
-    (c.read(accountProvider.notifier) as _Accounts).hardware();
+  test('Ledger account is refused before network discovery', () async {
+    (c.read(accountProvider.notifier) as _Accounts).hardware(
+      HardwareSignerKind.ledger,
+    );
     await expectLater(
       c.read(quantumSafeDiscoveryProvider).refresh('a'),
       throwsStateError,
     );
     expect(api.calls, 0);
   });
+
+  test(
+    'Keystone discovery that needs keys asks the device, not a seed',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.gate = Completer<bool>()..complete(false);
+      await expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsA(isA<KeystoneBonsaiKeysNeeded>()),
+      );
+      expect(api.calls, 1);
+      expect(api.secretCalls, 0);
+    },
+  );
+
+  test(
+    'Keystone Receive retries a failed load and keeps its key request',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.keysMissing = true;
+      api.gate = Completer<bool>();
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await api.started.future;
+      api.gate!.completeError(StateError('offline'));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isStateError);
+      (c.read(syncProvider.notifier) as FakeSyncNotifier)
+          .reportFollowupUpdated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+    },
+  );
 }
 
 class _Accounts extends AccountNotifier {
@@ -397,10 +440,16 @@ class _Accounts extends AccountNotifier {
   );
   void activate(String id) =>
       state = AsyncData(state.requireValue.copyWith(activeAccountUuid: id));
-  void hardware() => state = const AsyncData(
+  void hardware(HardwareSignerKind kind) => state = AsyncData(
     AccountState(
       accounts: [
-        AccountInfo(uuid: 'a', name: 'Hardware', order: 0, isHardware: true),
+        AccountInfo(
+          uuid: 'a',
+          name: 'Hardware',
+          order: 0,
+          isHardware: true,
+          hardwareSignerKind: kind,
+        ),
       ],
       activeAccountUuid: 'a',
     ),
@@ -449,6 +498,7 @@ class _Api implements RustLibApi {
   String? cachedAddress;
   int cachedReads = 0;
   bool failCachedRead = false;
+  bool keysMissing = false;
   Completer<String?>? cachedReadGate;
   Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
@@ -460,6 +510,7 @@ class _Api implements RustLibApi {
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;
+    keysMissing = false;
     cachedReadGate = null;
     cachedReadStarted = Completer<void>();
     calls = 0;
@@ -487,7 +538,7 @@ class _Api implements RustLibApi {
       secretCalls++;
       return true;
     }
-    return calls == 1 && gate != null ? gate!.future : true;
+    return calls == 1 && gate != null ? gate!.future : !keysMissing;
   }
 
   @override
