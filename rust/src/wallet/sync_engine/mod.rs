@@ -1522,6 +1522,46 @@ fn validate_complete_tip_hash(
     }
 }
 
+// Compare data_version on the same autocommit connection across the whole
+// inspection. Any other connection's commit invalidates the result, even if
+// unrelated to witnesses. A replacement file has its own version sequence.
+struct WitnessInspection<'a> {
+    path: &'a str,
+    file: crate::wallet::db::WalletFileId,
+    observer: rusqlite::Connection,
+    version: i64,
+}
+
+impl<'a> WitnessInspection<'a> {
+    fn version(conn: &rusqlite::Connection) -> Result<i64, SyncError> {
+        conn.query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|e| SyncError::db(format!("read wallet change counter: {e}")))
+    }
+
+    fn start(path: &'a str) -> Result<Self, SyncError> {
+        let file = crate::wallet::db::wallet_file_id(path)
+            .map_err(|e| SyncError::db(format!("identify wallet for witness check: {e}")))?;
+        let observer = open_readonly_conn_with_timeout(path, Some(SYNC_DB_BUSY_TIMEOUT))
+            .map_err(SyncError::db)?;
+        let version = Self::version(&observer)?;
+        Ok(Self {
+            path,
+            file,
+            observer,
+            version,
+        })
+    }
+
+    fn still_current(&self) -> Result<bool, SyncError> {
+        let file = crate::wallet::db::wallet_file_id(self.path)
+            .map_err(|e| SyncError::db(format!("recheck wallet identity: {e}")))?;
+        if file != self.file {
+            return Err(SyncError::db("wallet replaced during witness check"));
+        }
+        Ok(Self::version(&self.observer)? == self.version)
+    }
+}
+
 fn queue_witness_repairs_if_needed(
     reader: &mut WalletDbReader<'_>,
     db: &mut WalletDatabase,
@@ -1552,36 +1592,61 @@ fn queue_witness_repairs_if_needed(
         }
     }
 
-    let rescan_ranges = with_wallet_db_write_lock("sync_engine.check_witnesses", || {
-        let result = db.check_witnesses();
-        // An orphan's old position can now be inside the replacement tree. In
-        // that case the SDK can return repair ranges instead of NotContained.
-        let may_have_stale_positions = match &result {
-            Ok(ranges) => !ranges.is_empty(),
-            Err(error) => is_witness_position_beyond_tree(error),
-        };
-        if may_have_stale_positions {
-            let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
-            if cleared > 0 {
-                log::warn!(
-                    "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
-                    elapsed(),
-                    cleared,
-                );
-                return db.check_witnesses().map_err(|error| {
-                    SyncError::db(format!(
-                        "check_witnesses after clearing unmined note positions: {error}"
-                    ))
-                });
-            }
-        }
-        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))
-    })?;
+    let inspection = WitnessInspection::start(db_data_path)?;
+    let mut snapshot =
+        open_wallet_db_readonly_with_timeout(db_data_path, *db.params(), SYNC_DB_BUSY_TIMEOUT)
+            .map_err(SyncError::db)?;
+    let inspected = snapshot.check_witnesses();
+    drop(snapshot);
 
+    with_wallet_db_write_lock("sync_engine.apply_witness_check", || {
+        // Fall back to the original serialized check on contention. This
+        // bounds retries even when foreground writes keep arriving.
+        let result = if inspection.still_current()? {
+            inspected
+        } else {
+            db.check_witnesses()
+        };
+        apply_witness_check(
+            db_data_path,
+            db,
+            current_tip_height,
+            repair_passes_this_run,
+            result,
+        )
+    })
+}
+
+// The caller holds the writer lock from the version check through the
+// clean marker or repair queue update.
+fn apply_witness_check(
+    db_data_path: &str,
+    db: &mut WalletDatabase,
+    current_tip_height: u64,
+    repair_passes_this_run: &mut u32,
+    mut result: Result<Vec<std::ops::Range<BlockHeight>>, SqliteClientError>,
+) -> Result<Option<u64>, SyncError> {
+    // An orphan's old position can now be inside the replacement tree. In
+    // that case the SDK can return repair ranges instead of NotContained.
+    let may_have_stale_positions = match &result {
+        Ok(ranges) => !ranges.is_empty(),
+        Err(error) => is_witness_position_beyond_tree(error),
+    };
+    if may_have_stale_positions {
+        let cleared = clear_unmined_note_commitment_positions(db_data_path)?;
+        if cleared > 0 {
+            log::warn!(
+                "[{}] sync: cleared {} stale commitment-tree position(s) from unmined notes after reorg; retrying witness check",
+                elapsed(),
+                cleared,
+            );
+            result = db.check_witnesses();
+        }
+    }
+    let rescan_ranges =
+        result.map_err(|error| SyncError::db(format!("check_witnesses: {error}")))?;
     let Some(nonempty_ranges) = NonEmpty::from_vec(rescan_ranges) else {
-        if let Err(e) = with_wallet_db_write_lock("sync_engine.mark_witness_check_clean", || {
-            mark_witness_check_clean(db_data_path, current_tip_height)
-        }) {
+        if let Err(e) = mark_witness_check_clean(db_data_path, current_tip_height) {
             log::warn!(
                 "[{}] sync: witness repair clean marker update failed: {e}",
                 elapsed(),
@@ -1621,10 +1686,8 @@ fn queue_witness_repairs_if_needed(
         repair_blocks,
     );
 
-    with_wallet_db_write_lock("sync_engine.queue_witness_repairs", || {
-        db.queue_rescans(nonempty_ranges, ScanPriority::Verify)
-            .map_err(|e| SyncError::db(format!("queue witness rescans: {e}")))
-    })?;
+    db.queue_rescans(nonempty_ranges, ScanPriority::Verify)
+        .map_err(|e| SyncError::db(format!("queue witness rescans: {e}")))?;
 
     let post_ranges = db
         .suggest_scan_ranges()
@@ -9212,6 +9275,30 @@ mod tests {
             QueryError::TreeIncomplete(vec![]),
         ));
         assert!(!is_witness_position_beyond_tree(&incomplete));
+    }
+
+    #[test]
+    fn witness_inspection_detects_commits_and_replaced_wallets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer
+            .execute_batch("CREATE TABLE notes (id INTEGER)")
+            .unwrap();
+        let check = WitnessInspection::start(path).unwrap();
+        writer
+            .execute_batch("BEGIN; INSERT INTO notes VALUES (1); ROLLBACK;")
+            .unwrap();
+        assert!(check.still_current().unwrap());
+        writer.execute("INSERT INTO notes VALUES (2)", []).unwrap();
+        assert!(!check.still_current().unwrap());
+        #[cfg(unix)]
+        {
+            std::fs::rename(path, dir.path().join("old.db")).unwrap();
+            drop(rusqlite::Connection::open(path).unwrap());
+            assert!(check.still_current().is_err());
+        }
     }
 
     #[test]
