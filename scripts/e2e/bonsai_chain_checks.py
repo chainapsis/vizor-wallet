@@ -57,7 +57,9 @@ class ChainContext:
     def smoke(self, *args: str) -> dict:
         """Runs pqnet-smoke and returns the JSON object on its last stdout line."""
         command = [str(self.funder), "--rpc", self.chain.profile.rpc_url, *args]
-        if not self.chain.profile.regtest:
+        # pqnet-smoke reads an online run's network from the node and takes `--testnet`
+        # only beside `--case` or `--address-only`.
+        if not self.chain.profile.regtest and ("--case" in args or "--address-only" in args):
             command.append("--testnet")
         self.log("$ " + " ".join(command))
         result = subprocess.run(command, text=True, capture_output=True, timeout=600)
@@ -339,6 +341,9 @@ def check_chained_spend(ctx: ChainContext, run: Run) -> None:
     # Mine the funding afterwards, so the chain does not keep an unmined claimed coin.
     ctx.chain.confirm(run.funding_txid, 1)
     check_expectation(run.prop, submitted)
+    if submitted["accepted"]:
+        run.accept(submitted, tx)
+        return
     # The rejection was about the unmined funding, not the spend: the same bytes now pass.
     retried = ctx.submit(tx["raw"])
     # The node resends every sent transaction on each new tip for a few blocks, so it may
@@ -553,7 +558,9 @@ def check_pq_coinbase_boundary(ctx: ChainContext, run: Run) -> None:
     """A coinbase pays the case's PQ address at height C. Its spend is rejected at tip C+98
     and accepted at C+99 (spendable in block C+100), as for a legacy coinbase coin.
 
-    It needs a chain nobody else mines: `local`, or the devnet with its miner timer stopped."""
+    Where the test mines with `generate` it steps the tip itself, so no other miner may
+    extend the chain (`local`, or the devnet with its miner timer stopped). Elsewhere it
+    submits the moment each tip arrives (see `_submit_at_tip`)."""
     info = ctx.smoke("--case", run.case, "--address-only", "--seed", str(run.seed))
     mined = ctx.smoke("--coinbase-block", "--coinbase-to", info["address"])
     if mined.get("submitblock") is not None:
@@ -562,6 +569,17 @@ def check_pq_coinbase_boundary(ctx: ChainContext, run: Run) -> None:
     value = mined["coinbase"]["pq_outputs"][0]
     # A PQ coin's index follows the transaction's legacy outputs, and this coinbase has none.
     coin = f"{mined['coinbase']['txid']}:0:{value}"
+    if ctx.chain.profile.blocks != "generate":
+        tx = _build(ctx, run, [coin])[0]
+        early = _submit_at_tip(ctx, height + COINBASE_MATURITY - 2, tx["raw"])
+        late = _submit_at_tip(ctx, height + COINBASE_MATURITY - 1, tx["raw"])
+        run.evidence.update({"coinbaseHeight": height, "coin": coin,
+                             "atTip": {str(height + 98): early, str(height + 99): late}})
+        if early["accepted"] or "immature" not in early["error"]:
+            raise CheckError(f"at tip C+98 expected an immature-spend rejection, got {early}")
+        check_expectation(run.prop, late)
+        run.accept(late, tx)
+        return
     while ctx.chain.height() < height + COINBASE_MATURITY - 2:
         ctx.chain.mine(1)
     if ctx.chain.height() != height + COINBASE_MATURITY - 2:
@@ -576,6 +594,22 @@ def check_pq_coinbase_boundary(ctx: ChainContext, run: Run) -> None:
         raise CheckError(f"at tip C+98 expected an immature-spend rejection, got {early}")
     check_expectation(run.prop, late)
     run.accept(late, tx)
+
+
+def _submit_at_tip(ctx: ChainContext, tip: int, raw: str) -> dict:
+    """On a chain other miners extend, waits for the tip to reach `tip`, submits `raw` at
+    once, and fails unless the tip was still `tip` after the answer."""
+    deadline = time.monotonic() + 3600
+    while (current := ctx.chain.height()) < tip:
+        if time.monotonic() > deadline:
+            raise CheckError(f"the chain stayed at {current}, below {tip}")
+        time.sleep(0.5)
+    if current != tip:
+        raise CheckError(f"the tip passed {tip} before the submission ({current})")
+    result = ctx.submit(raw)
+    if (after := ctx.chain.height()) != tip:
+        raise CheckError(f"a block arrived during the submission at tip {tip} (now {after})")
+    return {**result, "tip": tip}
 
 
 def _rpc_at(url: str, method: str, params: Optional[list] = None):

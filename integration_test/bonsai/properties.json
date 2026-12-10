@@ -341,7 +341,7 @@
    "id": "C-SIG-13",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A correct signature made with another network's signing context (Mainnet's, on Regtest or Testnet) is rejected: the signed message binds the network.",
+   "statement": "A correct signature made with the obsolete per-network signing context (Testnet's) is rejected: every network now signs with one fixed context.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "non-empty PQ signature failed"
@@ -354,14 +354,15 @@
    ],
    "test": {
     "kind": "chain",
-    "case": "single-other-network",
+    "case": "single-wrong-context",
     "check": "submit"
    },
    "sources": [
     "PQ transparent ZIP draft §Signed message",
-    "common:zcash_transparent/src/pq/output.rs:67",
-    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_signature_for_another_network_or_digest_fails"
-   ]
+    "zakura 2975 (Common update for fixed-context PQ transparent signatures)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_signature_for_another_context_or_digest_fails"
+   ],
+   "needs": "Zakura 2975 (fixed-context PQ signatures)"
   },
   {
    "id": "C-SIG-14",
@@ -1654,16 +1655,15 @@
    "id": "C-CHAIN-01",
    "layer": "chain",
    "area": "double spends",
-   "statement": "A PQ spend of a coin whose funding is still unmined is not accepted; the node holds it up to 60 s, then rejects it. Once the funding is mined, the identical spend is accepted and mined.",
+   "statement": "A PQ spend of a coin whose funding is still unmined is accepted into the mempool, as a legacy spend of an unmined legacy output is, and is mined with its funding.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "could not find transparent input UTXO"
+    "outcome": "accepted"
    },
    "profiles": [
     "local",
     "devnet"
    ],
-   "profiles_reason": "Needs a full minute with no new block, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. Other miners produce the NU8 fork's and Testnet's blocks.",
+   "profiles_reason": "Needs the funding to stay unmined until the spend is sent, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. Other miners produce the NU8 fork's and Testnet's blocks.",
    "test": {
     "kind": "chain",
     "case": "single-valid",
@@ -1671,9 +1671,11 @@
    },
    "sources": [
     "PQ transparent ZIP draft §Relay policy",
-    "zakura:crates/zakura-consensus/src/transaction.rs:1110",
-    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs:628"
-   ]
+    "zakura 2965 (mempool lets PQ inputs spend unmined PQ outputs)",
+    "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::a_mempool_pq_input_may_spend_an_unmined_pq_output",
+    "zakura:crates/zakura-mempool/src/storage/tests/pq_dependencies.rs::a_pq_input_spends_the_pq_output_of_a_pooled_transaction"
+   ],
+   "needs": "Zakura 2965 (PQ inputs may spend unmined PQ outputs)"
   },
   {
    "id": "C-CHAIN-02",
@@ -1842,9 +1844,10 @@
    },
    "profiles": [
     "local",
-    "devnet"
+    "devnet",
+    "nu8fork"
    ],
-   "profiles_reason": "Mines its own coinbase, then needs the tip to move by exactly one block between two submissions, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. The NU8 fork and Testnet need proof of work and are mined by others.",
+   "profiles_reason": "Mines its own coinbase, then submits at tips C+98 and C+99. Local Regtest and the devnet (miner paused) step the tip one block at a time. On the NU8 fork, whose miners make a block about every 25 s, the test mines its block through the fork node's private RPC and submits the moment each tip arrives. Public Testnet would need a block at its real difficulty.",
    "test": {
     "kind": "chain",
     "case": "single-valid",
