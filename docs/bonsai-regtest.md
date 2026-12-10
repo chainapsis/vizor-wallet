@@ -43,7 +43,7 @@ retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 The temporary chain settings are versioned in
 `scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
 `https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4718234`.
-This targets `Nu8PowTestnet2` (generation 2), a fork of public Testnet. It is separate
+These settings describe the previous desktop release. Generation 2 uses the old signer. Before tagging a reset build, replace these values with the new fork manifest and verify a PQ transparent spend with a fresh wallet. It is separate
 from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
 is not used. Startup configures the native Testnet schedule through #1347's API;
 the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
@@ -90,7 +90,7 @@ The icon is derived from the existing native Icon Composer artwork with only its
 background changed. Regenerate native PNG/ICO outputs on macOS with
 `scripts/generate-bonsai-desktop-icons.sh` (Xcode Icon Composer and ImageMagick).
 
-## Tested revisions
+## Previous end-to-end test revisions
 
 | Component | Revision |
 | --- | --- |
@@ -101,6 +101,8 @@ background changed. Regenerate native PNG/ICO outputs on macOS with
 | Keystone host signer | `eb22ebb29624fbc569de5a7a59180588c7181ded` |
 | Voting | `659d8dae227232e9fe7095fc6a4652ace3460dda` |
 | Voting circuits | `726727a54303b76a072d61bdee0a0c5a968ad231` |
+
+These revisions describe the earlier fork run. The current wallet and Common pins are recorded in `rust/Cargo.lock`.
 
 The immutable wallet revision includes the experimental Ironwood-to-PQ work from wallet-libraries PR #444. Common includes PR #817's v7 shielded PCZT support. A shared development network must identify as Regtest, set `pqTransparentSupport`, and accept PQ addresses on `GetTaddressTransactions` for the same protocol and activation schedule.
 
@@ -212,7 +214,7 @@ This branch includes the target-gated SHA-2 assembly change from Vizor PR #1148
 feature on little-endian Apple AArch64 and non-Windows x86-64, retaining runtime
 CPU detection and software fallback. Other targets keep their existing selection.
 
-The current build uses `zpq-blake2-160` 0.4.0-rc.1. The measurements below
+The current build uses `zpq-blake2-160` 0.4.0-rc.2. The measurements below
 describe the previous `zpq-sha2-160` implementation at
 `b8e24e25e22a3353007d755ca36e3f3e7f217eb6`.
 
