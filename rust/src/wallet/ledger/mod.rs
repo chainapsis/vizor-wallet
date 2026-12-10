@@ -11,6 +11,7 @@ pub(crate) mod limits;
 mod operations;
 mod parse;
 mod serializer;
+mod user_address;
 
 pub(crate) use operations::{
     acknowledge as acknowledge_signed_operation, broadcast as broadcast_signed_operation,
@@ -39,7 +40,10 @@ use self::{
     apdu::{ApduCommand, ZCASH_CLA},
     serializer::{packet_p1, packet_p2},
 };
-use self::{parse::parse_pczt, serializer::serialize_pczt};
+use self::{
+    parse::{parse_pczt, parse_pczt_with_viewing_key},
+    serializer::serialize_pczt,
+};
 
 static LEDGER_OPERATION: Mutex<()> = Mutex::new(());
 static LEDGER_OPERATION_STATE: OperationState = OperationState::new();
@@ -62,14 +66,17 @@ pub struct LedgerAppSupport {
     pub nu7_branch: bool,
     /// An Orchard spend paying into Ironwood (3.10.0).
     pub orchard_to_ironwood: bool,
+    /// Display the entered unified address (3.11.0).
+    pub user_address: bool,
 }
 
 impl LedgerAppSupport {
-    /// 3.10.0.
+    /// 3.11.2.
     pub(crate) const NEWEST: Self = Self {
         memo_hash: true,
         nu7_branch: true,
         orchard_to_ironwood: true,
+        user_address: true,
     };
     /// 3.9.3, the oldest app Vizor signs with.
     #[cfg(test)]
@@ -77,6 +84,7 @@ impl LedgerAppSupport {
         memo_hash: false,
         nu7_branch: false,
         orchard_to_ironwood: false,
+        user_address: false,
     };
 }
 
@@ -335,19 +343,30 @@ fn validate_fingerprint(
 }
 
 /// Builds the complete ordered APDU exchange for compact shielded signing.
+#[cfg(test)]
 pub(crate) fn build_pczt_signing_plan(
     pczt_bytes: &[u8],
     app_support: LedgerAppSupport,
 ) -> Result<Vec<ApduCommand>, String> {
-    build_signing_plan(pczt_bytes, false, app_support).map(|(commands, _)| commands)
+    build_signing_plan(pczt_bytes, false, app_support, None).map(|(commands, _)| commands)
 }
 
 /// Builds the complete ordered APDU exchange for a fully signed PCZT.
+#[cfg(test)]
 pub(crate) fn build_pczt_full_signing_plan(
     pczt_bytes: &[u8],
     app_support: LedgerAppSupport,
 ) -> Result<Vec<ApduCommand>, String> {
-    build_signing_plan(pczt_bytes, true, app_support).map(|(commands, _)| commands)
+    build_signing_plan(pczt_bytes, true, app_support, None).map(|(commands, _)| commands)
+}
+
+pub(crate) fn build_account_signing_plan(
+    pczt_bytes: &[u8],
+    full: bool,
+    app_support: LedgerAppSupport,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
+) -> Result<Vec<ApduCommand>, String> {
+    build_signing_plan(pczt_bytes, full, app_support, viewing_key).map(|(commands, _)| commands)
 }
 
 /// Validates raw status-bearing responses and returns compact shielded signatures.
@@ -356,7 +375,8 @@ pub fn finalize_pczt_signing(
     responses: &[Vec<u8>],
 ) -> Result<Vec<SpendAuthSignature>, String> {
     // The device already answered this plan, so no app limit applies.
-    let (commands, requests) = build_signing_plan(pczt_bytes, false, LedgerAppSupport::NEWEST)?;
+    let (commands, requests) =
+        build_signing_plan(pczt_bytes, false, LedgerAppSupport::NEWEST, None)?;
     let (_, shielded) = decode_signing_responses(&commands, &requests, responses)?;
     preflight_device_signatures(pczt_bytes, &shielded)?;
     Ok(shielded)
@@ -369,7 +389,8 @@ pub fn finalize_pczt_full_signing(
 ) -> Result<Vec<u8>, String> {
     let parsed = parse_pczt(pczt_bytes)?;
     // The device already answered this plan, so no app limit applies.
-    let (commands, requests) = build_signing_plan(pczt_bytes, true, LedgerAppSupport::NEWEST)?;
+    let (commands, requests) =
+        build_signing_plan(pczt_bytes, true, LedgerAppSupport::NEWEST, None)?;
     let (transparent, shielded) = decode_signing_responses(&commands, &requests, responses)?;
     apply_signatures(pczt_bytes, &parsed, &transparent, &shielded)
 }
@@ -378,8 +399,10 @@ fn build_signing_plan(
     pczt_bytes: &[u8],
     include_transparent: bool,
     app_support: LedgerAppSupport,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<(Vec<ApduCommand>, Vec<SignatureRequest>), String> {
-    let parsed = parse_pczt(pczt_bytes)?;
+    let parsed =
+        parse_pczt_with_viewing_key(pczt_bytes, viewing_key.filter(|_| app_support.user_address))?;
     if !include_transparent && !parsed.transparent_inputs.is_empty() {
         return Err(
             "PCZT has transparent inputs; use sign_pczt_full so Ledger produces every signature after one review"
@@ -702,6 +725,7 @@ pub fn sign_pczt_with_progress(
         app_support,
         expected_app_version,
         None,
+        None,
     )
 }
 
@@ -714,6 +738,7 @@ pub(crate) fn sign_pczt_for_account_with_progress(
     app_support: LedgerAppSupport,
     expected_app_version: Option<&str>,
     account_key: &device_account::DeviceAccountKey,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<SpendAuthSignature>, String> {
     sign_pczt_inner(
         pczt_bytes,
@@ -721,6 +746,7 @@ pub(crate) fn sign_pczt_for_account_with_progress(
         app_support,
         expected_app_version,
         Some(account_key),
+        viewing_key,
     )
 }
 
@@ -731,6 +757,7 @@ pub(crate) fn sign_pczt_for_account_with_progress(
     _app_support: LedgerAppSupport,
     _expected_app_version: Option<&str>,
     _account_key: &device_account::DeviceAccountKey,
+    _viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<SpendAuthSignature>, String> {
     Err(unsupported_platform())
 }
@@ -742,8 +769,10 @@ fn sign_pczt_inner(
     app_support: LedgerAppSupport,
     expected_app_version: Option<&str>,
     account_key: Option<&device_account::DeviceAccountKey>,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<SpendAuthSignature>, String> {
-    let parsed = parse_pczt(pczt_bytes)?;
+    let parsed =
+        parse_pczt_with_viewing_key(pczt_bytes, viewing_key.filter(|_| app_support.user_address))?;
     if !parsed.transparent_inputs.is_empty() {
         return Err(
             "PCZT has transparent inputs; use sign_pczt_full so Ledger produces every signature after one review"
@@ -847,6 +876,7 @@ pub fn sign_pczt_full_with_progress(
         app_support,
         expected_app_version,
         None,
+        None,
     )
 }
 
@@ -859,6 +889,7 @@ pub(crate) fn sign_pczt_full_for_account_with_progress(
     app_support: LedgerAppSupport,
     expected_app_version: Option<&str>,
     account_key: &device_account::DeviceAccountKey,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<u8>, String> {
     sign_pczt_full_inner(
         pczt_bytes,
@@ -866,6 +897,7 @@ pub(crate) fn sign_pczt_full_for_account_with_progress(
         app_support,
         expected_app_version,
         Some(account_key),
+        viewing_key,
     )
 }
 
@@ -876,6 +908,7 @@ pub(crate) fn sign_pczt_full_for_account_with_progress(
     _app_support: LedgerAppSupport,
     _expected_app_version: Option<&str>,
     _account_key: &device_account::DeviceAccountKey,
+    _viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<u8>, String> {
     Err(unsupported_platform())
 }
@@ -887,8 +920,10 @@ fn sign_pczt_full_inner(
     app_support: LedgerAppSupport,
     expected_app_version: Option<&str>,
     account_key: Option<&device_account::DeviceAccountKey>,
+    viewing_key: Option<&orchard::keys::FullViewingKey>,
 ) -> Result<Vec<u8>, String> {
-    let parsed = parse_pczt(pczt_bytes)?;
+    let parsed =
+        parse_pczt_with_viewing_key(pczt_bytes, viewing_key.filter(|_| app_support.user_address))?;
     let commands = serialize_pczt(&parsed, app_support)?;
 
     let transparent_requests = 0..parsed.transparent_inputs.len();

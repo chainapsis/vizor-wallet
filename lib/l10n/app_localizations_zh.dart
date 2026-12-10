@@ -3014,6 +3014,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ledgerFailureMsgReopenZcash => '请关闭并重新打开 Zcash 应用。';
 
   @override
+  String get ledgerFailureMsgReviewRefused =>
+      '交易被拒绝，或 Ledger 无法验证该交易。重试前请查看 Ledger 上显示的消息。';
+
+  @override
   String get ledgerFailureMsgSaplingRecipient =>
       'Ledger 无法向 Sapling 地址发送。请创建新请求。';
 

@@ -5,6 +5,21 @@ import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/rust/wallet/ledger.dart' show LedgerAppSupport;
 
 void main() {
+  test(
+    'user address metadata starts at 3.11.0 and output refusal changes at 3.11.1',
+    () {
+      for (final version in ['3.9.3', '3.9.4', '3.10.0', 'unknown', '', null]) {
+        expect(ledgerSupportsUserAddress(version), isFalse, reason: '$version');
+        expect(ledgerDefersOutputRefusal(version), isFalse, reason: '$version');
+      }
+      for (final version in ['3.11.0', '3.11.1', '3.11.2']) {
+        expect(ledgerAppSupport(version).userAddress, isTrue, reason: version);
+      }
+      expect(ledgerDefersOutputRefusal('3.11.0'), isFalse);
+      expect(ledgerDefersOutputRefusal('3.11.1'), isTrue);
+      expect(ledgerDefersOutputRefusal('3.11.2'), isTrue);
+    },
+  );
   test('desktop USB and mobile BLE are mainnet only', () {
     for (final platform in TargetPlatform.values) {
       final supported = platform != TargetPlatform.fuchsia;
@@ -107,6 +122,7 @@ void main() {
           memoHash: true,
           nu7Branch: true,
           orchardToIronwood: true,
+          userAddress: false,
         ),
       );
       expect(
@@ -115,6 +131,7 @@ void main() {
           memoHash: true,
           nu7Branch: false,
           orchardToIronwood: false,
+          userAddress: false,
         ),
       );
       expect(
@@ -123,6 +140,7 @@ void main() {
           memoHash: false,
           nu7Branch: false,
           orchardToIronwood: false,
+          userAddress: false,
         ),
       );
     },

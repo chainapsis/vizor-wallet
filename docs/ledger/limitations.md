@@ -38,10 +38,58 @@ classification of arbitrary PCZT outputs.
 | 3.9.3 | Allowed within these limits | Refused | Refused; the app has a memo-hasher defect | Refused |
 | 3.9.4 | Allowed within these limits | Allowed | Allowed | Refused |
 | 3.10.0 | Allowed within these limits | Allowed | Allowed | Allowed |
+| 3.11.0 | Allowed; entered-UA display supported | Allowed | Allowed | Allowed |
+| 3.11.1, 3.11.2 | As 3.11.0; zero-valued shielded outputs are dummies | Allowed | Allowed | Allowed |
 
 The supported versions have the same record and review limits. There is no
 3.9.2 compatibility branch. Higher versions pass the existing minimum-version
 policy; that does **not** remove these bounds or prove that recovery works.
+
+### Entered address on the device
+
+After connection readiness reads the actual app version, `LedgerAppSupport.user_address`
+enables app-zcash's `0x02` output extension on 3.11.0 and newer. The canonical PCZT keeps
+its ZIP 374 `user_address` through signer redaction; the Ledger parser checks that every
+supplied address belongs to the transaction's network and contains the receiver actually
+paid. An invalid address or receiver mismatch stops the request before PCZT transmission,
+including on older apps.
+
+The extension carries the other receivers of the entered Revision 0 UA; the device adds
+the paid receiver and rebuilds the whole address. Only an exact reconstruction is sent.
+An address with unknown items, a legacy transparent address, a TEX address, or a missing
+user address keeps the existing device display. Vizor's current address crate parses
+Revision 0 UAs only. No address is synthesized merely to suppress the device's warning.
+
+When the connected app supports this extension, Rust reads the selected account's
+Orchard FVK from the wallet DB for shielded output classification. Older apps skip
+this additional key lookup and the internal-IVK/external-OVK decryption attempts.
+Only a nonzero output that is not internal change and recovers under the account's external
+OVK carries the extension. Both Orchard and Ironwood use their own encryption domain.
+Without that viewing key the address is checked but no shielded extension is emitted.
+Transparent change and zero-valued outputs carry none either.
+
+This changes metadata in an existing APDU packet, not the transaction, signature digest,
+proofs, or packet count. Send retains parallel proof generation and signing. Old apps receive
+the original packets. Full/compact and USB/Bluetooth signing use the same parser and
+serializer; the account-key check still precedes any PCZT transmission.
+
+### Review refusal on newer apps
+
+From 3.11.1 an undeclared shielded output the app cannot verify can be refused at the
+final review with `Deny`, indistinguishable from the user declining that review. Vizor
+uses neutral signing guidance for that response on these versions. Readiness/app-opening
+declines, earlier stream failures, and the existing voting Ironwood-data rejection retain
+their own handling. No automatic replay is added: a device verification refusal can repeat
+on the same request. The user checks the device's message before deciding to retry.
+
+Zero-valued shielded outputs are never displayed or decrypted from 3.11.1. A memo on such
+an output must not be represented as reviewed by the device. The separate voting TX1
+change is outside this address-extension implementation.
+
+The newer protocol reference is [`LedgerHQ/app-zcash` 3.11.2,
+`c2d4ac3`](https://github.com/LedgerHQ/app-zcash/tree/c2d4ac37486298d57c732c363bbabaaa0e6246a2),
+`docs/PCZT_APDU.md` and `src/parser/pczt`. The `0x01` destination-account extension and
+split-change expansion are not enabled; Vizor retains its four-payment/one-change policy.
 
 Apps before 3.10.0 cannot parse the NU7 consensus branch and answer the PCZT
 header with a generic `IncorrectData`. The serializer refuses an NU7

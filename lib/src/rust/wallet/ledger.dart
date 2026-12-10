@@ -18,15 +18,22 @@ class LedgerAppSupport {
   /// An Orchard spend paying into Ironwood (3.10.0).
   final bool orchardToIronwood;
 
+  /// Display the entered unified address (3.11.0).
+  final bool userAddress;
+
   const LedgerAppSupport({
     required this.memoHash,
     required this.nu7Branch,
     required this.orchardToIronwood,
+    required this.userAddress,
   });
 
   @override
   int get hashCode =>
-      memoHash.hashCode ^ nu7Branch.hashCode ^ orchardToIronwood.hashCode;
+      memoHash.hashCode ^
+      nu7Branch.hashCode ^
+      orchardToIronwood.hashCode ^
+      userAddress.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -35,5 +42,6 @@ class LedgerAppSupport {
           runtimeType == other.runtimeType &&
           memoHash == other.memoHash &&
           nu7Branch == other.nu7Branch &&
-          orchardToIronwood == other.orchardToIronwood;
+          orchardToIronwood == other.orchardToIronwood &&
+          userAddress == other.userAddress;
 }

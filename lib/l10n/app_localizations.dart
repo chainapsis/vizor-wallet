@@ -5468,6 +5468,12 @@ abstract class AppLocalizations {
   /// **'Close and reopen the Zcash app.'**
   String get ledgerFailureMsgReopenZcash;
 
+  /// Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure.
+  ///
+  /// In en, this message translates to:
+  /// **'The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.'**
+  String get ledgerFailureMsgReviewRefused;
+
   /// Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name.
   ///
   /// In en, this message translates to:

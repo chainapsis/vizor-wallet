@@ -889,6 +889,7 @@
   "ledgerFailureMsgReconnectUnlock": "请重新连接并解锁 Ledger。",
   "ledgerFailureMsgRejectedNewRequest": "Ledger 无法接受此请求。请重新创建。未发送任何内容。",
   "ledgerFailureMsgReopenZcash": "请关闭并重新打开 Zcash 应用。",
+  "ledgerFailureMsgReviewRefused": "交易被拒绝，或 Ledger 无法验证该交易。重试前请查看 Ledger 上显示的消息。",
   "ledgerFailureMsgSaplingRecipient": "Ledger 无法向 Sapling 地址发送。请创建新请求。",
   "ledgerFailureMsgSetPin": "请在 Ledger 上设置 PIN，然后重试。",
   "ledgerFailureMsgShieldTooLarge": "输入过多，Ledger 无法处理。请重试。未将任何资金转为隐私余额。",

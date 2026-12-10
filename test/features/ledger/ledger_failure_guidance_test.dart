@@ -2,12 +2,67 @@ import 'package:flutter/foundation.dart' show TargetPlatform;
 import '../../support/test_l10n.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_error_codes.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_connection_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 
 void main() {
+  test(
+    'invalid user-address metadata requires a new request, not reconnection',
+    () {
+      final error = StateError(
+        'ledger_user_address: Ledger user address does not contain the paid receiver',
+      );
+      expect(
+        LedgerRequestFailure.fromError(error),
+        LedgerRequestFailure.requestRejected,
+      );
+      final guidance = ledgerFailureGuidance(testL10n, error)!;
+      expect(guidance.retryable, isFalse);
+      expect(guidance.showDeviceAppPrompt, isFalse);
+      expect(guidance.message, testL10n.ledgerFailureMsgRejectedNewRequest);
+    },
+  );
+  test(
+    'only a newer signing review Deny loses the user-decision assumption',
+    () {
+      final denied = StateError('ledger_status_5501: Device declined');
+      for (final version in ['3.11.1', '3.11.2']) {
+        final error = ledgerSigningError(
+          denied,
+          appVersion: version,
+          reviewing: true,
+        );
+        expect(error, isA<LedgerReviewRefused>());
+        expect(
+          LedgerRequestFailure.fromError(error),
+          LedgerRequestFailure.other,
+        );
+        expect(
+          ledgerFailureGuidance(testL10n, error)?.message,
+          testL10n.ledgerFailureMsgReviewRefused,
+        );
+        expect(ledgerFailureGuidance(testL10n, error)?.retryable, isTrue);
+      }
+      for (final version in ['3.9.4', '3.10.0', '3.11.0', null]) {
+        expect(
+          ledgerSigningError(denied, appVersion: version, reviewing: true),
+          same(denied),
+        );
+      }
+      expect(
+        ledgerSigningError(denied, appVersion: '3.11.2', reviewing: false),
+        same(denied),
+      );
+      final invalid = StateError('ledger_status_6a80: Invalid data');
+      expect(
+        ledgerSigningError(invalid, appVersion: '3.11.2', reviewing: true),
+        same(invalid),
+      );
+    },
+  );
   test(
     'connection and native failures use localized text, not exception text',
     () {
