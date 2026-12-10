@@ -98,11 +98,11 @@ pub fn ledger_cancel_operation() {
 /// sign correctly. This release gate intentionally sits above the raw
 /// transport signer so a future app build can still be exercised by canaries.
 
-/// Export a Unified Full Viewing Key for `m/32'/133'/account'` after the user
-/// approves the request on the Ledger device.
+/// Export a Unified Full Viewing Key for `m/32'/coin_type'/account'` after the
+/// user approves the request on the Ledger device.
 pub fn ledger_export_ufvk(account_index: u32, network: String) -> Result<String, String> {
-    require_mainnet(&network)?;
-    ledger::get_ufvk(account_index, None)
+    let coin_type = ledger_coin_type(&network)?;
+    ledger::get_ufvk(account_index, coin_type, None)
 }
 
 /// Export the UFVK and the stable derivation metadata Vizor needs to import
@@ -115,8 +115,8 @@ pub fn ledger_export_account(
     network: String,
     app_version: String,
 ) -> Result<LedgerAccountExport, String> {
-    require_mainnet(&network)?;
-    let ufvk = ledger::get_ufvk(account_index, Some(&app_version))?;
+    let coin_type = ledger_coin_type(&network)?;
+    let ufvk = ledger::get_ufvk(account_index, coin_type, Some(&app_version))?;
     Ok(LedgerAccountExport {
         seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
         ufvk,
@@ -126,7 +126,8 @@ pub fn ledger_export_account(
 
 /// Build the Zcash app's UFVK request without opening a desktop transport.
 pub fn ledger_build_ufvk_apdu_plan(account_index: u32) -> Result<LedgerUfvkApduPlan, String> {
-    let (first, continuation) = ledger::apdu::ufvk_commands(account_index)?;
+    // Bluetooth pairs on mainnet only; see `ledger_parse_mobile_ufvk_responses`.
+    let (first, continuation) = ledger::apdu::ufvk_commands(account_index, 133)?;
     Ok(LedgerUfvkApduPlan {
         first: to_apdu_command(first),
         continuation: to_apdu_command(continuation),
@@ -159,8 +160,15 @@ pub fn ledger_account_viewing_keys_match(
     exported_ufvk: String,
     network: String,
 ) -> Result<bool, String> {
-    require_mainnet(&network)?;
-    ledger::account_identity::viewing_keys_match(&expected_ufvk, &exported_ufvk)
+    use zcash_protocol::consensus::Parameters as _;
+
+    ledger_coin_type(&network)?;
+    let network = crate::wallet::keys::parse_network(&network)?;
+    ledger::account_identity::viewing_keys_match(
+        &expected_ufvk,
+        &exported_ufvk,
+        network.network_type(),
+    )
 }
 
 /// Build the transport-neutral compact shielded PCZT signing exchange.
@@ -466,7 +474,7 @@ fn parse_ledger_db_network(
     db_path: &str,
     network: &str,
 ) -> Result<crate::wallet::network::WalletNetwork, String> {
-    require_mainnet(network)?;
+    ledger_coin_type(network)?;
     let network = crate::wallet::keys::parse_network(network)?;
     crate::wallet::keys::ensure_db_migrated_once(db_path, network)?;
     Ok(network)
@@ -477,15 +485,27 @@ fn expected_ledger_account(
     network: &str,
     account_uuid: &str,
 ) -> Result<ledger::ExpectedAccount, String> {
+    let coin_type = ledger_coin_type(network)?;
     let network = parse_ledger_db_network(db_path, network)?;
     let metadata =
         crate::wallet::keys::get_ledger_account_signing_metadata(db_path, network, account_uuid)?;
     Ok(ledger::ExpectedAccount {
         account_index: metadata.account_index,
-        coin_type: 133,
+        coin_type,
         seed_fingerprint: metadata.seed_fingerprint,
         device_public_key: metadata.device_public_key,
     })
+}
+
+/// The BIP 44 coin type of the Ledger app that serves `network`: 133 for the
+/// distributed Zcash app on mainnet, or 1 for its testnet build in a process
+/// that serves a Bonsai Testnet fork (see `ledger::pairs_on_testnet`).
+fn ledger_coin_type(network: &str) -> Result<u32, String> {
+    match network.trim() {
+        "main" => Ok(133),
+        "test" if ledger::pairs_on_testnet() => Ok(1),
+        _ => Err("Ledger is currently supported only for Zcash mainnet".into()),
+    }
 }
 
 fn require_mainnet(network: &str) -> Result<(), String> {
@@ -498,7 +518,10 @@ fn require_mainnet(network: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ledger_account_fingerprint, ledger_account_viewing_keys_match, require_mainnet};
+    use super::{
+        ledger_account_fingerprint, ledger_account_viewing_keys_match, ledger_coin_type,
+        require_mainnet,
+    };
 
     #[test]
     fn account_fingerprint_is_stable_and_account_scoped() {
@@ -513,7 +536,9 @@ mod tests {
         assert!(require_mainnet("main").is_ok());
         assert!(require_mainnet("test").unwrap_err().contains("mainnet"));
         assert!(require_mainnet("regtest").unwrap_err().contains("mainnet"));
+        assert_eq!(ledger_coin_type("main"), Ok(133));
         for network in ["test", "regtest"] {
+            assert!(ledger_coin_type(network).unwrap_err().contains("mainnet"));
             assert!(ledger_account_viewing_keys_match(
                 String::new(),
                 String::new(),
@@ -522,6 +547,16 @@ mod tests {
             .unwrap_err()
             .contains("mainnet"));
         }
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn a_bonsai_testnet_process_pairs_ledger_on_testnet_over_usb() {
+        crate::wallet::network::configure_testnet_bonsai(4_720_144).unwrap();
+        assert_eq!(ledger_coin_type("test"), Ok(1));
+        assert!(ledger_coin_type("regtest").is_err());
+        // Bluetooth export still builds mainnet paths, so it stays mainnet only.
+        assert!(require_mainnet("test").is_err());
     }
 }
 

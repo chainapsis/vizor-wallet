@@ -22,7 +22,7 @@ those 4 outputs. A payment to the account's own external address still counts.
 | 1,024 bytes of retained memo text | Both shielded pools combined | Firmware switches subsequent memo display to hashes when the review budget is exhausted |
 | No Sapling spends or outputs | Per transaction | PCZT parser and proposal preparation |
 | No Orchard spend into Ironwood before 3.10.0 | Per transaction | Serializer refuses it for an older app with update copy; 3.9.4 rejects it on the device |
-| Mainnet only | Production account APIs | Network gate; testnet/regtest firmware is a separate test build |
+| Mainnet only | Production account APIs | Network gate; testnet/regtest firmware is a separate test build. A build for a Bonsai Testnet fork also pairs on Testnet over USB, with the app's testnet build ("Zcash Test", coin type 1) |
 
 The memo preflight handles the single memo-bearing output built by current
 product proposals. A future multi-memo flow must model the device's cumulative

@@ -25,8 +25,8 @@ void ledgerCancelOperation() =>
 /// Reject a PCZT shape that the currently supported Ledger Zcash app cannot
 /// sign correctly. This release gate intentionally sits above the raw
 /// transport signer so a future app build can still be exercised by canaries.
-/// Export a Unified Full Viewing Key for `m/32'/133'/account'` after the user
-/// approves the request on the Ledger device.
+/// Export a Unified Full Viewing Key for `m/32'/coin_type'/account'` after the
+/// user approves the request on the Ledger device.
 Future<String> ledgerExportUfvk({
   required int accountIndex,
   required String network,

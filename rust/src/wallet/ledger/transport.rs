@@ -199,8 +199,8 @@ impl LedgerTransport {
         account_key.verify(&response)
     }
 
-    pub(super) fn ufvk(&self, account_index: u32) -> Result<String, String> {
-        let (first, continuation) = ufvk_commands(account_index)?;
+    pub(super) fn ufvk(&self, account_index: u32, coin_type: u32) -> Result<String, String> {
+        let (first, continuation) = ufvk_commands(account_index, coin_type)?;
         let mut chunks = vec![self.exchange(first.ins, first.p1, first.p2, first.data)?];
         let expected_len = chunks[0]
             .get(..2)
