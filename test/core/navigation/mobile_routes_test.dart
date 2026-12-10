@@ -13,6 +13,8 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
+import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
+import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar_root.dart';
 import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
@@ -1905,6 +1907,9 @@ void main() {
         router,
         overrides: [
           iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+          swapStorefrontAllowlistProvider.overrideWith(
+            FakeSwapStorefrontAllowlist.new,
+          ),
           iosStorefrontCountryCodeProvider.overrideWith(
             (ref) => countries.stream,
           ),
@@ -1972,6 +1977,9 @@ void main() {
           nativeRoot: true,
           overrides: [
             iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+            swapStorefrontAllowlistProvider.overrideWith(
+              FakeSwapStorefrontAllowlist.new,
+            ),
             iosStorefrontCountryCodeProvider.overrideWith(
               (ref) => countries.stream,
             ),

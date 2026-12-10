@@ -19,6 +19,8 @@ import 'src/providers/account_provider.dart';
 import 'src/core/lifecycle/signing_shutdown_host.dart';
 import 'src/core/lifecycle/app_shutdown_signal.dart';
 import 'src/core/config/swap_feature_config.dart';
+import 'src/core/config/swap_navigation_config.dart';
+import 'src/providers/swap_storefront_allowlist_provider.dart';
 import 'src/core/config/network_config.dart';
 import 'src/core/layout/app_layout.dart';
 import 'src/core/layout/mobile/mobile_window_policy.dart';
@@ -1908,6 +1910,12 @@ class ZcashWalletApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(votingShareTrackingRestorerProvider);
+    // Start even on unlock/onboarding; network refresh never blocks startup.
+    if (ref.watch(iosSwapStorefrontRestrictionProvider) &&
+        ref.watch(swapFeatureEnabledProvider) &&
+        !ref.watch(appBootstrapProvider).hasBlockingFailure) {
+      ref.watch(swapStorefrontAllowlistProvider);
+    }
     ref.watch(paymentLinkClaimCoordinatorProvider);
     ref.watch(walletPirServerActivatorProvider);
     final appRouter = ref.watch(_routerProvider);

@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/swap_storefront_allowlist_provider.dart';
 import '../../services/ios_storefront.dart';
 import '../layout/app_form_factor.dart';
 import 'swap_feature_config.dart';
@@ -13,47 +14,6 @@ const kVizorForceDisableIosMobileSwap = bool.fromEnvironment(
   kVizorForceDisableIosMobileSwapEnvKey,
   defaultValue: false,
 );
-
-/// StoreKit uses ISO 3166-1 alpha-3 codes. Hungary is deliberately excluded.
-const kIosSwapAllowedStorefronts = <String>{
-  'USA',
-  'BRA',
-  'ARG',
-  'PER',
-  'BMU',
-  'CYM',
-  'VGB',
-  'AUT',
-  'BEL',
-  'BGR',
-  'HRV',
-  'CYP',
-  'CZE',
-  'DNK',
-  'EST',
-  'FIN',
-  'FRA',
-  'DEU',
-  'GRC',
-  'IRL',
-  'ITA',
-  'LVA',
-  'LTU',
-  'LUX',
-  'MLT',
-  'NLD',
-  'POL',
-  'PRT',
-  'ROU',
-  'SVK',
-  'SVN',
-  'ESP',
-  'SWE',
-  'CHE',
-  'GEO',
-  'MNG',
-  'NZL',
-};
 
 @visibleForTesting
 bool shouldRestrictIosSwapNavigation({
@@ -88,5 +48,5 @@ final swapNavigationVisibleProvider = Provider<bool>((ref) {
   final storefront = ref.watch(iosStorefrontCountryCodeProvider);
   // Inspect the current state, without reusing previous data during a refresh.
   if (storefront.isLoading || storefront.hasError) return false;
-  return kIosSwapAllowedStorefronts.contains(storefront.value);
+  return ref.watch(swapStorefrontAllowlistProvider).contains(storefront.value);
 });

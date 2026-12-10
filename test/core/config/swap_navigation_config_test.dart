@@ -4,38 +4,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
+import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
+import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 
 void main() {
-  test('allows exactly the requested 37 alpha-3 storefronts', () {
-    final expected =
-        ('USA BRA ARG PER BMU CYM VGB '
-                'AUT BEL BGR HRV CYP CZE DNK EST FIN FRA DEU GRC IRL ITA LVA LTU '
-                'LUX MLT NLD POL PRT ROU SVK SVN ESP SWE CHE GEO MNG NZL')
-            .split(' ')
-            .toSet();
-    expect(expected, hasLength(37));
-    expect(kIosSwapAllowedStorefronts, expected);
-    for (final code in [
-      'HUN',
-      'GBR',
-      'CAN',
-      'JPN',
-      'KOR',
-      'SGP',
-      'AUS',
-      'HKG',
-      'US',
-      'usa',
-      '',
-      null,
-    ]) {
-      expect(
-        kIosSwapAllowedStorefronts.contains(code),
-        isFalse,
-        reason: '$code',
-      );
-    }
+  test('uses the server policy without a compiled country ceiling', () async {
+    final policy = FakeSwapStorefrontAllowlist({'CAN'});
+    final container = ProviderContainer(
+      overrides: [
+        swapFeatureEnabledProvider.overrideWithValue(true),
+        iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+        swapStorefrontAllowlistProvider.overrideWith(() => policy),
+        iosStorefrontCountryCodeProvider.overrideWith(
+          (ref) => Stream.value('CAN'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      swapNavigationVisibleProvider,
+      (_, _) {},
+    );
+    await _flush();
+    expect(subscription.read(), isTrue);
+    policy.replace({});
+    expect(subscription.read(), isFalse);
+    policy.replace({'USA'});
+    expect(subscription.read(), isFalse);
   });
 
   test('only restricts explicitly opted-in non-debug iOS mobile builds', () {
@@ -114,6 +110,9 @@ void main() {
       overrides: [
         swapFeatureEnabledProvider.overrideWithValue(false),
         iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+        swapStorefrontAllowlistProvider.overrideWith(
+          FakeSwapStorefrontAllowlist.new,
+        ),
         iosStorefrontCountryCodeProvider.overrideWith((ref) {
           fail('A disabled network must not query the storefront');
         }),
@@ -131,6 +130,9 @@ void main() {
         overrides: [
           swapFeatureEnabledProvider.overrideWithValue(true),
           iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+          swapStorefrontAllowlistProvider.overrideWith(
+            FakeSwapStorefrontAllowlist.new,
+          ),
           iosStorefrontCountryCodeProvider.overrideWith(
             (ref) => countries.stream,
           ),
@@ -146,7 +148,7 @@ void main() {
         await countries.close();
       });
       expect(subscription.read(), isFalse);
-      for (final code in kIosSwapAllowedStorefronts) {
+      for (final code in ['USA', 'NZL']) {
         countries.add(code);
         await _flush();
         expect(subscription.read(), isTrue, reason: code);
@@ -177,6 +179,9 @@ void main() {
       overrides: [
         swapFeatureEnabledProvider.overrideWithValue(true),
         iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+        swapStorefrontAllowlistProvider.overrideWith(
+          FakeSwapStorefrontAllowlist.new,
+        ),
         iosStorefrontCountryCodeProvider.overrideWith((ref) {
           return requests++ == 0 ? Stream.value('USA') : pending.stream;
         }),

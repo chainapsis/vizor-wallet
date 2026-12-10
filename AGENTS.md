@@ -169,7 +169,8 @@ Untagged tests may run in either lane and must be lane-agnostic:
 
 `VIZOR_FORCE_DISABLE_IOS_MOBILE_SWAP=true` restricts only the ordinary mobile
 Swap navigation entries (tab bar and wide-layout sidebar) on non-debug iOS
-builds to the 37 StoreKit storefronts in `swap_navigation_config.dart`.
+builds to the StoreKit storefronts returned by
+`https://functions.vizor.cash/static/ios-swap-allowed-storefronts.json`.
 Unknown storefronts stay hidden. Debug builds bypass this restriction;
 internal builds keep the define false, as selected by the deployment server.
 Fastlane forwards the environment variable to Dart, defaulting to false.
@@ -177,6 +178,12 @@ The existing network-only feature policy still applies. Pay, activity receipts,
 and restarting expired swaps remain available; do not add route or API guards
 for this navigation policy. Storefront snapshots are session-only and refreshed
 on StoreKit changes and foreground entry.
+The last valid allowed-country list is saved in SharedPreferences, independently
+of the app version and without an expiry. On every launch, apply the cache first
+and refresh after the network route is ready (including Tor); network/parse
+failures retain it, and no valid cache means no countries allowed. A valid empty
+list replaces the previous list. Never cache the user's storefront or a derived
+allowed boolean, and never fall back to a compiled country list.
 
 ## Google Play opt-out (VIZOR_DEGOOGLED)
 
