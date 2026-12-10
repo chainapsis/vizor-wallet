@@ -951,7 +951,10 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
             final requestedPath = GoRouter.of(
               context,
             ).routeInformationProvider.value.uri.path;
-            final requestedTabScope = visibleTabs.any(
+            // A policy update can hide the current Swap item without leaving
+            // its route. Let users exit that branch; native tab handlers still
+            // validate selected destinations against the visible items.
+            final requestedTabScope = tabs.any(
               (tab) => tab.path == requestedPath,
             );
             if (!requestedTabScope ||

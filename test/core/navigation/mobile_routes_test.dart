@@ -2012,6 +2012,67 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
+  for (final change in ['storefront', 'policy']) {
+    for (final destination in ['/home', '/activity', '/settings']) {
+      testWidgets(
+        'native tabs can leave a hidden Swap branch for $destination after $change changes',
+        (tester) async {
+          final native = NativeTabBarFixture();
+          addTearDown(native.dispose);
+          tester.view.physicalSize = const Size(393, 852);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final countries = StreamController<String?>.broadcast();
+          addTearDown(countries.close);
+          final allowlist = FakeSwapStorefrontAllowlist();
+          final router = _router();
+          addTearDown(router.dispose);
+          await tester.pumpWidget(
+            _app(
+              router,
+              nativeRoot: true,
+              overrides: [
+                iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+                swapStorefrontAllowlistProvider.overrideWith(() => allowlist),
+                iosStorefrontCountryCodeProvider.overrideWith(
+                  (ref) => countries.stream,
+                ),
+              ],
+            ),
+          );
+          await tester.pumpAndSettle();
+          countries.add('USA');
+          await tester.pumpAndSettle();
+          await native.send('select', {'id': '/swap'});
+          await tester.pumpAndSettle();
+          expect(mobileVisiblePath(router), '/swap');
+
+          if (change == 'storefront') {
+            countries.add('KOR');
+          } else {
+            allowlist.replace({});
+          }
+          await tester.pumpAndSettle();
+          expect(mobileVisiblePath(router), '/swap');
+          expect((native.latest['items'] as List).map((item) => item['id']), [
+            '/home',
+            '/activity',
+            '/settings',
+          ]);
+          await native.send('select', {'id': destination});
+          await tester.pumpAndSettle();
+          expect(mobileVisiblePath(router), destination);
+          // A delayed callback cannot select Swap after its item is removed.
+          await native.send('select', {'id': '/swap'});
+          await tester.pumpAndSettle();
+          expect(mobileVisiblePath(router), destination);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      );
+    }
+  }
+
   testWidgets('home error shortcut switches to the settings tab', (
     tester,
   ) async {
