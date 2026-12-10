@@ -7772,6 +7772,7 @@ mod tip_request_scope_tests {
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
+        // Mainnet resolves the live tip through upgrade metadata before loading secrets.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
@@ -7783,14 +7784,14 @@ mod tip_request_scope_tests {
                 "unused-account",
                 || {
                     loaded.set(true);
-                    assert_eq!(server.count("/GetLatestBlock"), 1);
+                    assert_eq!(server.count("/GetLightdInfo"), 1);
                     Err("synthetic seed loading failure".into())
                 },
             )
             .await;
             assert!(result.is_err());
             assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
-            assert_eq!(server.count("/GetLatestBlock"), 1);
+            assert_eq!(server.count("/GetLightdInfo"), 1);
             assert_eq!(server.count("/SendTransaction"), 0);
         }
     }
