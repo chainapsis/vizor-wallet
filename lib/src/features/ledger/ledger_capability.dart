@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/rpc_endpoint_provider.dart';
+import '../../core/config/bonsai_regtest.dart' show bonsaiTestnetConfigured;
 import '../../core/config/network_config.dart';
 import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
 import 'ledger_bonsai.dart';

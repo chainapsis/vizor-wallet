@@ -229,8 +229,8 @@ fn parse_ledger_bonsai_network(
 /// sign correctly. This release gate intentionally sits above the raw
 /// transport signer so a future app build can still be exercised by canaries.
 
-/// Export a Unified Full Viewing Key for `m/32'/133'/account'` after the user
-/// approves the request on the Ledger device.
+/// Export a Unified Full Viewing Key for `m/32'/coin_type'/account'` after the
+/// user approves the request on the Ledger device.
 pub fn ledger_export_ufvk(account_index: u32, network: String) -> Result<String, String> {
     let coin_type = ledger_coin_type(&network)?;
     ledger::get_ufvk(account_index, coin_type, None)

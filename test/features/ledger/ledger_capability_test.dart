@@ -25,6 +25,27 @@ void main() {
     }
   });
 
+  test('a Bonsai Testnet build also pairs on Testnet, over USB only', () {
+    for (final platform in TargetPlatform.values) {
+      expect(
+        ledgerStaticCapability(
+          platform: platform,
+          networkName: 'test',
+          bonsaiTestnet: true,
+        ).supported,
+        ledgerSupportsUsb(platform),
+      );
+      expect(
+        ledgerStaticCapability(
+          platform: platform,
+          networkName: 'regtest',
+          bonsaiTestnet: true,
+        ).supported,
+        isFalse,
+      );
+    }
+  });
+
   test(
     'Windows and Linux never advertise Bluetooth, even for unknown models',
     () {

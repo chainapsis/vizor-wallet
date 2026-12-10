@@ -174,6 +174,10 @@ mod tests {
             hex::decode("03800000208000008580000007038000002c8000008580000007").unwrap()
         );
         assert_eq!(
+            ufvk_commands(7, 1).unwrap().0.data,
+            hex::decode("03800000208000000180000007038000002c8000000180000007").unwrap()
+        );
+        assert_eq!(
             (
                 continuation.cla,
                 continuation.ins,

@@ -576,6 +576,7 @@ pub fn get_device_app() -> Result<DeviceAppInfo, String> {
 pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     let operation = lock_operation()?;
     let context = operation.context();
+    let app_name = zcash_app_name();
     let current = read_device_app(context)?;
     if is_zcash_app(&current.name) {
         return Ok(current);
@@ -589,9 +590,9 @@ pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     }
 
     let transport = transport::LedgerTransport::connect(context)?;
-    transport.open_app(ZCASH_APP_NAME)?;
+    transport.open_app(app_name)?;
     drop(transport);
-    wait_for_device_app(context, |name| name == ZCASH_APP_NAME, "Zcash app")
+    wait_for_device_app(context, |name| name == app_name, &format!("{app_name} app"))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -1329,6 +1330,16 @@ mod tests {
         assert!(is_dashboard_app("OLOS\0"));
         assert!(!is_dashboard_app("Zcash"));
         assert!(!is_dashboard_app("Bitcoin"));
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn a_bonsai_testnet_process_pairs_with_the_testnet_app() {
+        assert!(!pairs_on_testnet());
+        assert_eq!(zcash_app_name(), "Zcash");
+        crate::wallet::network::configure_testnet_bonsai(4_720_144).unwrap();
+        assert!(pairs_on_testnet());
+        assert_eq!(zcash_app_name(), "Zcash Test");
     }
 
     #[test]
