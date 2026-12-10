@@ -19,13 +19,13 @@ import '../../../providers/sync_provider.dart';
 import '../../quantum_safe/quantum_safe_move_in.dart'
     show kQuantumSafeStorageRoute;
 
-/// Whether Home shows the Quantum-Safe row: Bonsai Regtest with an active
-/// software account.
+/// Whether Home shows the Quantum-Safe row: a Bonsai build with an active
+/// software or Keystone account. Ledger has no Bonsai keys.
 bool homeShowsQuantumSafe(WidgetRef ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
   return ref.watch(bonsaiConfiguredProvider) &&
       account != null &&
-      !account.isHardware;
+      !account.isLedger;
 }
 
 /// The active account's Quantum-Safe total when Home shows it and an
@@ -59,9 +59,9 @@ String homeBreakdownAmount(BigInt? value, {required bool privacyModeEnabled}) =>
     value == null
     ? '—'
     : hideAmountIfPrivacyMode(
-        ZecAmount.fromZatoshi(
-          value,
-        ).compactBalancePretty(denomStyle: ZecDenomStyle.upper).toString(),
+        ZecAmount.fromZatoshi(value)
+            .compactBalancePretty(denomStyle: ZecDenomStyle.upper)
+            .toString(),
         privacyModeEnabled: privacyModeEnabled,
       );
 
@@ -223,9 +223,8 @@ class HomeBalanceBreakdownRow extends StatelessWidget {
                   alignment: AlignmentDirectional.topEnd,
                   child: DefaultTextStyle.merge(
                     textAlign: TextAlign.end,
-                    style: withTabularFigures(
-                      AppTypography.labelLarge,
-                    ).copyWith(color: cardText),
+                    style: withTabularFigures(AppTypography.labelLarge)
+                        .copyWith(color: cardText),
                     child: value,
                   ),
                 ),

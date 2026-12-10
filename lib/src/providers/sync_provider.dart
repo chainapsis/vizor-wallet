@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'account_initialization_provider.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, protected;
@@ -3283,8 +3285,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     Future<String?> Function() resolvePath,
     Future<T> Function(String path) call,
   ) async {
-    const busy =
-        'The wallet is changing. Try again in a moment.'; // l10n-ignore: exception text, callers map it to a state
+    const busy = 'The wallet is changing. Try again in a moment.'; // l10n-ignore: exception text, callers map it to a state
     if (_walletMutationPauseCount > 0) throw StateError(busy);
     _recoveryStatusReadCount++;
     try {
@@ -3557,8 +3558,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     cacheStore.resume();
     await _waitForRustTasksToStop(
       timeoutMs: 5000,
-      onSyncTimeout:
-          'SyncNotifier: timed out waiting for Rust sync to stop during sign-out', // l10n-ignore: log text and internal error
+      onSyncTimeout: 'SyncNotifier: timed out waiting for Rust sync to stop during sign-out', // l10n-ignore: log text and internal error
       onMempoolTimeout:
           'SyncNotifier: timed out waiting for mempool observer to stop during ' // l10n-ignore: log text and internal error
           'sign-out',
@@ -4202,8 +4202,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+            ref.read(accountProvider).value?.activeAccount?.isLedger == false) {
           try {
             await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
@@ -4712,7 +4711,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
-        account.isHardware) {
+        account.isLedger) {
       return;
     }
     final accountUuid = account.uuid;
@@ -5128,7 +5127,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return addressType == 'transparent' &&
         fundingPool == null &&
         ref.read(bonsaiConfiguredProvider) &&
-        ref.read(accountProvider).value?.activeAccount?.isHardware == false &&
+        ref.read(accountProvider).value?.activeAccount?.isLedger == false &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }
 

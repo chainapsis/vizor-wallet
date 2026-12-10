@@ -1,5 +1,7 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
+
 import 'dart:async';
+
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'sync_provider.dart';
 
@@ -21,7 +23,7 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>(
   (ref) =>
       ref.watch(bonsaiConfiguredProvider) &&
       ref.watch(
-            accountProvider.select((s) => s.value?.activeAccount?.isHardware),
+            accountProvider.select((s) => s.value?.activeAccount?.isLedger),
           ) ==
           false,
 );
@@ -256,7 +258,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   AsyncValue<String> build() {
     final account = ref.watch(
       accountProvider.select(
-        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isHardware),
+        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isLedger),
       ),
     );
     final locked = ref.watch(

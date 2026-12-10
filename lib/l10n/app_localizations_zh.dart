@@ -2518,6 +2518,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
+  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
+
+  @override
+  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
+
+  @override
+  String get keystoneBonsaiKeysScan => '扫描密钥';
+
+  @override
+  String get keystoneBonsaiKeysTitle => '共享 Quantum-Safe 密钥';
+
+  @override
   String get keystoneCameraDeniedTitle => '请允许使用摄像头';
 
   @override

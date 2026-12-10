@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 
 class BonsaiReceiveButton extends ConsumerWidget {
   const BonsaiReceiveButton({this.compact = false, super.key});
@@ -20,13 +22,13 @@ class BonsaiReceiveButton extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final wallet = ref.watch(accountProvider).value;
-    if (wallet?.activeAccount?.isHardware != false) {
+    if (wallet?.activeAccount?.isLedger != false) {
       return const SizedBox.shrink();
     }
     final account = wallet?.activeAccountUuid;
     final VoidCallback? onPressed = account == null
         ? null
-        : () => openBonsaiReceive(context);
+        : () => unawaited(openBonsaiReceive(context));
     return compact
         ? AppButton(
             key: const ValueKey('home_quantum_safe_receive_button'),
@@ -44,7 +46,39 @@ class BonsaiReceiveButton extends ConsumerWidget {
   }
 }
 
-/// Preserve the caller's route stack (including mobile edge-swipe Back).
-void openBonsaiReceive(BuildContext context) {
+/// Opens Quantum-Safe Receive, preserving the caller's route stack (including
+/// mobile edge-swipe Back). A Keystone account first gets any receiver keys it
+/// needs from the device, and stays put if the user closes that dialog.
+Future<void> openBonsaiReceive(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final account = container.read(accountProvider).value?.activeAccount;
+  if (account != null && account.isKeystone) {
+    try {
+      if (!await shareKeystoneBonsaiKeys(context, account.uuid)) return;
+    } catch (error) {
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.receiveBonsaiTransparent),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(context.l10n.receiveAddressLoadFailed),
+              UntranslatedDetailsButton(details: error.toString()),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.l10n.commonClose),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+  }
   unawaited(context.push('/receive?pool=transparent'));
 }

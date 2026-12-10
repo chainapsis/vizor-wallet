@@ -160,9 +160,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Keystone shares its Quantum-Safe keys over QR; Ledger can't yet.
       expect(
         find.text('Quantum-Safe'),
-        signer == null ? findsOneWidget : findsNothing,
+        signer == HardwareSignerKind.ledger ? findsNothing : findsOneWidget,
       );
     });
 

@@ -4568,6 +4568,30 @@ abstract class AppLocalizations {
   /// **'It helps us import your wallet faster.'**
   String get keystoneBirthdaySubtitle;
 
+  /// Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with your Keystone. Then scan the keys it shows.'**
+  String get keystoneBonsaiKeysBody;
+
+  /// Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone\'s keys couldn\'t be saved. Scan the QR again.'**
+  String get keystoneBonsaiKeysFailed;
+
+  /// Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan keys'**
+  String get keystoneBonsaiKeysScan;
+
+  /// Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Quantum-Safe keys'**
+  String get keystoneBonsaiKeysTitle;
+
   /// Title when camera access was denied.
   ///
   /// In en, this message translates to:
