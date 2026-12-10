@@ -402,6 +402,31 @@ void main() {
       expect(api.secretCalls, 0);
     },
   );
+
+  test(
+    'Keystone Receive retries a failed load and keeps its key request',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.keysMissing = true;
+      api.gate = Completer<bool>();
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await api.started.future;
+      api.gate!.completeError(StateError('offline'));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isStateError);
+      (c.read(syncProvider.notifier) as FakeSyncNotifier)
+          .reportFollowupUpdated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+    },
+  );
 }
 
 class _Accounts extends AccountNotifier {
@@ -473,6 +498,7 @@ class _Api implements RustLibApi {
   String? cachedAddress;
   int cachedReads = 0;
   bool failCachedRead = false;
+  bool keysMissing = false;
   Completer<String?>? cachedReadGate;
   Completer<void> cachedReadStarted = Completer<void>();
   Completer<bool>? gate;
@@ -484,6 +510,7 @@ class _Api implements RustLibApi {
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;
+    keysMissing = false;
     cachedReadGate = null;
     cachedReadStarted = Completer<void>();
     calls = 0;
@@ -511,7 +538,7 @@ class _Api implements RustLibApi {
       secretCalls++;
       return true;
     }
-    return calls == 1 && gate != null ? gate!.future : true;
+    return calls == 1 && gate != null ? gate!.future : !keysMissing;
   }
 
   @override

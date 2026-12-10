@@ -242,6 +242,8 @@ class ReceiveAddressService {
 
 /// Address display is independent of the spendable-balance state. The native
 /// slot is reconciled by PQ discovery; these notifications only read that slot.
+/// After a failure, sync notifications retry preparation instead, because sync
+/// never fills a Keystone account's slot before the device shares its keys.
 final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
     .family<BonsaiReceiveAddressNotifier, AsyncValue<String>, String>(
       BonsaiReceiveAddressNotifier.new,
@@ -280,10 +282,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       _,
       complete,
     ) {
-      if (complete == true) unawaited(_reload(generation, prepare: false));
+      if (complete == true) {
+        unawaited(_reload(generation, prepare: state.hasError));
+      }
     });
     ref.listen(syncFollowupProvider, (_, _) {
-      unawaited(_reload(generation, prepare: false));
+      unawaited(_reload(generation, prepare: state.hasError));
     });
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
@@ -307,7 +311,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (!ref.mounted || generation != _generation) return;
       // A successful miss means Rust no longer recognizes the SDK key. This
       // differs from a transient read failure, which preserves the last success.
-      state = address == null ? const AsyncLoading() : AsyncData(address);
+      // After a failure the slot was never filled, so the error stays.
+      if (address != null) {
+        state = AsyncData(address);
+      } else if (!state.hasError) {
+        state = const AsyncLoading();
+      }
     } catch (e, stack) {
       if (ref.mounted && generation == _generation && !state.hasValue) {
         state = AsyncError(e, stack);
