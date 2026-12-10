@@ -65,7 +65,7 @@ import '../../features/settings/screens/mobile/mobile_settings_screen.dart';
 import '../../features/settings/screens/mobile/mobile_viewing_key_screen.dart';
 import '../../features/swap/screens/mobile/mobile_swap_screen.dart';
 import '../../features/voting/screens/mobile/mobile_voting_screens.dart';
-import '../config/swap_feature_config.dart';
+import '../config/swap_navigation_config.dart';
 import '../l10n/l10n.dart';
 import '../layout/mobile/app_mobile_shell.dart';
 import '../layout/mobile/covered_route_keyboard_hold.dart';
@@ -880,7 +880,7 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
   String _nativeSelectedPath() {
     final visible = [
       for (final tab in widget.tabs)
-        if (ref.read(swapFeatureEnabledProvider) || tab.path != '/swap') tab,
+        if (ref.read(swapNavigationVisibleProvider) || tab.path != '/swap') tab,
     ];
     final requested = GoRouter.of(
       context,
@@ -906,10 +906,10 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
     final tabs = widget.tabs;
     final navigationShell = widget.navigationShell;
 
-    final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
+    final swapNavigationVisible = ref.watch(swapNavigationVisibleProvider);
     final visibleTabs = [
       for (final tab in tabs)
-        if (swapFeatureEnabled || tab.path != '/swap') tab,
+        if (swapNavigationVisible || tab.path != '/swap') tab,
     ];
     final currentBranchIndex = navigationShell.currentIndex;
     final currentTab =
@@ -951,7 +951,10 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
             final requestedPath = GoRouter.of(
               context,
             ).routeInformationProvider.value.uri.path;
-            final requestedTabScope = visibleTabs.any(
+            // A policy update can hide the current Swap item without leaving
+            // its route. Let users exit that branch; native tab handlers still
+            // validate selected destinations against the visible items.
+            final requestedTabScope = tabs.any(
               (tab) => tab.path == requestedPath,
             );
             if (!requestedTabScope ||

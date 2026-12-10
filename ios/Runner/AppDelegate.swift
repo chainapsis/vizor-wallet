@@ -12,6 +12,7 @@ import UIKit
   private var nativeTabBarPlugin: NativeTabBarPlugin?
   private var customHapticEngine: CHHapticEngine?
   private var ledgerMobileHandler: LedgerMobileHandler?
+  private var storefrontHandler: StorefrontHandler?
   /// True while a seed-entry screen is showing (`keyboard_policy` channel).
   private(set) var rejectsCustomKeyboards = false
 
@@ -84,6 +85,12 @@ import UIKit
     FlutterMethodChannel(name: "com.zcash.wallet/app_review", binaryMessenger: messenger)
       .setMethodCallHandler { call, result in appReviewHandler.handle(call, result: result) }
     keyboardToolbarHandler = KeyboardToolbarHandler(messenger: messenger)
+
+    storefrontHandler?.close()
+    let storefrontHandler = StorefrontHandler()
+    self.storefrontHandler = storefrontHandler
+    FlutterEventChannel(name: "com.zcash.wallet/storefront", binaryMessenger: messenger)
+      .setStreamHandler(storefrontHandler)
 
     let modalCorners = ModalCornerHandler()
     FlutterMethodChannel(name: "com.zcash.wallet/modal_corners", binaryMessenger: messenger)
