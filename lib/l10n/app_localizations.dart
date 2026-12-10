@@ -21123,6 +21123,18 @@ abstract class AppLocalizations {
   /// **'Token holder voting'**
   String get votingTokenHolderTitle;
 
+  /// Shown when the voting config needs a newer app version: under votingUpdateRequiredTitle on the voting list and voting round page, or as {error} in votingReviewLoadFailed, votingResultsLoadFailed, votingResultsRoundLoadFailed and votingConfirmationLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This voting round needs a newer version of Vizor. Update the app to see and vote in current rounds.'**
+  String get votingUpdateRequiredBody;
+
+  /// Title on the voting list and voting round page when the voting config needs a newer app version. No retry button is shown with it.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Vizor to vote'**
+  String get votingUpdateRequiredTitle;
+
   /// [security] Secondary desktop voting action that confirms dropping unsigned bundles and reduces voting power.
   ///
   /// In en, this message translates to:

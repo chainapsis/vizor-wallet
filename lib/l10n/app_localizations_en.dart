@@ -12939,6 +12939,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingTokenHolderTitle => 'Token holder voting';
 
   @override
+  String get votingUpdateRequiredBody =>
+      'This voting round needs a newer version of Vizor. Update the app to see and vote in current rounds.';
+
+  @override
+  String get votingUpdateRequiredTitle => 'Update Vizor to vote';
+
+  @override
   String get votingUseSignedBundles => 'Skip and use signed bundles only';
 
   @override

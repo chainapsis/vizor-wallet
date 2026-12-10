@@ -3490,6 +3490,8 @@
   "votingTerminalReasonDefault": "확인 없이 종료됨",
   "votingTerminalSingle": "위임 {bundle}은 계속할 수 없어요. 거래가 이미 체인에 있을 수 있으니 다시 시도하지 마세요.",
   "votingTokenHolderTitle": "토큰 보유자 투표",
+  "votingUpdateRequiredBody": "이 투표 라운드에는 최신 버전의 Vizor가 필요해요. 앱을 업데이트하면 현재 라운드를 확인하고 투표할 수 있어요.",
+  "votingUpdateRequiredTitle": "투표하려면 Vizor를 업데이트하세요",
   "votingUseSignedBundles": "나머지는 건너뛰고 서명한 묶음만 사용",
   "votingViewLess": "간단히 보기",
   "votingViewMore": "더 보기",

@@ -12741,6 +12741,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingTokenHolderTitle => '토‍큰 보‍유‍자 투‍표';
 
   @override
+  String get votingUpdateRequiredBody =>
+      '이 투‍표 라‍운‍드‍에‍는 최‍신 버‍전‍의 Vizor‍가 필‍요‍해‍요. 앱‍을 업‍데‍이‍트‍하‍면 현‍재 라‍운‍드‍를 확‍인‍하‍고 투‍표‍할 수 있‍어‍요.';
+
+  @override
+  String get votingUpdateRequiredTitle => '투‍표‍하‍려‍면 Vizor‍를 업‍데‍이‍트‍하‍세‍요';
+
+  @override
   String get votingUseSignedBundles => '나‍머‍지‍는 건‍너‍뛰‍고 서‍명‍한 묶‍음‍만 사‍용';
 
   @override

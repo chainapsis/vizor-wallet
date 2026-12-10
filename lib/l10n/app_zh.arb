@@ -3490,6 +3490,8 @@
   "votingTerminalReasonDefault": "未经确认即已结束",
   "votingTerminalSingle": "委托 {bundle} 无法继续。请勿重试，该交易可能已在链上。",
   "votingTokenHolderTitle": "代币持有者投票",
+  "votingUpdateRequiredBody": "此投票轮次需要更新版本的 Vizor。请更新应用，以查看当前轮次并参与投票。",
+  "votingUpdateRequiredTitle": "更新 Vizor 以参与投票",
   "votingUseSignedBundles": "跳过其余票据包，仅使用已签名票据包",
   "votingViewLess": "收起",
   "votingViewMore": "展开",
