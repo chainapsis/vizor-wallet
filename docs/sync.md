@@ -80,7 +80,13 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    transaction back from later checkpoints for 30 s, then 60 s, 120 s and
    300 s, and a sync that ends with it held completes and leaves it for the
    next sync, as private payload work is. A local database failure while
-   storing a payload still fails the attempt.
+   storing a payload still fails the attempt. A private status lookup that
+   cannot tell whether its transaction is absent (`CoverageIncomplete`) fails
+   the sync without a retry, unless this wallet built the transaction and the
+   tip is within 100 blocks past its expiry: that one is asked again at the
+   next block and the checkpoint continues (`status::coverage_may_arrive`). A
+   ZIP 320 payment round is such a transaction on every TEX send. Imported
+   transactions and those without an expiry keep the failure.
 6. Progress streamed to Dart via FRB `StreamSink` per batch. Each event has a
    `kind` (`SyncEventKind` in `sync_engine/mod.rs`, which replaced the old
    `is_complete` flag): `Progress`, `Completed`, or `FollowupUpdated`.

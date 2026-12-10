@@ -1070,7 +1070,10 @@ development; breaking them is a correctness or data-loss regression):
    `decrypt_and_store_transaction` — the same path sync uses when it
    discovers one of our sent txs on-chain. Correctness is preserved
    (spent notes get marked spent via nullifier matching) at the cost of
-   some PCZT-only display metadata. Only if both paths fail do we
+   some PCZT-only display metadata. The fallback also records that this
+   wallet built the transaction (`record_creation_of_fallback_round`);
+   under Private queries every hardware TEX pair takes the fallback, and
+   without that record its status lookup fails the sync. Only if both paths fail do we
    return an error, and the error message must tell the user the tx is
    on the network and not to retry.
 
