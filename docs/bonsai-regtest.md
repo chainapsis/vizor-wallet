@@ -42,12 +42,13 @@ retain their normal mainnet/testnet flavors; mobile tags do not accept Bonsai.
 
 The temporary chain settings are versioned in
 `scripts/release-config/bonsai.json`: Testnet (`test`), the HTTPS endpoint
-`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4718234`.
-These settings describe the previous desktop release. Generation 2 uses the old signer. Before tagging a reset build, replace these values with the new fork manifest and verify a PQ transparent spend with a fresh wallet. It is separate
+`https://nu8.valargroup.dev:443`, and NU8/Bonsai activation at height `4720144`.
+This targets `Nu8PowTestnet3` (generation 3), a fork of public Testnet. It is separate
 from ordinary public Testnet. The debug-only `ZCASH_E2E_LIGHTWALLETD_URL` override
 is not used. Startup configures the native Testnet schedule through #1347's API;
 the default Testnet preset uses the fork endpoint only in the Bonsai flavor.
-Its default transaction explorer is `https://pqtestnet.zecblock.com`.
+Its default transaction explorer is `https://bonsai-testnet.zecblock.com`, set by
+`VIZOR_BONSAI_EXPLORER_HOST` in the release configuration.
 Custom server selections retain their existing behavior.
 
 Deployment checks this file against its committed preview configuration before
