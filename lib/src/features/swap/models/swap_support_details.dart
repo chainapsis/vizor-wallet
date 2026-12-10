@@ -1,8 +1,9 @@
+import '../../../core/config/support_contact.dart';
 import '../../../core/l10n/l10n.dart';
 import 'swap_activity_status_mapper.dart' show swapActivityExplorerUri;
 import 'swap_models.dart';
 
-const swapSupportEmail = 'support@vizor.cash';
+const swapSupportEmail = kVizorSupportEmail;
 
 bool swapNeedsSupportNotice(SwapIntent intent) =>
     !intent.startPending &&

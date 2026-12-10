@@ -33,6 +33,7 @@ import '../src/features/onboarding/mobile/mobile_onboarding_progress_scope.dart'
 import '../src/app_bootstrap.dart';
 import '../src/features/activity/screens/activity_transaction_status_screen.dart';
 import '../src/features/activity/screens/mobile/mobile_transaction_status_screen.dart';
+import '../src/features/address_book/models/address_book_contact.dart';
 import '../src/features/address_book/providers/address_book_provider.dart';
 import '../src/features/send/models/send_prefill_args.dart';
 import '../src/features/send/screens/send_screen.dart';
@@ -108,6 +109,9 @@ import '../src/features/wallet_link/screens/wallet_link_desktop_screen.dart';
 import '../src/features/onboarding/unlock_screen.dart';
 import '../src/features/onboarding/welcome.dart';
 import '../src/features/settings/screens/mobile/mobile_explorer_screen.dart';
+import '../src/features/settings/security_diagnostics/mobile_security_diagnostics_screen.dart';
+import '../src/features/settings/security_diagnostics/security_diagnostics_report.dart';
+import '../src/features/settings/security_diagnostics/support_diagnostics_source.dart';
 import '../src/features/settings/screens/mobile/mobile_seed_phrase_screen.dart';
 import '../src/features/settings/screens/mobile/mobile_settings_screen.dart';
 import '../src/features/settings/screens/mobile/mobile_viewing_key_screen.dart';
@@ -1228,6 +1232,188 @@ Widget _buildMobileExplorerUseCase({String explorerUrlTemplate = ''}) {
       child: IgnorePointer(child: MobileExplorerScreen()),
     ),
   );
+}
+
+Widget buildMobileSecurityDiagnosticsUseCase(BuildContext context) {
+  return ProviderScope(
+    overrides: [
+      appBootstrapProvider.overrideWithValue(
+        _accountsBootstrap(
+          _accountsDesignState,
+          initialLocation: kMobileSecurityDiagnosticsPath,
+        ),
+      ),
+      accountProvider.overrideWith(
+        () => _PreviewAccountNotifier(_accountsDesignState),
+      ),
+      syncProvider.overrideWith(
+        () => _PreviewSyncNotifier(_accountsDesignState.activeAccountUuid),
+      ),
+      addressBookRepositoryProvider.overrideWithValue(
+        const _PreviewSecurityDiagnosticsContacts(),
+      ),
+    ],
+    child: _MobilePreviewFrame(
+      child: MobileSecurityDiagnosticsScreen(
+        source: const _PreviewSupportDiagnosticsSource(),
+        copyText: (_) async {},
+        now: () => DateTime.utc(2026, 12, 9, 10),
+      ),
+    ),
+  );
+}
+
+const _previewDiagnosticsAddress =
+    'u1previewdiagnosticsrecipientaddressxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'; // l10n-ignore: preview address
+
+final _previewSecurityDiagnostics = rust_sync.SecurityDiagnostics(
+  hasMore: false,
+  sends: [
+    rust_sync.SecurityDiagnosticSend(
+      txidHex:
+          '7a3e9c1d5b2f4086a1c3e5f7092b4d6f8a0c2e4f6b8d0f1e3a5c7e9b1d3f5a70', // l10n-ignore: txid
+      minedHeight: 3610400,
+      blockTime: 1795600000,
+      accountBalanceDelta: -350010000,
+      expiredUnmined: false,
+      recipients: [
+        rust_sync.SecurityDiagnosticRecipient(
+          address: _previewDiagnosticsAddress,
+          valueZatoshi: BigInt.from(350000000),
+          outputPool: 4,
+          hasMemo: false,
+        ),
+      ],
+    ),
+    rust_sync.SecurityDiagnosticSend(
+      txidHex:
+          '0b3cf7a2e2a3f0d1c4b5a6978877665544332211ffeeddccbbaa998877665544', // l10n-ignore: txid
+      created: '2026-11-24 08:00:00.000000000Z', // l10n-ignore: timestamp
+      targetHeight: 3609800,
+      minedHeight: 3609802,
+      blockTime: 1796397000,
+      accountBalanceDelta: -1500000,
+      expiredUnmined: false,
+      recipients: [
+        rust_sync.SecurityDiagnosticRecipient(
+          address: 't1previewswapdeposit', // l10n-ignore: preview address
+          valueZatoshi: BigInt.from(1500000),
+          outputPool: 0,
+          hasMemo: false,
+        ),
+      ],
+    ),
+  ],
+  oldestLocalCreated:
+      '2026-11-27 09:00:00.000000000Z', // l10n-ignore: timestamp
+  oldestLocalTargetHeight: 3630000,
+);
+
+/// Deterministic values for every support topic; no wallet, storage or Rust.
+class _PreviewSupportDiagnosticsSource extends SupportDiagnosticsSource {
+  const _PreviewSupportDiagnosticsSource();
+
+  @override
+  Future<InstallIntegrity?> install() async => null;
+
+  @override
+  Future<rust_sync.SecurityDiagnostics> sends(
+    WidgetRef ref, {
+    String? beforeTxidHex,
+  }) async => _previewSecurityDiagnostics;
+
+  @override
+  Future<rust_sync.SecurityDiagnosticUnminedSends> unminedSends(
+    WidgetRef ref,
+  ) async =>
+      const rust_sync.SecurityDiagnosticUnminedSends(sends: [], hasMore: false);
+
+  @override
+  Future<rust_sync.WalletBalance> balance(WidgetRef ref) async {
+    final zero = BigInt.zero;
+    return rust_sync.WalletBalance(
+      availability: rust_sync.WalletBalanceAvailability.available,
+      transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+      transparentPrivate: false,
+      transparent: zero,
+      sapling: zero,
+      orchard: BigInt.from(25000000),
+      ironwood: BigInt.from(4200000),
+      transparentLocked: zero,
+      saplingLocked: zero,
+      orchardLocked: zero,
+      ironwoodLocked: zero,
+      transparentPending: zero,
+      saplingPending: zero,
+      orchardPending: zero,
+      ironwoodPending: BigInt.from(4200000),
+      changePendingConfirmation: zero,
+      valuePendingSpendability: zero,
+      uneconomicValue: BigInt.from(4000),
+      spendable: BigInt.from(25000000),
+      locked: zero,
+      total: BigInt.from(29200000),
+      pendingSpendable: const [],
+      pendingSpendableTipHeight: 3643105,
+    );
+  }
+
+  @override
+  Future<SupportDiagnosticsMigration> migration(WidgetRef ref) async =>
+      const SupportDiagnosticsMigration(
+        phase: 'idle', // l10n-ignore: migration phase id
+        pendingTxCount: 0,
+        confirmedTxCount: 0,
+        totalCount: 0,
+      );
+
+  @override
+  SupportDiagnosticsSync sync(WidgetRef ref) => const SupportDiagnosticsSync(
+    phase: 'scan', // l10n-ignore: sync phase id
+    isSyncing: true,
+    isComplete: false,
+    scannedHeight: 3642980,
+    chainTipHeight: 3643105,
+    percentage: 98.4,
+  );
+
+  @override
+  SupportDiagnosticsAccount account(WidgetRef ref) =>
+      const SupportDiagnosticsAccount(
+        kind: 'software', // l10n-ignore: account kind id
+        birthdayHeight: 3540001,
+        fromWalletLink: false,
+      );
+
+  @override
+  SupportDiagnosticsNetwork network(WidgetRef ref) =>
+      const SupportDiagnosticsNetwork(
+        networkName: 'main', // l10n-ignore: network id
+        serverPresetId: 'zec-rocks', // l10n-ignore: server id
+        torEnabled: false,
+        torStatus: 'off', // l10n-ignore: status id
+        privateQueries: true,
+      );
+}
+
+class _PreviewSecurityDiagnosticsContacts implements AddressBookRepository {
+  const _PreviewSecurityDiagnosticsContacts();
+
+  @override
+  Future<List<AddressBookContact>> loadContacts() async => [
+    AddressBookContact(
+      id: 'preview-sam',
+      label: 'Sam',
+      network: AddressBookNetwork.zcash,
+      address: _previewDiagnosticsAddress,
+      profilePictureId: kDefaultProfilePictureId,
+      createdAtMs: 1795599000000,
+      updatedAtMs: 1795599000000,
+    ),
+  ];
+
+  @override
+  Future<void> saveContacts(List<AddressBookContact> contacts) async {}
 }
 
 Widget buildSettingsSecretPassphraseGateUseCase(BuildContext context) {

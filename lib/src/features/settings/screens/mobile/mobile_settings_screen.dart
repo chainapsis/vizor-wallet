@@ -49,6 +49,8 @@ import '../../widgets/language_picker.dart';
 import '../../widgets/settings_new_badge.dart';
 import '../../widgets/settings_option_card.dart';
 import '../../../donation/donation_config.dart';
+import '../../security_diagnostics/mobile_security_diagnostics_screen.dart'
+    show kMobileSecurityDiagnosticsPath;
 
 /// Mobile settings tab — Figma `SETTINGS` root frame (4494:65997).
 ///
@@ -699,39 +701,74 @@ class _DisableBiometricSheet extends StatelessWidget {
 
 /// A quiet app signature, separate from the actionable settings cards.
 /// Keep the full release identifier, including rc/internal suffixes.
-class _SettingsVersionFooter extends StatelessWidget {
+///
+/// Seven quick taps open the hidden security diagnostics page that support
+/// asks for. It stays out of semantics so it never reads as a control.
+class _SettingsVersionFooter extends StatefulWidget {
   const _SettingsVersionFooter({super.key});
+
+  static const tapsToOpenDiagnostics = 7;
+  static const tapWindow = Duration(seconds: 2);
+
+  @override
+  State<_SettingsVersionFooter> createState() => _SettingsVersionFooterState();
+}
+
+class _SettingsVersionFooterState extends State<_SettingsVersionFooter> {
+  int _taps = 0;
+  Timer? _reset;
+
+  void _onTap() {
+    _reset?.cancel();
+    _taps++;
+    if (_taps < _SettingsVersionFooter.tapsToOpenDiagnostics) {
+      _reset = Timer(_SettingsVersionFooter.tapWindow, () => _taps = 0);
+      return;
+    }
+    _taps = 0;
+    context.push(kMobileSecurityDiagnosticsPath);
+  }
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       label: context.l10n.settingsVersionFooterLabel(kVizorReleaseVersion),
       excludeSemantics: true,
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            VizorWordmark(
-              width: 64,
-              height: 24,
-              color: context.colors.text.secondary,
-            ),
-            const SizedBox(width: AppSpacing.s),
-            SizedBox(
-              width: 1,
-              height: AppSpacing.sm,
-              child: ColoredBox(color: context.colors.border.regular),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Flexible(
-              child: Text(
-                'v$kVizorReleaseVersion',
-                style: AppTypography.codeMedium.copyWith(
-                  color: context.colors.text.secondary,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _onTap,
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VizorWordmark(
+                width: 64,
+                height: 24,
+                color: context.colors.text.secondary,
+              ),
+              const SizedBox(width: AppSpacing.s),
+              SizedBox(
+                width: 1,
+                height: AppSpacing.sm,
+                child: ColoredBox(color: context.colors.border.regular),
+              ),
+              const SizedBox(width: AppSpacing.s),
+              Flexible(
+                child: Text(
+                  'v$kVizorReleaseVersion',
+                  style: AppTypography.codeMedium.copyWith(
+                    color: context.colors.text.secondary,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

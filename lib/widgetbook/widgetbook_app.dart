@@ -967,6 +967,10 @@ class WidgetbookApp extends StatelessWidget {
                       builder: buildMobileSettingsExplorerUseCase,
                     ),
                     WidgetbookUseCase(
+                      name: 'Mobile security diagnostics',
+                      builder: buildMobileSecurityDiagnosticsUseCase,
+                    ),
+                    WidgetbookUseCase(
                       name: 'Secret passphrase gate',
                       builder: buildSettingsSecretPassphraseGateUseCase,
                     ),

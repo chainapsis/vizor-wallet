@@ -58,6 +58,7 @@ abstract final class AppBackResolver {
     '/settings/change-password': (l) => l.settingsRowChangePassword,
     '/settings/endpoint': (l) => l.settingsEndpointTitle,
     '/settings/explorer': (l) => l.settingsExplorerTitle,
+    '/settings/security-diagnostics': (l) => l.securityDiagnosticsTitle,
     '/settings/uninstall': (l) => l.settingsUninstallTitle,
     '/onboarding/keystone': (l) => l.onboardingConnectKeystone,
     '/voting': (l) => l.navVote,

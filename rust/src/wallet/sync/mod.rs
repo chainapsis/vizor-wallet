@@ -34,6 +34,7 @@ mod pczt;
 pub(crate) use pczt::record_creation_of_fallback_round;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
 pub(crate) mod proposal_locks;
+pub(crate) mod security_diagnostics;
 mod send;
 pub(crate) use send::fee_policy_target;
 mod transactions;

@@ -187,6 +187,11 @@ void runFigmaCompareCaptureTest({
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
+    if (scenario.tapBeforeCaptureKeys.isNotEmpty) {
+      // Images that a tap revealed were not part of the first precache.
+      await _precacheRenderedImages(tester);
+      await tester.pump();
+    }
 
     if (scenario.scrollToEnd) {
       final scrollable = find.byType(Scrollable);

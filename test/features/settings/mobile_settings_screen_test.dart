@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -346,6 +347,10 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
         builder: (_, _) => const Text('accounts route'),
       ),
       GoRoute(
+        path: '/settings/security-diagnostics',
+        builder: (_, _) => const Text('security diagnostics route'),
+      ),
+      GoRoute(
         path: '/payment-links',
         builder: (_, state) => Text(
           state.extra is PaymentLinkCardsSnapshot
@@ -575,6 +580,34 @@ void main() {
     expect(find.text('accounts route'), findsOneWidget);
   });
 
+  testWidgets('seven quick taps on the version footer open diagnostics', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_routedApp());
+    await tester.pumpAndSettle();
+    final footer = find.byKey(const ValueKey('mobile_settings_version'));
+    await tester.scrollUntilVisible(footer, 300);
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(footer);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('security diagnostics route'), findsNothing);
+
+    // A pause longer than the tap window starts the count again.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.tap(footer);
+    await tester.pumpAndSettle();
+    expect(find.text('security diagnostics route'), findsNothing);
+
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(footer);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('security diagnostics route'), findsOneWidget);
+  });
+
   testWidgets('Settings always opens coinholder voting', (tester) async {
     await tester.pumpWidget(_routedApp());
     await tester.pumpAndSettle();
@@ -692,20 +725,21 @@ void main() {
                   2,
               closeTo(tester.view.physicalSize.width / 2, 0.01),
             );
-            expect(
-              find.descendant(
-                of: footer,
-                matching: find.byType(GestureDetector),
-              ),
-              findsNothing,
-            );
             expect(find.text('About Vizor'), findsNothing);
             final semantics = tester.ensureSemantics();
             try {
               await tester.pump();
+              final label = find.bySemanticsLabel(
+                'Vizor, version $kVizorReleaseVersion',
+              );
+              expect(label, findsOneWidget);
+              // The diagnostics gesture is hidden: no tap action is announced.
               expect(
-                find.bySemanticsLabel('Vizor, version $kVizorReleaseVersion'),
-                findsOneWidget,
+                tester
+                    .getSemantics(label)
+                    .getSemanticsData()
+                    .hasAction(SemanticsAction.tap),
+                isFalse,
               );
             } finally {
               semantics.dispose();

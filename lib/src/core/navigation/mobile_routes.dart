@@ -60,6 +60,7 @@ import '../../features/about/screens/mobile/mobile_about_screens.dart';
 import '../../features/settings/screens/mobile/mobile_change_passcode_screen.dart';
 import '../../features/settings/screens/mobile/mobile_endpoint_screen.dart';
 import '../../features/settings/screens/mobile/mobile_explorer_screen.dart';
+import '../../features/settings/security_diagnostics/mobile_security_diagnostics_screen.dart';
 import '../../features/settings/screens/mobile/mobile_seed_phrase_screen.dart';
 import '../../features/settings/screens/mobile/mobile_settings_screen.dart';
 import '../../features/settings/screens/mobile/mobile_viewing_key_screen.dart';
@@ -229,6 +230,14 @@ List<RouteBase> _walletRoutes() {
       path: '/settings/explorer',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileExplorerScreen()),
+    ),
+    // Hidden support page, opened by tapping the version footer.
+    GoRoute(
+      path: kMobileSecurityDiagnosticsPath,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const MobileSecurityDiagnosticsScreen(),
+      ),
     ),
     // The Set New Passcode frames also drop the tab bar — same
     // full-screen push pattern.

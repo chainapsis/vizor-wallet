@@ -8144,6 +8144,127 @@ class AppLocalizationsZh extends AppLocalizations {
   String get secretPassphraseTitle => '助记词';
 
   @override
+  String get securityDiagnosticsAgree => '同意并继续';
+
+  @override
+  String get securityDiagnosticsCopyFailed => '无法复制报告。请重试。';
+
+  @override
+  String get securityDiagnosticsCopyReport => '复制报告';
+
+  @override
+  String get securityDiagnosticsEmailCopied => '支持邮箱已复制';
+
+  @override
+  String get securityDiagnosticsEmailCopyFailed => '无法复制邮箱地址。请重试。';
+
+  @override
+  String get securityDiagnosticsExcludesBalance => '助记词、密钥、交易记录、地址、联系人、备注';
+
+  @override
+  String get securityDiagnosticsExcludesDevice => '助记词、密钥以及钱包中的任何信息';
+
+  @override
+  String get securityDiagnosticsExcludesSend => '助记词、密钥、余额、完整地址、联系人名称、备注内容';
+
+  @override
+  String get securityDiagnosticsExcludesStuck => '助记词、密钥、余额、地址、联系人、备注';
+
+  @override
+  String get securityDiagnosticsExcludesTitle => '绝不包含';
+
+  @override
+  String get securityDiagnosticsIncludesAccount => '账户类型及其起始高度';
+
+  @override
+  String get securityDiagnosticsIncludesApp => '应用和系统版本、Vizor 的安装方式及其签名证书';
+
+  @override
+  String get securityDiagnosticsIncludesBalance => '按资金池划分的余额，包括待处理和锁定的金额';
+
+  @override
+  String get securityDiagnosticsIncludesFirstSend => '此钱包首次从这台设备发送的时间';
+
+  @override
+  String get securityDiagnosticsIncludesNetwork =>
+      '服务器、Tor 和 Private queries 设置';
+
+  @override
+  String get securityDiagnosticsIncludesSend =>
+      '你选择的那笔转账：交易 ID、金额、时间、是否由这台设备创建、是否带有备注，以及该联系人的添加时间';
+
+  @override
+  String get securityDiagnosticsIncludesSync => '同步进度和最近的同步错误';
+
+  @override
+  String get securityDiagnosticsIncludesTitle => '包含的信息';
+
+  @override
+  String get securityDiagnosticsIncludesUnmined => '尚未确认的转账：交易 ID、时间和高度';
+
+  @override
+  String get securityDiagnosticsLoadFailed => '无法读取此钱包的记录。';
+
+  @override
+  String get securityDiagnosticsNoSends => '此账户没有转账记录。';
+
+  @override
+  String get securityDiagnosticsPickerBody =>
+      '请选择需要帮助的内容。只有你自己复制并发送，报告才会交给 Vizor 支持团队。';
+
+  @override
+  String get securityDiagnosticsRecipientNotRecorded => '未记录收款方';
+
+  @override
+  String get securityDiagnosticsReportCopied => '报告已复制';
+
+  @override
+  String get securityDiagnosticsReportSection => '报告';
+
+  @override
+  String get securityDiagnosticsSendsSection => '选择要复制的转账';
+
+  @override
+  String get securityDiagnosticsShowMore => '显示更早的转账';
+
+  @override
+  String get securityDiagnosticsSupportBody => '请把报告粘贴到发往此地址的邮件中。';
+
+  @override
+  String get securityDiagnosticsSupportSection => '发送给支持团队';
+
+  @override
+  String get securityDiagnosticsSwapHint =>
+      '兑换问题请在兑换页面使用 Copy deposit details。';
+
+  @override
+  String get securityDiagnosticsTitle => '支持诊断';
+
+  @override
+  String get securityDiagnosticsTopicBalance => '余额或同步看起来不对';
+
+  @override
+  String get securityDiagnosticsTopicBalanceDetail => '资金缺失、同步卡住、记录不对';
+
+  @override
+  String get securityDiagnosticsTopicDevice => '其他问题';
+
+  @override
+  String get securityDiagnosticsTopicDeviceDetail => '仅应用和设备信息';
+
+  @override
+  String get securityDiagnosticsTopicSend => '有一笔不是我发起的转账';
+
+  @override
+  String get securityDiagnosticsTopicSendDetail => '确认它是否由这部手机发出';
+
+  @override
+  String get securityDiagnosticsTopicStuck => '转账失败或卡住了';
+
+  @override
+  String get securityDiagnosticsTopicStuckDetail => '长时间待处理或已过期';
+
+  @override
   String get sendAddMemo => '添加备注';
 
   @override
