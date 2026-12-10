@@ -6,10 +6,11 @@
    "id": "C-SIG-01",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A Bonsai coin spent with a correct single-key signature is accepted and mined.",
+   "statement": "A Bonsai coin spent with a correct single-key signature, a bare 7,812-byte signature with no hash type byte, is accepted and mined.",
    "expect": {
     "outcome": "accepted"
    },
+   "needs": "Zakura 2969 (bare ZIP 273 signatures)",
    "profiles": [
     "local",
     "devnet",
@@ -19,7 +20,12 @@
    "test": {
     "kind": "chain",
     "case": "single-valid",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_input_script_bytes": [
+      7858
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Single-key body, §Signature checks",
@@ -81,11 +87,12 @@
    "id": "C-SIG-04",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A signature one byte short of 7,812 bytes is rejected as malformed.",
+   "statement": "A bare signature one byte short of 7,812 bytes (7,811) is rejected as malformed.",
    "expect": {
     "outcome": "rejected",
     "error_contains": "invalid PQ signature length"
    },
+   "needs": "Zakura 2969 (bare ZIP 273 signatures)",
    "profiles": [
     "local",
     "devnet",
@@ -95,7 +102,12 @@
    "test": {
     "kind": "chain",
     "case": "single-truncated-sig",
-    "check": "submit"
+    "check": "submit",
+    "tx": {
+     "pq_input_script_bytes": [
+      7857
+     ]
+    }
    },
    "sources": [
     "PQ transparent ZIP draft §Signature checks",
@@ -106,11 +118,12 @@
    "id": "C-SIG-05",
    "layer": "chain",
    "area": "signatures",
-   "statement": "A signature whose hash type byte is 0x02 rather than SIGHASH_ALL (0x01) is rejected.",
+   "statement": "The old suffixed encoding, a correct 7,812-byte signature followed by a 0x01 hash type byte, is rejected: ZIP 273 signatures are bare, so its 7,813-byte push is over the 7,812-byte limit.",
    "expect": {
     "outcome": "rejected",
-    "error_contains": "not SIGHASH_ALL"
+    "error_contains": "PQ push exceeds 7812 bytes"
    },
+   "needs": "Zakura 2969 (bare ZIP 273 signatures)",
    "profiles": [
     "local",
     "devnet",
@@ -119,12 +132,18 @@
    ],
    "test": {
     "kind": "chain",
-    "case": "single-sighash-none",
-    "check": "submit"
+    "case": "single-suffixed-signature",
+    "check": "submit",
+    "tx": {
+     "pq_input_script_bytes": [
+      7859
+     ]
+    }
    },
    "sources": [
-    "PQ transparent ZIP draft §Signature checks",
-    "common:zcash_transparent/src/pq/script.rs (SigHashNotAll)"
+    "ZIP 273 (valargroup/zips 59) §Signature checks: a bare 7,812-byte signature",
+    "zakura:crates/zakura-consensus (2969, bare ZIP 273 signatures)",
+    "common:zcash_transparent/src/pq/script.rs (PqSignatureSize)"
    ]
   },
   {
@@ -389,12 +408,39 @@
     "unit_tests": [
      "zakura:crates/zakura-script/src/tests.rs::v7_unreached_multisig_signature_requires_sighash_all",
      "zakura:crates/zakura-script/src/tests.rs::sighash_divergence_v5_sighash_single_with_corresponding_output_accepted",
-     "common:crates/zcash_script/src/pq/check_tests.rs::every_checking_opcode_requires_sighash_all_before_the_signer_runs"
+     "common:crates/zcash_script/src/pq/check_tests.rs::every_checking_opcode_passes_the_full_signature_to_the_checker"
     ]
    },
    "sources": [
     "ZIP 248 §Transparent signature hash types",
     "zakura:crates/zakura-script/src/lib.rs:364"
+   ]
+  },
+  {
+   "id": "C-SIG-17",
+   "layer": "chain",
+   "area": "signatures",
+   "statement": "A coin locked to an unpruned high-volume (custody) Bonsai key is funded, spent and mined, and the address index reports both transactions.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "profiles": [
+    "local",
+    "devnet"
+   ],
+   "profiles_reason": "Uses pqnet-smoke's fund-and-spend run, which works only on a Regtest node it can mine with `generate`, so it runs on Local Regtest and the devnet. The NU8 fork and Testnet aren't Regtest.",
+   "test": {
+    "kind": "chain",
+    "case": "none",
+    "check": "profile-smoke",
+    "args": [
+     "--profile",
+     "high-volume"
+    ]
+   },
+   "sources": [
+    "zakura 2970",
+    "wallet-libraries:zakura/pq-keys/src/policy.rs (PqProfile::HighVolume)"
    ]
   },
   {
@@ -1614,8 +1660,10 @@
     "error_contains": "could not find transparent input UTXO"
    },
    "profiles": [
-    "local"
+    "local",
+    "devnet"
    ],
+   "profiles_reason": "Needs a full minute with no new block, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. Other miners produce the NU8 fork's and Testnet's blocks.",
    "test": {
     "kind": "chain",
     "case": "single-valid",
@@ -1743,8 +1791,10 @@
     "outcome": "accepted"
    },
    "profiles": [
-    "local"
+    "local",
+    "devnet"
    ],
+   "profiles_reason": "Needs the tip to move by exactly one block between two submissions, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. Other miners produce the NU8 fork's and Testnet's blocks.",
    "test": {
     "kind": "chain",
     "case": "op-true-spend",
@@ -1758,7 +1808,7 @@
    "id": "C-CB-03",
    "layer": "chain",
    "area": "coinbase",
-   "statement": "A v7 coinbase may pay PQ outputs directly.",
+   "statement": "A v7 coinbase may pay PQ outputs directly: a block whose coinbase pays its whole miner output to a Bonsai address is accepted.",
    "expect": {
     "outcome": "accepted"
    },
@@ -1769,8 +1819,10 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Needs submitblock with a hand-built block: the node's miner never builds one.",
+    "kind": "chain",
+    "case": "single-valid",
+    "check": "coinbase-block",
+    "pq": true,
     "unit_tests": [
      "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_can_pay_a_pq_output_from_the_first_nu8_block"
     ]
@@ -1784,20 +1836,19 @@
    "id": "C-CB-04",
    "layer": "chain",
    "area": "coinbase",
-   "statement": "A PQ coin paid by a coinbase is rejected when spent 99 blocks later and accepted at 100, like a legacy coinbase coin.",
+   "statement": "A PQ coin paid by a coinbase at height C is rejected as an immature coinbase spend at tip C+98 and accepted at tip C+99 (spendable in block C+100), like a legacy coinbase coin.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "immature transparent coinbase spend"
+    "outcome": "accepted"
    },
    "profiles": [
     "local",
-    "devnet",
-    "nu8fork",
-    "testnet"
+    "devnet"
    ],
+   "profiles_reason": "Mines its own coinbase, then needs the tip to move by exactly one block between two submissions, so it runs only where the test controls mining: Local Regtest, or the devnet with its 25 s miner paused. The NU8 fork and Testnet need proof of work and are mined by others.",
    "test": {
-    "kind": "none",
-    "reason": "Needs submitblock with a hand-built coinbase paying a PQ output: the node's miner never builds one.",
+    "kind": "chain",
+    "case": "single-valid",
+    "check": "pq-coinbase-boundary",
     "unit_tests": [
      "zakura:crates/zakura-state/src/service/finalized_state/tests/pq_coins.rs::coinbase_pq_coins_mature_after_100_blocks",
      "zakura:crates/zakura-consensus/src/transaction/tests/pq.rs::bonsai_mempool_coinbase_pq_output_enforces_maturity_at_99_and_100"
@@ -3082,10 +3133,11 @@
    "id": "C-NU8-02",
    "layer": "chain",
    "area": "upgrade",
-   "statement": "A v7 transaction carrying a ZIP 233 NSM bundle entry is rejected: this build does not activate ZIP 233 at NU8.",
+   "statement": "From NU8 a v7 transaction may remove value from circulation with its ZIP 233 NSM delta: it is accepted and mined, the node's NSM balance grows by the removal plus ZIP 235's 60% of the block's fees, and the chain supply grows by the subsidy less that.",
    "expect": {
-    "outcome": "rejected"
+    "outcome": "accepted"
    },
+   "needs": "Zakura 2928 (ZIP 233 NSM bundle)",
    "profiles": [
     "local",
     "devnet",
@@ -3093,15 +3145,133 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "pqnet-smoke builds no NSM bundle.",
+    "kind": "chain",
+    "case": "nsm-removal",
+    "check": "nsm-accounting",
+    "removal": 10000,
     "unit_tests": [
-     "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::nsm_delta_is_rejected_before_the_rule_check"
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_removals_leave_the_issued_supply"
     ]
    },
    "sources": [
-    "NU8 deployment ZIP draft §Specification",
-    "zakura:crates/zakura-consensus/src/transaction/zip248.rs:44"
+    "ZIP 233",
+    "ZIP 235",
+    "zakura:crates/zakura-consensus/src/transaction/zip248.rs (2928)"
+   ]
+  },
+  {
+   "id": "C-NU8-03",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "A v7 transaction that removes value with a ZIP 233 NSM delta is rejected one block before NU8, where no v7 transaction is valid, and the same bytes are accepted and mined in the first NU8 block.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "needs": "Zakura 2928 (ZIP 233 NSM bundle)",
+   "profiles": [
+    "local"
+   ],
+   "profiles_reason": "Needs a node where NU8 activates at the next block, mined by the test itself, so it runs on a throwaway local node. NU8 has been active on the devnet since block 2 and on the NU8 fork since 4,714,777, and other miners will produce Testnet's activation block.",
+   "test": {
+    "kind": "chain",
+    "case": "op-true-nsm-removal",
+    "check": "nu8-boundary"
+   },
+   "sources": [
+    "ZIP 233",
+    "NU8 deployment ZIP draft"
+   ]
+  },
+  {
+   "id": "C-NU8-04",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "A v7 transaction whose ZIP 233 NSM delta adds value is rejected.",
+   "expect": {
+    "outcome": "rejected",
+    "error_contains": "NSM delta of a v7 transaction MUST NOT add value"
+   },
+   "needs": "Zakura 2928 (ZIP 233 NSM bundle)",
+   "profiles": [
+    "local",
+    "devnet",
+    "nu8fork",
+    "testnet"
+   ],
+   "test": {
+    "kind": "chain",
+    "case": "nsm-adds-value",
+    "check": "submit",
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/transaction/tests/v7.rs::nsm_delta_must_not_add_value"
+    ]
+   },
+   "sources": [
+    "ZIP 233",
+    "zakura:crates/zakura-consensus/src/error.rs (V7NsmAddsValue)"
+   ]
+  },
+  {
+   "id": "C-NU8-05",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "One v7 coinbase may both deposit into the FDLDF lockbox and remove value with its ZIP 233 NSM delta: the block is accepted, the fdldf pool grows by the deposit, the NSM balance by the removal, and the chain supply by the subsidy less the removal.",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "needs": "Zakura 2928, 2835 and 2837 (ZIP 233 NSM bundle, FDLDF lockbox pool)",
+   "profiles": [
+    "local",
+    "devnet"
+   ],
+   "profiles_reason": "Submits a hand-built block, so it needs a chain without proof of work whose miner the test controls: Local Regtest, or the devnet with its 25 s miner paused. The NU8 fork and Testnet need proof of work for every block.",
+   "test": {
+    "kind": "chain",
+    "case": "none",
+    "check": "coinbase-block",
+    "coinbase": [
+     "--nsm-removal",
+     "1000"
+    ],
+    "removal": 1000,
+    "fdldf": true,
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_may_remove_value_from_circulation",
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_deposits_into_each_lockbox"
+    ]
+   },
+   "sources": [
+    "ZIP 233",
+    "ZIP 1018",
+    "zakura 2928, 2835, 2837"
+   ]
+  },
+  {
+   "id": "C-NU8-06",
+   "layer": "chain",
+   "area": "upgrade",
+   "statement": "From NU8 each block's coinbase deposits the FDLDF funding stream share into the FDLDF lockbox. getblockchaininfo lists seven value pools, including fdldf, and the fdldf pool grows by exactly the coinbase's FDLDF deposit (8% of the subsidy under the local node's configured stream).",
+   "expect": {
+    "outcome": "accepted"
+   },
+   "needs": "Zakura 2835 and 2837 (FDLDF lockbox pool)",
+   "profiles": [
+    "local",
+    "devnet"
+   ],
+   "profiles_reason": "Checks for the 8% FDLDF lockbox share that our funding stream config sets on Local Regtest and the devnet. The NU8 fork runs without a lockbox stream, and we don't set Testnet's streams.",
+   "test": {
+    "kind": "chain",
+    "case": "none",
+    "check": "pool-accounting",
+    "fdldf_numerator": 8,
+    "unit_tests": [
+     "zakura:crates/zakura-consensus/src/block/tests/v7_coinbase.rs::v7_coinbase_deposits_into_each_lockbox"
+    ]
+   },
+   "sources": [
+    "ZIP 1018",
+    "zakura 2835, 2837"
    ]
   },
   {
@@ -3652,6 +3822,60 @@
    },
    "sources": [
     "vizor:lib/src/features/activity/activity_row_mapper.dart"
+   ]
+  },
+  {
+   "id": "W-CB-01",
+   "layer": "wallet",
+   "area": "coinbase",
+   "statement": "The wallet never spends a PQ coinbase coin in a payment with a transparent output, change included, and its PCZT signer refuses one outside Regtest. A Max payment to an Ironwood address spends coinbase coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "coinbase coins fund only payments without transparent outputs"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "Regtest allows unshielded coinbase spends in the node and the signer, so a live refusal can't show there; unit tests cover it.",
+    "unit_tests": [
+     "wallet-libraries:librustzcash/zcash_client_sqlite/src/wallet/pq_transparent/change.rs::mature_coinbase_requires_zero_transparent_outputs",
+     "wallet-libraries:librustzcash/pczt/src/v3/tests.rs::a_coinbase_coin_funds_a_transparent_output_only_on_regtest",
+     "vizor:rust/src/wallet/sync/bonsai/tests.rs::a_max_payment_to_ironwood_spends_coinbase_coins"
+    ]
+   },
+   "sources": [
+    "wallet-libraries 515",
+    "vizor PR 1372"
+   ]
+  },
+  {
+   "id": "W-ZIP219-01",
+   "layer": "wallet",
+   "area": "upgrade",
+   "statement": "From NU8 the wallet builder refuses a payment that adds value to the Sapling pool (ZIP 219).",
+   "expect": {
+    "outcome": "behaves",
+    "text": "no Sapling deposit is proposed"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "none",
+    "reason": "The Bonsai Regtest wallet has no Sapling recipient flow; unit tests cover the builder.",
+    "unit_tests": [
+     "wallet-libraries:librustzcash/zcash_client_backend/src/proposal.rs::nu8_sapling_outputs_require_sapling_only_funding",
+     "wallet-libraries:librustzcash/zcash_client_backend/src/data_api/wallet/acceptance.rs::nu8_visible_outside_funding_requires_no_sapling_outputs"
+    ]
+   },
+   "sources": [
+    "ZIP 219"
    ]
   },
   {

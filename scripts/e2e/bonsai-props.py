@@ -334,6 +334,19 @@ def wallet_status(prop: dict, column: Column, network: str, latest: Dict[tuple, 
     return "pending" if network in PENDING_NETWORKS else "not run"
 
 
+# Unit test results from `report --unit-results`: {"pins": str, "results": {test: {status, detail}}}.
+UNIT_RESULTS: dict = {}
+
+
+def unit_status(prop: dict) -> str:
+    """"unit test" when every unit test a property cites passed in `UNIT_RESULTS` (or no
+    results were given), "unit fail" when any failed or did not run."""
+    results = UNIT_RESULTS.get("results", {})
+    if results and any(results.get(t, {}).get("status") != "pass" for t in prop["test"]["unit_tests"]):
+        return "unit fail"
+    return "unit test"
+
+
 def unit_only(prop: dict) -> bool:
     """Whether a chain property has no case to run on a node, so only unit tests (or nothing) cover it."""
     return prop["layer"] == "chain" and prop["test"]["kind"] == "none"
@@ -351,7 +364,7 @@ def chain_status(prop: dict, network: str, latest: Dict[tuple, dict]) -> str:
     if network not in prop["profiles"]:
         return "n/a"
     if prop["test"]["kind"] == "none":
-        return "unit test" if prop["test"].get("unit_tests") else "untested"
+        return unit_status(prop) if prop["test"].get("unit_tests") else "untested"
     return "pending" if network in PENDING_NETWORKS else "not run"
 
 
@@ -460,6 +473,7 @@ COLORS = {
     "not run": "#6e7781",
     "pending": "#0969da",
     "unit test": "#1b7c83",
+    "unit fail": "#cf222e",
     "untested": "#6e7781",
     "n/a": "#afb8c1",
 }
@@ -469,11 +483,12 @@ def pill(status: str) -> str:
     return f'<span class="s" style="--c:{COLORS.get(status, "#6e7781")}">{status}</span>'
 
 
-def html_cell(status: str, record: Optional[dict]) -> str:
+def html_cell(status: str, record: Optional[dict], note: str = "") -> str:
     detail = html.escape(evidence_text(record)) if record else ""
     log = html.escape(log_path(record.get("log") or "")) if record else ""
     body = (f'<div class="ev">{detail}</div>' if detail else "") + (f'<div class="log">{log}</div>' if log else "")
-    return f"<td>{pill(status)}" + (f"<details><summary>evidence</summary>{body}</details>" if body else "") + "</td>"
+    note = f"<div class=how>{html.escape(note)}</div>" if note else ""
+    return f"<td>{pill(status)}{note}" + (f"<details><summary>evidence</summary>{body}</details>" if body else "") + "</td>"
 
 
 def html_prop(prop: dict) -> str:
@@ -484,11 +499,20 @@ def html_prop(prop: dict) -> str:
     return (
         f"<td class=id>{prop['id']}</td>"
         f"<td><b>{html.escape(prop['statement'])}</b><div class=how>{html.escape(prop['test']['kind'])}: {html.escape(how)}</div>"
-        + (f"<div class=how>needs {html.escape(prop['needs'])}</div>" if prop.get("needs") else "")
-        + (f"<div class=how>unit tests: {html.escape('; '.join(tests))}</div>" if tests else "")
+        + (f"<div class=how>rule from {html.escape(prop['needs'])}</div>" if prop.get("needs") else "")
+        + (f"<div class=how>unit tests: {html.escape('; '.join(unit_text(t) for t in tests))}</div>" if tests else "")
         + f"<div class=src>{html.escape('; '.join(prop.get('sources', [])))}</div></td>"
         f"<td>{html.escape(expected_text(prop))}</td>"
     )
+
+
+def unit_text(test: str) -> str:
+    """A cited unit test with its result from `UNIT_RESULTS`, when results were given."""
+    result = UNIT_RESULTS.get("results", {}).get(test)
+    if not result:
+        return test
+    detail = f", {result['detail']}" if result.get("detail") else ""
+    return f"{test} ({result['status']}{detail})"
 
 
 def html_wallet(props, network, columns, latest) -> str:
@@ -552,8 +576,17 @@ def chain_card(props, network, latest) -> str:
 def html_chain(props, network, latest, unit: bool = False) -> str:
     """One network's chain rules with a single status column: the rules checked on the node, or
     with `unit`, the ones only unit tests cover."""
+    def cell(p: dict) -> str:
+        status = chain_status(p, network, latest)
+        # An n/a row needs something this network doesn't give, such as control of its
+        # mining; its `profiles_reason` says what, so the cell explains the n/a.
+        note = (p.get("profiles_reason") or "runs only on " + ", ".join(NETWORK_LABELS.get(n, n) for n in p["profiles"])
+                if status == "n/a" else
+                "added or changed after this network's last run" if status == "not run" else "")
+        return html_cell(status, latest.get((p["id"], "software", "", network)), note)
+
     rows = "".join(
-        f"<tr>{html_prop(p)}{html_cell(chain_status(p, network, latest), latest.get((p['id'], 'software', '', network)))}</tr>"
+        f"<tr>{html_prop(p)}{cell(p)}</tr>"
         for p in props
         if p["layer"] == "chain" and unit_only(p) == unit
     )
@@ -636,6 +669,7 @@ def intro(props, tested, unit, chain_only) -> str:
         return (
             f"<p>The catalog has {len(props)} chain properties: consensus and mempool rules, checked against the node. "
             f"{tested} have a test here and {unit} more are covered by Zakura or Common unit tests. "
+            f"{unit_summary(props)}"
             "Every one is listed below, including ones no run tested yet.</p>\n"
             f'<p>Wallet and device checks are on the <a href="{WALLET_REPORT}">Vizor status page</a>. '
             "Each tab names the node build it ran. Awaits redeploy marks a rule that network's node doesn't run yet. "
@@ -647,6 +681,18 @@ def intro(props, tested, unit, chain_only) -> str:
         "<p>An expected fail is a released firmware that doesn't support the property. A fail in an NU8 column is work still to do. "
         f"Generated {now()}.</p>"
     )
+
+
+def unit_summary(props) -> str:
+    """One sentence on the cited unit tests' results, when `report --unit-results` gave them."""
+    if not UNIT_RESULTS:
+        return ""
+    cited = sorted({t for p in props for t in p["test"].get("unit_tests", [])})
+    results = UNIT_RESULTS["results"]
+    failed = [t for t in cited if results.get(t, {}).get("status") != "pass"]
+    if not failed:
+        return f"All {len(cited)} unit tests the catalog cites ran at {UNIT_RESULTS['pins']} and pass. "
+    return f"Of the {len(cited)} unit tests the catalog cites, run at {UNIT_RESULTS['pins']}, {len(failed)} did not pass: {', '.join(failed)}. "
 
 
 def write_report(dirs: List[Path], md_path: Path, html_path: Optional[Path], chain_only: bool = False) -> None:
@@ -697,6 +743,7 @@ def main() -> None:
     report.add_argument("--md", type=Path)
     report.add_argument("--html", type=Path)
     report.add_argument("--chain-only", action="store_true", help="leave out wallet and device properties")
+    report.add_argument("--unit-results", type=Path, help="JSON of unit test results to show beside each cited test")
     args = parser.parse_args()
 
     props = load_catalog()
@@ -707,6 +754,8 @@ def main() -> None:
             print(f"{p['id']:<12} {p['layer']:<6} {','.join(p['profiles']):<20} {how:<28} {p['statement']}")
         return
     if args.command == "report":
+        if args.unit_results:
+            UNIT_RESULTS.update(json.loads(args.unit_results.read_text()))
         write_report(args.dirs, args.md or args.dirs[0] / "report.md", args.html, args.chain_only)
         return
 
