@@ -39,7 +39,7 @@ AccountState _accounts(String id, {bool hardware = false}) => AccountState(
         name: 'Account $key',
         order: key == 'a' ? 0 : 1,
         isHardware: hardware,
-        hardwareSignerKind: hardware ? HardwareSignerKind.keystone : null,
+        hardwareSignerKind: hardware ? HardwareSignerKind.ledger : null,
       ),
   ],
   activeAccountUuid: id,
@@ -368,7 +368,7 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
   }
 
   testWidgets(
-    'Hardware accounts retain legacy receive without a Quantum-Safe selector',
+    'Ledger accounts retain legacy receive without a Quantum-Safe selector',
     (tester) async {
       await pump(tester, hardware: true);
       expect(find.byType(TransparentReceiveSelector), findsNothing);
