@@ -455,6 +455,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("funding"));
     conn.execute(
         "UPDATE pq_transparent_keys SET scanned_hash=?1",
@@ -463,6 +464,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("Sync"));
 }
 
@@ -505,13 +507,14 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
         .unwrap()
         .unwrap();
     let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
-    let quote = select_quote(&mut source, true, |coins| {
+    let value = Zatoshis::const_from_u64(100_000);
+    let quote = select_quote(&mut source, Some(value), None, |coins, amount| {
         payment::propose(
             &WalletNetwork::Regtest,
             21.into(),
             coins,
             &to,
-            PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+            amount,
             None,
             &rule,
         )
@@ -605,6 +608,7 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
     assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "fail")
         .err()
         .unwrap()
+        .message
         .contains("injected"));
     assert_eq!(
         conn.query_row(
@@ -1291,4 +1295,143 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .requests()
         .iter()
         .any(|p| p.ends_with("/GetTaddressTransactions")));
+}
+
+/// Ten Bonsai coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
+#[cfg(feature = "bonsai-hardware")]
+fn pq_coins() -> Vec<SelectedCoin> {
+    use transparent::pq::{single_key, ParameterSet};
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+    (0..10u8)
+        .map(|index| {
+            let public_key = [index + 7; 40];
+            SelectedCoin::PqTransparent {
+                outpoint: OutPoint::new([index + 1; 32], 0),
+                coin: PqTxOut::new(
+                    Zatoshis::const_from_u64(10_000_000),
+                    ParameterSet::Bonsai,
+                    single_key::commitment(ParameterSet::Bonsai, &public_key).unwrap(),
+                ),
+                public_key,
+                origin: KeyOrigin::new([1; 32], 2, 0, index.into(), 0, 1),
+            }
+        })
+        .collect()
+}
+
+/// Quotes a payment of `coins` to the fixture's address at the fee rule [`plan`] uses.
+#[cfg(feature = "bonsai-hardware")]
+fn quote_coins(
+    f: &Fixture,
+    coins: &[SelectedCoin],
+    amount: PaymentAmount,
+) -> Result<QuotedPayment, payment::PaymentError> {
+    let rule = FeeRule::non_standard(
+        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
+            &WalletNetwork::Regtest,
+            21.into(),
+        ))
+        .unwrap(),
+        2,
+        150,
+        34,
+    )
+    .unwrap();
+    let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
+        .unwrap()
+        .unwrap();
+    payment::propose(
+        &WalletNetwork::Regtest,
+        21.into(),
+        coins,
+        &to,
+        amount,
+        None,
+        &rule,
+    )
+}
+
+/// A Keystone signs eight Quantum-Safe coins in one 64 KiB reply, as the firmware's own
+/// tests find, with or without change. Nine don't fit.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
+    let f = Fixture::new();
+    let coins = pq_coins();
+    let quote = |count, amount| quote_coins(&f, &coins[..count], amount).unwrap();
+    let with_change = quote(
+        8,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(70_000_001)),
+    );
+    assert!(with_change.change_value.is_positive());
+    assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
+    assert!(keystone::signs(&with_change.pczt, false));
+    assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));
+}
+
+/// Only a `bonsai-hardware` build supports a Keystone or Ledger account, so another
+/// build's sync skips discovery for one whose keys a build with the switch stored.
+#[test]
+fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
+    assert!(supports(None));
+    assert_eq!(
+        supports(Some(keys::HardwareSignerKind::Keystone)),
+        cfg!(feature = "bonsai-hardware")
+    );
+    assert_eq!(
+        supports(Some(keys::HardwareSignerKind::Ledger)),
+        cfg!(feature = "bonsai-hardware")
+    );
+}
+
+/// A Keystone account's Max spends the eight largest coins, any amount they cover goes
+/// through, and one that needs a ninth coin is refused with what fits instead.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_payments_spend_only_the_coins_it_signs() {
+    let f = Fixture::new();
+    let source = || Inputs {
+        selected: pq_coins(),
+        funding: vec![],
+        legacy: vec![],
+        pq_keys: vec![],
+        locks: vec![],
+    };
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    let keystone = Some(Device::Keystone);
+
+    let mut max_source = source();
+    let max = select_quote(&mut max_source, None, keystone, quote).unwrap();
+    assert_eq!(max_source.selected.len(), 8);
+    assert_eq!(
+        max.recipient_value.into_u64() + max.fee.into_u64(),
+        80_000_000
+    );
+
+    let mut covered = source();
+    select_quote(&mut covered, Some(max.recipient_value), keystone, quote).unwrap();
+    assert_eq!(covered.selected.len(), 8);
+
+    let Err(refused) = select_quote(
+        &mut source(),
+        Some(Zatoshis::const_from_u64(80_000_000)),
+        keystone,
+        quote,
+    ) else {
+        panic!("a ninth coin is refused");
+    };
+    assert_eq!(
+        refused.code,
+        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+            device: "Keystone",
+            coins: 8,
+            needed: 9,
+            sendable_zatoshi: max.recipient_value.into_u64(),
+        }))
+    );
+    assert_eq!(
+        refused.message,
+        "Your Keystone can sign up to 8 coins in one payment. This one needs 9. You can send \
+         up to 0.79578 TAZ now."
+    );
 }

@@ -5967,9 +5967,19 @@ async fn run_sync_impl(
             if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
+            // Skip an account this build doesn't support, such as a Keystone account
+            // whose keys a `bonsai-hardware` build stored, so its sync still completes.
+            let supported = db
+                .get_account(id)
+                .map_err(|e| SyncError::db(e.to_string()))?
+                .is_some_and(|a| {
+                    sync::bonsai::supports(keys::hardware_signer_kind(
+                        zcash_client_backend::data_api::Account::source(&a),
+                    ))
+                });
             let has_keys =
                 sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
-            if has_keys && !should_exit() {
+            if supported && has_keys && !should_exit() {
                 let refreshed = refresh_bonsai_account(
                     db_data_path,
                     &mut client,

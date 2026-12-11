@@ -8548,6 +8548,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return '你的 $device 每笔付款最多可签署 $coins 个币，这笔付款需要 $needed 个。现在最多可以发送 $amount。';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain => '网络拒绝了此交易。请重试。';
 
   @override
@@ -8640,6 +8650,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendKeystoneScanHoldSteady => '请将二维码稳定地对准摄像头';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    return '花费 $coins 个币的付款大约需要扫描 $minutes 分钟。请将 Keystone 稳定地对准摄像头。';
+  }
 
   @override
   String get sendKeystoneScanNow => '请立即扫描。证明准备好后即可导入签名。';
@@ -8991,20 +9006,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '正在完成钱包同步...';
 
   @override
-  String get sendReviewLedgerSigningTime => '签名时间';
-
-  @override
-  String sendReviewLedgerSigningTimeValue(String seconds) {
-    return '约 $seconds 秒';
-  }
-
-  @override
   String sendReviewRequestedAmount(String amount) {
     return '请求金额 $amount';
   }
 
   @override
   String get sendReviewRequestedBy => '请求方';
+
+  @override
+  String get sendReviewSigningTime => '签名时间';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    return '约 $minutes 分钟';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return '约 $seconds 秒';
+  }
 
   @override
   String get sendReviewTitle => '核对转账信息';

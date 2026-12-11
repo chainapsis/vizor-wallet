@@ -215,10 +215,12 @@ Quantum vault signing with a hardware wallet is for testing only. It sits behind
 the Cargo feature `bonsai-hardware`, which is off by default, so release builds
 leave it out. Without it, hardware accounts get no Quantum-Safe receive, send,
 discovery or vault, and the hardware entry points in Rust refuse before they
-read the wallet.
+read the wallet. A wallet that stored a device's keys in a build with the
+feature keeps them, and still syncs in a build without it.
 
-The feature implies `bonsai-regtest`. App builds turn it on with
-`VIZOR_BONSAI_HARDWARE=1`, alongside the defines above:
+The feature implies `bonsai-regtest`. Desktop app builds turn it on with
+`VIZOR_BONSAI_HARDWARE=1`, alongside the defines above. Android and iOS builds
+leave it off, because the phone app can't share a device's keys or sign with it:
 
 ```sh
 VIZOR_BONSAI_HARDWARE=1 fvm flutter run -d macos \
@@ -237,6 +239,12 @@ receiver keys over QR from Receive and signs Quantum-Safe payments by QR. A Ledg
 account sets up its keys and signs over USB on desktop, and pairs on Regtest and
 a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Move in
 and Move out stay software only, because Rust refuses hardware conversions.
+
+A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
+64 KiB, which fits eight Quantum-Safe coins, and `plan()` checks the firmware's
+reply bound before the request QR shows. Max spends the largest coins that fit.
+A larger amount is refused with a message naming the device, its limit and what
+it can send now. Firmware with the older 32 KiB reply fits about four coins.
 
 ## SHA-2 acceleration
 

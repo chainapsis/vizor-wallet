@@ -15152,6 +15152,17 @@ abstract class AppLocalizations {
   /// **'Some parts of this transaction were sent. Open Activity to see what went through before you try again.'**
   String get sendErrorPartiallySent;
 
+  /// Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.'**
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  );
+
   /// Error when the network rejected the transaction while it was being prepared.
   ///
   /// In en, this message translates to:
@@ -15325,6 +15336,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hold the QR code steady in front of your camera'**
   String get sendKeystoneScanHoldSteady;
+
+  /// Desktop Keystone scan screen, under the title, when the signed Quantum-Safe payment's QR takes a minute or more to scan. {minutes} is the estimated scan time and {coins} how many coins (notes) the payment spends.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning takes about {minutes, plural, =1{1 minute} other{{minutes} minutes}} for {coins} coins. Hold your Keystone steady in front of the camera.'**
+  String sendKeystoneScanLongReply(int minutes, String coins);
 
   /// [security] Instruction in the desktop Keystone modal while proofs are still being prepared.
   ///
@@ -15974,18 +15991,6 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync...'**
   String get sendReviewFinishingSyncButton;
 
-  /// Desktop send review card. Row label for how long the Ledger takes to sign this Quantum-Safe payment.
-  ///
-  /// In en, this message translates to:
-  /// **'Signing time'**
-  String get sendReviewLedgerSigningTime;
-
-  /// Desktop send review card. Row value: the estimated time in seconds the Ledger takes to sign this Quantum-Safe payment.
-  ///
-  /// In en, this message translates to:
-  /// **'About {seconds} s'**
-  String sendReviewLedgerSigningTimeValue(String seconds);
-
   /// Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.
   ///
   /// In en, this message translates to:
@@ -15997,6 +16002,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Requested by'**
   String get sendReviewRequestedBy;
+
+  /// Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing time'**
+  String get sendReviewSigningTime;
+
+  /// Desktop send review card. Signing time row value in whole minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes, plural, =1{About 1 min} other{About {minutes} min}}'**
+  String sendReviewSigningTimeMinutes(int minutes);
+
+  /// Desktop send review card. Signing time row value in seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} s'**
+  String sendReviewSigningTimeSeconds(String seconds);
 
   /// [security] Title of the review screen shown before the user approves an irreversible send.
   ///

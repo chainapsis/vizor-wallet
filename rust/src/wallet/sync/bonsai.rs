@@ -4,6 +4,7 @@
 use super::*;
 use crate::wallet::{
     db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT},
+    failure::{FailureCode, SignerLimit, WalletFailure},
     keys,
     network::{bonsai_activation, bonsai_network},
 };
@@ -274,16 +275,24 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns the HD account index of a software account, or in a `bonsai-hardware` build
-/// of a Keystone or Ledger account, whose device then provides keys and signs. Other
-/// builds refuse hardware accounts.
+/// Whether this build gives Quantum-Safe payments to an account whose signer is `kind`:
+/// a software account (`None`), or in a `bonsai-hardware` build a Keystone or Ledger
+/// account, whose device then provides keys and signs.
+pub(crate) fn supports(kind: Option<keys::HardwareSignerKind>) -> bool {
+    match kind {
+        None => true,
+        Some(_) => cfg!(feature = "bonsai-hardware"),
+    }
+}
+
+/// Returns the HD account index of an account this build [`supports`], and refuses any
+/// other.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    if !cfg!(feature = "bonsai-hardware") && keys::hardware_signer_kind(account.source()).is_some()
-    {
+    if !supports(keys::hardware_signer_kind(account.source())) {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     account
@@ -697,25 +706,128 @@ impl Inputs {
     }
 }
 
-fn select_quote(
-    source: &mut Inputs,
-    exact: bool,
-    quote: impl Fn(&[SelectedCoin]) -> Result<QuotedPayment, payment::PaymentError>,
-) -> Result<QuotedPayment, String> {
-    if !exact {
-        return quote(&source.selected).map_err(|e| format!("Quantum-Safe payment: {e:?}"));
+/// A hardware wallet that signs an account's Quantum-Safe payments. Each signs only so
+/// many coins in one payment. A build without `bonsai-hardware` has none.
+#[derive(Clone, Copy)]
+enum Device {
+    #[cfg(feature = "bonsai-hardware")]
+    Keystone,
+}
+
+impl Device {
+    /// The device that signs `id`'s payments, or `None` when Vizor signs them.
+    fn of(db: &WalletDatabase, id: AccountUuid) -> Result<Option<Self>, String> {
+        #[cfg(feature = "bonsai-hardware")]
+        if keystone::is_keystone(db, id)? {
+            return Ok(Some(Self::Keystone));
+        }
+        let _ = (db, id);
+        Ok(None)
     }
-    for end in 1..=source.selected.len() {
-        match quote(&source.selected[..end]) {
-            Ok(quote) => {
-                source.truncate(end);
-                return Ok(quote);
-            }
-            Err(payment::PaymentError::InsufficientFunds) => {}
-            Err(e) => return Err(format!("Quantum-Safe payment: {e:?}")),
+
+    /// Whether the device signs `pczt` in one payment. With `change_room`, it must also
+    /// have room for the change output a smaller amount over the same coins adds.
+    fn signs(self, pczt: &Pczt, change_room: bool) -> bool {
+        #[cfg(not(feature = "bonsai-hardware"))]
+        let _ = (pczt, change_room);
+        match self {
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Keystone => keystone::signs(pczt, change_room),
         }
     }
-    Err("Not enough Quantum-Safe or transparent funds".into())
+
+    /// The device's name, as messages show it.
+    fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Keystone => "Keystone",
+        }
+    }
+}
+
+/// Quotes a payment of `amount` from the shortest prefix of `source` that covers it, or
+/// a Max payment (`None`) from every coin, and drops the coins it leaves unspent.
+///
+/// When a `device` signs, Max spends the longest prefix whose payment the device signs
+/// with room for change, so every smaller amount it covers fits too, and an amount that
+/// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
+fn select_quote(
+    source: &mut Inputs,
+    amount: Option<Zatoshis>,
+    device: Option<Device>,
+    quote: impl Fn(&[SelectedCoin], PaymentAmount) -> Result<QuotedPayment, payment::PaymentError>,
+) -> Result<QuotedPayment, WalletFailure> {
+    let failed = |e: payment::PaymentError| format!("Quantum-Safe payment: {e:?}").into();
+    let insufficient = || "Not enough Quantum-Safe or transparent funds".into();
+    // A longer prefix never needs less room, so the first one that doesn't fit ends the
+    // search. A prefix too small to pay its own fee may still precede one that fits.
+    let signable_max = |device: Device| {
+        let mut best = None;
+        for end in 1..=source.selected.len() {
+            match quote(&source.selected[..end], PaymentAmount::Max) {
+                Ok(q) if device.signs(&q.pczt, true) => best = Some((end, q)),
+                Ok(_) => break,
+                Err(payment::PaymentError::InsufficientFunds) => {}
+                Err(e) => return Err(failed(e)),
+            }
+        }
+        best.ok_or_else(insufficient)
+    };
+    let Some(value) = amount else {
+        let all = quote(&source.selected, PaymentAmount::Max).map_err(failed)?;
+        let Some(device) = device.filter(|d| !d.signs(&all.pczt, true)) else {
+            return Ok(all);
+        };
+        let (end, max) = signable_max(device)?;
+        source.truncate(end);
+        return Ok(max);
+    };
+    for end in 1..=source.selected.len() {
+        match quote(&source.selected[..end], PaymentAmount::Exact(value)) {
+            Ok(q) => {
+                if let Some(device) = device.filter(|d| !d.signs(&q.pczt, false)) {
+                    let (coins, max) = signable_max(device)?;
+                    return Err(signer_limit(device, coins, end, &max));
+                }
+                source.truncate(end);
+                return Ok(q);
+            }
+            Err(payment::PaymentError::InsufficientFunds) => {}
+            Err(e) => return Err(failed(e)),
+        }
+    }
+    Err(insufficient())
+}
+
+/// The refusal of a payment that needs `needed` coins when `device` signs at most
+/// `coins`, whose Max payment is `max`.
+fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
+    let limit = SignerLimit {
+        device: device.name(),
+        coins: u32::try_from(coins).unwrap_or(u32::MAX),
+        needed: u32::try_from(needed).unwrap_or(u32::MAX),
+        sendable_zatoshi: max.recipient_value.into_u64(),
+    };
+    let (whole, fraction) = (
+        limit.sendable_zatoshi / 100_000_000,
+        limit.sendable_zatoshi % 100_000_000,
+    );
+    let amount = format!("{whole}.{fraction:08}");
+    let ticker = match bonsai_network().network_type() {
+        zcash_protocol::consensus::NetworkType::Main => "ZEC",
+        _ => "TAZ",
+    };
+    WalletFailure::coded(
+        FailureCode::QuantumSafeSignerLimit(limit),
+        format!(
+            "Your {} can sign up to {} coins in one payment. This one needs {}. You can send \
+             up to {} {ticker} now.",
+            limit.device,
+            limit.coins,
+            limit.needed,
+            amount.trim_end_matches('0').trim_end_matches('.'),
+        ),
+    )
 }
 
 /// The account's spendable coins from the chosen sources. Coins from coinbase transactions
@@ -864,7 +976,7 @@ fn plan(
     amount: Option<u64>,
     reserve: Option<&str>,
     legacy_only: bool,
-) -> Result<(QuotedPayment, Option<u64>), String> {
+) -> Result<(QuotedPayment, Option<u64>), WalletFailure> {
     proposal_locks::require_active_session()?;
     if reserve.is_some() {
         schema(path)?;
@@ -914,7 +1026,8 @@ fn plan(
     )
     .ok_or("Invalid fee rule")?;
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), String> {
+    let device = Device::of(&db, id)?;
+    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
             path,
             &db,
@@ -936,13 +1049,13 @@ fn plan(
             }),
             _ => None,
         });
-        let quote = select_quote(&mut source, amount.is_some(), |selected| {
+        let quote = select_quote(&mut source, value, device, |selected, amount| {
             payment::propose(
                 &bonsai_network(),
                 height,
                 selected,
                 &recipient,
-                value.map_or(PaymentAmount::Max, PaymentAmount::Exact),
+                amount,
                 payment::spent_key_change(bonsai_network().network_type(), selected)?
                     .is_none()
                     .then_some(change.as_ref())
@@ -966,9 +1079,7 @@ fn plan(
     };
     #[cfg(feature = "bonsai-hardware")]
     if ledger && source.pq_keys.len() > crate::wallet::ledger::bonsai::MAX_PQ_INPUTS {
-        return Err(crate::wallet::ledger::bonsai::too_many_inputs(
-            source.pq_keys.len(),
-        ));
+        return Err(crate::wallet::ledger::bonsai::too_many_inputs(source.pq_keys.len()).into());
     }
     let Some(flow) = reserve else {
         return Ok((quote, None));
@@ -1026,7 +1137,7 @@ fn plan(
         Err(e) => {
             db.cancel_pq_transparent_payment(durable_id)
                 .map_err(error)?;
-            return Err(e);
+            return Err(e.into());
         }
     };
     draft.handle = Some(handle);
@@ -1057,7 +1168,7 @@ pub(crate) fn quote(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (q, _) = plan(path, uuid, to, amount, None, false)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -1067,7 +1178,7 @@ pub(crate) fn quote_transparent(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (q, _) = plan(path, uuid, to, amount, None, true)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -1077,7 +1188,7 @@ pub(crate) fn propose(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     propose_with_source(path, uuid, to, amount, flow, false)
 }
 
@@ -1087,7 +1198,7 @@ pub(crate) fn propose_transparent(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     propose_with_source(path, uuid, to, amount, flow, true)
 }
 
@@ -1098,7 +1209,7 @@ fn propose_with_source(
     amount: u64,
     flow: &str,
     legacy_only: bool,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
         let (q, id) = plan(path, uuid, to, Some(amount), Some(flow), legacy_only)?;
         Ok(send::ProposalResult {

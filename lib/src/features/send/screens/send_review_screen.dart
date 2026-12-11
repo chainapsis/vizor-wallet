@@ -128,6 +128,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   /// PCZT, so there are no proofs or batch rounds.
   bool _keystoneQuantumSafe = false;
 
+  /// How long the Keystone takes over this Quantum-Safe payment, or null when
+  /// no Keystone signs one.
+  rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
+
   /// Whether Keystone's reply can be scanned: proofs are ready, or the payment
   /// is Quantum-Safe and needs none.
   bool get _keystoneSignatureReady =>
@@ -163,7 +167,33 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       if (!mounted) return;
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
+      unawaited(_loadKeystoneSigningTime());
     });
+  }
+
+  /// Reads how long the Keystone takes over the reviewed Quantum-Safe payment,
+  /// for the review row and the reply scanner.
+  Future<void> _loadKeystoneSigningTime() async {
+    final args = _reviewArgs;
+    if (!ref.read(bonsaiConfiguredProvider) ||
+        !ref.read(bonsaiHardwareEnabledProvider) ||
+        ref
+                .read(accountProvider.notifier)
+                .hardwareSignerKindForAccount(args.proposalAccountUuid) !=
+            HardwareSignerKind.keystone) {
+      return;
+    }
+    try {
+      final time = await rust_sync.bonsaiKeystoneSigningTime(
+        dbPath: await getWalletDbPath(),
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _keystoneSigningTime = time);
+    } catch (error) {
+      log('SendReview: Keystone signing time unavailable: $error');
+    }
   }
 
   @override
@@ -1133,11 +1163,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       }
       setState(() {
         _reviewArgs = refreshed;
+        _keystoneSigningTime = null;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
+      unawaited(_loadKeystoneSigningTime());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1146,7 +1178,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(context.l10n, error.toString()),
+        friendlyProposeSendError(context.l10n, error),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
@@ -1169,6 +1201,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           ? KeystoneSendScanArgs(
               suppressSidebarSelection:
                   _reviewArgs.flowKind == SendFlowKind.donation,
+              quantumSafeTime: _keystoneQuantumSafe
+                  ? _keystoneSigningTime
+                  : null,
             )
           : KeystoneSendScanArgs.batch(
               suppressSidebarSelection:
@@ -1351,10 +1386,15 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
-                        signingTimeText: ledgerCoins == 0
-                            ? null
-                            : context.l10n.sendReviewLedgerSigningTimeValue(
+                        signingTimeText: ledgerCoins > 0
+                            ? context.l10n.sendReviewSigningTimeSeconds(
                                 '${(kLedgerBonsaiCoinSigningTime * ledgerCoins).inSeconds}',
+                              )
+                            : _keystoneSigningTime == null
+                            ? null
+                            : keystoneSigningTimeText(
+                                context.l10n,
+                                _keystoneSigningTime!,
                               ),
                         confirmLabel: _reviewRecoveryFailed
                             ? context.l10n.commonRetry

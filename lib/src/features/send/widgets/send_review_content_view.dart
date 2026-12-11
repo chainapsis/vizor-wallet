@@ -69,8 +69,8 @@ class SendReviewContentView extends StatelessWidget {
   /// Whether the Message row shows the full memo (see [ReviewMemoRows]).
   final bool memoExpanded;
 
-  /// How long a Ledger takes to sign this Quantum-Safe payment, or null when
-  /// no Ledger signs it.
+  /// How long the hardware wallet takes to sign this Quantum-Safe payment, or
+  /// null when no device signs it.
   final String? signingTimeText;
 
   /// Preformatted requested amount, shown only when it differs from what is
@@ -141,7 +141,7 @@ class SendReviewContentView extends StatelessWidget {
             if (signingTimeText != null) ...[
               const ReviewWrapDivider(),
               ReviewListRow(
-                label: context.l10n.sendReviewLedgerSigningTime,
+                label: context.l10n.sendReviewSigningTime,
                 value: signingTimeText!,
               ),
             ],
