@@ -23,6 +23,7 @@ import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
@@ -638,31 +639,45 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
-/// The message for Rust's refusal of a Quantum-Safe payment that spends more
-/// coins than the account's hardware wallet signs at once, or `null` for any
-/// other error.
-String? quantumSafeSignerLimitMessage(AppLocalizations l10n, Object error) {
-  final limit =
-      error is rust_sync.ApiWalletError &&
-          error.code == rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit
-      ? error.signerLimit
-      : null;
-  if (limit == null) return null;
-  return l10n.sendErrorQuantumSafeSignerLimit(
-    limit.device,
-    '${limit.coins}',
-    '${limit.needed}',
+/// The device limit behind Rust's refusal of a Quantum-Safe payment that
+/// spends more coins than the account's hardware wallet signs at once, or
+/// `null` for any other error.
+rust_sync.ApiSignerLimit? quantumSafeSignerLimit(Object error) =>
+    error is rust_sync.ApiWalletError &&
+        error.code == rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit
+    ? error.signerLimit
+    : null;
+
+/// The message for a hardware wallet's [limit]. The amount it offers comes
+/// from the balance, so privacy mode masks it.
+String quantumSafeSignerLimitMessage(
+  AppLocalizations l10n,
+  rust_sync.ApiSignerLimit limit, {
+  required bool privacyModeEnabled,
+}) => l10n.sendErrorQuantumSafeSignerLimit(
+  limit.device,
+  '${limit.coins}',
+  '${limit.needed}',
+  hideAmountIfPrivacyMode(
     ZecAmount.fromZatoshi(limit.sendableZatoshi).activityDetail.toString(),
-  );
-}
+    privacyModeEnabled: privacyModeEnabled,
+  ),
+);
 
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
+  required bool privacyModeEnabled,
 }) {
-  final signerLimit = quantumSafeSignerLimitMessage(l10n, error);
-  if (signerLimit != null) return signerLimit;
+  final signerLimit = quantumSafeSignerLimit(error);
+  if (signerLimit != null) {
+    return quantumSafeSignerLimitMessage(
+      l10n,
+      signerLimit,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+  }
   final raw = error.toString();
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;

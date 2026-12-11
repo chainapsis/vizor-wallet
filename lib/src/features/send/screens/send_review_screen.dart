@@ -22,6 +22,7 @@ import '../../../core/widgets/app_back_link.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -1172,7 +1173,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(context.l10n, error),
+        friendlyProposeSendError(
+          context.l10n,
+          error,
+          privacyModeEnabled: ref.read(privacyModeProvider),
+        ),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );

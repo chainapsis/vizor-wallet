@@ -16,6 +16,7 @@ import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -286,7 +287,11 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _globalError = friendlyProposeSendError(context.l10n, error);
+        _globalError = friendlyProposeSendError(
+          context.l10n,
+          error,
+          privacyModeEnabled: ref.read(privacyModeProvider),
+        );
       });
     } finally {
       if (proposalId != null && !openedReview) {

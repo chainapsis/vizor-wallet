@@ -14,6 +14,7 @@ import '../../core/formatting/zec_amount.dart';
 import '../../core/layout/app_form_factor.dart';
 import '../../core/l10n/l10n.dart';
 import '../../core/storage/wallet_paths.dart';
+import '../../providers/privacy_mode_provider.dart';
 import '../../providers/receive_address_provider.dart';
 import '../../providers/rpc_endpoint_provider.dart';
 import '../../providers/sync_provider.dart';
@@ -127,7 +128,11 @@ Future<String?> openQuantumSafeMoveInReview(
   } catch (error) {
     log('QuantumSafeMoveIn: proposal failed: $error');
     if (!context.mounted) return null;
-    return friendlyProposeSendError(context.l10n, error);
+    return friendlyProposeSendError(
+      context.l10n,
+      error,
+      privacyModeEnabled: ref.read(privacyModeProvider),
+    );
   } finally {
     if (proposalId != null && !openedReview) {
       await discardSendProposal(

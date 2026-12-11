@@ -2226,6 +2226,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           context.l10n,
           e,
           flowKind: widget.flowKind,
+          privacyModeEnabled: ref.read(privacyModeProvider),
         );
       });
       return;

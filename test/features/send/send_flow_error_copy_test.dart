@@ -14,11 +14,16 @@ void main() {
           testL10n,
           'proposal failed',
           flowKind: SendFlowKind.donation,
+          privacyModeEnabled: false,
         ),
         'Donation failed. Try again.',
       );
       expect(
-        friendlyProposeSendError(testL10n, 'proposal failed'),
+        friendlyProposeSendError(
+          testL10n,
+          'proposal failed',
+          privacyModeEnabled: false,
+        ),
         'Send failed. Try again.',
       );
     });
@@ -35,13 +40,14 @@ void main() {
             testL10n,
             raw,
             flowKind: SendFlowKind.donation,
+            privacyModeEnabled: false,
           ),
-          friendlyProposeSendError(testL10n, raw),
+          friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
         );
       }
     });
 
-    test('names the hardware wallet limit and what fits now', () {
+    test('names the hardware wallet limit and masks what fits when hidden', () {
       final error = rust_sync.ApiWalletError(
         code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
         message: 'Your Keystone can sign up to 8 coins in one payment.',
@@ -53,9 +59,14 @@ void main() {
         ),
       );
       expect(
-        friendlyProposeSendError(testL10n, error),
+        friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
         'Your Keystone can sign up to 8 coins in one payment. This one needs '
         '9. You can send up to 0.79578 ZEC now.',
+      );
+      expect(
+        friendlyProposeSendError(testL10n, error, privacyModeEnabled: true),
+        'Your Keystone can sign up to 8 coins in one payment. This one needs '
+        '9. You can send up to •••••• ZEC now.',
       );
     });
 
@@ -64,6 +75,7 @@ void main() {
         friendlyProposeSendError(
           testL10n,
           'Propose failed: Wallet must sync before sending max',
+          privacyModeEnabled: false,
         ),
         'Finishing wallet sync. Try again shortly.',
       );
@@ -76,6 +88,7 @@ void main() {
           'Propose failed: Transparent ledger mode Some(Public) is weaker '
           "than the wallet's applied policy PrivateRequired; this build "
           "cannot operate on this wallet's transparent funds",
+          privacyModeEnabled: false,
         ),
         transparentLedgerNeedsNewerBuildMessage(testL10n),
       );
@@ -86,7 +99,7 @@ void main() {
           "Propose failed: Transactions can't be sent this close to the "
           'network upgrade. Try again after it activates.';
       expect(
-        friendlyProposeSendError(testL10n, raw),
+        friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
         networkUpgradeHoldText(testL10n),
       );
       expect(
@@ -105,6 +118,7 @@ void main() {
           testL10n,
           'Propose failed: Transparent funds are unavailable: private '
           'transparent authority is required but not available',
+          privacyModeEnabled: false,
         ),
         transparentRecoveryIncompleteMessage(testL10n),
       );
