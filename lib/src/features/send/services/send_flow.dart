@@ -42,6 +42,7 @@ import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/ledger_bonsai.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
@@ -1406,7 +1407,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 /// Whether [args] is a Quantum-Safe payment a Ledger signs in Rust, which
 /// skips the PCZT signing modal.
 bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
-    ref.read(ledgerBonsaiEnabledProvider) &&
+    ref.read(bonsaiHardwareEnabledProvider) &&
     rust_ledger.ledgerBonsaiOwnsProposal(
       proposalId: args.proposalId,
       sendFlowId: args.sendFlowId,

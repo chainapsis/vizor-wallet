@@ -1474,6 +1474,12 @@ Future<BigInt> estimateSwapFundingFee({
   amountZatoshi: amountZatoshi,
 );
 
+/// Whether this build signs Quantum vault payments with a hardware wallet: a build with
+/// the `bonsai-hardware` feature, which app builds turn on with `VIZOR_BONSAI_HARDWARE=1`.
+/// Dart offers hardware accounts the Quantum vault only when this is true.
+bool bonsaiHardwareEnabled() =>
+    RustLib.instance.api.crateApiSyncBonsaiHardwareEnabled();
+
 /// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
 /// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
 Future<Uint8List?> bonsaiKeystoneKeyRequest({
@@ -1502,7 +1508,7 @@ Future<void> bonsaiKeystoneProvision({
 );
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
-/// when the proposal is an ordinary one.
+/// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
   required BigInt proposalId,

@@ -41,8 +41,9 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
-#[cfg(feature = "ledger-bonsai")]
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) mod ledger;
 mod legacy_recovery;
 pub(crate) mod shielded;
@@ -236,7 +237,6 @@ impl Drop for DraftReservation<'_> {
 
 fn schema(path: &str) -> Result<(), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-    // `ext_vizor_bonsai_device_keys`: see `keystone::KEYS_PER_ROUND`.
     conn.execute_batch("CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_payments (
         proposal_id BLOB PRIMARY KEY,
         account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
@@ -244,12 +244,9 @@ fn schema(path: &str) -> Result<(), String> {
         txid TEXT, created INTEGER NOT NULL DEFAULT (unixepoch()), submitted INTEGER NOT NULL DEFAULT 0,
         owner_process TEXT NOT NULL, last_attempt INTEGER NOT NULL DEFAULT 0,
         source_pool TEXT NOT NULL, recipient_owned INTEGER NOT NULL, expiry_height INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
-        account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
-        key_index INTEGER NOT NULL, public_key BLOB NOT NULL,
-        PRIMARY KEY(account_uuid, key_index)
     );").map_err(error)?;
+    #[cfg(feature = "bonsai-hardware")]
+    keystone::create_device_keys(&conn)?;
     let has_pool = conn
         .prepare("PRAGMA table_info(ext_vizor_bonsai_payments)")
         .map_err(error)?
@@ -277,16 +274,15 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns the HD account index of a software or Keystone account, or with
-/// `ledger-bonsai` a Ledger account, whose device then provisions and signs. Other
-/// builds refuse Ledger accounts.
+/// Returns the HD account index of a software account, or in a `bonsai-hardware` build
+/// of a Keystone or Ledger account, whose device then provides keys and signs. Other
+/// builds refuse hardware accounts.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    if !cfg!(feature = "ledger-bonsai")
-        && keys::hardware_signer_kind(account.source()) == Some(keys::HardwareSignerKind::Ledger)
+    if !cfg!(feature = "bonsai-hardware") && keys::hardware_signer_kind(account.source()).is_some()
     {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
@@ -297,9 +293,9 @@ fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, Str
         .ok_or("Account has no software signer".into())
 }
 
-/// Like [`account`], but also refuses hardware accounts. Keystone's and Ledger's Bonsai
-/// reviews list only transparent and Bonsai outputs, so payments that move Ironwood value
-/// stay software-only.
+/// Like [`account`], but also refuses hardware accounts. A device's Bonsai review lists
+/// only transparent and Bonsai outputs, so payments that move Ironwood value stay
+/// software-only.
 fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let index = account(db, id)?;
     let account = db
@@ -399,7 +395,7 @@ pub(crate) async fn refresh_at(
 
 /// Runs discovery over a new channel to `url`, provisioning keys from `seed` when it is
 /// given. Without a seed, returns the key range discovery stopped at, for another signer
-/// to provide, once stored Keystone keys run out (see [`keystone::provision_stored`]).
+/// to provide, once any stored Keystone keys run out (see `keystone::provision_stored`).
 /// Completed discovery retries pending payments, as in [`refresh`].
 async fn discover(
     path: &str,
@@ -456,7 +452,7 @@ async fn rebroadcast_account(
 enum KeySource {
     Seed(SecretVec<u8>),
     /// The paired Ledger, whose Zcash app reported this version.
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     Ledger(String),
 }
 
@@ -497,7 +493,7 @@ async fn refresh_inner(
             BonsaiSync::Provision(range) => {
                 let seed = match source.as_ref() {
                     Some(KeySource::Seed(seed)) => seed,
-                    #[cfg(feature = "ledger-bonsai")]
+                    #[cfg(feature = "bonsai-hardware")]
                     Some(KeySource::Ledger(app_version)) => {
                         tokio::task::block_in_place(|| {
                             ledger::provision(path, &mut db, id, range, app_version)
@@ -505,6 +501,7 @@ async fn refresh_inner(
                         continue;
                     }
                     None => {
+                        #[cfg(feature = "bonsai-hardware")]
                         if keystone::provision_stored(path, &mut db, id, range.clone())? {
                             continue;
                         }
@@ -887,9 +884,9 @@ fn plan(
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
     // A Ledger signs only PQ inputs, paying PQ or transparent recipients.
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     let ledger = ledger::account_index(&db, id)?.is_some();
-    #[cfg(not(feature = "ledger-bonsai"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     let ledger = false;
     if ledger
         && !matches!(
@@ -967,7 +964,7 @@ fn plan(
         }
         selected => selected,
     };
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     if ledger && source.pq_keys.len() > crate::wallet::ledger::bonsai::MAX_PQ_INPUTS {
         return Err(crate::wallet::ledger::bonsai::too_many_inputs(
             source.pq_keys.len(),
@@ -1269,7 +1266,7 @@ pub(crate) async fn execute(
 
 /// Signs a Ledger account's reviewed payment on the device, then stores and broadcasts
 /// it like [`execute`].
-#[cfg(feature = "ledger-bonsai")]
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) async fn execute_ledger(
     path: &str,
     url: &str,

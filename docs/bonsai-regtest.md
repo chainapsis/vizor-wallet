@@ -29,7 +29,7 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 `ZCASH_E2E_LIGHTWALLETD_URL` applies only to debug builds. A release build needs the fork's endpoint set as a custom server in Settings. The fork's ztreamer must report `pqTransparentSupport` and Testnet's genesis as block one's parent. Use a fresh Testnet wallet for each fork generation, because a reset fork rewrites the history after its fork point.
 
-After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified. A test build can sign with a Ledger; see [Ledger Bonsai signing](ledger/bonsai.md).
+After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified. A test build with [hardware vault signing](#hardware-vault-signing) lifts both limits for a Keystone, and for a Ledger over USB.
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
@@ -112,7 +112,7 @@ The immutable wallet revision includes the experimental Ironwood-to-PQ work from
 The existing desktop and mobile Send composer, Review, authentication and result screens
 support software-account v7 payments. A selected Bonsai receiver is labeled `Quantum-Safe`.
 This means post-quantum signature protection; addresses and amounts remain public. Memos
-are not supported. Ledger and Keystone remain blocked, except in a [Ledger Bonsai](ledger/bonsai.md) test build.
+are not supported. Ledger and Keystone remain blocked, except with [hardware vault signing](#hardware-vault-signing).
 
 Home's dark card shows the total balance on desktop and mobile: Shielded plus
 Transparent plus Quantum-Safe for the active account, with the fiat line on the same
@@ -138,8 +138,9 @@ are bounded to three attempts and do not discard cancellation/session checks.
 
 ## Quantum vault
 
-Quantum vault is available only to software accounts in activated Bonsai
-Regtest. Desktop uses the v2 Vault pages from the sidebar, Home notice or
+Quantum vault is available to software accounts in activated Bonsai Regtest,
+and to hardware accounts only with [hardware vault signing](#hardware-vault-signing).
+Desktop uses the v2 Vault pages from the sidebar, Home notice or
 Breakdown; mobile uses the storage pages from Settings or Home Breakdown.
 The initial public-funds notice does not require moving funds back to Shielded
 before spending: ordinary Send can still use Quantum-Safe funds.
@@ -207,6 +208,35 @@ chain ID from the operator status output. Verify `GetLightdInfo.chainName == reg
 Some Zakura/Go lightwalletd builds report Regtest as `test`; those require a server-side
 identity fix rather than weakening the wallet's Testnet/Regtest separation. Use a fresh
 disposable Regtest seed/database for each chain generation.
+
+## Hardware vault signing
+
+Quantum vault signing with a hardware wallet is for testing only. It sits behind
+the Cargo feature `bonsai-hardware`, which is off by default, so release builds
+leave it out. Without it, hardware accounts get no Quantum-Safe receive, send,
+discovery or vault, and the hardware entry points in Rust refuse before they
+read the wallet.
+
+The feature implies `bonsai-regtest`. App builds turn it on with
+`VIZOR_BONSAI_HARDWARE=1`, alongside the defines above:
+
+```sh
+VIZOR_BONSAI_HARDWARE=1 fvm flutter run -d macos \
+  --dart-define=ZCASH_DEFAULT_NETWORK=regtest ...
+```
+
+Rust tests:
+
+```sh
+cd rust && cargo test --features bonsai-hardware --lib -- bonsai
+```
+
+Dart reads the switch through `bonsaiHardwareEnabledProvider`, which asks Rust's
+`bonsai_hardware_enabled()`. With it on, a Keystone account shares its Bonsai
+receiver keys over QR from Receive and signs Quantum-Safe payments by QR. A Ledger
+account sets up its keys and signs over USB on desktop, and pairs on Regtest and
+a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Move in
+and Move out stay software only, because Rust refuses hardware conversions.
 
 ## SHA-2 acceleration
 
@@ -276,7 +306,7 @@ Common 7 reuses an SDK migration ID while changing the earlier prototype's
 DB explicitly and preserves its bytes; it never deletes it or silently reuses its
 four-key state. Use a fresh disposable wallet and the matching new chain. The
 legacy `ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT` define now supplies the NU8 height.
-Hardware Bonsai paths remain blocked for both Keystone and Ledger, except in a [Ledger Bonsai](ledger/bonsai.md) test build.
+Hardware Bonsai paths remain blocked for both Keystone and Ledger, except with [hardware vault signing](#hardware-vault-signing).
 
 The voting compatibility snapshots and their provenance are in
 `rust/vendor/README.md`.

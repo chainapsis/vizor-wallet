@@ -1,7 +1,5 @@
 import 'dart:async';
-
 import 'account_initialization_provider.dart';
-
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, protected;
@@ -11,8 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
-import '../features/ledger/ledger_bonsai.dart';
 import 'quantum_safe_discovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
@@ -3286,7 +3284,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     Future<String?> Function() resolvePath,
     Future<T> Function(String path) call,
   ) async {
-    const busy = 'The wallet is changing. Try again in a moment.'; // l10n-ignore: exception text, callers map it to a state
+    const busy =
+        'The wallet is changing. Try again in a moment.'; // l10n-ignore: exception text, callers map it to a state
     if (_walletMutationPauseCount > 0) throw StateError(busy);
     _recoveryStatusReadCount++;
     try {
@@ -3559,7 +3558,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     cacheStore.resume();
     await _waitForRustTasksToStop(
       timeoutMs: 5000,
-      onSyncTimeout: 'SyncNotifier: timed out waiting for Rust sync to stop during sign-out', // l10n-ignore: log text and internal error
+      onSyncTimeout:
+          'SyncNotifier: timed out waiting for Rust sync to stop during sign-out', // l10n-ignore: log text and internal error
       onMempoolTimeout:
           'SyncNotifier: timed out waiting for mempool observer to stop during ' // l10n-ignore: log text and internal error
           'sign-out',
@@ -4205,7 +4205,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             _getActiveAccountUuid() == accountUuid &&
             quantumSafeAccountSupported(
               ref.read(accountProvider).value?.activeAccount,
-              ref.read(ledgerBonsaiEnabledProvider),
+              ref.read(bonsaiHardwareEnabledProvider),
             )) {
           try {
             await _discoverWithLockRetry(accountUuid);
@@ -4717,7 +4717,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         account == null ||
         !quantumSafeAccountSupported(
           account,
-          ref.read(ledgerBonsaiEnabledProvider),
+          ref.read(bonsaiHardwareEnabledProvider),
         )) {
       return;
     }
@@ -5136,7 +5136,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         ref.read(bonsaiConfiguredProvider) &&
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
-          ref.read(ledgerBonsaiEnabledProvider),
+          ref.read(bonsaiHardwareEnabledProvider),
         ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }

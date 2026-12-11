@@ -7,6 +7,7 @@ import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/ledger/ledger_bonsai.dart';
 import '../features/ledger/services/ledger_app_readiness_service.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/ledger.dart' as rust_ledger;
 import '../rust/api/sync.dart' as rust_sync;
@@ -79,7 +80,7 @@ class QuantumSafeDiscovery {
         ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
-          ref.read(ledgerBonsaiEnabledProvider),
+          ref.read(bonsaiHardwareEnabledProvider),
         );
     void check() {
       if (!current()) {

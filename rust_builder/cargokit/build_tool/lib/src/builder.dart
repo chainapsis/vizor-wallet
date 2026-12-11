@@ -163,15 +163,16 @@ class RustBuilder {
         if (Platform.environment['VIZOR_BONSAI_REGTEST'] == '1') ...[
           '--features', 'bonsai-regtest',
         ],
-        // Ledger Bonsai signing, for testing only. See docs/ledger/bonsai.md.
-        if (Platform.environment['VIZOR_LEDGER_BONSAI'] == '1') ...[
-          '--features', 'ledger-bonsai',
-        ],
         '--manifest-path',
         manifestPath,
         '-p',
         environment.crateInfo.packageName,
         if (!environment.configuration.isDebug) '--release',
+        // Quantum vault signing with a Keystone or Ledger, off by default. See
+        // docs/bonsai-regtest.md.
+        if (Platform.environment['VIZOR_BONSAI_HARDWARE'] == '1') ...[
+          '--features', 'bonsai-hardware',
+        ],
         '--target',
         target.rust,
         '--target-dir',

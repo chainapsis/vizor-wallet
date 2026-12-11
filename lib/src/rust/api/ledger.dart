@@ -5,9 +5,7 @@
 
 import '../frb_generated.dart';
 import '../wallet/ledger.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-
 import 'sync.dart';
 
 // These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
@@ -23,12 +21,6 @@ Future<LedgerDeviceApp> ledgerOpenZcashApp() =>
 /// Cancel the Ledger operation currently waiting for device interaction.
 void ledgerCancelOperation() =>
     RustLib.instance.api.crateApiLedgerLedgerCancelOperation();
-
-/// Whether this build signs Bonsai (Quantum-Safe) payments with a Ledger. Only
-/// a `ledger-bonsai` desktop build does. Dart offers Ledger Bonsai receive and
-/// send only when this is true.
-bool ledgerBonsaiEnabled() =>
-    RustLib.instance.api.crateApiLedgerLedgerBonsaiEnabled();
 
 /// Whether `proposal_id` is a Bonsai payment. A Ledger account signs one with
 /// [`ledger_bonsai_execute_proposal`] instead of the PCZT signing flow.

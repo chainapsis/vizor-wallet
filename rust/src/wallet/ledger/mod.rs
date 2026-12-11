@@ -6,7 +6,7 @@
 
 pub(crate) mod account_identity;
 pub(crate) mod apdu;
-#[cfg(feature = "ledger-bonsai")]
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) mod bonsai;
 pub(crate) mod device_account;
 pub(crate) mod limits;
@@ -650,15 +650,15 @@ fn wait_for_device_app(
     }
 }
 
-/// Whether this process pairs Ledger accounts on Testnet. Only a Bonsai build
-/// serving its Testnet fork does, through the testnet build of the Zcash app.
+/// Whether this process pairs Ledger accounts on Testnet. Only a `bonsai-hardware`
+/// build serving a Bonsai Testnet does, through the testnet build of the Zcash app.
 pub(crate) fn pairs_on_testnet() -> bool {
-    #[cfg(feature = "bonsai-regtest")]
+    #[cfg(feature = "bonsai-hardware")]
     {
         crate::wallet::network::bonsai_activation(crate::wallet::network::WalletNetwork::Test)
             .is_some()
     }
-    #[cfg(not(feature = "bonsai-regtest"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     {
         false
     }
@@ -676,11 +676,11 @@ fn zcash_app_name() -> &'static str {
     }
 }
 
-/// Whether `name` is the Zcash app this process pairs with, or with
-/// `ledger-bonsai` also the testnet build that Regtest testing runs.
+/// Whether `name` is the Zcash app this process pairs with, or in a `bonsai-hardware`
+/// build also the testnet build that Regtest testing runs.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn is_zcash_app(name: &str) -> bool {
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     if name == ZCASH_TESTNET_APP_NAME {
         return true;
     }
@@ -1361,12 +1361,13 @@ mod tests {
 
     #[cfg(feature = "bonsai-regtest")]
     #[test]
-    fn a_bonsai_testnet_process_pairs_with_the_testnet_app() {
+    fn only_a_hardware_build_pairs_with_the_testnet_app_on_a_bonsai_testnet() {
         assert!(!pairs_on_testnet());
         assert_eq!(zcash_app_name(), "Zcash");
-        crate::wallet::network::configure_testnet_bonsai(4_720_144).unwrap();
-        assert!(pairs_on_testnet());
-        assert_eq!(zcash_app_name(), "Zcash Test");
+        crate::wallet::network::configure_testnet_bonsai(4_726_000).unwrap();
+        let hardware = cfg!(feature = "bonsai-hardware");
+        assert_eq!(pairs_on_testnet(), hardware);
+        assert_eq!(zcash_app_name(), if hardware { "Zcash Test" } else { "Zcash" });
     }
 
     #[test]

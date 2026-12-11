@@ -5,13 +5,16 @@ import '../../../core/config/network_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart'
+    show readBonsaiHardwareEnabled;
 
 /// The Zcash app a Ledger pairs with on [networkName]: the distributed app, or
-/// its testnet build in a build for a Bonsai Testnet fork. Keep in step with
-/// `zcash_app_name` in `rust/src/wallet/ledger/mod.rs`.
+/// its testnet build in a hardware vault build for a Bonsai Testnet. Keep in
+/// step with `zcash_app_name` in `rust/src/wallet/ledger/mod.rs`.
 String ledgerZcashAppName(String networkName) =>
     bonsaiTestnetConfigured &&
-        zcashNetworkFromName(networkName) == ZcashNetwork.testnet
+        zcashNetworkFromName(networkName) == ZcashNetwork.testnet &&
+        readBonsaiHardwareEnabled()
     ? 'Zcash Test' // l10n-ignore: product name
     : 'Zcash'; // l10n-ignore: product name
 

@@ -1,7 +1,6 @@
 import '../../../core/config/bonsai_regtest.dart';
-import '../../ledger/ledger_bonsai.dart';
 import '../widgets/quantum_safe_funding_control.dart';
-
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -751,7 +750,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         account == null ||
         !quantumSafeAccountSupported(
           account,
-          ref.read(ledgerBonsaiEnabledProvider),
+          ref.read(bonsaiHardwareEnabledProvider),
         ) ||
         sync?.accountUuid != widget.activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {

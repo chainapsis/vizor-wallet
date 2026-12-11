@@ -467,7 +467,7 @@ impl LedgerTransport {
     }
 }
 
-#[cfg(feature = "ledger-bonsai")]
+#[cfg(feature = "bonsai-hardware")]
 impl super::bonsai::Device for LedgerTransport {
     fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
         LedgerTransport::exchange(self, ins, p1, p2, data)

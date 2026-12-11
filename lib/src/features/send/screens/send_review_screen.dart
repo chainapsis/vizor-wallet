@@ -1,4 +1,5 @@
 import '../widgets/quantum_safe_funding_control.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 
 import 'dart:async';
 
@@ -61,13 +62,14 @@ enum _LedgerSendRecoveryAction {
   retryCheckpoint,
 }
 
-typedef LedgerSendBasePcztCreator = Future<List<int>> Function({
-  required String dbPath,
-  required String lightwalletdUrl,
-  required String network,
-  required BigInt proposalId,
-  required String sendFlowId,
-});
+typedef LedgerSendBasePcztCreator =
+    Future<List<int>> Function({
+      required String dbPath,
+      required String lightwalletdUrl,
+      required String network,
+      required BigInt proposalId,
+      required String sendFlowId,
+    });
 
 typedef LedgerSendTexPcztsCreator =
     Future<rust_sync.TexPcztPairResult> Function({
@@ -918,8 +920,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           .ensureReady();
       if (!isCurrent()) return;
 
-      // Only Bonsai builds make Quantum-Safe proposals.
-      final quantumSafe = ref.read(bonsaiConfiguredProvider)
+      // Only builds with hardware vault signing make Quantum-Safe proposals
+      // for a Keystone.
+      final quantumSafe =
+          ref.read(bonsaiConfiguredProvider) &&
+              ref.read(bonsaiHardwareEnabledProvider)
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: dbPath,
               proposalId: args.proposalId,

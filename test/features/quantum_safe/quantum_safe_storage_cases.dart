@@ -4,12 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
-import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -46,7 +46,7 @@ Widget _harness(
   required SyncState sync,
   bool bonsai = true,
   HardwareSignerKind? signer,
-  bool ledgerBonsai = false,
+  bool bonsaiHardware = false,
   bool hidden = false,
   Future<QuantumSafeMoveIn> Function()? load,
 }) {
@@ -85,7 +85,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
-      ledgerBonsaiEnabledProvider.overrideWithValue(ledgerBonsai),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       quantumSafeMoveInLoaderProvider.overrideWithValue(
         (ref, account) => load?.call() ?? Future.value(_move),
       ),
@@ -130,7 +130,8 @@ Future<void> _pump(WidgetTester tester, Widget app) async {
 void defineQuantumSafeStorageTests() {
   for (final (name, bonsai, signer) in [
     ('Bonsai is off', false, null),
-    ('the account is Ledger', true, HardwareSignerKind.ledger),
+    for (final kind in HardwareSignerKind.values)
+      ('hardware vault signing is off for $kind', true, kind),
   ]) {
     testWidgets('storage is unavailable when $name', (tester) async {
       await _pump(
@@ -153,10 +154,11 @@ void defineQuantumSafeStorageTests() {
     });
   }
 
-  // A Ledger holds Quantum-Safe funds only in a Ledger Bonsai build.
-  for (final (signer, ledgerBonsai) in [
-    (HardwareSignerKind.keystone, false),
-    (HardwareSignerKind.ledger, true),
+  // Hardware accounts hold Quantum-Safe funds only with hardware vault
+  // signing, and a Ledger only where it connects over USB.
+  for (final signer in [
+    HardwareSignerKind.keystone,
+    HardwareSignerKind.ledger,
   ]) {
     testWidgets('$signer storage shows its address without conversions', (
       tester,
@@ -167,7 +169,7 @@ void defineQuantumSafeStorageTests() {
           kQuantumSafeStorageRoute,
           sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
           signer: signer,
-          ledgerBonsai: ledgerBonsai,
+          bonsaiHardware: true,
         ),
       );
       expect(
@@ -180,7 +182,7 @@ void defineQuantumSafeStorageTests() {
       ]) {
         expect(find.byKey(ValueKey(key)), findsNothing);
       }
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
   testWidgets('empty storage offers Move funds in; move out is disabled', (

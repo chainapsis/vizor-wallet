@@ -21,11 +21,12 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    // Keystone provides its keys over QR before this call. A `ledger-bonsai` build
-    // issues a Ledger account's receivers from the keys its device set up, and never
-    // takes a seed for one. Other builds give a Ledger no Bonsai keys.
-    let ledger_keys = cfg!(feature = "ledger-bonsai") && mnemonic.is_none();
-    if hardware_signer_kind(account.source()) == Some(HardwareSignerKind::Ledger) && !ledger_keys {
+    // A `bonsai-hardware` build issues a hardware account's receivers from the keys its
+    // device shared before this call, and never takes a seed for one. Other builds give
+    // hardware accounts no Bonsai keys.
+    if hardware_signer_kind(account.source()).is_some()
+        && !(cfg!(feature = "bonsai-hardware") && mnemonic.is_none())
+    {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
     }
     if let Some(bytes) = mnemonic {
@@ -189,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn only_keystone_hardware_accounts_issue_provisioned_bonsai_addresses() {
+    fn only_a_hardware_build_issues_provisioned_bonsai_addresses_for_devices() {
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
         configure_bonsai(2, 5).unwrap();
@@ -235,9 +236,8 @@ mod tests {
             .unwrap();
             drop(db);
 
-            let ledger_keys = cfg!(feature = "ledger-bonsai") && kind == HardwareSignerKind::Ledger;
             let issued = receive_bonsai_address(path, network, &uuid, None);
-            if kind == HardwareSignerKind::Keystone || ledger_keys {
+            if cfg!(feature = "bonsai-hardware") {
                 // Issued from keys already provisioned, as the device's would be.
                 assert!(issued.unwrap().unwrap().starts_with("turegtest1"));
             } else {
@@ -251,14 +251,12 @@ mod tests {
                     IssuedReceiver::Fresh(_),
                 ));
             }
-            if ledger_keys {
-                // A Ledger's keys come from its device, never from a seed.
-                assert_eq!(
-                    receive_bonsai_address(path, network, &uuid, Some(mnemonic.as_bytes()))
-                        .unwrap_err(),
-                    "Bonsai receive addresses are not supported for hardware accounts",
-                );
-            }
+            // A device's keys never come from a seed.
+            assert_eq!(
+                receive_bonsai_address(path, network, &uuid, Some(mnemonic.as_bytes()))
+                    .unwrap_err(),
+                "Bonsai receive addresses are not supported for hardware accounts",
+            );
         }
     }
 

@@ -10,7 +10,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
-import '../../ledger/ledger_bonsai.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 
 class BonsaiReceiveButton extends ConsumerWidget {
   const BonsaiReceiveButton({this.compact = false, super.key});
@@ -25,7 +25,7 @@ class BonsaiReceiveButton extends ConsumerWidget {
     final wallet = ref.watch(accountProvider).value;
     if (!quantumSafeAccountSupported(
       wallet?.activeAccount,
-      ref.watch(ledgerBonsaiEnabledProvider),
+      ref.watch(bonsaiHardwareEnabledProvider),
     )) {
       return const SizedBox.shrink();
     }

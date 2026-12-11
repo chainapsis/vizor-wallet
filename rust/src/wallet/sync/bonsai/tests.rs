@@ -75,7 +75,7 @@ impl Fixture {
 
     /// The same coin held by a Ledger account, its keys set up by the
     /// stand-in device in `ledger::tests`.
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     pub(super) fn ledger() -> Self {
         Self::build(true)
     }
@@ -130,7 +130,7 @@ impl Fixture {
             )
             .unwrap();
         if ledger {
-            #[cfg(feature = "ledger-bonsai")]
+            #[cfg(feature = "bonsai-hardware")]
             {
                 super::ledger::tests::connect(path, &uuid, &seed);
                 super::ledger::provision(path, &mut db, id, range, "test").unwrap();
