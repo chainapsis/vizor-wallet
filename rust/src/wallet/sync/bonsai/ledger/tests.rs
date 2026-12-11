@@ -239,6 +239,12 @@ async fn ledger_signs_a_payment_with_pq_change() {
     assert_eq!(instructions, [0x52, 0x53, 0x54, 0x5b, 0x5a]);
     // PCZT version 3 for a v7 transaction.
     assert_eq!(&sent[0].1[..8], b"PCZT\x03\x00\x00\x00");
+    // The header ends with the network's coin type and the modifiable flags.
+    let header = &sent[0].1;
+    assert_eq!(
+        header[header.len() - 5..header.len() - 1],
+        bonsai_network().coin_type().to_le_bytes()
+    );
     assert_eq!(sent[1].1, [0]);
     // One 162-byte PQ input after its count.
     assert_eq!(sent[3].1.len(), 163);

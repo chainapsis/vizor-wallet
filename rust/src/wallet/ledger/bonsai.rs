@@ -327,7 +327,7 @@ pub(super) fn commands(
     Ok(vec![
         CommandPackets {
             instruction: INS_PCZT_HEADER,
-            packets: vec![serialize_header(&global(pczt)?)],
+            packets: vec![serialize_header(&global(pczt))],
             finishes_pczt: false,
         },
         CommandPackets {
@@ -542,31 +542,18 @@ pub(crate) fn too_many_inputs(count: usize) -> String {
     )
 }
 
-/// The fixed v7 header fields. The v3 PCZT keeps them private, so this reads
-/// them from its own encoding, where they lead the body.
-fn global(pczt: &Pczt) -> Result<Global, String> {
-    #[derive(serde::Deserialize)]
-    struct Wire {
-        tx_version: u32,
-        version_group_id: u32,
-        consensus_branch_id: u32,
-        fallback_lock_time: Option<u32>,
-        expiry_height: u32,
-        coin_type: u32,
-        tx_modifiable: u8,
+/// The fixed v7 header fields the device reads.
+fn global(pczt: &Pczt) -> Global {
+    let global = pczt.global();
+    Global {
+        tx_version: global.tx_version(),
+        version_group_id: global.version_group_id(),
+        consensus_branch_id: global.consensus_branch_id(),
+        fallback_lock_time: global.fallback_lock_time(),
+        expiry_height: global.expiry_height(),
+        coin_type: global.coin_type(),
+        tx_modifiable: global.tx_modifiable(),
     }
-    let bytes = pczt.serialize();
-    let (wire, _) = postcard::take_from_bytes::<Wire>(&bytes[8..])
-        .map_err(|e| format!("Read the PCZT header: {e}"))?;
-    Ok(Global {
-        tx_version: wire.tx_version,
-        version_group_id: wire.version_group_id,
-        consensus_branch_id: wire.consensus_branch_id,
-        fallback_lock_time: wire.fallback_lock_time,
-        expiry_height: wire.expiry_height,
-        coin_type: wire.coin_type,
-        tx_modifiable: wire.tx_modifiable,
-    })
 }
 
 /// The public key a single-key Bonsai input script carries: `0x28 || pk || 0xba`.
