@@ -13,7 +13,7 @@ import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_scr
 
 void postQuantumControlTests() {
   setUpAll(loadAppTestFonts);
-  testWidgets('Withdraw stays visible but cannot start a move', (tester) async {
+  testWidgets('Withdraw is enabled for a funded vault', (tester) async {
     await tester.binding.setSurfaceSize(
       kAppFormFactor == AppFormFactor.mobile
           ? const Size(393, 852)
@@ -33,7 +33,7 @@ void postQuantumControlTests() {
       matching: find.byType(AppTappable),
     );
     expect(withdraw, findsOneWidget);
-    expect(tester.widget<AppTappable>(withdraw).onTap, isNull);
+    expect(tester.widget<AppTappable>(withdraw).onTap, isNotNull);
     final send = find.ancestor(
       of: find.text('Send'),
       matching: find.byType(AppTappable),

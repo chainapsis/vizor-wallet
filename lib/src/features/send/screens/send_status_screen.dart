@@ -198,11 +198,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   Future<void> _goHome() async {
     if (!mounted) return;
     ref.read(sendStatusRoutePayloadProvider.notifier).clear();
-    context.go(
-      widget.args.flowKind == SendFlowKind.quantumSafeMoveIn
-          ? sendFlowExitLocation(widget.args.flowKind)
-          : '/home',
-    );
+    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
+      exitSendFlow(context, widget.args.flowKind);
+    } else {
+      context.go('/home');
+    }
   }
 
   void _copyTransactionHash() {

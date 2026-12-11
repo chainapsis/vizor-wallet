@@ -105,13 +105,48 @@ final quantumVaultProposeMoveProvider =
           ),
     );
 
+/// Resolve the same native, account-owned receiver for display, Max and proposal.
+final postQuantumWithdrawReceiverProvider =
+    Provider<Future<String> Function(WidgetRef, String)>(
+      (_) =>
+          (ref, account) => ref
+              .read(receiveAddressServiceProvider)
+              .loadShieldedAddress(accountUuid: account),
+    );
+
+final postQuantumWithdrawMaxProvider =
+    Provider<Future<BigInt> Function(WidgetRef, String, String)>(
+      (_) =>
+          (ref, account, address) => ref
+              .read(syncProvider.notifier)
+              .runWithAuthoritativeSpendable(
+                accountUuid: account,
+                quantumSafe: true,
+                operation: () async => (await rust_sync.estimateSendMax(
+                  dbPath: await getWalletDbPath(),
+                  network: ref.read(rpcEndpointProvider).networkName,
+                  accountUuid: account,
+                  toAddress: address,
+                  fundingPool: 'quantum_safe_only',
+                )).amountZatoshi,
+              ),
+    );
+
 final postQuantumWithdrawProposerProvider =
-    Provider<Future<SendReviewArgs> Function(WidgetRef, String, BigInt)>(
-      (_) => (ref, account, amount) async {
-        throw UnsupportedError(
-          'Amount-based Post-quantum withdrawal is not supported.',
-        );
-      },
+    Provider<
+      Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)
+    >(
+      (_) =>
+          (ref, account, address, amount) => proposeSendTransfer(
+            ref: ref,
+            accountUuid: account,
+            sendFlowId: newSendFlowId(),
+            address: address,
+            addressType: 'unified',
+            amountZatoshi: amount,
+            fundingPool: 'quantum_safe_only',
+            flowKind: SendFlowKind.quantumSafeMoveOut,
+          ),
     );
 
 String _amount(BigInt? value, bool hidden) => value == null
@@ -684,7 +719,7 @@ class _QuantumVaultReviewRouteState
   }
 }
 
-/// Move out: everything available in the vault back to shielded.
+/// Withdraw a receiver amount from the vault to this account's shielded pool.
 class QuantumVaultMoveOutRoute extends ConsumerStatefulWidget {
   const QuantumVaultMoveOutRoute({super.key});
 
@@ -699,22 +734,72 @@ class _QuantumVaultMoveOutRouteState
   SendReviewArgs? _args;
   Object? _error;
   Future<void>? _creation;
+  bool _busy = false;
+  String? _account;
+  int _generation = 0;
+  Future<String>? _receiver;
+  String? _address;
+  final _amountController = TextEditingController();
 
   @override
   SendReviewArgs? get proposal => _args;
   @override
   Future<void>? get pendingCreation => _creation;
 
-  final _amountController = TextEditingController();
   @override
   void initState() {
     super.initState();
     _amountController.addListener(_amountChanged);
+    _load(ref.read(accountProvider).value?.activeAccountUuid);
+    ref.listenManual(
+      accountProvider.select((value) => value.value?.activeAccountUuid),
+      (_, account) => setState(() => _load(account)),
+    );
   }
 
-  void _amountChanged() {
-    setState(() {});
+  void _load(String? account) {
+    final previous = _args;
+    if (previous != null && !_handedOff) {
+      unawaited(_cleanup.release(previous, _syncNotifier));
+    }
+    _generation++;
+    _account = account;
+    _args = null;
+    _error = null;
+    _creation = null;
+    _busy = false;
+    _address = null;
+    _receiver = null;
+    _amountController.clear();
+    if (account != null) unawaited(_loadReceiver(account, _generation));
   }
+
+  Future<String> _loadReceiver(String account, int generation) async {
+    try {
+      final address = await (_receiver ??= ref.read(
+        postQuantumWithdrawReceiverProvider,
+      )(ref, account));
+      if (_current(account, generation)) setState(() => _address = address);
+      return address;
+    } catch (error) {
+      if (_current(account, generation)) {
+        _receiver = null;
+        setState(() => _error = error);
+      }
+      // Initial display loads are best effort; actions retry and report errors.
+      return '';
+    }
+  }
+
+  bool _current(String account, int generation) =>
+      mounted &&
+      _generation == generation &&
+      _account == account &&
+      !_abandoned &&
+      !_handedOff &&
+      ref.read(accountProvider).value?.activeAccountUuid == account;
+
+  void _amountChanged() => setState(() {});
 
   @override
   void dispose() {
@@ -722,37 +807,75 @@ class _QuantumVaultMoveOutRouteState
     super.dispose();
   }
 
-  Future<void> _propose(String account, BigInt amount) async {
-    setState(() => _error = null);
-    await (_creation = () async {
+  Future<void> _run(String account, {BigInt? amount}) async {
+    if (_busy || !canConfirm || _args != null) return;
+    final generation = _generation;
+    final originalText = _amountController.text;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final work = () async {
       try {
         if (!await _cleanup.reconcileAccount(account)) {
           throw StateError('Pending proposal cleanup');
         }
         if (!mounted ||
-            ModalRoute.of(context)?.isCurrent == false ||
-            ref.read(accountProvider).value?.activeAccountUuid != account) {
+            !_current(account, generation) ||
+            ModalRoute.of(context)?.isCurrent == false) {
           return;
         }
-        await _cleanup.trackCreation(account, () async {
-          final args = await ref.read(postQuantumWithdrawProposerProvider)(
+        final address = await _loadReceiver(account, generation);
+        if (!mounted ||
+            !_current(account, generation) ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        if (address.isEmpty) throw StateError('Missing shielded receiver');
+        if (amount == null) {
+          final max = await ref.read(postQuantumWithdrawMaxProvider)(
             ref,
             account,
-            amount,
+            address,
           );
           if (mounted &&
+              _current(account, generation) &&
               ModalRoute.of(context)?.isCurrent != false &&
-              ref.read(accountProvider).value?.activeAccountUuid == account) {
-            setState(() => _args = args);
-          } else {
-            await _cleanup.release(args, _syncNotifier);
+              _amountController.text == originalText) {
+            _amountController.text = ZecAmount.fromZatoshi(
+              max,
+            ).activityDetail.amountText;
           }
-        });
+        } else {
+          await _cleanup.trackCreation(account, () async {
+            final args = await ref.read(postQuantumWithdrawProposerProvider)(
+              ref,
+              account,
+              address,
+              amount,
+            );
+            if (mounted &&
+                _current(account, generation) &&
+                ModalRoute.of(context)?.isCurrent != false) {
+              setState(() => _args = args);
+            } else {
+              await _cleanup.release(args, _syncNotifier);
+            }
+          });
+        }
       } catch (error) {
-        if (mounted) setState(() => _error = error);
+        if (_current(account, generation)) setState(() => _error = error);
+      } finally {
+        if (mounted && _generation == generation) {
+          setState(() {
+            _busy = false;
+            _creation = null;
+          });
+        }
       }
-    }());
-    if (mounted) setState(() => _creation = null);
+    }();
+    _creation = work;
+    await work;
   }
 
   @override
@@ -767,38 +890,35 @@ class _QuantumVaultMoveOutRouteState
       );
       final account = ref.watch(accountProvider).value?.activeAccountUuid;
       final value = parseZecAmount(_amountController.text);
-      return PostQuantumAmountView(
-        title: l10n.postQuantumWithdrawTitle,
-        sourceLabel: l10n.poolQuantumSafe,
-        sourceIcon: AppIcons.postQuantum,
-        controller: _amountController,
-        fiatText: _fiat(ref, value, false),
-        availableText: l10n.homeQuantumSafeAvailable(
-          _amount(available, hidden),
+      return guardReview(
+        PostQuantumAmountView(
+          title: l10n.postQuantumWithdrawTitle,
+          sourceLabel: l10n.poolQuantumSafe,
+          sourceIcon: AppIcons.postQuantum,
+          controller: _amountController,
+          fiatText: _fiat(ref, value, false),
+          availableText: l10n.homeQuantumSafeAvailable(
+            _amount(available, hidden),
+          ),
+          destinationLabel: l10n.commonShieldedBalance,
+          destinationIcon: AppIcons.shieldKeyhole,
+          destinationAddress: truncatedAddress(_address ?? ''),
+          onMax: account != null && !_busy && canConfirm
+              ? () => unawaited(_run(account))
+              : null,
+          onContinue:
+              account != null &&
+                  value != null &&
+                  value > BigInt.zero &&
+                  available != null &&
+                  value <= available &&
+                  !_busy &&
+                  canConfirm
+              ? () => unawaited(_run(account, amount: value))
+              : null,
+          status: _error == null ? null : l10n.quantumSafeMoveInFailed,
+          busy: _busy,
         ),
-        destinationLabel: l10n.commonShieldedBalance,
-        destinationIcon: AppIcons.shieldKeyhole,
-        destinationAddress: truncatedAddress(
-          ref.watch(accountProvider).value?.activeAddress ?? '',
-        ),
-        onMax: available == null
-            ? null
-            : () {
-                _amountController.text = ZecAmount.fromZatoshi(
-                  available,
-                ).activityDetail.amountText;
-              },
-        onContinue:
-            account != null &&
-                value != null &&
-                value > BigInt.zero &&
-                available != null &&
-                value <= available &&
-                _creation == null
-            ? () => unawaited(_propose(account, value))
-            : null,
-        status: _error == null ? null : l10n.quantumSafeMoveInFailed,
-        busy: _creation != null,
       );
     }
     final amount = args.amountZatoshi;

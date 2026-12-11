@@ -353,8 +353,7 @@ class PostQuantumVaultView extends StatelessWidget {
                               _VaultAction(
                                 icon: AppIcons.minus,
                                 label: l.quantumSafeStorageMoveOut,
-                                onTap:
-                                    null, // Amount-based withdrawal is not supported yet.
+                                onTap: onWithdraw,
                                 side: 2,
                               ),
                             _VaultAction(

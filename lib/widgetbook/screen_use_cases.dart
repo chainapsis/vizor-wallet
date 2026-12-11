@@ -7770,6 +7770,12 @@ Widget _buildQuantumSafeUseCase(
 }) => ProviderScope(
   overrides: [
     postQuantumActiveProvider.overrideWithValue(true),
+    postQuantumWithdrawReceiverProvider.overrideWithValue(
+      (ref, account) async => _accountsDesignState.activeAddress!,
+    ),
+    postQuantumWithdrawMaxProvider.overrideWithValue(
+      (ref, account, address) async => BigInt.from(14313056200),
+    ),
     zecHomeUsdUnitPriceProvider.overrideWithValue(70),
     quantumSafeMoveInLoaderProvider.overrideWithValue(
       (ref, account) async => _previewQuantumSafeMove,

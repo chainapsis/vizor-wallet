@@ -83,6 +83,7 @@ import '../../fakes/fake_sync_notifier.dart';
 import '../../support/go_route_descendants.dart';
 import '../../features/swap/support/static_near_intents_swap_provider.dart';
 import '../../support/test_l10n.dart';
+import '../../support/app_test_fonts.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
 
 class _HiddenPrivacy extends PrivacyModeNotifier {
@@ -262,6 +263,7 @@ void main() {
   testWidgets(
     'Post-quantum pushes full-screen routes and Back preserves Home',
     (tester) async {
+      await loadAppTestFonts();
       await tester.binding.setSurfaceSize(const Size(393, 852));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final router = _router();
@@ -282,6 +284,9 @@ void main() {
           ),
           overrides: [
             postQuantumActiveProvider.overrideWithValue(true),
+            postQuantumWithdrawReceiverProvider.overrideWithValue(
+              (ref, account) async => 'u1native-account-1',
+            ),
             postQuantumIntroProvider.overrideWith(_SeenPostQuantumIntro.new),
             receiveAddressServiceProvider.overrideWithValue(
               _PostQuantumReceiveFixture(),
@@ -320,6 +325,18 @@ void main() {
       );
       router.pop();
       await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.text('Withdraw'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(QuantumVaultMoveOutRoute), findsOneWidget);
+      expect(
+        ModalRoute.of(
+          tester.element(find.byType(QuantumVaultMoveOutRoute)),
+        )!.popDisposition,
+        RoutePopDisposition.pop,
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
       await tester.tap(find.text('Deposit'));
       await _settlePostQuantumNavigation(tester);
       final deposit = find.byType(QuantumVaultMoveInView);

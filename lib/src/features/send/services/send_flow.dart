@@ -86,17 +86,20 @@ enum SendFlowKind {
   /// Moving transparent funds into Quantum-Safe storage: a Send to the own
   /// Quantum-Safe address that starts and ends on the storage page.
   quantumSafeMoveIn,
+  quantumSafeMoveOut,
 }
 
 /// Where a send flow returns when it ends; ordinary sends go Home.
 String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
   SendFlowKind.send => '/home',
   SendFlowKind.donation => '/settings',
-  SendFlowKind.quantumSafeMoveIn => '/settings/quantum-safe-storage',
+  SendFlowKind.quantumSafeMoveIn ||
+  SendFlowKind.quantumSafeMoveOut => '/settings/quantum-safe-storage',
 };
 
 void exitSendFlow(BuildContext context, SendFlowKind kind) {
-  if (kind == SendFlowKind.quantumSafeMoveIn) {
+  if (kind == SendFlowKind.quantumSafeMoveIn ||
+      kind == SendFlowKind.quantumSafeMoveOut) {
     returnToQuantumSafeStorage(context);
   } else {
     context.go(sendFlowExitLocation(kind));

@@ -1,0 +1,311 @@
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_vault_proposal_cleanup.dart';
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import '../../fakes/fake_sync_notifier.dart';
+import '../../support/app_test_fonts.dart';
+
+class _Accounts extends AccountNotifier {
+  @override
+  Future<AccountState> build() async => const AccountState(
+    accounts: [
+      AccountInfo(uuid: 'a', name: 'A', order: 0),
+      AccountInfo(uuid: 'b', name: 'B', order: 1),
+    ],
+    activeAccountUuid: 'a',
+    activeAddress: 'stale-dart-address',
+  );
+  void switchTo(String id) => state = AsyncData(
+    AccountState(
+      accounts: const [
+        AccountInfo(uuid: 'a', name: 'A', order: 0),
+        AccountInfo(uuid: 'b', name: 'B', order: 1),
+      ],
+      activeAccountUuid: id,
+    ),
+  );
+}
+
+class _Privacy extends PrivacyModeNotifier {
+  @override
+  bool build() => false;
+}
+
+class _Cleanup extends QuantumVaultProposalCleanup {
+  final released = <SendReviewArgs>[];
+  @override
+  Future<bool> release(SendReviewArgs args, SyncNotifier sync) async {
+    released.add(args);
+    return true;
+  }
+}
+
+SendReviewArgs _proposal(String account, String address, BigInt amount) =>
+    SendReviewArgs(
+      proposalId: BigInt.one,
+      sendFlowId: 'withdraw',
+      proposalAccountUuid: account,
+      address: address,
+      addressType: 'unified',
+      amountZatoshi: amount,
+      feeZatoshi: BigInt.from(275000),
+      needsSaplingParams: false,
+      fundingPool: 'quantum_safe_only',
+      flowKind: SendFlowKind.quantumSafeMoveOut,
+    );
+
+void withdrawTests() {
+  setUpAll(loadAppTestFonts);
+  Future<({GoRouter router, ProviderContainer container})> mount(
+    WidgetTester tester, {
+    required _Cleanup cleanup,
+    Future<BigInt> Function(WidgetRef, String, String)? max,
+    Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)? propose,
+  }) async {
+    await tester.binding.setSurfaceSize(
+      kAppFormFactor == AppFormFactor.mobile
+          ? const Size(393, 852)
+          : const Size(1080, 850),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const Text('Vault')),
+        GoRoute(
+          path: '/withdraw',
+          builder: (_, _) => const QuantumVaultMoveOutRoute(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(
+            AppBootstrapState(
+              initialLocation: '/withdraw',
+              initialAccountState: const AccountState(
+                accounts: [
+                  AccountInfo(uuid: 'a', name: 'A', order: 0),
+                  AccountInfo(uuid: 'b', name: 'B', order: 1),
+                ],
+                activeAccountUuid: 'a',
+              ),
+              initialSyncSnapshot: AppSyncSnapshot.empty,
+              network: 'test',
+              rpcEndpointConfig: defaultRpcEndpointConfig('test'),
+              themeMode: ThemeMode.dark,
+              privacyModeEnabled: false,
+              isPasswordConfigured: true,
+              isUnlocked: true,
+              passwordRotationRecoveryFailed: false,
+            ),
+          ),
+          postQuantumActiveProvider.overrideWithValue(true),
+          zecHomeUsdUnitPriceProvider.overrideWithValue(70),
+          accountProvider.overrideWith(_Accounts.new),
+          privacyModeProvider.overrideWith(_Privacy.new),
+          syncProvider.overrideWith(
+            () => FakeSyncNotifier(
+              SyncState(
+                accountUuid: 'a',
+                hasAccountScopedData: true,
+                hasBalanceData: true,
+                quantumSafeTotalBalance: BigInt.from(100000000),
+                quantumSafeBalance: BigInt.from(100000000),
+                hasQuantumSafeBalanceData: true,
+              ),
+            ),
+          ),
+          quantumVaultProposalCleanupProvider.overrideWithValue(cleanup),
+          postQuantumWithdrawReceiverProvider.overrideWithValue(
+            (ref, account) async => 'native-$account',
+          ),
+          postQuantumWithdrawMaxProvider.overrideWithValue(
+            max ?? (ref, account, address) async => BigInt.from(99725000),
+          ),
+          postQuantumWithdrawProposerProvider.overrideWithValue(
+            propose ??
+                (ref, account, address, amount) async =>
+                    _proposal(account, address, amount),
+          ),
+        ],
+        child: MaterialApp.router(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: appSupportedLocales(),
+          routerConfig: router,
+          builder: (_, child) =>
+              AppThemeHost(themeMode: ThemeMode.dark, child: child!),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(router.push<void>('/withdraw'));
+    await tester.pumpAndSettle();
+    return (
+      router: router,
+      container: ProviderScope.containerOf(
+        tester.element(find.byType(QuantumVaultMoveOutRoute)),
+      ),
+    );
+  }
+
+  PostQuantumAmountView amountView(WidgetTester tester) =>
+      tester.widget(find.byType(PostQuantumAmountView));
+
+  testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
+    tester,
+  ) async {
+    final cleanup = _Cleanup();
+    BigInt? requested;
+    await mount(
+      tester,
+      cleanup: cleanup,
+      propose: (ref, account, address, amount) async {
+        expectSync(account, 'a');
+        expectSync(address, 'native-a');
+        requested = amount;
+        return _proposal(account, address, amount);
+      },
+    );
+    expect(amountView(tester).destinationAddress, contains('native-a'));
+    amountView(tester).onMax!();
+    await tester.pumpAndSettle();
+    expect(amountView(tester).controller.text, '0.99725');
+    amountView(tester).controller.text = '0.3';
+    await tester.pump();
+    amountView(tester).onContinue!();
+    await tester.pumpAndSettle();
+    expect(requested, BigInt.from(30000000));
+    final review = tester.widget<QuantumVaultMoveOutView>(
+      find.byType(QuantumVaultMoveOutView),
+    );
+    expect(review.amountText, '0.30');
+    expect(review.receiveText, '0.30');
+    expect(review.feeText, '0.00275');
+    review.onCancel!();
+    await tester.pumpAndSettle();
+    expect(cleanup.released, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('late Max cannot overwrite a new account or edited amount', (
+    tester,
+  ) async {
+    final max = Completer<BigInt>();
+    final h = await mount(
+      tester,
+      cleanup: _Cleanup(),
+      max: (_, _, _) => max.future,
+    );
+    amountView(tester).onMax!();
+    await tester.pump();
+    amountView(tester).controller.text = '0.4';
+    await tester.pump();
+    max.complete(BigInt.from(99725000));
+    await tester.pumpAndSettle();
+    expect(amountView(tester).controller.text, '0.4');
+    (h.container.read(accountProvider.notifier) as _Accounts).switchTo('b');
+    await tester.pumpAndSettle();
+    expect(amountView(tester).controller.text, isEmpty);
+    expect(amountView(tester).destinationAddress, contains('native-b'));
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'back during creation releases late result and blocks duplicates',
+    (tester) async {
+      final pending = Completer<SendReviewArgs>();
+      final cleanup = _Cleanup();
+      var calls = 0;
+      final h = await mount(
+        tester,
+        cleanup: cleanup,
+        propose: (_, _, _, _) {
+          calls++;
+          return pending.future;
+        },
+      );
+      amountView(tester).controller.text = '0.3';
+      await tester.pump();
+      final continueAction = amountView(tester).onContinue!;
+      continueAction();
+      continueAction();
+      await tester.pump();
+      expect(calls, 1);
+      // Simulate a route replacement (sidebar navigation). Native creation is
+      // drained by the shared owner even though this widget is disposed.
+      h.router.go('/');
+      await tester.pumpAndSettle();
+      pending.complete(_proposal('a', 'native-a', BigInt.from(30000000)));
+      await tester.pumpAndSettle();
+      expect(cleanup.released, hasLength(1));
+      expect(find.byType(QuantumVaultMoveOutView), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Back waits for pending creation and releases before popping', (
+    tester,
+  ) async {
+    final pending = Completer<SendReviewArgs>();
+    final cleanup = _Cleanup();
+    final h = await mount(
+      tester,
+      cleanup: cleanup,
+      propose: (_, _, _, _) => pending.future,
+    );
+    amountView(tester).controller.text = '0.3';
+    await tester.pump();
+    amountView(tester).onContinue!();
+    await tester.pump();
+    h.router.pop();
+    await tester.pump();
+    expect(find.byType(QuantumVaultMoveOutRoute), findsOneWidget);
+    pending.complete(_proposal('a', 'native-a', BigInt.from(30000000)));
+    await tester.pumpAndSettle();
+    expect(cleanup.released, hasLength(1));
+    expect(find.byType(QuantumVaultMoveOutRoute), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'account switch releases an old account proposal without displaying it',
+    (tester) async {
+      final pending = Completer<SendReviewArgs>();
+      final cleanup = _Cleanup();
+      final h = await mount(
+        tester,
+        cleanup: cleanup,
+        propose: (_, _, _, _) => pending.future,
+      );
+      amountView(tester).controller.text = '0.3';
+      await tester.pump();
+      amountView(tester).onContinue!();
+      await tester.pump();
+      (h.container.read(accountProvider.notifier) as _Accounts).switchTo('b');
+      await tester.pump();
+      pending.complete(_proposal('a', 'native-a', BigInt.from(30000000)));
+      await tester.pumpAndSettle();
+      expect(cleanup.released, hasLength(1));
+      expect(amountView(tester).controller.text, isEmpty);
+      expect(amountView(tester).destinationAddress, contains('native-b'));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+void main() => withdrawTests();

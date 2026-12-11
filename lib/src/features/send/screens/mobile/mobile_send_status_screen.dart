@@ -227,7 +227,8 @@ class _MobileSendStatusScreenState
 
   void _handleBack() {
     if (_phase == _MobileSendStatusPhase.sending) return;
-    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn) {
+    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
       exitSendFlow(context, widget.args.flowKind);
       return;
     }

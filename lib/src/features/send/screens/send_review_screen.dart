@@ -805,9 +805,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     _leaveReview(
       () => context.go(switch (_reviewArgs.flowKind) {
         SendFlowKind.donation => '/donation',
-        SendFlowKind.quantumSafeMoveIn => sendFlowExitLocation(
-          _reviewArgs.flowKind,
-        ),
+        SendFlowKind.quantumSafeMoveIn || SendFlowKind.quantumSafeMoveOut =>
+          sendFlowExitLocation(_reviewArgs.flowKind),
         SendFlowKind.send => '/send',
       }),
     ),
