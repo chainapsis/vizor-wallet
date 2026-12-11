@@ -110,8 +110,8 @@ fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
 }
 
 /// The reply size the firmware's `Request::review` reserves for signing `pczt`, which it
-/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, the signature each
-/// unsigned PQ input gains, and the request's envelope. `None` if the sum overflows.
+/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, what each PQ input
+/// waiting for a signature gains, and the request's envelope. `None` if the sum overflows.
 pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
     let pq_signatures = pczt
         .pq_transparent()
@@ -119,9 +119,7 @@ pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
         .iter()
         .filter(|input| input.partial_signatures().is_empty() && input.input_script().is_none())
         .try_fold(0usize, |n, input| {
-            n.checked_add(signature_reply_bytes(
-                input.coin().parameters().signature_bytes(),
-            ))
+            n.checked_add(signature_reply_bytes(input.coin().parameters()))
         })?;
     pczt.transparent()
         .inputs()
@@ -131,17 +129,11 @@ pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
         .checked_add(pczt.serialize().len())
 }
 
-/// What a signature of `bytes` adds to its PQ input in the reply: the postcard size of
-/// `Some(signature)` less that of `None`, as the firmware counts it.
-fn signature_reply_bytes(bytes: usize) -> usize {
-    let size = |signature: &Option<Vec<u8>>| {
-        postcard::serialize_with_flavor::<_, postcard::ser_flavors::Size, _>(
-            signature,
-            Default::default(),
-        )
-        .expect("a byte string always encodes")
-    };
-    size(&Some(vec![0; bytes])) - size(&None)
+/// What a signature under `parameters` adds to its PQ input in the reply, as the firmware
+/// counts it. The input maps each public key to its signature, so a signature adds a
+/// public key and a signature.
+fn signature_reply_bytes(parameters: transparent::pq::ParameterSet) -> usize {
+    parameters.public_key_bytes() + parameters.signature_bytes()
 }
 
 /// Whether a Keystone signs `pczt` in one reply. With `change_room`, the reply must also
