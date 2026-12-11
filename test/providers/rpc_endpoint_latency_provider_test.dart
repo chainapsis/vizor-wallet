@@ -6,6 +6,7 @@ import 'package:zcash_wallet/src/providers/rpc_endpoint_latency_provider.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/rust/api/wallet.dart'
     show LightwalletdEndpointProbe;
+
 import '../support/test_l10n.dart';
 
 void main() {
@@ -34,7 +35,7 @@ void main() {
       'returns wrongNetwork when the endpoint reports another chain',
       () async {
         final sample = await measureRpcEndpointLatency(
-          lightwalletdUrl: 'https://testnet.zec.rocks:443',
+          lightwalletdUrl: 'https://testnet.fastz.cash:443',
           expectedNetworkName: 'main',
           getProbe: (_) async => const LightwalletdEndpointProbe(
             chainName: 'test',

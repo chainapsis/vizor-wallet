@@ -192,18 +192,18 @@ final kMainnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
 ]);
 
 final kTestnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
-  const RpcEndpointPreset(
+  RpcEndpointPreset(
     id: 'default-testnet',
     region: RpcEndpointRegion.testnet,
-    label: 'Zec Rocks Testnet', // l10n-ignore: provider name
-    url: 'https://testnet.zec.rocks:443',
+    label: 'FastZ Testnet', // l10n-ignore: provider name
+    url: ZcashNetwork.testnet.lightwalletdUrl,
     isDefault: true,
   ),
   const RpcEndpointPreset(
-    id: 'mysideoftheweb-testnet',
-    region: RpcEndpointRegion.community,
-    label: 'My Side of the Web Testnet', // l10n-ignore: provider name
-    url: 'https://zcash.mysideoftheweb.com:19067',
+    id: 'fastz-use-testnet',
+    region: RpcEndpointRegion.testnet,
+    label: 'FastZ Testnet US East', // l10n-ignore: provider name
+    url: 'https://use.testnet.fastz.cash:443',
   ),
 ]);
 
@@ -430,6 +430,10 @@ RpcEndpointConfig resolveStoredRpcEndpointConfig({
       );
     }
     if (_kRetiredMainnetRpcEndpointPresetIds.contains(presetId)) {
+      return defaultRpcEndpointConfig(network.name);
+    }
+    if (network == ZcashNetwork.testnet &&
+        presetId == 'mysideoftheweb-testnet') {
       return defaultRpcEndpointConfig(network.name);
     }
   }
