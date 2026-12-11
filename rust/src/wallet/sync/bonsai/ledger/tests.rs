@@ -97,7 +97,7 @@ pub(super) fn sign_payment(
     let mut requests = vec![];
     Pczt::parse(&pczt.serialize(), &WalletNetwork::Regtest, 21.into())
         .unwrap()
-        .sign_bonsai(funding, |r| {
+        .sign_bonsai(|r| {
             requests.push((
                 r.public_key().to_vec(),
                 r.digest().to_vec(),
