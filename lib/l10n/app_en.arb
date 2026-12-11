@@ -11049,6 +11049,10 @@
   "@postQuantumOpen": {
     "description": "Post-quantum vault: postQuantumOpen. Figma-authored UI copy."
   },
+  "postQuantumOpenShort": "Open",
+  "@postQuantumOpenShort": {
+    "description": "Compact Open action beside the Post-quantum balance on mobile Home. Opens the vault."
+  },
   "postQuantumProtected": "Protected by Bonsai keys",
   "@postQuantumProtected": {
     "description": "Post-quantum vault: postQuantumProtected. Figma-authored UI copy."

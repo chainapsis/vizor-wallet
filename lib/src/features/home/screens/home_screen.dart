@@ -1,3 +1,4 @@
+import '../widgets/home_pool_action_label.dart';
 import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
@@ -1108,35 +1109,12 @@ class _HomeShieldBalanceButton extends StatelessWidget {
                   : const Color(0x00000000),
               borderRadius: BorderRadius.circular(AppRadii.full),
             ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 30),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xxs,
-                      ),
-                      child: Text(
-                        isLoading
-                            ? context.l10n.commonShielding
-                            : context.l10n.homeShieldNow,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: contentColor,
-                        ),
-                      ),
-                    ),
-                    AppIcon(
-                      isLoading ? AppIcons.loader : AppIcons.chevronForward,
-                      size: 16,
-                      color: contentColor,
-                    ),
-                  ],
-                ),
-              ),
+            child: HomePoolActionLabel(
+              label: isLoading
+                  ? context.l10n.commonShielding
+                  : context.l10n.homeShield,
+              color: contentColor,
+              isLoading: isLoading,
             ),
           ),
         ),

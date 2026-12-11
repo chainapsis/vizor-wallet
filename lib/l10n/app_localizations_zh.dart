@@ -7997,6 +7997,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumOpen => '打开金库';
 
   @override
+  String get postQuantumOpenShort => '打开';
+
+  @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';
 
   @override

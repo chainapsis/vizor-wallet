@@ -1560,7 +1560,7 @@ void main() {
       find.byKey(const ValueKey('home_shield_balance_button')),
       findsOneWidget,
     );
-    expect(find.text('Shield now'), findsOneWidget);
+    expect(find.text('Shield'), findsOneWidget);
   });
 
   testWidgets('home desktop shows a stopped recovery with its reason', (
@@ -1591,7 +1591,7 @@ void main() {
       find.textContaining('Transparent: Recovery stopped'),
       findsOneWidget,
     );
-    expect(find.text('Shield now'), findsNothing);
+    expect(find.text('Shield'), findsNothing);
     final hint = tester.widget<AppTooltip>(
       find.byKey(const ValueKey('home_transparent_balance_hint')),
     );

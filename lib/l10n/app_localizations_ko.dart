@@ -8519,6 +8519,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumOpen => '금‍고 열‍기';
 
   @override
+  String get postQuantumOpenShort => '열‍기';
+
+  @override
   String get postQuantumProtected => 'Bonsai 키‍로 보‍호';
 
   @override

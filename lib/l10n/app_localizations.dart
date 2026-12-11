@@ -14174,6 +14174,12 @@ abstract class AppLocalizations {
   /// **'Open vault'**
   String get postQuantumOpen;
 
+  /// Compact Open action beside the Post-quantum balance on mobile Home. Opens the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get postQuantumOpenShort;
+
   /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.
   ///
   /// In en, this message translates to:

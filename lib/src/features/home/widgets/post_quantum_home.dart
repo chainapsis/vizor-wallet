@@ -10,6 +10,7 @@ import '../../../core/widgets/app_tappable.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import 'home_balance_breakdown.dart';
+import 'home_pool_action_label.dart';
 
 /// A public-pool footer row, separate from the Shielded figure and its fiat.
 class PostQuantumHomeRow extends ConsumerWidget {
@@ -23,7 +24,10 @@ class PostQuantumHomeRow extends ConsumerWidget {
     return AppTappable(
       onTap: () => unawaited(context.push(kQuantumSafeStorageRoute)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: kAppFormFactor == AppFormFactor.mobile ? 8 : 12,
+        ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: kAppFormFactor == AppFormFactor.mobile ? 33 : 28,
@@ -46,14 +50,12 @@ class PostQuantumHomeRow extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                context.l10n.postQuantumOpen,
-                style: AppTypography.labelLarge.copyWith(
-                  fontWeight: FontWeight.w400,
-                  color: context.colors.text.accent,
-                ),
+              HomePoolActionLabel(
+                label: kAppFormFactor == AppFormFactor.mobile
+                    ? context.l10n.postQuantumOpenShort
+                    : context.l10n.postQuantumOpen,
+                color: context.colors.text.accent,
               ),
-              const AppIcon(AppIcons.chevronForward, size: 16),
             ],
           ),
         ),

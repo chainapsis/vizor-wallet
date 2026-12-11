@@ -8646,6 +8646,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumOpen => 'Open vault';
 
   @override
+  String get postQuantumOpenShort => 'Open';
+
+  @override
   String get postQuantumProtected => 'Protected by Bonsai keys';
 
   @override

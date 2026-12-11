@@ -2334,6 +2334,7 @@
   "postQuantumLiveBody": "您的余额，抵御量子威胁。",
   "postQuantumNav": "后量子",
   "postQuantumOpen": "打开金库",
+  "postQuantumOpenShort": "打开",
   "postQuantumProtected": "由 Bonsai 密钥保护",
   "postQuantumProtectedTitle": "抵御量子计算机",
   "postQuantumUpgrade": "Zcash Bonsai 更新",

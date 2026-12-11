@@ -1,3 +1,4 @@
+import '../../widgets/home_pool_action_label.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
@@ -2543,29 +2544,12 @@ class _MobileShieldBalanceButton extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: isInteractive ? onPressed : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.xxs,
-            vertical: AppSpacing.s,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isLoading
-                    ? context.l10n.commonShielding
-                    : context.l10n.homeShield,
-                // An action: same label token as "See all" and the buttons.
-                style: AppTypography.labelLarge.copyWith(color: contentColor),
-              ),
-              const SizedBox(width: AppSpacing.xxs),
-              AppIcon(
-                isLoading ? AppIcons.loader : AppIcons.chevronForward,
-                size: 16,
-                color: contentColor,
-              ),
-            ],
-          ),
+        child: HomePoolActionLabel(
+          label: isLoading
+              ? context.l10n.commonShielding
+              : context.l10n.homeShield,
+          color: contentColor,
+          isLoading: isLoading,
         ),
       ),
     );
