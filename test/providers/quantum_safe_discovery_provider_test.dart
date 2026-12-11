@@ -13,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -31,36 +32,40 @@ void main() {
   late Directory support;
   late ProviderContainer c;
   final originalPaths = PathProviderPlatform.instance;
-  ProviderContainer containerFor(String network, {bool bonsai = true}) =>
-      ProviderContainer(
-        overrides: [
-          appBootstrapProvider.overrideWithValue(
-            AppBootstrapState(
-              initialLocation: '/home',
-              initialAccountState: const AccountState(),
-              initialSyncSnapshot: AppSyncSnapshot.empty,
-              network: network,
-              rpcEndpointConfig: defaultRpcEndpointConfig(network),
-              themeMode: ThemeMode.system,
-              privacyModeEnabled: false,
-              isPasswordConfigured: true,
-              isUnlocked: true,
-              passwordRotationRecoveryFailed: false,
-            ),
-          ),
-          bonsaiConfiguredProvider.overrideWithValue(bonsai),
-          syncProvider.overrideWith(
-            () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
-          ),
-          quantumSafeWalletDbPathProvider.overrideWithValue(
-            () async => '${support.path}/qa.db',
-          ),
-          accountProvider.overrideWith(_Accounts.new),
-          appSecurityProvider.overrideWith(_Security.new),
-          rpcEndpointProvider.overrideWith(_Endpoint.new),
-          rpcEndpointFailoverProvider.overrideWith(_Failover.new),
-        ],
-      );
+  ProviderContainer containerFor(
+    String network, {
+    bool bonsai = true,
+    bool bonsaiHardware = true,
+  }) => ProviderContainer(
+    overrides: [
+      appBootstrapProvider.overrideWithValue(
+        AppBootstrapState(
+          initialLocation: '/home',
+          initialAccountState: const AccountState(),
+          initialSyncSnapshot: AppSyncSnapshot.empty,
+          network: network,
+          rpcEndpointConfig: defaultRpcEndpointConfig(network),
+          themeMode: ThemeMode.system,
+          privacyModeEnabled: false,
+          isPasswordConfigured: true,
+          isUnlocked: true,
+          passwordRotationRecoveryFailed: false,
+        ),
+      ),
+      bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
+      syncProvider.overrideWith(
+        () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
+      ),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => '${support.path}/qa.db',
+      ),
+      accountProvider.overrideWith(_Accounts.new),
+      appSecurityProvider.overrideWith(_Security.new),
+      rpcEndpointProvider.overrideWith(_Endpoint.new),
+      rpcEndpointFailoverProvider.overrideWith(_Failover.new),
+    ],
+  );
   setUpAll(() => RustLib.initMock(api: api));
   tearDownAll(RustLib.dispose);
   setUp(() async {
@@ -379,6 +384,21 @@ void main() {
   test('Ledger account is refused before network discovery', () async {
     (c.read(accountProvider.notifier) as _Accounts).hardware(
       HardwareSignerKind.ledger,
+    );
+    await expectLater(
+      c.read(quantumSafeDiscoveryProvider).refresh('a'),
+      throwsStateError,
+    );
+    expect(api.calls, 0);
+  });
+
+  test('Keystone is refused before network discovery without hardware vault '
+      'signing', () async {
+    c.dispose();
+    c = containerFor('regtest', bonsaiHardware: false);
+    await c.read(accountProvider.future);
+    (c.read(accountProvider.notifier) as _Accounts).hardware(
+      HardwareSignerKind.keystone,
     );
     await expectLater(
       c.read(quantumSafeDiscoveryProvider).refresh('a'),
