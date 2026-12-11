@@ -2518,6 +2518,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
+  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
+
+  @override
+  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
+
+  @override
+  String get keystoneBonsaiKeysScan => '扫描密钥';
+
+  @override
+  String get keystoneBonsaiKeysTitle => '共享 Quantum-Safe 密钥';
+
+  @override
   String get keystoneCameraDeniedTitle => '请允许使用摄像头';
 
   @override
@@ -8536,6 +8548,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return '你的 $device 每笔付款最多可签署 $coins 个币，这笔付款需要 $needed 个。现在最多可以发送 $amount。';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain => '网络拒绝了此交易。请重试。';
 
   @override
@@ -8628,6 +8650,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendKeystoneScanHoldSteady => '请将二维码稳定地对准摄像头';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    return '花费 $coins 个币的付款大约需要扫描 $minutes 分钟。请将 Keystone 稳定地对准摄像头。';
+  }
 
   @override
   String get sendKeystoneScanNow => '请立即扫描。证明准备好后即可导入签名。';
@@ -8987,6 +9014,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewRequestedBy => '请求方';
 
   @override
+  String get sendReviewSigningTime => '签名时间';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    return '约 $minutes 分钟';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return '约 $seconds 秒';
+  }
+
+  @override
   String get sendReviewTitle => '核对转账信息';
 
   @override
@@ -9052,6 +9092,19 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount 发送给 $recipient';
+  }
+
+  @override
+  String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return '正在签署第 $coin 个币，共 $coins 个';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '大约还剩 $seconds 秒';
   }
 
   @override

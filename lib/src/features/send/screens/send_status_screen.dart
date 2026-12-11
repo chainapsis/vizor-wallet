@@ -24,6 +24,8 @@ import '../../../providers/zcash_explorer_provider.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
+import '../../ledger/ledger_bonsai.dart';
+import '../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../services/send_flow.dart';
 import '../widgets/sapling_params_prompt.dart';
@@ -300,7 +302,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     }
   }
 
-  Widget _buildKeystoneSubmittingScreen(BuildContext context) {
+  /// The screen a hardware wallet's payment shows while it signs and submits:
+  /// [title] over the device's progress [panel].
+  Widget _buildHardwareProgressScreen(
+    BuildContext context, {
+    required String title,
+    required Widget panel,
+  }) {
     final colors = context.colors;
     return AppDesktopShell(
       sidebar: AppMainSidebar(
@@ -318,14 +326,14 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      context.l10n.sendStatusScanKeystoneTitle,
+                      title,
                       style: AppTypography.headlineLarge.copyWith(
                         color: colors.button.ghost.label,
                       ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 32),
-                    const KeystoneTransactionProgressPanel(),
+                    panel,
                   ],
                 ),
               ),
@@ -352,6 +360,10 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         widget.keystone != null &&
         _keystoneRecovery == null &&
         _phase == _SendStatusPhase.sending;
+    final ledgerProgress = ref.watch(ledgerBonsaiPaymentProgressProvider);
+    final isLedgerSigning =
+        _phase == _SendStatusPhase.sending &&
+        ledgerProgress?.sendFlowId == widget.args.sendFlowId;
     final addressBookContacts =
         ref.watch(addressBookProvider).value?.contacts ??
         const <AddressBookContact>[];
@@ -382,7 +394,19 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         }
       },
       child: isKeystoneSubmitting
-          ? _buildKeystoneSubmittingScreen(context)
+          ? _buildHardwareProgressScreen(
+              context,
+              title: context.l10n.sendStatusScanKeystoneTitle,
+              panel: const KeystoneTransactionProgressPanel(),
+            )
+          : isLedgerSigning
+          ? _buildHardwareProgressScreen(
+              context,
+              title: isDonation
+                  ? context.l10n.sendStatusDonationInProgress
+                  : context.l10n.sendStatusTitleInProgress,
+              panel: LedgerBonsaiProgressPanel(progress: ledgerProgress!),
+            )
           : widget.args.flowKind == SendFlowKind.donation &&
                 _phase == _SendStatusPhase.succeeded
           ? AppDesktopShell(

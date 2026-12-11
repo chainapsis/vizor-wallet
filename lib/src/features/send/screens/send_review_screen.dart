@@ -1,4 +1,6 @@
 import '../widgets/quantum_safe_funding_control.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -7,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
+import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
@@ -19,6 +22,7 @@ import '../../../core/widgets/app_back_link.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -35,6 +39,7 @@ import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../ledger/services/ledger_signing_service.dart';
 import '../../ledger/services/ledger_device_selection.dart';
@@ -119,6 +124,19 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   final List<List<int>> _keystoneSignatures = [];
   int _keystoneRound = 0;
   SaplingParamsStatus? _keystoneSaplingParams;
+
+  /// Keystone signs this Quantum-Safe payment whole and returns the signed
+  /// PCZT, so there are no proofs or batch rounds.
+  bool _keystoneQuantumSafe = false;
+
+  /// How long the Keystone takes over this Quantum-Safe payment, or null when
+  /// no Keystone signs one.
+  rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
+
+  /// Whether Keystone's reply can be scanned: proofs are ready, or the payment
+  /// is Quantum-Safe and needs none.
+  bool get _keystoneSignatureReady =>
+      _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   LedgerConnectionScope _connectionScope = LedgerConnectionScope();
   LedgerSigningModalPhase? _ledgerPhase;
   LedgerSigningFailurePresentation? _ledgerFailure;
@@ -150,7 +168,33 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       if (!mounted) return;
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
+      unawaited(_loadKeystoneSigningTime());
     });
+  }
+
+  /// Reads how long the Keystone takes over the reviewed Quantum-Safe payment,
+  /// for the review row and the reply scanner.
+  Future<void> _loadKeystoneSigningTime() async {
+    final args = _reviewArgs;
+    if (!ref.read(bonsaiConfiguredProvider) ||
+        !ref.read(bonsaiHardwareEnabledProvider) ||
+        ref
+                .read(accountProvider.notifier)
+                .hardwareSignerKindForAccount(args.proposalAccountUuid) !=
+            HardwareSignerKind.keystone) {
+      return;
+    }
+    try {
+      final time = await rust_sync.bonsaiKeystoneSigningTime(
+        dbPath: await getWalletDbPath(),
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _keystoneSigningTime = time);
+    } catch (error) {
+      log('SendReview: Keystone signing time unavailable: $error');
+    }
   }
 
   @override
@@ -234,13 +278,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final signerKind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(_reviewArgs.proposalAccountUuid);
-    if (signerKind == HardwareSignerKind.ledger) {
+    if (signerKind == HardwareSignerKind.ledger &&
+        !isLedgerBonsaiProposal(ref, _reviewArgs)) {
       _showLedgerSigningModal();
       return;
     }
     if (signerKind == HardwareSignerKind.keystone) {
       _showKeystoneSigningModal();
       return;
+    }
+    if (signerKind == HardwareSignerKind.ledger) {
+      // A retried payment keeps its flow id; its status starts from no step.
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
     }
 
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(_reviewArgs);
@@ -837,6 +886,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _keystoneSignatures.clear();
       _keystoneRound = 0;
       _keystoneSaplingParams = null;
+      _keystoneQuantumSafe = false;
     });
     unawaited(_prepareKeystonePczt(++_signingGeneration));
   }
@@ -905,6 +955,34 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           .read(rpcEndpointFailoverProvider.notifier)
           .ensureReady();
       if (!isCurrent()) return;
+
+      // Only builds with hardware vault signing make Quantum-Safe proposals
+      // for a Keystone.
+      final quantumSafe =
+          ref.read(bonsaiConfiguredProvider) &&
+              ref.read(bonsaiHardwareEnabledProvider)
+          ? await rust_sync.bonsaiKeystoneSignRequest(
+              dbPath: dbPath,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+            )
+          : null;
+      if (!isCurrent()) return;
+      if (quantumSafe != null) {
+        final urParts = await rust_keystone.encodePcztUrParts(
+          pcztBytes: quantumSafe,
+          maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+        );
+        if (!isCurrent()) return;
+        setState(() {
+          _keystoneQuantumSafe = true;
+          _keystonePhase = KeystoneSigningModalPhase.ready;
+          _keystoneUrPartsByRound = [urParts];
+          _keystoneBatchRequestsByRound = [null];
+          _keystoneUrParts = urParts;
+        });
+        return;
+      }
 
       final texFuture = args.usesTexFlow
           ? rust_sync.createTexPcztsFromProposal(
@@ -1086,11 +1164,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       }
       setState(() {
         _reviewArgs = refreshed;
+        _keystoneSigningTime = null;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
+      unawaited(_loadKeystoneSigningTime());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1099,7 +1179,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(context.l10n, error.toString()),
+        friendlyProposeSendError(
+          context.l10n,
+          error,
+          privacyModeEnabled: ref.read(privacyModeProvider),
+        ),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
@@ -1111,7 +1195,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final saplingParams = _keystoneSaplingParams;
     if (_proposalAbandoned ||
         _keystonePhase != KeystoneSigningModalPhase.ready ||
-        _keystonePcztsWithProofs.isEmpty ||
+        !_keystoneSignatureReady ||
         saplingParams == null) {
       return;
     }
@@ -1122,6 +1206,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           ? KeystoneSendScanArgs(
               suppressSidebarSelection:
                   _reviewArgs.flowKind == SendFlowKind.donation,
+              quantumSafeTime: _keystoneQuantumSafe
+                  ? _keystoneSigningTime
+                  : null,
             )
           : KeystoneSendScanArgs.batch(
               suppressSidebarSelection:
@@ -1168,6 +1255,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       reviewArgs: _reviewArgs,
       pcztWithProofs: _keystonePcztsWithProofs,
       pcztWithSignatures: List<List<int>>.of(_keystoneSignatures),
+      quantumSafe: _keystoneQuantumSafe,
     );
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
     context.go(
@@ -1203,6 +1291,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final hasMemo = memo != null && memo.isNotEmpty;
     final requestedAmountZatoshi = _reviewArgs.differingRequestedAmountZatoshi;
     final backTarget = AppBackResolver.resolve(context);
+    final ledgerCoins = isLedger
+        ? ledgerBonsaiProposalCoins(ref, _reviewArgs)
+        : 0;
 
     return PopScope<Object?>(
       canPop:
@@ -1300,6 +1391,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
+                        signingTimeText: ledgerCoins > 0
+                            ? context.l10n.sendReviewSigningTimeSeconds(
+                                '${(kLedgerBonsaiCoinSigningTime * ledgerCoins).inSeconds}',
+                              )
+                            : _keystoneSigningTime == null
+                            ? null
+                            : keystoneSigningTimeText(
+                                context.l10n,
+                                _keystoneSigningTime!,
+                              ),
                         confirmLabel: _reviewRecoveryFailed
                             ? context.l10n.commonRetry
                             : _cancelling
@@ -1354,17 +1455,17 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           : context.l10n.commonScanWithYourKeystone,
                       instruction:
                           _keystoneError ??
-                          (_keystonePcztsWithProofs.isEmpty
-                              ? context.l10n.sendKeystoneScanNow
-                              : context.l10n.commonKeystoneAfterScan),
-                      primaryLabel: _keystonePcztsWithProofs.isEmpty
-                          ? context.l10n.commonPreparing
-                          : context.l10n.commonGetSignature,
+                          (_keystoneSignatureReady
+                              ? context.l10n.commonKeystoneAfterScan
+                              : context.l10n.sendKeystoneScanNow),
+                      primaryLabel: _keystoneSignatureReady
+                          ? context.l10n.commonGetSignature
+                          : context.l10n.commonPreparing,
                       onPrimary:
                           !_proposalAbandoned &&
                               keystonePhase ==
                                   KeystoneSigningModalPhase.ready &&
-                              _keystonePcztsWithProofs.isNotEmpty
+                              _keystoneSignatureReady
                           ? () => unawaited(_getKeystoneSignature())
                           : null,
                       secondaryLabel: _cancelling

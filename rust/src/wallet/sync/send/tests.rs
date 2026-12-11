@@ -1537,7 +1537,9 @@ fn swap_funding_shortfall_asks_for_ironwood_funds() {
         "{error}"
     );
     // An ordinary send keeps the generic shortfall.
-    let error = estimate_fee(db_path, network, &account_uuid, &deposit, 100_000, None).unwrap_err();
+    let error = estimate_fee(db_path, network, &account_uuid, &deposit, 100_000, None)
+        .unwrap_err()
+        .message;
     assert!(
         error.starts_with("Propose failed: Insufficient balance"),
         "{error}"

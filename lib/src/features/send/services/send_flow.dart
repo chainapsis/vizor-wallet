@@ -16,12 +16,16 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
+import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
@@ -35,8 +39,15 @@ import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart'
+    show KeystoneBonsaiKeysNeeded;
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../ledger/ledger_bonsai.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
+import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
@@ -172,11 +183,16 @@ class KeystoneBroadcastArgs {
     required this.pcztWithProofs,
     required this.pcztWithSignatures,
     this.isRecoveryRetry = false,
+    this.quantumSafe = false,
   });
 
   final SendReviewArgs reviewArgs;
   final List<List<int>> pcztWithProofs;
   final List<List<int>> pcztWithSignatures;
+
+  /// A Quantum-Safe payment. Keystone returns the whole signed PCZT as the one
+  /// entry of [pcztWithSignatures], and [pcztWithProofs] is empty.
+  final bool quantumSafe;
 
   /// Rust already retained this batch. Dart must not discard its proposal if
   /// a new attempt fails before reaching Rust.
@@ -189,6 +205,7 @@ class KeystoneBroadcastArgs {
     pcztWithProofs: pcztWithProofs,
     pcztWithSignatures: pcztWithSignatures,
     isRecoveryRetry: true,
+    quantumSafe: quantumSafe,
   );
 }
 
@@ -418,7 +435,8 @@ String newSendFlowId() {
 
 /// Proposes the transfer and packages the route args. The caller owns
 /// the proposal from here: push it into review/broadcast or release it
-/// with [discardSendProposal].
+/// with [discardSendProposal]. A Keystone account whose Quantum-Safe discovery
+/// needs receiver keys shares them from the device first.
 Future<SendReviewArgs> proposeSendTransfer({
   required WidgetRef ref,
   required String accountUuid,
@@ -435,24 +453,35 @@ Future<SendReviewArgs> proposeSendTransfer({
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
   Future<String> Function() loadDbPath = getWalletDbPath,
-}) => proposeSendTransferWith(
-  syncNotifier: ref.read(syncProvider.notifier),
-  readEndpoint: () => ref.read(rpcEndpointProvider),
-  accountUuid: accountUuid,
-  sendFlowId: sendFlowId,
-  address: address,
-  addressType: addressType,
-  requiresTransparentInputs: requiresTransparentInputs,
-  texAddress: texAddress,
-  amountZatoshi: amountZatoshi,
-  memo: memo,
-  fundingPool: fundingPool,
-  isPaymentRequest: isPaymentRequest,
-  requestedBy: requestedBy,
-  requestedAmountZatoshi: requestedAmountZatoshi,
-  flowKind: flowKind,
-  loadDbPath: loadDbPath,
-);
+}) async {
+  Future<SendReviewArgs> propose() => proposeSendTransferWith(
+    syncNotifier: ref.read(syncProvider.notifier),
+    readEndpoint: () => ref.read(rpcEndpointProvider),
+    accountUuid: accountUuid,
+    sendFlowId: sendFlowId,
+    address: address,
+    addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+    texAddress: texAddress,
+    amountZatoshi: amountZatoshi,
+    memo: memo,
+    fundingPool: fundingPool,
+    isPaymentRequest: isPaymentRequest,
+    requestedBy: requestedBy,
+    requestedAmountZatoshi: requestedAmountZatoshi,
+    flowKind: flowKind,
+    loadDbPath: loadDbPath,
+  );
+  try {
+    return await propose();
+  } on KeystoneBonsaiKeysNeeded {
+    if (!ref.context.mounted ||
+        !await shareKeystoneBonsaiKeys(ref.context, accountUuid)) {
+      rethrow;
+    }
+    return propose();
+  }
+}
 
 /// [proposeSendTransfer] with its two provider reads passed in.
 ///
@@ -616,11 +645,46 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
+/// The device limit behind Rust's refusal of a Quantum-Safe payment that
+/// spends more coins than the account's hardware wallet signs at once, or
+/// `null` for any other error.
+rust_sync.ApiSignerLimit? quantumSafeSignerLimit(Object error) =>
+    error is rust_sync.ApiWalletError &&
+        error.code == rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit
+    ? error.signerLimit
+    : null;
+
+/// The message for a hardware wallet's [limit]. The amount it offers comes
+/// from the balance, so privacy mode masks it.
+String quantumSafeSignerLimitMessage(
+  AppLocalizations l10n,
+  rust_sync.ApiSignerLimit limit, {
+  required bool privacyModeEnabled,
+}) => l10n.sendErrorQuantumSafeSignerLimit(
+  limit.device,
+  '${limit.coins}',
+  '${limit.needed}',
+  hideAmountIfPrivacyMode(
+    ZecAmount.fromZatoshi(limit.sendableZatoshi).activityDetail.toString(),
+    privacyModeEnabled: privacyModeEnabled,
+  ),
+);
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
-  String raw, {
+  Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
+  required bool privacyModeEnabled,
 }) {
+  final signerLimit = quantumSafeSignerLimit(error);
+  if (signerLimit != null) {
+    return quantumSafeSignerLimitMessage(
+      l10n,
+      signerLimit,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+  }
+  final raw = error.toString();
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
@@ -823,7 +887,7 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     shouldAbort: shouldAbort,
   );
   if (ledger == null &&
-      keystone == null &&
+      (keystone == null || keystone.quantumSafe) &&
       (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
     try {
       return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
@@ -983,8 +1047,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final String? receiptTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
+    // arrives here without a hardware payload and runs like a software send.
+    final ledgerBonsai =
+        isHardware && !hasHardwarePayload && isLedgerBonsaiProposal(ref, args);
 
-    if (isHardware) {
+    if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
       }
@@ -1056,8 +1124,41 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 notices: result.notices,
               );
         broadcastMessageForFallback = result.message;
+      } else if (keystone!.quantumSafe) {
+        final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+        // A block that lands while the device signs fails the pre-broadcast
+        // check before anything is stored, and the signature stays valid, so
+        // catch up and submit the same signed PCZT again.
+        final rust_sync.ExecuteProposalResult result;
+        try {
+          result = await retryAfterQuantumSafeTipRace(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+            ),
+            catchUp: () => syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            ),
+            beforeRetry: () async {
+              if (await abortRequested()) throw const _SendAborted();
+            },
+          );
+        } on _SendAborted {
+          return aborted();
+        }
+        txids = result.txids;
+        broadcastComplete = result.status == 'broadcasted';
+        broadcastExpired = false;
+        receiptTxid = _firstTxid(txids);
+        pendingStatusMessage = broadcastComplete
+            ? null
+            : _broadcastStatusMessage(l10n, result);
+        broadcastMessageForFallback = result.message;
       } else {
-        final payload = keystone!;
+        final payload = keystone;
         if (payload.pcztWithProofs.length !=
                 payload.pcztWithSignatures.length ||
             payload.pcztWithProofs.isEmpty) {
@@ -1127,6 +1228,39 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     } else {
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (ledgerBonsai) {
+          final appVersion = await ledgerBonsaiAppVersion(
+            ref.read(ledgerAppReadinessStateProvider).version,
+          );
+          // Read once: the status screen may be gone before the payment ends.
+          final progress = ref.read(
+            ledgerBonsaiPaymentProgressProvider.notifier,
+          );
+          rust_sync.ExecuteProposalResult? result;
+          try {
+            await for (final event in rust_ledger.ledgerBonsaiExecuteProposal(
+              dbPath: dbPath,
+              network: endpoint.networkName,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              appVersion: appVersion,
+            )) {
+              if (event.result case final done?) {
+                result = done;
+              } else {
+                progress.report(args.sendFlowId, event);
+              }
+            }
+          } on AnyhowException catch (error) {
+            // The message itself, as the other execute paths throw it.
+            throw error.message;
+          }
+          return result ??
+              (throw StateError(
+                'Ledger Bonsai payment ended without a result',
+              ));
+        }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)
@@ -1329,6 +1463,25 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
   }
 }
+
+/// Whether [args] is a Quantum-Safe payment a Ledger signs in Rust, which
+/// skips the PCZT signing modal.
+bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider) &&
+    rust_ledger.ledgerBonsaiOwnsProposal(
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+    );
+
+/// The Quantum-Safe coins a Ledger signs for [args], or 0 when it is not a
+/// Bonsai payment.
+int ledgerBonsaiProposalCoins(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider)
+    ? rust_ledger.ledgerBonsaiProposalCoins(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      )
+    : 0;
 
 /// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {

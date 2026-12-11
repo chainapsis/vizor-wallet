@@ -132,6 +132,24 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Quantum-Safe payment needing more coins than the account's hardware
+    /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
+    /// many fit and how much the account can send now.
+    QuantumSafeSignerLimit,
+}
+
+/// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
+/// short. It comes with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiSignerLimit {
+    /// The device's name, such as "Keystone".
+    pub device: String,
+    /// The most coins of the account the device signs in one payment.
+    pub coins: u32,
+    /// The coins the refused payment needs.
+    pub needed: u32,
+    /// The most the account can send now, in zatoshis.
+    pub sendable_zatoshi: u64,
 }
 
 /// An error from a call whose failures the app acts on. Its Dart
@@ -144,6 +162,8 @@ pub enum ApiWalletErrorCode {
 pub struct ApiWalletError {
     pub code: ApiWalletErrorCode,
     pub message: String,
+    /// Set with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+    pub signer_limit: Option<ApiSignerLimit>,
 }
 
 impl From<WalletFailure> for ApiWalletError {
@@ -185,8 +205,20 @@ impl From<WalletFailure> for ApiWalletError {
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
                 }
+                Some(FailureCode::QuantumSafeSignerLimit(_)) => {
+                    ApiWalletErrorCode::QuantumSafeSignerLimit
+                }
             },
             message: failure.message,
+            signer_limit: match failure.code {
+                Some(FailureCode::QuantumSafeSignerLimit(limit)) => Some(ApiSignerLimit {
+                    device: limit.device.into(),
+                    coins: limit.coins,
+                    needed: limit.needed,
+                    sendable_zatoshi: limit.sendable_zatoshi,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -1847,7 +1879,7 @@ pub fn propose_send(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<ProposalResult, String> {
+) -> Result<ProposalResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -1892,6 +1924,7 @@ pub fn propose_send(
             memo.as_deref(),
         )
         .map(api_proposal_result)
+        .map_err(Into::into)
     })
 }
 
@@ -1928,7 +1961,7 @@ pub fn estimate_fee(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<u64, String> {
+) -> Result<u64, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -1968,6 +2001,7 @@ pub fn estimate_fee(
             amount_zatoshi,
             memo.as_deref(),
         )
+        .map_err(Into::into)
     })
 }
 
@@ -1979,7 +2013,7 @@ pub fn estimate_send_max(
     to_address: String,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<SendMaxEstimateResult, String> {
+) -> Result<SendMaxEstimateResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -4339,6 +4373,209 @@ pub fn estimate_swap_funding_fee(
             amount_zatoshi,
         )
     })
+}
+
+/// Whether this build signs Quantum vault payments with a hardware wallet: a build with
+/// the `bonsai-hardware` feature, which app builds turn on with `VIZOR_BONSAI_HARDWARE=1`.
+/// Dart offers hardware accounts the Quantum vault only when this is true.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bonsai_hardware_enabled() -> bool {
+    cfg!(feature = "bonsai-hardware")
+}
+
+/// What the Keystone and Ledger Quantum vault entry points return, before reading the
+/// wallet, in a build without `bonsai-hardware`.
+#[cfg(not(feature = "bonsai-hardware"))]
+pub(crate) const BONSAI_HARDWARE_UNAVAILABLE: &str =
+    "This build does not sign Quantum-Safe payments with a hardware wallet";
+
+/// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
+/// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
+pub fn bonsai_keystone_key_request(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let network = parse_network_and_migrate(&db_path, &network)?;
+            if crate::wallet::network::bonsai_activation(network).is_none() {
+                return Err("Quantum-Safe payments are not activated on this network".into());
+            }
+            let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+            rt.block_on(wallet_sync::bonsai::keystone::key_request(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+            ))
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, network, lightwalletd_url, account_uuid);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}
+
+/// Stores the receiver keys from the Keystone's reply to [`bonsai_keystone_key_request`].
+pub fn bonsai_keystone_provision(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    reply: Vec<u8>,
+) -> Result<(), String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let network = parse_network_and_migrate(&db_path, &network)?;
+            if crate::wallet::network::bonsai_activation(network).is_none() {
+                return Err("Quantum-Safe payments are not activated on this network".into());
+            }
+            wallet_sync::bonsai::keystone::provision(&db_path, &account_uuid, &reply)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, network, account_uuid, reply);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}
+
+/// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
+/// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+pub fn bonsai_keystone_sign_request(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+pub struct ApiKeystoneSigningTime {
+    /// The coins the payment spends.
+    pub coins: u32,
+    /// About how many seconds the Keystone takes to sign them.
+    pub sign_seconds: u32,
+    /// About how many seconds scanning the Keystone's signed reply takes.
+    pub scan_seconds: u32,
+}
+
+/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
+/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
+/// as every proposal is without `bonsai-hardware`.
+pub fn bonsai_keystone_signing_time(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<ApiKeystoneSigningTime>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            Ok(
+                wallet_sync::bonsai::keystone::signing_time(&db_path, proposal_id, &send_flow_id)?
+                    .map(|t| ApiKeystoneSigningTime {
+                        coins: to_u32(t.coins),
+                        sign_seconds: to_u32(t.sign_seconds),
+                        scan_seconds: to_u32(t.scan_seconds),
+                    }),
+            )
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
+/// [`bonsai_keystone_sign_request`].
+pub fn bonsai_keystone_finish(
+    db_path: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    signed_pczt: Vec<u8>,
+) -> Result<ExecuteProposalResult, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            let r = rt.block_on(wallet_sync::bonsai::keystone::finish(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+                signed_pczt,
+            ))?;
+            Ok(ExecuteProposalResult {
+                txids: r.txids,
+                status: r.status,
+                broadcasted_count: r.broadcasted_count,
+                total_count: r.total_count,
+                message: r.message,
+                notices: api_broadcast_notices(r.notices),
+                broadcast_failure_kind: r.broadcast_failure_kind,
+            })
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (
+                db_path,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                signed_pczt,
+            );
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}
+
+#[cfg(all(test, not(feature = "bonsai-hardware")))]
+mod bonsai_hardware_tests {
+    use super::*;
+
+    /// A build without `bonsai-hardware` refuses the Keystone Quantum vault before it
+    /// reads the wallet.
+    #[test]
+    fn a_default_build_refuses_keystone_quantum_vault_signing() {
+        assert!(!bonsai_hardware_enabled());
+        let missing = || "/nonexistent/wallet.db".to_string();
+        let refused = || BONSAI_HARDWARE_UNAVAILABLE.to_string();
+        assert_eq!(
+            bonsai_keystone_key_request(missing(), "regtest".into(), String::new(), String::new()),
+            Err(refused())
+        );
+        assert_eq!(
+            bonsai_keystone_provision(missing(), "regtest".into(), String::new(), vec![1]),
+            Err(refused())
+        );
+        assert_eq!(
+            bonsai_keystone_sign_request(missing(), 1, "flow".into()),
+            Ok(None)
+        );
+        let Err(error) =
+            bonsai_keystone_finish(missing(), String::new(), 1, "flow".into(), vec![1])
+        else {
+            panic!("a default build must not finish a Keystone Quantum-Safe payment");
+        };
+        assert_eq!(error, BONSAI_HARDWARE_UNAVAILABLE);
+    }
 }
 
 /// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.

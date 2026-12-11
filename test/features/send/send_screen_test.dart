@@ -2157,6 +2157,53 @@ void main() {
     expect(rustApi.proposeSendCalls, 0);
   });
 
+  testWidgets('a hardware wallet limit masks what fits while hidden', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    rustApi.estimateFeeError = ApiWalletError(
+      code: ApiWalletErrorCode.quantumSafeSignerLimit,
+      message: 'Your Keystone can sign up to 8 coins in one payment.',
+      signerLimit: ApiSignerLimit(
+        device: 'Keystone',
+        coins: 8,
+        needed: 9,
+        sendableZatoshi: BigInt.from(79578000),
+      ),
+    );
+
+    await tester.pumpWidget(
+      _sendHarness(
+        spendableBalance: BigInt.from(100000000),
+        privacyModeEnabled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_amount_field'), '0.9');
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('You can send up to •••••• ZEC now.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('0.79578'), findsNothing);
+
+    // Showing amounts again redraws the same error with its amount.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SendScreen)),
+    );
+    await container.read(privacyModeProvider.notifier).set(false);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('You can send up to 0.79578 ZEC now.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('USD amount error stays below the amount field', (tester) async {
     await _setDesktopViewport(tester);
 
@@ -2744,6 +2791,11 @@ class _FixedPrivacy extends PrivacyModeNotifier {
 
   @override
   bool build() => enabled;
+
+  /// Applies the change at once, without the secure storage a real toggle
+  /// writes.
+  @override
+  Future<void> set(bool hidden) async => state = hidden;
 }
 
 Finder _editableIn(String keyValue) {
@@ -2936,6 +2988,7 @@ class _RustApiFake implements RustLibApi {
   int estimateSendMaxCalls = 0;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
+  Object? estimateFeeError;
   Completer<void>? proposalGate;
   String? lastProposeToAddress;
   String? lastEstimateFeeToAddress;
@@ -2951,6 +3004,7 @@ class _RustApiFake implements RustLibApi {
     estimateSendMaxCalls = 0;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
+    estimateFeeError = null;
     proposalGate = null;
     lastProposeToAddress = null;
     lastEstimateFeeToAddress = null;
@@ -3021,6 +3075,8 @@ class _RustApiFake implements RustLibApi {
   }) async {
     lastEstimateFeeToAddress = toAddress;
     lastFundingPool = fundingPool;
+    final error = estimateFeeError;
+    if (error != null) throw error;
     return BigInt.from(10000);
   }
 

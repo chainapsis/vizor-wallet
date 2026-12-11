@@ -14,19 +14,34 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
+import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../services/qr_scanner.dart';
 import '../../keystone/widgets/keystone_qr_scanner_card.dart';
+
+/// The review row's estimate of how long the Keystone takes over a
+/// Quantum-Safe payment: signing on the device, then scanning its reply.
+String keystoneSigningTimeText(
+  AppLocalizations l10n,
+  rust_sync.ApiKeystoneSigningTime time,
+) {
+  final seconds = time.signSeconds + time.scanSeconds;
+  return seconds < 90
+      ? l10n.sendReviewSigningTimeSeconds('$seconds')
+      : l10n.sendReviewSigningTimeMinutes((seconds / 60).round());
+}
 
 class KeystoneSendScanArgs {
   const KeystoneSendScanArgs({
     this.expectedUrType = 'zcash-pczt',
     this.decodePcztResponse = true,
     this.suppressSidebarSelection = false,
+    this.quantumSafeTime,
   });
 
   const KeystoneSendScanArgs.batch({this.suppressSidebarSelection = false})
     : expectedUrType = 'zcash-batch-sig-result',
-      decodePcztResponse = false;
+      decodePcztResponse = false,
+      quantumSafeTime = null;
 
   final String expectedUrType;
 
@@ -39,6 +54,11 @@ class KeystoneSendScanArgs {
 
   final bool decodePcztResponse;
   final bool suppressSidebarSelection;
+
+  /// How long the Keystone takes over the Quantum-Safe payment it signs, or
+  /// null for any other request. A reply that takes a minute or more to scan
+  /// says so on screen.
+  final rust_sync.ApiKeystoneSigningTime? quantumSafeTime;
 }
 
 class KeystoneSendScanScreen extends ConsumerStatefulWidget {
@@ -69,6 +89,19 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
       if (!mounted) return;
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
     });
+  }
+
+  /// The line under the title: how long a long Quantum-Safe reply takes to
+  /// scan, or the usual reminder to hold the QR steady.
+  String _scanHint(AppLocalizations l10n) {
+    final time = widget.args.quantumSafeTime;
+    if (time == null || time.scanSeconds < 60) {
+      return l10n.sendKeystoneScanHoldSteady;
+    }
+    return l10n.sendKeystoneScanLongReply(
+      (time.scanSeconds / 60).round(),
+      '${time.coins}',
+    );
   }
 
   Future<void> _handleScanComplete(ScanResult result) async {
@@ -156,7 +189,7 @@ class _KeystoneSendScanScreenState extends ConsumerState<KeystoneSendScanScreen>
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        context.l10n.sendKeystoneScanHoldSteady,
+                        _scanHint(context.l10n),
                         style: AppTypography.bodyMediumStrong.copyWith(
                           color: colors.text.accent,
                         ),
