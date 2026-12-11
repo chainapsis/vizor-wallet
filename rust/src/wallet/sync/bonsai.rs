@@ -156,17 +156,28 @@ fn key_origin(
         .map_err(error)?
         .ok_or("Account not found")?;
     let d = a.source().key_derivation().ok_or("Missing derivation")?;
-    Ok(zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
-        d.seed_fingerprint().to_bytes(),
+    Ok(pq_key_origin(d.seed_fingerprint(), d.account_index(), key))
+}
+
+/// The PCZT origin of `key`, a key of ZIP 32 account `account` of the seed with
+/// fingerprint `seed_fingerprint`. A payment labels each spent key with it, and its change
+/// with the origin of the spent key the change pays.
+fn pq_key_origin(
+    seed_fingerprint: &zip32::fingerprint::SeedFingerprint,
+    account: zip32::AccountId,
+    key: &zakura_pq_keys::PqPublicKeyRecord,
+) -> zcash_primitives::transaction::pq::pczt::KeyOrigin {
+    zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+        seed_fingerprint.to_bytes(),
         bonsai_network().coin_type(),
-        u32::from(d.account_index()),
+        u32::from(account),
         zcash_primitives::transaction::pq::pczt::KeyTree::SingleKey {
             scope: u32::from(key.origin.scope.code()),
         },
         key.origin.index.index(),
         key.origin.policy.scheme.code(),
         key.origin.policy.profile.code(),
-    ))
+    )
 }
 
 #[derive(Clone)]

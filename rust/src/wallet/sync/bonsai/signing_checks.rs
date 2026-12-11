@@ -1,5 +1,6 @@
 //! Recheck mutable wallet facts before producing any software authorization.
 use super::*;
+use std::collections::BTreeMap;
 
 pub(super) fn inputs(path: &str, request: &Request, pczt: &Pczt) -> Result<(), String> {
     let conn = open_readonly_conn(path)?;
@@ -57,23 +58,17 @@ pub(super) fn change(
     let keys = signer
         .keygen_public(account, policy, start..start.saturating_add(1))
         .map_err(error)?;
-    let expected = BonsaiReceiver::from_provisioned_key(
-        &bonsai_network(),
-        keys.first().ok_or("Missing change key")?,
-        height,
-    )
-    .map_err(|_| "Invalid change key")?;
-    let expected_fp = seed_fingerprint.to_bytes();
-    let expected_account = u32::from(account);
+    let key = keys.first().ok_or("Missing change key")?;
+    let expected = BonsaiReceiver::from_provisioned_key(&bonsai_network(), key, height)
+        .map_err(|_| "Invalid change key")?;
+    // The parser accepts any key tree and any number of origins, so require the one origin
+    // the payment copies from the spent key, under that key.
+    let origins = BTreeMap::from([(
+        key.public_key.to_vec(),
+        super::pq_key_origin(seed_fingerprint, account, key),
+    )]);
     if !labelled.iter().all(|output| {
-        output.txout().commitment() == expected.commitment()
-            && output.key_origins().values().all(|origin| {
-                origin.seed_fingerprint() == &expected_fp
-                    && origin.account() == expected_account
-                    && origin.index() == index
-                    && origin.scheme() == policy.scheme.code()
-                    && origin.mode() == policy.profile.code()
-            })
+        output.txout().commitment() == expected.commitment() && output.key_origins() == &origins
     }) {
         return Err("Change does not belong to the signing account".into());
     }
@@ -157,10 +152,8 @@ mod tests {
     fn pq_output(
         value: u64,
         commitment: [u8; 32],
-        origin: Option<KeyOrigin>,
+        key_origins: BTreeMap<Vec<u8>, KeyOrigin>,
     ) -> PqPcztOutput {
-        // The tests check origins, not keys, so every origin names the same public key.
-        let key_origins = origin.map(|o| (vec![0x33u8; 40], o)).into_iter().collect();
         PqPcztOutput::parse(value, 0, 1, commitment, None, key_origins, None, BTreeMap::new())
             .unwrap()
     }
@@ -189,14 +182,15 @@ mod tests {
             BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &key, height).unwrap();
         let (scheme, mode) = (policy.scheme.code(), policy.profile.code());
         let valid_origin = origin(fp.to_bytes(), u32::from(account), 2, scheme, mode);
+        let labelled = |origin: KeyOrigin| BTreeMap::from([(key.public_key.to_vec(), origin)]);
         let recipient_commitment = [0x11u8; 32];
         let attacker_commitment = [0x99u8; 32];
 
         // 1. Valid single labelled change + unlabelled recipient passes.
         let ok_pczt = make_pczt(
             vec![
-                pq_output(50_000, recipient_commitment, None),
-                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
+                pq_output(50_000, recipient_commitment, BTreeMap::new()),
+                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
             ],
             height,
         );
@@ -204,14 +198,14 @@ mod tests {
 
         // 2. No-change payment with only unlabelled outputs passes.
         let no_change_pczt = make_pczt(
-            vec![pq_output(50_000, recipient_commitment, None)],
+            vec![pq_output(50_000, recipient_commitment, BTreeMap::new())],
             height,
         );
         assert!(change(&make_request(None), &no_change_pczt, &mut signer, &fp, account, height).is_ok());
 
         // 3. No-change payment with a labelled output must be rejected.
         let unexpected_labelled = make_pczt(
-            vec![pq_output(50_000, attacker_commitment, Some(valid_origin.clone()))],
+            vec![pq_output(50_000, attacker_commitment, labelled(valid_origin.clone()))],
             height,
         );
         assert!(
@@ -222,11 +216,11 @@ mod tests {
         // 4. Split-change attack: genuine change + hostile attacker output carrying key_origin.
         let split_hostile = make_pczt(
             vec![
-                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
+                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
                 pq_output(
                     40_000,
                     attacker_commitment,
-                    Some(origin(fp.to_bytes(), u32::from(account), 3, scheme, mode)),
+                    labelled(origin(fp.to_bytes(), u32::from(account), 3, scheme, mode)),
                 ),
             ],
             height,
@@ -239,8 +233,8 @@ mod tests {
         // 5. Same key_index on hostile second output must also be rejected.
         let same_index_hostile = make_pczt(
             vec![
-                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
-                pq_output(40_000, attacker_commitment, Some(valid_origin.clone())),
+                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
+                pq_output(40_000, attacker_commitment, labelled(valid_origin.clone())),
             ],
             height,
         );
@@ -249,17 +243,32 @@ mod tests {
                 .is_err()
         );
 
-        // 6. Wrong seed fingerprint, account, scheme, or mode must be rejected.
+        // 6. Wrong seed fingerprint, account, scheme, mode, scope or key, or a second origin,
+        // must be rejected.
         let mut wrong_fp = fp.to_bytes();
         wrong_fp[0] ^= 0xff;
-        for bad_origin in [
-            origin(wrong_fp, u32::from(account), 2, scheme, mode),
-            origin(fp.to_bytes(), u32::from(account) + 1, 2, scheme, mode),
-            origin(fp.to_bytes(), u32::from(account), 2, scheme, mode ^ 1),
-            origin(fp.to_bytes(), u32::from(account), 2, scheme + 1, mode),
+        for bad_origins in [
+            labelled(origin(wrong_fp, u32::from(account), 2, scheme, mode)),
+            labelled(origin(fp.to_bytes(), u32::from(account) + 1, 2, scheme, mode)),
+            labelled(origin(fp.to_bytes(), u32::from(account), 2, scheme, mode ^ 1)),
+            labelled(origin(fp.to_bytes(), u32::from(account), 2, scheme + 1, mode)),
+            labelled(KeyOrigin::new(
+                fp.to_bytes(),
+                1,
+                u32::from(account),
+                KeyTree::SingleKey { scope: 1 },
+                2,
+                scheme,
+                mode,
+            )),
+            BTreeMap::from([(vec![0x33u8; 40], valid_origin.clone())]),
+            BTreeMap::from([
+                (key.public_key.to_vec(), valid_origin.clone()),
+                (vec![0x33u8; 40], valid_origin.clone()),
+            ]),
         ] {
             let pczt = make_pczt(
-                vec![pq_output(10_000, *expected_receiver.commitment(), Some(bad_origin))],
+                vec![pq_output(10_000, *expected_receiver.commitment(), bad_origins)],
                 height,
             );
             assert!(
