@@ -276,7 +276,7 @@ pub(super) fn commands(
         .inputs()
         .iter()
         .map(|input| {
-            let public_key = input_public_key(input.body())?;
+            let public_key = input_public_key(input.body().unwrap_or_default())?;
             let key = keys
                 .iter()
                 .find(|key| key.public_key == public_key)
@@ -296,12 +296,12 @@ pub(super) fn commands(
         .iter()
         .map(|output| {
             let mut entry = coin_bytes(output.txout())?;
-            match output.key_origin() {
+            match output.key_origins().values().next() {
                 None => entry.push(0),
                 Some(origin) => {
                     let key = keys
                         .iter()
-                        .find(|key| key.index == origin.key_index())
+                        .find(|key| key.index == origin.index())
                         .ok_or("The payment's change goes to a key this Ledger has not set up")?;
                     let commitment =
                         single_key::commitment(ParameterSet::Bonsai, &key.public_key)
@@ -376,6 +376,10 @@ pub(crate) fn sign(
     keys: &[LedgerBonsaiKey],
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
+    // Common's signer trusts the coins the PCZT claims, so check them against their
+    // funding transactions before the device reviews the payment.
+    pczt.verify_spent_coins(funding)
+        .map_err(|error| format!("Invalid proposal: {error:?}"))?;
     let commands = commands(pczt, keys)?;
     progress(PaymentProgress::Sending);
     for command in &commands {
@@ -408,7 +412,7 @@ pub(crate) fn sign(
     }
     let coins = pczt.pq_transparent().inputs().len();
     let mut coin = 0;
-    pczt.sign_bonsai(funding, |request| {
+    pczt.sign_bonsai(|request| {
         let key = keys
             .iter()
             .find(|key| key.public_key[..] == *request.public_key())

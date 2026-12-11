@@ -1301,7 +1301,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
 #[cfg(feature = "bonsai-hardware")]
 fn pq_coins() -> Vec<SelectedCoin> {
     use transparent::pq::{single_key, ParameterSet};
-    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+    use zcash_primitives::transaction::pq::pczt::{KeyOrigin, KeyTree};
     (0..10u8)
         .map(|index| {
             let public_key = [index + 7; 40];
@@ -1313,7 +1313,15 @@ fn pq_coins() -> Vec<SelectedCoin> {
                     single_key::commitment(ParameterSet::Bonsai, &public_key).unwrap(),
                 ),
                 public_key,
-                origin: KeyOrigin::new([1; 32], 2, 0, index.into(), 0, 1),
+                origin: KeyOrigin::new(
+                    [1; 32],
+                    bonsai_network().coin_type(),
+                    2,
+                    KeyTree::SingleKey { scope: 0 },
+                    index.into(),
+                    1,
+                    0,
+                ),
             }
         })
         .collect()

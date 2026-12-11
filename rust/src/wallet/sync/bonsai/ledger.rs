@@ -285,7 +285,7 @@ pub(super) fn sign(
             .pq_transparent()
             .outputs()
             .iter()
-            .any(|output| output.key_origin().is_some_and(|o| o.key_index() == index));
+            .any(|output| output.key_origins().values().any(|o| o.index() == index));
         if !pays_change {
             return Err("Change does not belong to the signing account".into());
         }
