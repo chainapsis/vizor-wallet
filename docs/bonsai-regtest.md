@@ -245,6 +245,8 @@ A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
 reply bound before the request QR shows. Max spends the largest coins that fit.
 A larger amount is refused with a message naming the device, its limit and what
 it can send now. Firmware with the older 32 KiB reply fits about four coins.
+Requests carry ZIP 374 PCZTs and name the network, so the firmware's Bonsai
+signer must read both. Firmware from before its ZIP 374 move refuses them.
 
 ## SHA-2 acceleration
 

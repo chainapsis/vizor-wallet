@@ -50,6 +50,8 @@ struct ChangeKey {
 #[derive(Serialize)]
 struct SignRequest {
     envelope: Vec<u8>,
+    /// The PCZT names only its coin type, which Testnet and Regtest share.
+    network: Network,
     seed_fingerprint: [u8; 32],
     account: u32,
     legacy_keys: Vec<LegacyKey>,
@@ -57,7 +59,7 @@ struct SignRequest {
     change: Option<ChangeKey>,
 }
 
-/// The network a key request derives receivers for.
+/// The network a request is for.
 #[derive(Serialize, Deserialize, PartialEq)]
 enum Network {
     Main,
@@ -471,6 +473,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
         SIGN_REQUEST,
         &SignRequest {
             envelope: r.envelope,
+            network: network(),
             seed_fingerprint: seed.to_bytes(),
             account: account.into(),
             legacy_keys,
@@ -526,6 +529,7 @@ mod tests {
             SIGN_REQUEST,
             &SignRequest {
                 envelope: vec![1, 2],
+                network: Network::Regtest,
                 seed_fingerprint: [7; 32],
                 account: 0,
                 legacy_keys: vec![LegacyKey {
@@ -542,7 +546,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             hex::encode(sign),
-            format!("5a42525101020102{}0001010501c801010104", "07".repeat(32))
+            format!("5a4252510102010202{}0001010501c801010104", "07".repeat(32))
         );
         let mut reply = KEY_REPLY.to_vec();
         reply.extend([7; 32]);
