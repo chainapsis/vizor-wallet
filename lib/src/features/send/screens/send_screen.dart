@@ -1200,6 +1200,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       }
     } catch (e) {
       if (!mounted || seq != _validateSeq) return;
+      final signerLimit = quantumSafeSignerLimitMessage(context.l10n, e);
+      if (signerLimit != null) {
+        setState(() => _amountError = signerLimit);
+        return;
+      }
       // Lowercase first, like the max estimate above: what Rust actually
       // sends up is "Propose failed: Insufficient balance (have …, need …
       // including fee)", so a case-sensitive match on either literal never
@@ -1345,7 +1350,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       setState(() {
-        _error = friendlyProposeSendError(context.l10n, e.toString());
+        _error = friendlyProposeSendError(context.l10n, e);
         _isSending = false;
       });
     } finally {

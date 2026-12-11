@@ -936,7 +936,7 @@ pub(crate) fn propose_send(
     to_address: &str,
     amount_zatoshi: u64,
     memo_str: Option<&str>,
-) -> Result<ProposalResult, String> {
+) -> Result<ProposalResult, WalletFailure> {
     #[cfg(feature = "bonsai-regtest")]
     if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
         if memo_str.is_some_and(|m| !m.is_empty()) {
@@ -948,8 +948,7 @@ pub(crate) fn propose_send(
             to_address,
             amount_zatoshi,
             send_flow_id,
-        )
-        .map_err(Into::into);
+        );
     }
     propose_send_for_purpose(
         db_path,
@@ -961,6 +960,7 @@ pub(crate) fn propose_send(
         memo_str,
         SendPurpose::Ordinary,
     )
+    .map_err(Into::into)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1145,15 +1145,14 @@ pub fn estimate_fee(
     to_address: &str,
     amount_zatoshi: u64,
     memo_str: Option<&str>,
-) -> Result<u64, String> {
+) -> Result<u64, WalletFailure> {
     #[cfg(feature = "bonsai-regtest")]
     if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
         if memo_str.is_some_and(|m| !m.is_empty()) {
             return Err("Quantum-Safe recipients do not support memos".into());
         }
         return super::bonsai::quote(db_path, account_uuid, to_address, Some(amount_zatoshi))
-            .map(|(_, fee)| fee)
-            .map_err(Into::into);
+            .map(|(_, fee)| fee);
     }
     estimate_fee_with_request(
         db_path,
@@ -1165,7 +1164,6 @@ pub fn estimate_fee(
             memo_str,
         },
     )
-    .map_err(String::from)
 }
 
 pub fn estimate_payment_link_batch_fee(
@@ -1351,7 +1349,7 @@ pub(crate) fn estimate_send_max(
     account_uuid: &str,
     to_address: &str,
     memo_str: Option<&str>,
-) -> Result<SendMaxEstimateResult, String> {
+) -> Result<SendMaxEstimateResult, WalletFailure> {
     #[cfg(feature = "bonsai-regtest")]
     if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
         if memo_str.is_some_and(|m| !m.is_empty()) {
@@ -1373,6 +1371,7 @@ pub(crate) fn estimate_send_max(
         memo_str,
         SendPurpose::Ordinary,
     )
+    .map_err(Into::into)
 }
 
 pub(crate) fn estimate_send_max_for_purpose(

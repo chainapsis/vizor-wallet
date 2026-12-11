@@ -132,6 +132,24 @@ pub enum ApiWalletErrorCode {
     PaymentLinkBatchLedgerSapling,
     /// A Gift Card group too large for a Ledger to sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// A Quantum-Safe payment needing more coins than the account's hardware
+    /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
+    /// many fit and how much the account can send now.
+    QuantumSafeSignerLimit,
+}
+
+/// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
+/// short. It comes with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiSignerLimit {
+    /// The device's name, such as "Keystone".
+    pub device: String,
+    /// The most coins of the account the device signs in one payment.
+    pub coins: u32,
+    /// The coins the refused payment needs.
+    pub needed: u32,
+    /// The most the account can send now, in zatoshis.
+    pub sendable_zatoshi: u64,
 }
 
 /// An error from a call whose failures the app acts on. Its Dart
@@ -144,6 +162,8 @@ pub enum ApiWalletErrorCode {
 pub struct ApiWalletError {
     pub code: ApiWalletErrorCode,
     pub message: String,
+    /// Set with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+    pub signer_limit: Option<ApiSignerLimit>,
 }
 
 impl From<WalletFailure> for ApiWalletError {
@@ -185,8 +205,20 @@ impl From<WalletFailure> for ApiWalletError {
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
                 }
+                Some(FailureCode::QuantumSafeSignerLimit(_)) => {
+                    ApiWalletErrorCode::QuantumSafeSignerLimit
+                }
             },
             message: failure.message,
+            signer_limit: match failure.code {
+                Some(FailureCode::QuantumSafeSignerLimit(limit)) => Some(ApiSignerLimit {
+                    device: limit.device.into(),
+                    coins: limit.coins,
+                    needed: limit.needed,
+                    sendable_zatoshi: limit.sendable_zatoshi,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -1847,7 +1879,7 @@ pub fn propose_send(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<ProposalResult, String> {
+) -> Result<ProposalResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -1892,6 +1924,7 @@ pub fn propose_send(
             memo.as_deref(),
         )
         .map(api_proposal_result)
+        .map_err(Into::into)
     })
 }
 
@@ -1928,7 +1961,7 @@ pub fn estimate_fee(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<u64, String> {
+) -> Result<u64, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -1968,6 +2001,7 @@ pub fn estimate_fee(
             amount_zatoshi,
             memo.as_deref(),
         )
+        .map_err(Into::into)
     })
 }
 
@@ -1979,7 +2013,7 @@ pub fn estimate_send_max(
     to_address: String,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<SendMaxEstimateResult, String> {
+) -> Result<SendMaxEstimateResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         if let Some(pool) = funding_pool.as_deref() {
@@ -4420,6 +4454,45 @@ pub fn bonsai_keystone_sign_request(
         #[cfg(feature = "bonsai-hardware")]
         {
             wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+pub struct ApiKeystoneSigningTime {
+    /// The coins the payment spends.
+    pub coins: u32,
+    /// About how many seconds the Keystone takes to sign them.
+    pub sign_seconds: u32,
+    /// About how many seconds scanning the Keystone's signed reply takes.
+    pub scan_seconds: u32,
+}
+
+/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
+/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
+/// as every proposal is without `bonsai-hardware`.
+pub fn bonsai_keystone_signing_time(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<ApiKeystoneSigningTime>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            Ok(
+                wallet_sync::bonsai::keystone::signing_time(&db_path, proposal_id, &send_flow_id)?
+                    .map(|t| ApiKeystoneSigningTime {
+                        coins: to_u32(t.coins),
+                        sign_seconds: to_u32(t.sign_seconds),
+                        scan_seconds: to_u32(t.scan_seconds),
+                    }),
+            )
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {

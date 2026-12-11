@@ -9243,6 +9243,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return 'Your $device can sign up to $coins coins in one payment. This one needs $needed. You can send up to $amount now.';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain =>
       'The network rejected this transaction. Try again.';
 
@@ -9349,6 +9359,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendKeystoneScanHoldSteady =>
       'Hold the QR code steady in front of your camera';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: '$minutes minutes',
+      one: '1 minute',
+    );
+    return 'Scanning takes about $_temp0 for $coins coins. Hold your Keystone steady in front of the camera.';
+  }
 
   @override
   String get sendKeystoneScanNow =>
@@ -9751,6 +9772,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendReviewRequestedBy => 'Requested by';
+
+  @override
+  String get sendReviewSigningTime => 'Signing time';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'About $minutes min',
+      one: 'About 1 min',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return 'About $seconds s';
+  }
 
   @override
   String get sendReviewTitle => 'Review send';

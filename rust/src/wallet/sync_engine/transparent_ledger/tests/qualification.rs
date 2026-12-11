@@ -577,7 +577,8 @@ async fn incomplete_recovery_does_not_gate_shielded_funded_sends() {
         None,
     )
     .err()
-    .expect("the wallet has no shielded funds");
+    .expect("the wallet has no shielded funds")
+    .message;
     assert!(
         !refused.contains("transparent funds are unavailable")
             && !refused.contains("TransparentAuthorityUnavailable"),

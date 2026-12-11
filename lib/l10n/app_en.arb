@@ -11752,6 +11752,28 @@
   "@sendErrorPartiallySent": {
     "description": "[security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice."
   },
+  "sendErrorQuantumSafeSignerLimit": "Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.",
+  "@sendErrorQuantumSafeSignerLimit": {
+    "description": "Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "Keystone"
+      },
+      "coins": {
+        "type": "String",
+        "example": "8"
+      },
+      "needed": {
+        "type": "String",
+        "example": "9"
+      },
+      "amount": {
+        "type": "String",
+        "example": "0.79578 ZEC"
+      }
+    }
+  },
   "sendErrorRejectedTryAgain": "The network rejected this transaction. Try again.",
   "@sendErrorRejectedTryAgain": {
     "description": "Error when the network rejected the transaction while it was being prepared."
@@ -11882,6 +11904,19 @@
   "sendKeystoneScanHoldSteady": "Hold the QR code steady in front of your camera",
   "@sendKeystoneScanHoldSteady": {
     "description": "Subtitle on the desktop Keystone scan screen."
+  },
+  "sendKeystoneScanLongReply": "Scanning takes about {minutes, plural, =1{1 minute} other{{minutes} minutes}} for {coins} coins. Hold your Keystone steady in front of the camera.",
+  "@sendKeystoneScanLongReply": {
+    "description": "Desktop Keystone scan screen, under the title, when the signed Quantum-Safe payment's QR takes a minute or more to scan. {minutes} is the estimated scan time and {coins} how many coins (notes) the payment spends.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "coins": {
+        "type": "String",
+        "example": "8"
+      }
+    }
   },
   "sendKeystoneScanNow": "Scan now. Signature import unlocks after proofs are ready.",
   "@sendKeystoneScanNow": {
@@ -12382,6 +12417,29 @@
   "sendReviewRequestedBy": "Requested by",
   "@sendReviewRequestedBy": {
     "description": "Row label on the review screen for the recipient of a payment request; the value is the address or contact that asked to be paid."
+  },
+  "sendReviewSigningTime": "Signing time",
+  "@sendReviewSigningTime": {
+    "description": "Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR."
+  },
+  "sendReviewSigningTimeMinutes": "{minutes, plural, =1{About 1 min} other{About {minutes} min}}",
+  "@sendReviewSigningTimeMinutes": {
+    "description": "Desktop send review card. Signing time row value in whole minutes.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sendReviewSigningTimeSeconds": "About {seconds} s",
+  "@sendReviewSigningTimeSeconds": {
+    "description": "Desktop send review card. Signing time row value in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "45"
+      }
+    }
   },
   "sendReviewTitle": "Review send",
   "@sendReviewTitle": {

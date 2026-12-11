@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/core/zcash/transparent_ledger_errors.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -38,6 +39,24 @@ void main() {
           friendlyProposeSendError(testL10n, raw),
         );
       }
+    });
+
+    test('names the hardware wallet limit and what fits now', () {
+      final error = rust_sync.ApiWalletError(
+        code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+        message: 'Your Keystone can sign up to 8 coins in one payment.',
+        signerLimit: rust_sync.ApiSignerLimit(
+          device: 'Keystone',
+          coins: 8,
+          needed: 9,
+          sendableZatoshi: BigInt.from(79578000),
+        ),
+      );
+      expect(
+        friendlyProposeSendError(testL10n, error),
+        'Your Keystone can sign up to 8 coins in one payment. This one needs '
+        '9. You can send up to 0.79578 ZEC now.',
+      );
     });
 
     test("maps Rust's own no-tip wording onto the sync message", () {

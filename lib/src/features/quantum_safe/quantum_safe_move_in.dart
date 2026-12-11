@@ -127,7 +127,7 @@ Future<String?> openQuantumSafeMoveInReview(
   } catch (error) {
     log('QuantumSafeMoveIn: proposal failed: $error');
     if (!context.mounted) return null;
-    return friendlyProposeSendError(context.l10n, error.toString());
+    return friendlyProposeSendError(context.l10n, error);
   } finally {
     if (proposalId != null && !openedReview) {
       await discardSendProposal(

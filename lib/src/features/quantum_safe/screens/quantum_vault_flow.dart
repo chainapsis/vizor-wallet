@@ -492,7 +492,7 @@ class _QuantumVaultBeforeMoveRouteState
       if (mounted) {
         setState(
           () =>
-              _error = friendlyProposeSendError(context.l10n, error.toString()),
+              _error = friendlyProposeSendError(context.l10n, error),
         );
       }
     } finally {

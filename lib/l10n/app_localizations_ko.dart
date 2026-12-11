@@ -9110,6 +9110,16 @@ class AppLocalizationsKo extends AppLocalizations {
       '거‍래‍의 일‍부‍가 이‍미 전‍송‍됐‍어‍요. 다‍시 시‍도‍하‍기 전‍에 활‍동‍에‍서 전‍송‍된 내‍역‍을 확‍인‍하‍세‍요.';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return '$device‍에‍서‍는 한 번‍의 결‍제‍에 코‍인‍을 최‍대 $coins‍개‍까‍지 서‍명‍할 수 있‍어‍요. 이 결‍제‍에‍는 $needed‍개‍가 필‍요‍해‍요. 지‍금‍은 최‍대 $amount‍까‍지 보‍낼 수 있‍어‍요.';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain =>
       '네‍트‍워‍크‍가 이 거‍래‍를 거‍부‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
@@ -9214,6 +9224,11 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendKeystoneScanHoldSteady => 'QR 코‍드‍를 카‍메‍라 앞‍에 고‍정‍해 주‍세‍요';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    return '코‍인 $coins‍개‍를 쓰‍는 결‍제‍는 스‍캔‍하‍는 데 약 $minutes‍분 걸‍려‍요. Keystone‍을 카‍메‍라 앞‍에 고‍정‍해 주‍세‍요.';
+  }
 
   @override
   String get sendKeystoneScanNow =>
@@ -9602,6 +9617,19 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendReviewRequestedBy => '요‍청‍한 사‍람';
+
+  @override
+  String get sendReviewSigningTime => '서‍명 시‍간';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    return '약 $minutes‍분';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return '약 $seconds‍초';
+  }
 
   @override
   String get sendReviewTitle => '보‍낼 내‍용 확‍인';

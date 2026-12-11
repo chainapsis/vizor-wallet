@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
+import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
@@ -637,11 +638,32 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
+/// The message for Rust's refusal of a Quantum-Safe payment that spends more
+/// coins than the account's hardware wallet signs at once, or `null` for any
+/// other error.
+String? quantumSafeSignerLimitMessage(AppLocalizations l10n, Object error) {
+  final limit =
+      error is rust_sync.ApiWalletError &&
+          error.code == rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit
+      ? error.signerLimit
+      : null;
+  if (limit == null) return null;
+  return l10n.sendErrorQuantumSafeSignerLimit(
+    limit.device,
+    '${limit.coins}',
+    '${limit.needed}',
+    ZecAmount.fromZatoshi(limit.sendableZatoshi).activityDetail.toString(),
+  );
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
-  String raw, {
+  Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
 }) {
+  final signerLimit = quantumSafeSignerLimitMessage(l10n, error);
+  if (signerLimit != null) return signerLimit;
+  final raw = error.toString();
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
