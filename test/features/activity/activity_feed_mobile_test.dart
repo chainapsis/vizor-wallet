@@ -1,7 +1,7 @@
 @Tags(['mobile'])
 library;
 
-import 'package:flutter/material.dart' show MaterialApp;
+import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
@@ -13,6 +13,61 @@ import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 void main() {
+  for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Home pool badge colors stay isolated from Activity ($theme)', (
+      tester,
+    ) async {
+      final data = theme == ThemeMode.light
+          ? AppThemeData.light
+          : AppThemeData.dark;
+      for (final homeStyle in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            home: AppTheme(
+              data: data,
+              child: Column(
+                children: [
+                  for (final icon in [
+                    AppIcons.shieldKeyhole,
+                    AppIcons.postQuantum,
+                    AppIcons.transparentBalance,
+                  ])
+                    ActivityFeedRow(
+                      homeStyle: homeStyle,
+                      row: _row(
+                        title: 'Received',
+                        subtitle: 'Pool',
+                        subtitleIconName: icon,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        Color? iconColor(String name) => tester
+            .widget<AppIcon>(
+              find.byWidgetPredicate(
+                (widget) => widget is AppIcon && widget.name == name,
+              ),
+            )
+            .color;
+        expect(
+          iconColor(AppIcons.shieldKeyhole),
+          data.colors.icon.brandCrimson,
+        );
+        expect(
+          iconColor(AppIcons.postQuantum),
+          homeStyle
+              ? iconColor(AppIcons.shieldKeyhole)
+              : data.colors.icon.muted,
+        );
+        expect(iconColor(AppIcons.transparentBalance), data.colors.icon.muted);
+      }
+    });
+  }
+
   testWidgets('mobile leading activity avatar is a 44px circle', (
     tester,
   ) async {

@@ -13,6 +13,7 @@ void main() {
     'mobile-home-nu7-design',
     'mobile-home-quantum-safe',
     'mobile-home-pq-empty-design',
+    'mobile-home-recent-activity-design',
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       runFigmaCompareCaptureTest(
@@ -21,6 +22,11 @@ void main() {
         defaultLogicalSize: const Size(393, 852),
         defaultPixelRatio: 2,
         beforeCapture: (tester) async {
+          if (id.contains('-recent-activity-')) {
+            expect(find.textContaining('Receiving'), findsOneWidget);
+            expect(find.textContaining('Swapping'), findsOneWidget);
+            expect(find.text('Post-quantum'), findsOneWidget);
+          }
           expect(
             find.byKey(const ValueKey('home_nu8_background')),
             id.contains('-nu7-') ? findsNothing : findsOneWidget,

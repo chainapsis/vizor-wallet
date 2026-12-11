@@ -77,6 +77,8 @@ import '../src/features/accounts/screens/mobile/mobile_accounts_screen.dart';
 import '../src/features/accounts/screens/mobile/mobile_account_removal_passcode_screen.dart';
 import '../src/features/accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../src/features/activity/swap_activity_row_items_provider.dart';
+import '../src/features/activity/swap_activity_row_mapper.dart';
+import '../src/features/swap/models/swap_models.dart';
 import '../src/features/activity/gift_card_activity_index.dart';
 import '../src/features/activity/screens/mobile/mobile_activity_screen.dart';
 import '../src/features/home/screens/home_screen.dart';
@@ -1334,6 +1336,70 @@ Widget buildMobileHomeQuantumSafeUseCase(BuildContext context) =>
     _buildMobileHomeUseCase(
       accountState: _accountsDesignState,
       syncState: _homeQuantumSafeState(),
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+
+// Mixed states expose the loader, progress ring, and both transparent pool
+// badges in the real Home layout without wallet or network access.
+SyncState _homeRecentActivityDesignState() => _homeQuantumSafeState().copyWith(
+  recentTransactions: [
+    for (final (index, kind, pool) in [
+      (3, 'receiving', 'shielded'),
+      (1, 'sent', 'transparent'),
+      (0, 'received', 'quantum_safe'),
+    ])
+      rust_sync.TransactionInfo(
+        txidHex: 'preview-recent-design-$index',
+        minedHeight: BigInt.from(kind == 'receiving' ? 0 : 1000),
+        expiredUnmined: false,
+        accountBalanceDelta: 0,
+        fee: BigInt.zero,
+        feeState: rust_sync.TransactionFeeState.notApplicable,
+        detailsComplete: true,
+        provisional: false,
+        amountIncludesFee: false,
+        blockTime: BigInt.from(1800000000 + index),
+        isTransparent: pool != 'shielded',
+        txKind: kind,
+        displayAmount: BigInt.from(3110000000),
+        displayPool: pool,
+        activityPool: pool,
+        createdTime: BigInt.from(1800000000 + index),
+      ),
+  ],
+);
+
+List<SwapActivityRowItem> _homeRecentActivityDesignSwaps() => [
+  SwapActivityRowItem(
+    intentId: 'preview-recent-design-swap',
+    providerLabel: 'NEAR Intents',
+    sellAmountText: '31.10 ZEC',
+    receiveEstimateText: '100 USDC',
+    status: SwapIntentStatus.processing,
+    direction: SwapDirection.zecToExternal,
+    activityTimestamp: DateTime.fromMillisecondsSinceEpoch(1800000002000),
+  ),
+];
+
+Widget buildDesktopHomeRecentActivityDesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeRecentActivityDesignState(),
+      swapRows: _homeRecentActivityDesignSwaps(),
+      etaLabels: const {},
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+
+Widget buildMobileHomeRecentActivityDesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeRecentActivityDesignState(),
+      swapRows: _homeRecentActivityDesignSwaps(),
+      etaLabels: const {},
       quantumSafe: true,
       votingVisible: false,
       constrainToPreviewFrame: false,
@@ -4044,6 +4110,7 @@ Widget buildMobileHomeVotingHiddenUseCase(BuildContext context) =>
     buildMobileHomeDefaultUseCase(context, votingVisible: false);
 
 Widget _buildMobileHomeUseCase({
+  List<SwapActivityRowItem> swapRows = const [],
   bool adaptive = false,
   bool sidebarLocked = false,
   NativeMobileNavigationGeometry? geometryService,
@@ -4179,7 +4246,7 @@ Widget _buildMobileHomeUseCase({
       zecPriceChange24hPctProvider.overrideWithValue(marketData.change24hPct),
       swapFeatureEnabledProvider.overrideWithValue(swapEnabled),
       swapActivityRowItemsProvider.overrideWith((ref, accountUuid) async {
-        return const [];
+        return swapRows;
       }),
       if (!inheritWalletState)
         giftCardActivityIndexProvider.overrideWith(
@@ -4224,6 +4291,7 @@ Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
     );
 
 Widget _buildDesktopHomeUseCase({
+  List<SwapActivityRowItem> swapRows = const [],
   Widget? previewChild,
   Map<String, ActivityEta>? etaLabels,
   required AccountState accountState,
@@ -4298,9 +4366,9 @@ Widget _buildDesktopHomeUseCase({
       ),
       zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       zecPriceChange24hPctProvider.overrideWithValue(13.12),
-      swapFeatureEnabledProvider.overrideWithValue(false),
+      swapFeatureEnabledProvider.overrideWithValue(swapRows.isNotEmpty),
       swapActivityRowItemsProvider.overrideWith((ref, accountUuid) async {
-        return const [];
+        return swapRows;
       }),
       giftCardActivityIndexProvider.overrideWith(
         (ref, accountUuid) async => giftCardActivityIndex,

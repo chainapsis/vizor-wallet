@@ -1041,6 +1041,22 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     platform: TargetPlatform.macOS,
   ),
   FigmaCompareScenario(
+    id: 'desktop-home-recent-activity-design',
+    description: 'Home receiving, swapping, Legacy and Post-quantum activity',
+    builder: buildDesktopHomeRecentActivityDesignUseCase,
+    platform: TargetPlatform.macOS,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-recent-activity-design',
+    description: 'Home receiving, swapping, Legacy and Post-quantum activity',
+    builder: buildMobileHomeRecentActivityDesignUseCase,
+    desktop: false,
+    mobile: true,
+    renderShadows: true,
+    scrollToEnd: true,
+  ),
+  FigmaCompareScenario(
     id: 'desktop-home-pq-empty-design',
     description: 'Home pq-empty background and balance-card design',
     builder: buildDesktopHomePqEmptyDesignUseCase,

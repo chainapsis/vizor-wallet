@@ -2750,18 +2750,34 @@ class _HomeDesktopActivityHeader extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onSeeAll,
-            child: Row(
+            child: Semantics(
               key: const ValueKey('home_desktop_activity_see_all_button'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(context.l10n.homeSeeAll, style: seeAllStyle),
-                const SizedBox(width: AppSpacing.xxs),
-                AppIcon(
-                  AppIcons.chevronForward,
-                  size: 16,
-                  color: colors.icon.regular,
+              button: true,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 24),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xxs),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xxs,
+                        ),
+                        child: Text(
+                          context.l10n.homeSeeAll,
+                          style: seeAllStyle,
+                        ),
+                      ),
+                      AppIcon(
+                        AppIcons.chevronForward,
+                        size: 16,
+                        color: colors.button.ghost.label,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -2897,7 +2913,14 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                               row.subtitleIconName!,
                               semanticLabel: row.subtitleIconSemanticLabel,
                               size: 16,
-                              color: colors.text.brandCrimson,
+                              color:
+                                  row.subtitleIconName ==
+                                          AppIcons.shieldKeyhole ||
+                                      row.subtitleIconName ==
+                                          AppIcons.postQuantum ||
+                                      row.subtitleIconName == AppIcons.incognito
+                                  ? colors.icon.brandCrimson
+                                  : colors.icon.muted,
                             ),
                             const SizedBox(width: AppSpacing.xxs),
                           ],
@@ -2927,7 +2950,7 @@ class _HomeDesktopActivityRowContent extends StatelessWidget {
                       row.amountText,
                       style: AppTypography.labelLarge.copyWith(
                         color: amountColor,
-                        fontWeight: FontWeight.w400,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xxs),

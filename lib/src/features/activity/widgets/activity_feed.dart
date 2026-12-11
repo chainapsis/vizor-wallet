@@ -1305,7 +1305,10 @@ class _ActivityRowSubtitle extends StatelessWidget {
             iconName!,
             semanticLabel: iconSemanticLabel,
             size: homeStyle ? 16 : _activityRowSubtitleIconSize,
-            color: (shielded || iconName == AppIcons.incognito)
+            color:
+                (shielded ||
+                    iconName == AppIcons.incognito ||
+                    (homeStyle && iconName == AppIcons.postQuantum))
                 ? colors.icon.brandCrimson
                 : colors.icon.muted,
           ),
@@ -1318,14 +1321,11 @@ class _ActivityRowSubtitle extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style:
                 (homeStyle
-                        ? AppTypography.labelLarge.copyWith(
-                            fontSize: 14,
-                            height: 16 / 14,
-                          )
+                        ? AppTypography.labelLarge
                         : _activityRowSubtitleStyle)
                     .copyWith(
                       color: colors.text.secondary,
-                      fontWeight: FontWeight.w400,
+                      fontWeight: homeStyle ? FontWeight.w500 : FontWeight.w400,
                     ),
           ),
         ),
@@ -1425,10 +1425,7 @@ class _ActivityAmountValue extends StatelessWidget {
         (primary && !homeStyle
                 ? _activityRowPrimaryStyle
                 : AppTypography.labelLarge)
-            .copyWith(
-              color: color,
-              fontWeight: homeStyle ? FontWeight.w500 : FontWeight.w600,
-            ),
+            .copyWith(color: color, fontWeight: FontWeight.w600),
       ),
     );
     final iconName = row.amountIconName;
@@ -1515,6 +1512,7 @@ class _ActivityRowIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final avatarSize = homeStyle ? 40.0 : _avatarSize;
+    final iconSize = homeStyle ? 18.0 : _activityRowAvatarIconSize;
     final progressRingSize = avatarSize * (37.0 / 32.0);
     final progress = row.leadingProgressValue;
     if (progress != null) {
@@ -1530,7 +1528,7 @@ class _ActivityRowIcon extends StatelessWidget {
               child: Center(
                 child: AppIcon(
                   row.leadingIconName,
-                  size: _activityRowAvatarIconSize,
+                  size: iconSize,
                   color: row.leadingIconColor,
                   animated: row.leadingIconName == AppIcons.loader,
                 ),
@@ -1543,15 +1541,19 @@ class _ActivityRowIcon extends StatelessWidget {
 
     return SizedBox.square(
       dimension: avatarSize,
-      child: _ActivityIconFallback(row: row),
+      child: _ActivityIconFallback(row: row, iconSize: iconSize),
     );
   }
 }
 
 class _ActivityIconFallback extends StatelessWidget {
-  const _ActivityIconFallback({required this.row});
+  const _ActivityIconFallback({
+    required this.row,
+    this.iconSize = _activityRowAvatarIconSize,
+  });
 
   final ActivityRowData row;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -1563,7 +1565,7 @@ class _ActivityIconFallback extends StatelessWidget {
       child: Center(
         child: AppIcon(
           row.leadingIconName,
-          size: _activityRowAvatarIconSize,
+          size: iconSize,
           color: row.leadingIconColor,
           animated: row.leadingIconName == AppIcons.loader,
         ),
