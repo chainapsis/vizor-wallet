@@ -715,6 +715,11 @@ pub(crate) fn build_governance_pczt(
             // (no transparent inputs). Without a lock_time, it returns None → error.
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(0), // no expiry (never broadcast)
+            // Only a v7 PCZT encodes these, and TX1 is built for NU6.3.
+            #[cfg(feature = "zakura")]
+            fee: zcash_protocol::value::Zatoshis::ZERO,
+            #[cfg(feature = "zakura")]
+            zip233_amount: zcash_protocol::value::Zatoshis::ZERO,
             transparent: None,
             pq_transparent: None,
             sapling: None,

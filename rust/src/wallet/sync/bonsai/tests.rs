@@ -1301,7 +1301,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
 #[cfg(feature = "bonsai-hardware")]
 fn pq_coins() -> Vec<SelectedCoin> {
     use transparent::pq::{single_key, ParameterSet};
-    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+    use zcash_primitives::transaction::pq::pczt::{KeyOrigin, KeyTree};
     (0..10u8)
         .map(|index| {
             let public_key = [index + 7; 40];
@@ -1313,7 +1313,15 @@ fn pq_coins() -> Vec<SelectedCoin> {
                     single_key::commitment(ParameterSet::Bonsai, &public_key).unwrap(),
                 ),
                 public_key,
-                origin: KeyOrigin::new([1; 32], 2, 0, index.into(), 0, 1),
+                origin: KeyOrigin::new(
+                    [1; 32],
+                    bonsai_network().coin_type(),
+                    2,
+                    KeyTree::SingleKey { scope: 0 },
+                    index.into(),
+                    1,
+                    0,
+                ),
             }
         })
         .collect()
@@ -1364,6 +1372,12 @@ fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
         PaymentAmount::Exact(Zatoshis::const_from_u64(70_000_001)),
     );
     assert!(with_change.change_value.is_positive());
+    // Each coin reserves its 40-byte public key and 7,812-byte signature.
+    let max = quote(8, PaymentAmount::Max).pczt;
+    assert_eq!(
+        keystone::reply_bound(&max),
+        Some(8 * 7_852 + max.serialize().len())
+    );
     assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
     assert!(keystone::signs(&with_change.pczt, false));
     assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));

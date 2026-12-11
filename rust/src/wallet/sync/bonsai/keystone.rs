@@ -50,6 +50,8 @@ struct ChangeKey {
 #[derive(Serialize)]
 struct SignRequest {
     envelope: Vec<u8>,
+    /// The PCZT names only its coin type, which Testnet and Regtest share.
+    network: Network,
     seed_fingerprint: [u8; 32],
     account: u32,
     legacy_keys: Vec<LegacyKey>,
@@ -57,7 +59,7 @@ struct SignRequest {
     change: Option<ChangeKey>,
 }
 
-/// The network a key request derives receivers for.
+/// The network a request is for.
 #[derive(Serialize, Deserialize, PartialEq)]
 enum Network {
     Main,
@@ -110,18 +112,16 @@ fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
 }
 
 /// The reply size the firmware's `Request::review` reserves for signing `pczt`, which it
-/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, the signature each
-/// unsigned PQ input gains, and the request's envelope. `None` if the sum overflows.
+/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, what each PQ input
+/// waiting for a signature gains, and the request's envelope. `None` if the sum overflows.
 pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
     let pq_signatures = pczt
         .pq_transparent()
         .inputs()
         .iter()
-        .filter(|input| input.signature().is_none() && input.script_sig().is_none())
+        .filter(|input| input.partial_signatures().is_empty() && input.input_script().is_none())
         .try_fold(0usize, |n, input| {
-            n.checked_add(signature_reply_bytes(
-                input.coin().parameters().signature_bytes(),
-            ))
+            n.checked_add(signature_reply_bytes(input.coin().parameters()))
         })?;
     pczt.transparent()
         .inputs()
@@ -131,17 +131,11 @@ pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
         .checked_add(pczt.serialize().len())
 }
 
-/// What a signature of `bytes` adds to its PQ input in the reply: the postcard size of
-/// `Some(signature)` less that of `None`, as the firmware counts it.
-fn signature_reply_bytes(bytes: usize) -> usize {
-    let size = |signature: &Option<Vec<u8>>| {
-        postcard::serialize_with_flavor::<_, postcard::ser_flavors::Size, _>(
-            signature,
-            Default::default(),
-        )
-        .expect("a byte string always encodes")
-    };
-    size(&Some(vec![0; bytes])) - size(&None)
+/// What a signature under `parameters` adds to its PQ input in the reply, as the firmware
+/// counts it. The input maps each public key to its signature, so a signature adds a
+/// public key and a signature.
+fn signature_reply_bytes(parameters: transparent::pq::ParameterSet) -> usize {
+    parameters.public_key_bytes() + parameters.signature_bytes()
 }
 
 /// Whether a Keystone signs `pczt` in one reply. With `change_room`, the reply must also
@@ -453,9 +447,10 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
         .iter()
         .map(|input| {
             input
-                .key_origin()
-                .map(|origin| origin.key_index())
-                .filter(|index| r.pq_keys.iter().any(|k| k.origin.index.index() == *index))
+                .key_origins()
+                .values()
+                .map(|origin| origin.index())
+                .find(|index| r.pq_keys.iter().any(|k| k.origin.index.index() == *index))
                 .ok_or("Missing Quantum-Safe input key")
         })
         .collect::<Result<_, _>>()?;
@@ -466,7 +461,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
                 .pq_transparent()
                 .outputs()
                 .iter()
-                .position(|o| o.key_origin().is_some_and(|k| k.key_index() == key_index))
+                .position(|o| o.key_origins().values().any(|k| k.index() == key_index))
                 .ok_or("Missing Quantum-Safe change")?;
             Ok::<_, String>(ChangeKey {
                 pq_output: u32::try_from(output).map_err(error)?,
@@ -478,6 +473,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
         SIGN_REQUEST,
         &SignRequest {
             envelope: r.envelope,
+            network: network(),
             seed_fingerprint: seed.to_bytes(),
             account: account.into(),
             legacy_keys,
@@ -533,6 +529,7 @@ mod tests {
             SIGN_REQUEST,
             &SignRequest {
                 envelope: vec![1, 2],
+                network: Network::Regtest,
                 seed_fingerprint: [7; 32],
                 account: 0,
                 legacy_keys: vec![LegacyKey {
@@ -549,7 +546,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             hex::encode(sign),
-            format!("5a42525101020102{}0001010501c801010104", "07".repeat(32))
+            format!("5a4252510102010202{}0001010501c801010104", "07".repeat(32))
         );
         let mut reply = KEY_REPLY.to_vec();
         reply.extend([7; 32]);
