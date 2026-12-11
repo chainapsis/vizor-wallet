@@ -49,9 +49,21 @@ Future<bool> ledgerBonsaiRefresh({
   appVersion: appVersion,
 );
 
-/// Has the Ledger review and sign a Bonsai payment from
-/// `propose_send`, then stores and broadcasts it.
-Future<ExecuteProposalResult> ledgerBonsaiExecuteProposal({
+/// The Quantum-Safe coins the Ledger signs for Bonsai payment `proposal_id`,
+/// or 0 when it is not one. The review screen estimates the signing time from
+/// it.
+int ledgerBonsaiProposalCoins({
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiLedgerLedgerBonsaiProposalCoins(
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// Has the Ledger review and sign a Bonsai payment from `propose_send`, then
+/// stores and broadcasts it. Streams each step and ends with `Done` or an
+/// error. Closing the stream does not cancel the payment.
+Stream<LedgerBonsaiPaymentEvent> ledgerBonsaiExecuteProposal({
   required String dbPath,
   required String network,
   required String lightwalletdUrl,
@@ -419,6 +431,60 @@ class LedgerApduCommand {
           p1 == other.p1 &&
           p2 == other.p2 &&
           data == other.data;
+}
+
+/// An event of [`ledger_bonsai_execute_proposal`].
+class LedgerBonsaiPaymentEvent {
+  final LedgerBonsaiPaymentStep step;
+
+  /// The coin being signed, counting from 1, while `step` is `Signing`.
+  final int coin;
+
+  /// The payment's Quantum-Safe coins while `step` is `Signing`.
+  final int coins;
+
+  /// The payment's result when `step` is `Done`.
+  final ExecuteProposalResult? result;
+
+  const LedgerBonsaiPaymentEvent({
+    required this.step,
+    required this.coin,
+    required this.coins,
+    this.result,
+  });
+
+  @override
+  int get hashCode =>
+      step.hashCode ^ coin.hashCode ^ coins.hashCode ^ result.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LedgerBonsaiPaymentEvent &&
+          runtimeType == other.runtimeType &&
+          step == other.step &&
+          coin == other.coin &&
+          coins == other.coins &&
+          result == other.result;
+}
+
+/// A step of a Ledger Bonsai payment, for the send status screen.
+enum LedgerBonsaiPaymentStep {
+  /// Sending the payment to the Ledger.
+  sending,
+
+  /// The Ledger shows the payment and waits for the hold to sign.
+  awaitingApproval,
+
+  /// The Ledger signs coin `coin` of `coins`.
+  signing,
+
+  /// The Ledger has signed every coin, and the wallet stores and broadcasts
+  /// the payment.
+  broadcasting,
+
+  /// The payment is done, and `result` says whether it was broadcast.
+  done,
 }
 
 /// The application currently running on the connected Ledger device.

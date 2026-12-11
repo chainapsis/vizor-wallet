@@ -1264,8 +1264,13 @@ pub(crate) async fn execute(
     .await
 }
 
-/// Signs a Ledger account's reviewed payment on the device, then stores and broadcasts
-/// it like [`execute`].
+/// Receives a Ledger payment's progress, from the thread that signs it.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) type LedgerProgress =
+    Box<dyn Fn(crate::wallet::ledger::bonsai::PaymentProgress) + Send + Sync>;
+
+/// Signs a Ledger account's reviewed payment on the device, then stores and
+/// broadcasts it like [`execute`], reporting how far it has got to `progress`.
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) async fn execute_ledger(
     path: &str,
@@ -1273,6 +1278,7 @@ pub(crate) async fn execute_ledger(
     handle: u64,
     flow: &str,
     app_version: String,
+    progress: LedgerProgress,
 ) -> Result<send::ExecuteProposalResult, String> {
     authorize(path, url, handle, flow, move |path, r, db, _, height| {
         if ledger::account_index(db, r.account)?.is_none() {
@@ -1281,10 +1287,19 @@ pub(crate) async fn execute_ledger(
         let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
             .map_err(|e| format!("Invalid proposal: {e:?}"))?;
         signing_checks::inputs(path, r, &pczt)?;
-        ledger::sign(path, r, &mut pczt, &app_version)?;
+        ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
         Ok(pczt.serialize())
     })
     .await
+}
+
+/// The Quantum-Safe coins a Ledger signs for proposal `handle` of `flow`, or
+/// `None` when it is not a pending Bonsai payment.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn pq_coins(handle: u64, flow: &str) -> Option<usize> {
+    let requests = REQUESTS.lock().ok()?;
+    let r = requests.get(&handle)?;
+    (r.flow == flow).then_some(r.pq_keys.len())
 }
 
 /// Authorizes a reviewed payment with `sign` after the account and chain checks every

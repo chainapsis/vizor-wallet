@@ -9,6 +9,7 @@ import '../../../core/widgets/app_icon.dart';
 class KeystoneTransactionProgressPanel extends StatelessWidget {
   const KeystoneTransactionProgressPanel({
     this.label,
+    this.child,
     this.showCameraRow = false,
     this.cameraLabel,
     super.key,
@@ -19,6 +20,9 @@ class KeystoneTransactionProgressPanel extends StatelessWidget {
   static const radius = 20.0;
 
   final String? label;
+
+  /// What the panel shows in place of the spinner with [label].
+  final Widget? child;
   final bool showCameraRow;
   final String? cameraLabel;
 
@@ -39,9 +43,12 @@ class KeystoneTransactionProgressPanel extends StatelessWidget {
               child: SizedBox(
                 height: height,
                 child: Center(
-                  child: KeystoneTransactionProgressLabel(
-                    label: label ?? context.l10n.keystoneSubmittingTransaction,
-                  ),
+                  child:
+                      child ??
+                      KeystoneTransactionProgressLabel(
+                        label:
+                            label ?? context.l10n.keystoneSubmittingTransaction,
+                      ),
                 ),
               ),
             ),

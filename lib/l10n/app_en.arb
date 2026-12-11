@@ -12370,6 +12370,20 @@
   "@sendReviewFinishingSyncButton": {
     "description": "Label of the disabled review button while the wallet finishes syncing."
   },
+  "sendReviewLedgerSigningTime": "Signing time",
+  "@sendReviewLedgerSigningTime": {
+    "description": "Desktop send review card. Row label for how long the Ledger takes to sign this Quantum-Safe payment."
+  },
+  "sendReviewLedgerSigningTimeValue": "About {seconds} s",
+  "@sendReviewLedgerSigningTimeValue": {
+    "description": "Desktop send review card. Row value: the estimated time in seconds the Ledger takes to sign this Quantum-Safe payment.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "66"
+      }
+    }
+  },
   "sendReviewRequestedAmount": "Requested {amount}",
   "@sendReviewRequestedAmount": {
     "description": "Line under the amount on the payment-request review screen showing the amount the requester asked for; {amount} is a formatted amount with currency.",
@@ -12477,6 +12491,34 @@
       },
       "recipient": {
         "type": "String"
+      }
+    }
+  },
+  "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
+  "@sendStatusLedgerReviewAndHold": {
+    "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
+  },
+  "sendStatusLedgerSigningCoin": "Signing coin {coin} of {coins}",
+  "@sendStatusLedgerSigningCoin": {
+    "description": "Desktop send status panel while a Ledger signs a Quantum-Safe payment. Says which coin (note) it signs and how many the payment spends.",
+    "placeholders": {
+      "coin": {
+        "type": "String",
+        "example": "3"
+      },
+      "coins": {
+        "type": "String",
+        "example": "6"
+      }
+    }
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} s left",
+  "@sendStatusLedgerTimeLeft": {
+    "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "35"
       }
     }
   },

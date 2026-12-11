@@ -16,6 +16,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
@@ -1190,16 +1192,37 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
-          return rust_ledger.ledgerBonsaiExecuteProposal(
-            dbPath: dbPath,
-            network: endpoint.networkName,
-            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-            proposalId: args.proposalId,
-            sendFlowId: args.sendFlowId,
-            appVersion: await ledgerBonsaiAppVersion(
-              ref.read(ledgerAppReadinessStateProvider).version,
-            ),
+          final appVersion = await ledgerBonsaiAppVersion(
+            ref.read(ledgerAppReadinessStateProvider).version,
           );
+          // Read once: the status screen may be gone before the payment ends.
+          final progress = ref.read(
+            ledgerBonsaiPaymentProgressProvider.notifier,
+          );
+          rust_sync.ExecuteProposalResult? result;
+          try {
+            await for (final event in rust_ledger.ledgerBonsaiExecuteProposal(
+              dbPath: dbPath,
+              network: endpoint.networkName,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              appVersion: appVersion,
+            )) {
+              if (event.result case final done?) {
+                result = done;
+              } else {
+                progress.report(args.sendFlowId, event);
+              }
+            }
+          } on AnyhowException catch (error) {
+            // The message itself, as the other execute paths throw it.
+            throw error.message;
+          }
+          return result ??
+              (throw StateError(
+                'Ledger Bonsai payment ended without a result',
+              ));
         }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
@@ -1412,6 +1435,16 @@ bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
       proposalId: args.proposalId,
       sendFlowId: args.sendFlowId,
     );
+
+/// The Quantum-Safe coins a Ledger signs for [args], or 0 when it is not a
+/// Bonsai payment.
+int ledgerBonsaiProposalCoins(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider)
+    ? rust_ledger.ledgerBonsaiProposalCoins(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      )
+    : 0;
 
 /// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {

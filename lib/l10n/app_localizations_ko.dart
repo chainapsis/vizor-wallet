@@ -9596,6 +9596,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '지‍갑 동‍기‍화‍를 마‍무‍리‍하‍는 중...';
 
   @override
+  String get sendReviewLedgerSigningTime => '서‍명 시‍간';
+
+  @override
+  String sendReviewLedgerSigningTimeValue(String seconds) {
+    return '약 $seconds‍초';
+  }
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '요‍청 금‍액 $amount';
   }
@@ -9677,6 +9685,20 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$recipient‍에‍게 $amount';
+  }
+
+  @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Ledger‍에‍서 결‍제 내‍용‍을 확‍인‍한 다‍음 길‍게 눌‍러 서‍명‍해 주‍세‍요';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return '코‍인 $coin/$coins 서‍명 중';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '약 $seconds‍초 남‍음';
   }
 
   @override

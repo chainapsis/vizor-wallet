@@ -9745,6 +9745,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendReviewFinishingSyncButton => 'Finishing wallet sync...';
 
   @override
+  String get sendReviewLedgerSigningTime => 'Signing time';
+
+  @override
+  String sendReviewLedgerSigningTimeValue(String seconds) {
+    return 'About $seconds s';
+  }
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return 'Requested $amount';
   }
@@ -9826,6 +9834,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount to $recipient';
+  }
+
+  @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Review the payment on your Ledger, then hold to sign';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return 'Signing coin $coin of $coins';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return 'About $seconds s left';
   }
 
   @override

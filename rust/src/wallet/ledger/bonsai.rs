@@ -353,6 +353,20 @@ pub(super) fn commands(
     ])
 }
 
+/// How far a Ledger Bonsai payment has got, for the progress the app shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaymentProgress {
+    /// Sending the payment to the Ledger.
+    Sending,
+    /// The Ledger shows the payment and waits for the hold to sign.
+    AwaitingApproval,
+    /// The Ledger signs coin `coin`, counting from 1, of the payment's `coins`.
+    Signing { coin: usize, coins: usize },
+    /// The Ledger has signed every coin, and the wallet stores and broadcasts
+    /// the payment.
+    Broadcasting,
+}
+
 /// Sends the payment for review, then signs each PQ input on the device.
 /// Common checks every returned signature against the input's key.
 pub(crate) fn sign(
@@ -360,16 +374,16 @@ pub(crate) fn sign(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
-    progress: &dyn Fn(&str),
+    progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     let commands = commands(pczt, keys)?;
-    progress("sending");
+    progress(PaymentProgress::Sending);
     for command in &commands {
         let total = command.packets.len();
         for (index, packet) in command.packets.iter().enumerate() {
             let review = command.finishes_pczt && index + 1 == total;
             if review {
-                progress("reviewing");
+                progress(PaymentProgress::AwaitingApproval);
             }
             device
                 .exchange(
@@ -392,12 +406,15 @@ pub(crate) fn sign(
                 })?;
         }
     }
-    progress("signing");
+    let coins = pczt.pq_transparent().inputs().len();
+    let mut coin = 0;
     pczt.sign_bonsai(funding, |request| {
         let key = keys
             .iter()
             .find(|key| key.public_key[..] == *request.public_key())
             .ok_or_else(|| "Ledger has not set up this coin's key".to_string())?;
+        coin += 1;
+        progress(PaymentProgress::Signing { coin, coins });
         sign_input(device, key, request.pq_input()).map(Some)
     })
     .map_err(|error| format!("Ledger Quantum-Safe signing failed: {error:?}"))
@@ -478,6 +495,7 @@ pub(crate) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
+    progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     // Refuse what the device cannot sign before asking for the review.
     commands(pczt, keys)?;
@@ -486,9 +504,7 @@ pub(crate) fn sign_payment(
     let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    sign(&transport, pczt, funding, keys, &|stage| {
-        log::info!("Ledger Bonsai signing: {stage}");
-    })
+    sign(&transport, pczt, funding, keys, progress)
 }
 
 /// Ledger Bonsai runs over desktop USB (or Speculos) only.
@@ -509,6 +525,7 @@ pub(crate) fn sign_payment(
     _pczt: &mut Pczt,
     _funding: &[Transaction],
     _keys: &[LedgerBonsaiKey],
+    _progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     Err(super::unsupported_platform())
 }

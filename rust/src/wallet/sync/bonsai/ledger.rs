@@ -7,7 +7,7 @@
 //! public key like a software key, under the account's synthetic fingerprint.
 use super::*;
 use crate::wallet::ledger::{
-    bonsai::{self as device, LedgerBonsaiKey},
+    bonsai::{self as device, LedgerBonsaiKey, PaymentProgress},
     device_account::DeviceAccountKey,
 };
 use std::ops::Range;
@@ -269,12 +269,14 @@ impl PqProvisioningSigner for SetUpKeys {
 }
 
 /// Signs the payment's PQ inputs on the Ledger, after checking it pays the
-/// change key the proposal reserved.
+/// change key the proposal reserved. Reports `Broadcasting` once the device is
+/// done, since storing and broadcasting are all that's left.
 pub(super) fn sign(
     path: &str,
     r: &Request,
     pczt: &mut Pczt,
     app_version: &str,
+    progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     let keys = stored_keys(path, r.account)?;
     // The device serializer checks each change output's commitment against its key.
@@ -294,7 +296,10 @@ pub(super) fn sign(
         pczt,
         &r.funding,
         &keys,
-    )
+        progress,
+    )?;
+    progress(PaymentProgress::Broadcasting);
+    Ok(())
 }
 
 #[cfg(test)]

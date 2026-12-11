@@ -8991,6 +8991,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewFinishingSyncButton => '正在完成钱包同步...';
 
   @override
+  String get sendReviewLedgerSigningTime => '签名时间';
+
+  @override
+  String sendReviewLedgerSigningTimeValue(String seconds) {
+    return '约 $seconds 秒';
+  }
+
+  @override
   String sendReviewRequestedAmount(String amount) {
     return '请求金额 $amount';
   }
@@ -9064,6 +9072,19 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount 发送给 $recipient';
+  }
+
+  @override
+  String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return '正在签署第 $coin 个币，共 $coins 个';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '大约还剩 $seconds 秒';
   }
 
   @override
