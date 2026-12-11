@@ -161,8 +161,12 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Option A's page carries the unavailable state.
-    if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
+    // Option A's page carries the unavailable state, and a hardware account's
+    // vault, which receives but doesn't convert (see that page's `converts`).
+    if (!homeShowsQuantumSafe(ref) ||
+        ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
+      return const QuantumSafeStorageScreen();
+    }
     final total = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
