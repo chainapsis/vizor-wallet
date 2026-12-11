@@ -215,7 +215,8 @@ Quantum vault signing with a hardware wallet is for testing only. It sits behind
 the Cargo feature `bonsai-hardware`, which is off by default, so release builds
 leave it out. Without it, hardware accounts get no Quantum-Safe receive, send,
 discovery or vault, and the hardware entry points in Rust refuse before they
-read the wallet.
+read the wallet. A wallet that stored a device's keys in a build with the
+feature keeps them, and still syncs in a build without it.
 
 The feature implies `bonsai-regtest`. App builds turn it on with
 `VIZOR_BONSAI_HARDWARE=1`, alongside the defines above:

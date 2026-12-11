@@ -273,18 +273,26 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns the HD account index of a software account, or in a `bonsai-hardware` build
-/// of a Keystone account, whose device then provides keys and signs. Other hardware
-/// accounts are refused.
+/// Whether this build gives Quantum-Safe payments to an account whose signer is `kind`:
+/// a software account (`None`), or in a `bonsai-hardware` build a Keystone account, whose
+/// device then provides keys and signs.
+pub(crate) fn supports(kind: Option<keys::HardwareSignerKind>) -> bool {
+    match kind {
+        None => true,
+        Some(kind) => {
+            cfg!(feature = "bonsai-hardware") && kind == keys::HardwareSignerKind::Keystone
+        }
+    }
+}
+
+/// Returns the HD account index of an account this build [`supports`], and refuses any
+/// other.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    let kind = keys::hardware_signer_kind(account.source());
-    if kind.is_some()
-        && !(cfg!(feature = "bonsai-hardware") && kind == Some(keys::HardwareSignerKind::Keystone))
-    {
+    if !supports(keys::hardware_signer_kind(account.source())) {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     account
