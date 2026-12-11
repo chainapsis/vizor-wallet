@@ -2120,7 +2120,7 @@ fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
 }
 
 #[test]
-fn only_keystone_accounts_get_hardware_pq_support() {
+fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
     assert!(supports(None));
     assert_eq!(
         supports(Some(keys::HardwareSignerKind::Keystone)),
