@@ -1,3 +1,4 @@
+import '../widgets/post_quantum_home.dart';
 // ignore_for_file: unused_element, unused_field
 
 import '../../../core/l10n/l10n.dart';
@@ -1706,7 +1707,117 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
         : colors.text.homeCard;
     final balanceTitle = migrationRequired
         ? context.l10n.homeMigrationRequiredTitle
-        : context.l10n.commonShieldedBalance;
+        : context.l10n.poolShielded;
+
+    final actions = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showIronwoodMigrationState) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _HomeDesktopActionButton(
+                  key: const ValueKey('home_desktop_send_button'),
+                  icon: AppIcons.plane,
+                  label: context.l10n.homeSend,
+                  onTap: widget.onSend,
+                  primary: true,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: _HomeDesktopActionButton(
+                  key: const ValueKey('home_desktop_receive_button'),
+                  icon: AppIcons.arrowDownCircle,
+                  label: context.l10n.homeReceive,
+                  onTap: widget.onReceive,
+                  primary: false,
+                ),
+              ),
+              if (widget.onPay != null) ...[
+                const SizedBox(width: AppSpacing.xs),
+                SizedBox(
+                  width: 60,
+                  child: _HomeDesktopActionButton(
+                    key: const ValueKey('home_desktop_pay_button'),
+                    icon: AppIcons.paid,
+                    label: context.l10n.homePayInUsdc,
+                    compact: true,
+                    onTap: widget.onPay!,
+                    primary: false,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s),
+          _HomeDesktopMigrationCtaButton(
+            label: migrationRequired
+                ? context.l10n.commonMigrateToIronwood
+                : migrationStopped
+                ? context.l10n.commonMigrationStoppedByNetworkUpgrade
+                : widget.waitingForMigrationConfirmation
+                ? context.l10n.commonWaitingForConfirmation
+                : context.l10n.homeMigrationStillMigrating(
+                    hideAmountIfPrivacyMode(
+                      '${widget.migratingBalanceText} ZEC', // l10n-ignore: amount format
+                      privacyModeEnabled: widget.privacyModeEnabled,
+                    ),
+                  ),
+            stopped: migrationStopped,
+            animateIndicator: widget.animateMigrationCta,
+            onTap: widget.onIronwoodMigrationCta,
+          ),
+        ] else if (widget.balanceIsAvailable && !widget.hasBalance)
+          _HomeDesktopActionButton(
+            key: const ValueKey('home_desktop_receive_first_button'),
+            icon: AppIcons.arrowDownCircle,
+            label: context.l10n.homeReceiveFirstZec,
+            onTap: widget.onReceive,
+            primary: true,
+            expanded: true,
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: _HomeDesktopActionButton(
+                  key: const ValueKey('home_desktop_send_button'),
+                  icon: AppIcons.plane,
+                  label: context.l10n.homeSend,
+                  onTap: widget.onSend,
+                  primary: true,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: _HomeDesktopActionButton(
+                  key: const ValueKey('home_desktop_receive_button'),
+                  icon: AppIcons.arrowDownCircle,
+                  label: context.l10n.homeReceive,
+                  onTap: widget.onReceive,
+                  primary: false,
+                ),
+              ),
+              if (widget.onPay != null) ...[
+                const SizedBox(width: AppSpacing.xs),
+                // Icon-only pay entry — Figma 5407:152492: fixed 60px pill.
+                SizedBox(
+                  width: 60,
+                  child: _HomeDesktopActionButton(
+                    key: const ValueKey('home_desktop_pay_button'),
+                    icon: AppIcons.paid,
+                    label: context.l10n.homePayInUsdc,
+                    compact: true,
+                    onTap: widget.onPay!,
+                    primary: false,
+                  ),
+                ),
+              ],
+            ],
+          ),
+      ],
+    );
 
     return SizedBox(
       width: 396,
@@ -1728,7 +1839,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                 children: [
                   Container(
                     width: 396,
-                    height: 200,
+                    constraints: const BoxConstraints(minHeight: 200),
                     decoration: BoxDecoration(
                       color: colors.background.homeCard,
                       borderRadius: cardRadius,
@@ -1777,7 +1888,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                               ),
                             ],
                           ),
-                          const Spacer(),
+                          const SizedBox(height:16),
                           if (widget.hasBalance &&
                               widget.shieldedFiatBalanceText != null) ...[
                             Row(
@@ -1868,10 +1979,13 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          AppTheme(data: AppThemeData.dark, child: actions),
                         ],
                       ),
                     ),
                   ),
+                  const PostQuantumHomeRow(),
                   if (widget.hasTransparentBalance)
                     _HomeTransparentBalanceStrip(
                       key: const ValueKey(
@@ -1896,111 +2010,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.s),
-          if (showIronwoodMigrationState) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _HomeDesktopActionButton(
-                    key: const ValueKey('home_desktop_send_button'),
-                    icon: AppIcons.plane,
-                    label: context.l10n.homeSend,
-                    onTap: widget.onSend,
-                    primary: true,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: _HomeDesktopActionButton(
-                    key: const ValueKey('home_desktop_receive_button'),
-                    icon: AppIcons.arrowDownCircle,
-                    label: context.l10n.homeReceive,
-                    onTap: widget.onReceive,
-                    primary: false,
-                  ),
-                ),
-                if (widget.onPay != null) ...[
-                  const SizedBox(width: AppSpacing.xs),
-                  SizedBox(
-                    width: 60,
-                    child: _HomeDesktopActionButton(
-                      key: const ValueKey('home_desktop_pay_button'),
-                      icon: AppIcons.paid,
-                      label: context.l10n.homePayInUsdc,
-                      compact: true,
-                      onTap: widget.onPay!,
-                      primary: false,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s),
-            _HomeDesktopMigrationCtaButton(
-              label: migrationRequired
-                  ? context.l10n.commonMigrateToIronwood
-                  : migrationStopped
-                  ? context.l10n.commonMigrationStoppedByNetworkUpgrade
-                  : widget.waitingForMigrationConfirmation
-                  ? context.l10n.commonWaitingForConfirmation
-                  : context.l10n.homeMigrationStillMigrating(
-                      hideAmountIfPrivacyMode(
-                        '${widget.migratingBalanceText} ZEC', // l10n-ignore: amount format
-                        privacyModeEnabled: widget.privacyModeEnabled,
-                      ),
-                    ),
-              stopped: migrationStopped,
-              animateIndicator: widget.animateMigrationCta,
-              onTap: widget.onIronwoodMigrationCta,
-            ),
-          ] else if (widget.balanceIsAvailable && !widget.hasBalance)
-            _HomeDesktopActionButton(
-              key: const ValueKey('home_desktop_receive_first_button'),
-              icon: AppIcons.arrowDownCircle,
-              label: context.l10n.homeReceiveFirstZec,
-              onTap: widget.onReceive,
-              primary: true,
-              expanded: true,
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: _HomeDesktopActionButton(
-                    key: const ValueKey('home_desktop_send_button'),
-                    icon: AppIcons.plane,
-                    label: context.l10n.homeSend,
-                    onTap: widget.onSend,
-                    primary: true,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: _HomeDesktopActionButton(
-                    key: const ValueKey('home_desktop_receive_button'),
-                    icon: AppIcons.arrowDownCircle,
-                    label: context.l10n.homeReceive,
-                    onTap: widget.onReceive,
-                    primary: false,
-                  ),
-                ),
-                if (widget.onPay != null) ...[
-                  const SizedBox(width: AppSpacing.xs),
-                  // Icon-only pay entry — Figma 5407:152492: fixed 60px pill.
-                  SizedBox(
-                    width: 60,
-                    child: _HomeDesktopActionButton(
-                      key: const ValueKey('home_desktop_pay_button'),
-                      icon: AppIcons.paid,
-                      label: context.l10n.homePayInUsdc,
-                      compact: true,
-                      onTap: widget.onPay!,
-                      primary: false,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          const PostQuantumHomeBanner(),
         ],
       ),
     );

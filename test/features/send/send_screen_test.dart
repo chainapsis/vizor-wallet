@@ -2700,6 +2700,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
   }) async {
     authoritativeSpendableWaitCalls++;
     await authoritativeSpendableReady;

@@ -827,7 +827,7 @@ void main() {
     }
     expect(find.text('Receiving...'), findsOneWidget);
     expect(find.text('Est. 1–3 min'), findsOneWidget);
-    expect(find.text('Shielded'), findsNothing);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -3391,7 +3391,7 @@ void main() {
     );
     final sendLabelStyle = _effectiveTextStyle(tester, find.text('Send'));
     final receiveLabelStyle = _effectiveTextStyle(tester, find.text('Receive'));
-    final shieldedLabel = tester.widget<Text>(find.text('Shielded balance'));
+    final shieldedLabel = tester.widget<Text>(find.text('Shielded'));
     final fiatLabel = tester.widget<Text>(
       find.byKey(const ValueKey('mobile_home_balance_fiat_text')),
     );
@@ -4186,8 +4186,14 @@ void main() {
     final seeAllText = tester.widget<Text>(seeAllFinder);
 
     // Rows share the screen margin with the action buttons above.
-    expect(rowRect.left, moreOrLessEquals(sendRect.left, epsilon: 0.1));
-    expect(rowRect.right, moreOrLessEquals(payRect.right, epsilon: 0.1));
+    expect(
+      rowRect.left,
+      moreOrLessEquals(sendRect.left - AppSpacing.sm, epsilon: 0.1),
+    );
+    expect(
+      rowRect.right,
+      moreOrLessEquals(payRect.right + AppSpacing.sm, epsilon: 0.1),
+    );
     expect(headerRect.left, rowRect.left);
     // 24px minimum target; the label's own line height may grow it.
     expect(seeAllRect.height, greaterThanOrEqualTo(24));

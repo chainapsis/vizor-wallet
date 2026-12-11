@@ -11,22 +11,53 @@ import '../receive_address_widgets.dart';
 /// `Transparent Address` modals (4562:97619 / 4562:100793).
 Future<void> showReceiveAddressInfoSheet(
   BuildContext context,
-  ReceiveAddressType type,
-) {
+  ReceiveAddressType type, {
+  bool quantumSafe = false,
+}) {
   return showAppMobileSheet<void>(
     context: context,
-    builder: (_) => ReceiveAddressInfoSheet(type: type),
+    builder: (_) =>
+        ReceiveAddressInfoSheet(type: type, quantumSafe: quantumSafe),
   );
 }
 
 class ReceiveAddressInfoSheet extends StatelessWidget {
-  const ReceiveAddressInfoSheet({required this.type, super.key});
+  const ReceiveAddressInfoSheet({
+    required this.type,
+    this.quantumSafe = false,
+    super.key,
+  });
 
   final ReceiveAddressType type;
+  final bool quantumSafe;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (quantumSafe) {
+      return MobileModalScaffold(
+        title: context.l10n.receiveBonsaiTransparent,
+        onClose: () => Navigator.of(context).pop(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              context.l10n.quantumVaultReceiveNote,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.text.secondary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              variant: AppButtonVariant.secondary,
+              expand: true,
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(context.l10n.commonClose),
+            ),
+          ],
+        ),
+      );
+    }
     final items = receiveAddressInfoItems(context.l10n, type, touchUi: true);
     final isShielded = type == ReceiveAddressType.shielded;
     final itemMaxLines = isShielded ? const [3, 3, 3] : const [2, 4, 5, 4];

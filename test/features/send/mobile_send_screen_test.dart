@@ -407,6 +407,7 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete=false,
   }) => _authoritative.future;
 
   void completeSync({BigInt? spendableBalance}) {

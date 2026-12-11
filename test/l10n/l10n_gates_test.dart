@@ -189,6 +189,16 @@ void main() {
             if (!_containsWord(source, en)) continue;
             final entry = term[language.tag] as YamlMap?;
             if (entry == null) continue;
+            final preserved =
+                (entry['preserved_source_copy'] as YamlMap?)?[key] as String?;
+            if (preserved != null) {
+              expect(
+                message,
+                preserved,
+                reason: '$key keeps approved source copy',
+              );
+              continue;
+            }
             for (final forbidden in (entry['forbidden'] as YamlList?) ?? []) {
               expect(
                 message,

@@ -2,6 +2,15 @@
 library;
 
 import 'dart:async';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_intro_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,6 +85,11 @@ import '../../features/swap/support/static_near_intents_swap_provider.dart';
 import '../../support/test_l10n.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
 
+class _HiddenPrivacy extends PrivacyModeNotifier {
+  @override
+  bool build() => true;
+}
+
 class _NativeGeometryFixture extends NativeMobileNavigationGeometry {
   _NativeGeometryFixture(this.value);
   MobileNavigationGeometry value;
@@ -131,6 +145,7 @@ Widget _app(
   String network = 'main',
   List<Override> overrides = const [],
   bool nativeRoot = false,
+  bool reduceMotion = false,
 }) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(_bootstrap(network: network)),
@@ -154,9 +169,12 @@ Widget _app(
   child: MaterialApp.router(
     localizationsDelegates: appLocalizationsDelegates,
     routerConfig: router,
-    builder: (_, child) => AppTheme(
-      data: theme,
-      child: nativeRoot ? IosNativeTabBarRootHost(child: child!) : child!,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+      child: AppTheme(
+        data: theme,
+        child: nativeRoot ? IosNativeTabBarRootHost(child: child!) : child!,
+      ),
     ),
   ),
 );
@@ -210,7 +228,98 @@ List<({Color? fill, Color? label})> _sidebarPaints(WidgetTester tester) => [
     ),
 ];
 
+class _SeenPostQuantumIntro extends PostQuantumIntro {
+  @override
+  Future<bool> build() async => true;
+}
+
+class _PostQuantumReceiveFixture implements ReceiveAddressService {
+  @override
+  Future<String> loadShieldedAddress({
+    required String accountUuid,
+    String? currentShieldedAddress,
+  }) async => 'u1fixture';
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => 't1fixture';
+  @override
+  String? getCachedTransparentAddress(String accountUuid) => 't1fixture';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _settlePostQuantumNavigation(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
 void main() {
+  testWidgets(
+    'Post-quantum pushes full-screen routes and Back preserves Home',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(
+          router,
+          reduceMotion: true,
+          initialSyncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            hasBalanceData: true,
+            orchardBalance: BigInt.from(100000000),
+            transparentBalance: BigInt.from(100000000),
+            chainTipHeight: 100,
+            scannedHeight: 100,
+            quantumSafeTotalBalance: BigInt.zero,
+          ),
+          overrides: [
+            postQuantumActiveProvider.overrideWithValue(true),
+            postQuantumIntroProvider.overrideWith(_SeenPostQuantumIntro.new),
+            receiveAddressServiceProvider.overrideWithValue(
+              _PostQuantumReceiveFixture(),
+            ),
+          ],
+        ),
+      );
+      await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.text('Post-quantum is live'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      expect(find.byType(AppMobileTabBar), findsNothing);
+      await tester.tap(find.text('Receive'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(MobileReceiveScreen), findsOneWidget);
+      expect(find.byType(AppDesktopShell), findsNothing);
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      await tester.tap(find.text('Deposit'));
+      await _settlePostQuantumNavigation(tester);
+      final deposit = find.byType(QuantumVaultMoveInView);
+      expect(deposit, findsOneWidget);
+      await tester.tap(find.text('Transparent'));
+      await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.textContaining('Entire balance'));
+      await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.text('Confirm'));
+      await _settlePostQuantumNavigation(tester);
+      expect(
+        tester.widget<QuantumVaultMoveInView>(deposit).source,
+        QuantumVaultSource.entireBalance,
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(MobileHomeScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('native Duo side selection and branch state survive a return to '
       'bottom placement', (tester) async {
     final native = NativeTabBarFixture();
@@ -1278,6 +1387,43 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('Vault acknowledgement shows a draft while holdings are hidden', (
+    tester,
+  ) async {
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(
+        router,
+        reduceMotion: true,
+        overrides: [privacyModeProvider.overrideWith(_HiddenPrivacy.new)],
+      ),
+    );
+    await _settlePostQuantumNavigation(tester);
+    unawaited(
+      router.push<void>(
+        kQuantumSafeBeforeMoveRoute,
+        extra: QuantumVaultMoveDraft(
+          accountUuid: 'account-1',
+          source: QuantumVaultSource.shielded,
+          address: 'fixture-only',
+          amountZatoshi: BigInt.from(123000000),
+        ),
+      ),
+    );
+    await _settlePostQuantumNavigation(tester);
+    expect(
+      tester
+          .widget<QuantumVaultBeforeMoveView>(
+            find.byType(QuantumVaultBeforeMoveView),
+          )
+          .amountText,
+      '1.23',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'wide transitions include both margins and back swipes can cancel or complete',
     (tester) async {
@@ -1322,7 +1468,10 @@ void main() {
       expect(tester.getRect(receive), receiveRect);
       final start = Offset(viewport.left + 2, viewport.center.dy);
       var drag = await tester.startGesture(start);
-      await drag.moveBy(Offset(viewport.width * .25, 0));
+      // Resolve the new scroll view's gesture arena before measuring a drag.
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(viewport.width * .25 - 20, 0));
       await tester.pump(const Duration(milliseconds: 400));
       final route = ModalRoute.of(tester.element(receive))!;
       expect(route.animation!.value, inExclusiveRange(0, 1));
@@ -1334,7 +1483,9 @@ void main() {
       expect(receive, findsOneWidget);
       expect(tester.getRect(receive), receiveRect);
       drag = await tester.startGesture(start);
-      await drag.moveBy(Offset(viewport.width * .75, 0));
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(viewport.width * .75 - 20, 0));
       await tester.pump(const Duration(milliseconds: 400));
       await drag.up();
       await tester.pump();

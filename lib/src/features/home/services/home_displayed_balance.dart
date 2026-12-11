@@ -11,3 +11,10 @@ BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) =>
     ironwoodOnly
     ? sync.displayIronwoodBalance + sync.displayIronwoodPendingBalance
     : sync.displayShieldedBalance;
+
+// The primary figure and sidebar remain Shielded; public pools have their own rows.
+BigInt homeDisplayedTotalBalance(
+  SyncState sync, {
+  required bool ironwoodOnly,
+  BigInt? quantumSafeTotal,
+}) => homeDisplayedBalance(sync, ironwoodOnly: ironwoodOnly);

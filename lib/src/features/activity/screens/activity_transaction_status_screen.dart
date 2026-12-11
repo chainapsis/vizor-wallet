@@ -424,6 +424,11 @@ class _ActivityTransactionStatusScreenState
 
   String? _recipientAddressTypeForDisplay(String address) {
     final lower = address.trim().toLowerCase();
+    if (lower.startsWith('turegtest1') ||
+        lower.startsWith('tutest1') ||
+        lower.startsWith('tu1')) {
+      return 'quantum_safe';
+    }
     return lower.startsWith('tex') ? 'tex' : null;
   }
 

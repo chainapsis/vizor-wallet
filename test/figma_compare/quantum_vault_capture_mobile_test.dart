@@ -1,0 +1,43 @@
+@Tags(['mobile', 'figma-capture'])
+library;
+
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart' show Tags;
+import 'package:zcash_wallet/figma_compare/figma_compare_configuration.dart';
+import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+
+import 'figma_compare_capture_support.dart';
+
+void main() {
+  const viewport = Size(393, 852);
+  for (final id in [
+    'pq-intro',
+    'pq-about',
+    'pq-vault',
+    'pq-vault-phase',
+    'pq-vault-empty',
+    'pq-withdraw',
+    'qv-move-in',
+    'qv-before-move',
+    'mobile-receive-quantum-safe',
+    'mobile-home-quantum-safe',
+  ]) {
+    for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+      runFigmaCompareCaptureTest(
+        expectedFormFactor: AppFormFactor.mobile,
+        logicalSafeInsets: const EdgeInsets.only(top: 59, bottom: 34),
+        defaultLogicalSize: viewport,
+        defaultPixelRatio: 3,
+        overrideConfiguration: FigmaCompareConfiguration(
+          scenarioId: id,
+          themeMode: theme,
+          outputPath:
+              'build/quantum-vault-mobile-captures/$id-${theme.name}.png',
+          logicalSize: viewport,
+          pixelRatio: 3,
+        ),
+      );
+    }
+  }
+}

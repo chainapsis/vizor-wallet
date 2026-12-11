@@ -1,3 +1,4 @@
+import 'src/features/quantum_safe/post_quantum_routes.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -1774,6 +1775,7 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
     path: '/settings/endpoint',
     builder: (_, _) => const SettingsEndpointScreen(),
   ),
+  ...buildPostQuantumDesktopRoutes(),
   GoRoute(
     path: '/settings/explorer',
     builder: (_, _) => const SettingsExplorerScreen(),

@@ -834,7 +834,7 @@ void main() {
 
       expect(find.text('100 ZEC still migrating'), findsOneWidget);
       expect(find.text('40.11'), findsOneWidget);
-      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.text('Shielded'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('Migration Required'), findsNothing);
       expect(
@@ -1020,7 +1020,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('143.12'), findsOneWidget);
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     expect(find.text('0'), findsNothing);
   });
@@ -1097,7 +1097,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.text('Shielded'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('40.11'), findsOneWidget);
       expect(find.text('40.12'), findsNothing);
@@ -1121,7 +1121,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     final sendRect = tester.getRect(
       find.byKey(const ValueKey('home_desktop_send_button')),
@@ -1251,7 +1251,7 @@ void main() {
     );
     await _pumpUntilPresent(tester, find.text('Receiving ...'));
     expect(find.text('Est. 1–3 min'), findsOneWidget);
-    expect(find.text('Shielded'), findsNothing);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

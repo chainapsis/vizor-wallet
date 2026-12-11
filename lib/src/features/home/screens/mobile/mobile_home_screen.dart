@@ -1,3 +1,4 @@
+import '../../widgets/post_quantum_home.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../providers/home_activity_state.dart';
 import '../../providers/home_initialization_provider.dart';
@@ -1308,6 +1309,97 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         Column(
           children: [
             _BalanceCard(
+              actions: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: AppSpacing.s),
+                  if (hasBalance || !sync.hasDisplayBalance)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton(
+                            key: const ValueKey('mobile_home_send'),
+                            expand: true,
+                            constrainContent: true,
+                            onPressed: sendDisabled
+                                ? null
+                                : () {
+                                    unawaited(AppHaptics.action());
+                                    _pushUsedScreen('/send');
+                                  },
+                            leading: const _ButtonIcon(AppIcons.plane),
+                            height: _mobileHomeActionButtonHeight,
+                            child: Text(
+                              context.l10n.homeSend,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: AppButton(
+                            key: const ValueKey('mobile_home_receive'),
+                            expand: true,
+                            constrainContent: true,
+                            variant: AppButtonVariant.secondary,
+                            onPressed: () => unawaited(_openReceiveOptions()),
+                            leading: const _ButtonIcon(
+                              AppIcons.arrowDownCircle,
+                            ),
+                            height: _mobileHomeActionButtonHeight,
+                            child: Text(
+                              context.l10n.homeReceive,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        // The Pay entry follows the swap feature flag: pay
+                        // rides the swap engine, so a server-side swap disable
+                        // hides the button, mirroring desktop's `onPay == null`
+                        // gating.
+                        if (showPayEntry) ...[
+                          const SizedBox(width: AppSpacing.xs),
+                          SizedBox(
+                            width: _mobileHomeActionButtonHeight,
+                            height: _mobileHomeActionButtonHeight,
+                            child: Semantics(
+                              button: true,
+                              label: context.l10n.navPay,
+                              child: AppButton(
+                                key: const ValueKey('mobile_home_pay'),
+                                minWidth: _mobileHomeActionButtonHeight,
+                                height: _mobileHomeActionButtonHeight,
+                                contentPadding: EdgeInsets.zero,
+                                variant: AppButtonVariant.secondary,
+                                onPressed: () =>
+                                    duringAppReviewBusy(ref, _openPay),
+                                child: const _ButtonIcon(AppIcons.paid),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  else
+                    AppButton(
+                      // Same key as the funded-state Receive button — only one
+                      // of the two renders at a time.
+                      key: const ValueKey('mobile_home_receive'),
+                      expand: true,
+                      constrainContent: true,
+                      onPressed: () => unawaited(_openReceiveOptions()),
+                      leading: const _ButtonIcon(AppIcons.addNew),
+                      height: _mobileHomeActionButtonHeight,
+                      child: Text(
+                        context.l10n.homeReceiveFirstZec,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
               balanceText: !sync.hasDisplayBalance
                   ? '—'
                   : privacyModeEnabled
@@ -1344,89 +1436,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
             ),
-            const SizedBox(height: AppSpacing.s),
-            if (hasBalance || !sync.hasDisplayBalance)
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      key: const ValueKey('mobile_home_send'),
-                      expand: true,
-                      constrainContent: true,
-                      onPressed: sendDisabled
-                          ? null
-                          : () {
-                              unawaited(AppHaptics.action());
-                              _pushUsedScreen('/send');
-                            },
-                      leading: const _ButtonIcon(AppIcons.plane),
-                      height: _mobileHomeActionButtonHeight,
-                      child: Text(
-                        context.l10n.homeSend,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: AppButton(
-                      key: const ValueKey('mobile_home_receive'),
-                      expand: true,
-                      constrainContent: true,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () => unawaited(_openReceiveOptions()),
-                      leading: const _ButtonIcon(AppIcons.arrowDownCircle),
-                      height: _mobileHomeActionButtonHeight,
-                      child: Text(
-                        context.l10n.homeReceive,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  // The Pay entry follows the swap feature flag: pay
-                  // rides the swap engine, so a server-side swap disable
-                  // hides the button, mirroring desktop's `onPay == null`
-                  // gating.
-                  if (showPayEntry) ...[
-                    const SizedBox(width: AppSpacing.xs),
-                    SizedBox(
-                      width: _mobileHomeActionButtonHeight,
-                      height: _mobileHomeActionButtonHeight,
-                      child: Semantics(
-                        button: true,
-                        label: context.l10n.navPay,
-                        child: AppButton(
-                          key: const ValueKey('mobile_home_pay'),
-                          minWidth: _mobileHomeActionButtonHeight,
-                          height: _mobileHomeActionButtonHeight,
-                          contentPadding: EdgeInsets.zero,
-                          variant: AppButtonVariant.secondary,
-                          onPressed: () => duringAppReviewBusy(ref, _openPay),
-                          child: const _ButtonIcon(AppIcons.paid),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              )
-            else
-              AppButton(
-                // Same key as the funded-state Receive button — only one
-                // of the two renders at a time.
-                key: const ValueKey('mobile_home_receive'),
-                expand: true,
-                constrainContent: true,
-                onPressed: () => unawaited(_openReceiveOptions()),
-                leading: const _ButtonIcon(AppIcons.addNew),
-                height: _mobileHomeActionButtonHeight,
-                child: Text(
-                  context.l10n.homeReceiveFirstZec,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+            const PostQuantumHomeBanner(),
             const _MobileSetupCarousel(),
             const _MobileVotingEntry(),
             if (widget.ironwoodMigrationCta.visible) ...[
@@ -1952,8 +1962,10 @@ class _BalanceCard extends StatelessWidget {
     required this.onTogglePrivacyMode,
     required this.onIronwoodMigrationTap,
     required this.onShieldBalancePressed,
+    this.actions,
   });
 
+  final Widget? actions;
   final String balanceText;
   final String? fiatBalanceText;
   final double? priceChange24hPct;
@@ -2044,7 +2056,7 @@ class _BalanceCard extends StatelessWidget {
                               const SizedBox(width: AppSpacing.s),
                               Expanded(
                                 child: Text(
-                                  context.l10n.commonShieldedBalance,
+                                  context.l10n.poolShielded,
                                   style: _mobileHomeCardLabelStyle.copyWith(
                                     color: cardText,
                                   ),
@@ -2119,12 +2131,15 @@ class _BalanceCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if (actions != null)
+                          AppTheme(data: AppThemeData.dark, child: actions!),
                       ],
                     ),
                   ),
                 ],
               ),
             ),
+            const PostQuantumHomeRow(),
             _AnimatedMobileTransparentBalanceStrip(
               visible: hasTransparentBalance,
               balanceText: transparentBalanceText,

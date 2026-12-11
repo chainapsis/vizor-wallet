@@ -1,8 +1,9 @@
+import '../../../core/widgets/app_button.dart';
+
 /// Receive-address building blocks shared by the desktop receive screen
 /// and the mobile receive screen: the shielded/transparent segmented
 /// tabs, the QR surface with the embedded pool badge, the renew button,
 /// the compact address line, and the copy button.
-library;
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -73,12 +74,12 @@ class ReceiveTabs extends StatelessWidget {
               (selectedType == ReceiveAddressType.shielded ? 0.0 : 1.0);
     final activeBg = Color.lerp(
       colors.background.inverse,
-      colors.background.ground,
+      const Color(0xFFF7F7F7),
       lightness,
     )!;
     final activeText = Color.lerp(
       colors.text.inverse,
-      colors.text.accent,
+      const Color(0xFF141818),
       lightness,
     )!;
 
@@ -124,7 +125,9 @@ class ReceiveQrSurface extends StatelessWidget {
     required this.paddingY,
     required this.type,
     this.badgeSize = 48,
+    this.quantumSafe = false,
     this.scanOptimized = false,
+    this.backgroundColor,
     super.key,
   });
 
@@ -144,6 +147,8 @@ class ReceiveQrSurface extends StatelessWidget {
   /// decoder rejects the inverted surface and the round finder patterns. When
   /// set, draw black square modules on the theme-invariant QR surface instead.
   final bool scanOptimized;
+  final bool quantumSafe;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -158,13 +163,20 @@ class ReceiveQrSurface extends StatelessWidget {
         : colors.text.accent;
     final qrBackground = scanOptimized
         ? colors.surface.qrCode
-        : usesDarkQrSurface
-        ? (isDark ? colors.background.ground : colors.background.inverse)
-        : colors.background.ground;
-    final embeddedImageAsset = _ReceiveQrEmbeddedImage.assetFor(
-      type,
-      usesDarkQrSurface: usesDarkQrSurface,
-    );
+        : backgroundColor ??
+              (usesDarkQrSurface
+                  ? (isDark
+                        ? colors.background.ground
+                        : colors.background.inverse)
+                  : colors.background.ground);
+    final embeddedImageAsset = quantumSafe
+        ? (usesDarkQrSurface
+              ? 'assets/icons/receive_qr_post_quantum_light.webp'
+              : 'assets/icons/receive_qr_post_quantum_dark.webp')
+        : _ReceiveQrEmbeddedImage.assetFor(
+            type,
+            usesDarkQrSurface: usesDarkQrSurface,
+          );
 
     return Container(
       width: size + paddingX * 2,
@@ -666,6 +678,7 @@ class ReceiveAddressLine extends StatelessWidget {
     this.helpIconColor,
     this.textStyle,
     this.scaleToFit = false,
+    this.showHelp = true,
     super.key,
   });
 
@@ -684,6 +697,7 @@ class ReceiveAddressLine extends StatelessWidget {
   final Color? helpIconColor;
   final TextStyle? textStyle;
   final bool scaleToFit;
+  final bool showHelp;
 
   @override
   Widget build(BuildContext context) {
@@ -710,15 +724,17 @@ class ReceiveAddressLine extends StatelessWidget {
                 ? FittedBox(fit: BoxFit.scaleDown, child: addressText)
                 : addressText,
           ),
-          SizedBox(width: helpGap),
-          _IconOnlyButton(
-            iconName: AppIcons.help,
-            size: helpButtonSize,
-            iconSize: helpIconSize,
-            iconColor: helpIconColor,
-            onTap: onShowHelp,
-            semanticLabel: context.l10n.receiveAboutAddressType,
-          ),
+          if (showHelp) ...[
+            SizedBox(width: helpGap),
+            _IconOnlyButton(
+              iconName: AppIcons.help,
+              size: helpButtonSize,
+              iconSize: helpIconSize,
+              iconColor: helpIconColor,
+              onTap: onShowHelp,
+              semanticLabel: context.l10n.receiveAboutAddressType,
+            ),
+          ],
         ],
       ),
     );
@@ -788,9 +804,12 @@ class ReceiveCopyAddressButton extends StatefulWidget {
     required this.type,
     required this.enabled,
     required this.onTap,
+    this.compact = false,
+    this.quantumSafe = false,
     super.key,
   });
 
+  final bool compact, quantumSafe;
   final String label;
   final ReceiveAddressType type;
   final bool enabled;
@@ -813,6 +832,21 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.compact) {
+      return AppButton(
+        variant: AppButtonVariant.primary,
+        onPressed: widget.enabled ? widget.onTap : null,
+        leading: AppIcon(
+          widget.type == ReceiveAddressType.shielded
+              ? AppIcons.shieldKeyhole
+              : widget.quantumSafe
+              ? AppIcons.postQuantum
+              : AppIcons.transparentBalance,
+          size: 16,
+        ),
+        child: Text(widget.label),
+      );
+    }
     final colors = context.colors;
     final label = widget.label;
     final enabled = widget.enabled;

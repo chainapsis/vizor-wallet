@@ -3018,6 +3018,15 @@
   "@homePayInUsdc": {
     "description": "Screen-reader and tooltip label of the icon-only Pay button on desktop Home."
   },
+  "homeQuantumSafeAvailable": "Available: {amount}",
+  "@homeQuantumSafeAvailable": {
+    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "homeReceive": "Receive",
   "@homeReceive": {
     "description": "Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title."
@@ -3050,9 +3059,17 @@
   "@homeSend": {
     "description": "Home action button that opens the send screen."
   },
+  "homeSetupBackupCaption": "You need it to restore this wallet",
+  "@homeSetupBackupCaption": {
+    "description": "[security] Desktop Home setup carousel card, backup reminder: one-line caption under the title."
+  },
   "homeSetupBackupMessage": "Back up your wallet. Keep your secret passphrase safe.",
   "@homeSetupBackupMessage": {
     "description": "[security] Card text in the desktop Home setup carousel reminding the user to back up their secret passphrase."
+  },
+  "homeSetupBackupTitle": "Back up your secret passphrase",
+  "@homeSetupBackupTitle": {
+    "description": "[security] Desktop Home setup carousel card, backup reminder: bold title. Opens the backup flow."
   },
   "homeSetupCarouselLabel": "Wallet setup",
   "@homeSetupCarouselLabel": {
@@ -3062,9 +3079,17 @@
   "@homeSetupCarouselName": {
     "description": "Lowercase name of the Home wallet-setup carousel, used in the screen-reader label of its page dots (Show wallet setup banner 1 of 2)."
   },
+  "homeSetupEducationCaption": "How it keeps your payments private",
+  "@homeSetupEducationCaption": {
+    "description": "Desktop Home setup carousel card, Zcash introduction: one-line caption under the title."
+  },
   "homeSetupEducationMessage": "Learn how Zcash protects your privacy and which address to use.",
   "@homeSetupEducationMessage": {
     "description": "Card text in the desktop Home setup carousel that opens the Zcash introduction."
+  },
+  "homeSetupEducationTitle": "Get to know Zcash",
+  "@homeSetupEducationTitle": {
+    "description": "Desktop Home setup carousel card, Zcash introduction: bold title. Opens the introduction."
   },
   "homeShield": "Shield",
   "@homeShield": {
@@ -10980,6 +11005,10 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "poolQuantumSafe": "Post-quantum",
+  "@poolQuantumSafe": {
+    "description": "Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy."
+  },
   "poolShielded": "Shielded",
   "@poolShielded": {
     "description": "Badge naming a shielded pool or address. See the glossary entry for shielded."
@@ -10987,6 +11016,58 @@
   "poolTransparent": "Transparent",
   "@poolTransparent": {
     "description": "Badge naming a transparent pool or address."
+  },
+  "postQuantumConfirm": "Confirm",
+  "@postQuantumConfirm": {
+    "description": "Post-quantum flow: postQuantumConfirm. Figma-authored copy."
+  },
+  "postQuantumDepositFrom": "Deposit from",
+  "@postQuantumDepositFrom": {
+    "description": "Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy."
+  },
+  "postQuantumEntireBalance": "Entire balance",
+  "@postQuantumEntireBalance": {
+    "description": "Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy."
+  },
+  "postQuantumGetStarted": "Get Started",
+  "@postQuantumGetStarted": {
+    "description": "Post-quantum vault: postQuantumGetStarted. Figma-authored UI copy."
+  },
+  "postQuantumLive": "Post-quantum is live",
+  "@postQuantumLive": {
+    "description": "Post-quantum vault: postQuantumLive. Figma-authored UI copy."
+  },
+  "postQuantumLiveBody": "Your balance, quantum-resistant.",
+  "@postQuantumLiveBody": {
+    "description": "Post-quantum vault: postQuantumLiveBody. Figma-authored UI copy."
+  },
+  "postQuantumNav": "Post-quantum",
+  "@postQuantumNav": {
+    "description": "Post-quantum vault: postQuantumNav. Figma-authored UI copy."
+  },
+  "postQuantumOpen": "Open vault",
+  "@postQuantumOpen": {
+    "description": "Post-quantum vault: postQuantumOpen. Figma-authored UI copy."
+  },
+  "postQuantumProtected": "Protected by Bonsai keys",
+  "@postQuantumProtected": {
+    "description": "Post-quantum vault: postQuantumProtected. Figma-authored UI copy."
+  },
+  "postQuantumProtectedTitle": "Protected against quantum computers",
+  "@postQuantumProtectedTitle": {
+    "description": "Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy."
+  },
+  "postQuantumUpgrade": "Zcash Bonsai Update",
+  "@postQuantumUpgrade": {
+    "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
+  },
+  "postQuantumVisible": "Visible on-chain",
+  "@postQuantumVisible": {
+    "description": "Post-quantum vault: postQuantumVisible. Figma-authored UI copy."
+  },
+  "postQuantumWithdrawTitle": "Withdraw from Post-quantum vault",
+  "@postQuantumWithdrawTitle": {
+    "description": "Post-quantum flow: postQuantumWithdrawTitle. Figma-authored copy."
   },
   "privacyBalanceHiddenSaveFailed": "Balance hidden, but the setting couldn't be saved.",
   "@privacyBalanceHiddenSaveFailed": {
@@ -11021,9 +11102,171 @@
   "@profilePictureUpdateFailed": {
     "description": "Error in the profile picture picker when saving failed."
   },
+  "quantumSafeBeforeFeeBody": "Sending from the post-quantum vault later costs ~26 times more (~0.00265 ZEC/coin).",
+  "@quantumSafeBeforeFeeBody": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network."
+  },
+  "quantumSafeBeforeFeeTitle": "Cost difference",
+  "@quantumSafeBeforeFeeTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off."
+  },
+  "quantumSafeBeforePublicBody": "Amounts and payments on a Post-quantum address are visible to anyone, forever.",
+  "@quantumSafeBeforePublicBody": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off."
+  },
+  "quantumSafeBeforePublicTitle": "Your funds become public",
+  "@quantumSafeBeforePublicTitle": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the first trade-off."
+  },
+  "quantumSafeBeforeTitle": "Before you deposit",
+  "@quantumSafeBeforeTitle": {
+    "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Page title."
+  },
+  "quantumSafeBeforeUnderstand": "I understand that my funds will be visible to everyone, and that withdrawing assets from a post-quantum vault will be more costly.",
+  "@quantumSafeBeforeUnderstand": {
+    "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Acknowledgement the user must select before Continue opens Review."
+  },
+  "quantumSafeMoveInFailed": "Couldn't prepare the move. Try again later.",
+  "@quantumSafeMoveInFailed": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason."
+  },
+  "quantumSafeMoveInSyncing": "Finishing sync… You can move funds when it's done.",
+  "@quantumSafeMoveInSyncing": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled."
+  },
+  "quantumSafeMoveInTitle": "Deposit to Post-quantum vault",
+  "@quantumSafeMoveInTitle": {
+    "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Page title."
+  },
+  "quantumSafeStorageHowItWorks": "How it works?",
+  "@quantumSafeStorageHowItWorks": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and page title explaining Quantum-Safe storage."
+  },
+  "quantumSafeStorageMoveIn": "Deposit",
+  "@quantumSafeStorageMoveIn": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and button that start moving transparent funds into storage."
+  },
+  "quantumSafeStorageMoveOut": "Withdraw",
+  "@quantumSafeStorageMoveOut": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Disabled row: moving storage funds back to shielded (the intro paragraph names shielded). Keep short; it shares the row with the not-supported label."
+  },
+  "quantumSafeStorageTitle": "Post-quantum vault",
+  "@quantumSafeStorageTitle": {
+    "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only)."
+  },
+  "quantumSafeStorageUnavailable": "The Post-quantum vault isn't available for this account.",
+  "@quantumSafeStorageUnavailable": {
+    "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support."
+  },
+  "quantumVaultBeforeWalletsBody": "Many wallets and exchanges can’t send to this address yet.",
+  "@quantumVaultBeforeWalletsBody": {
+    "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets."
+  },
+  "quantumVaultBeforeWalletsTitle": "Other wallets may not support it yet",
+  "@quantumVaultBeforeWalletsTitle": {
+    "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Title of the trade-off about other wallets."
+  },
+  "quantumVaultCoins": "Coins",
+  "@quantumVaultCoins": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Row label: how many coins (notes) the move spends."
+  },
+  "quantumVaultConfirmMove": "Confirm & move",
+  "@quantumVaultConfirmMove": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move."
+  },
+  "quantumVaultConfirmMoveOut": "Confirm & withdraw",
+  "@quantumVaultConfirmMoveOut": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Primary button that sends the move out."
+  },
+  "quantumVaultDoneNotice": "Spendable after about 1 confirmation.",
+  "@quantumVaultDoneNotice": {
+    "description": "Move-in result of the quantum vault (Bonsai Regtest). Note under the completed move."
+  },
+  "quantumVaultDoneTitle": "Moved to your Post-quantum vault",
+  "@quantumVaultDoneTitle": {
+    "description": "Move-in result of the quantum vault (Bonsai Regtest). Page title when the move succeeded."
+  },
+  "quantumVaultEmptyBody": "A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.",
+  "@quantumVaultEmptyBody": {
+    "description": "Quantum vault first visit (Bonsai Regtest). First paragraph explaining what the vault is."
+  },
+  "quantumVaultEmptyProtected": "ZEC you move here stays protected even if future quantum computers can break today's keys.",
+  "@quantumVaultEmptyProtected": {
+    "description": "Quantum vault first visit (Bonsai Regtest). Second paragraph: the benefit."
+  },
+  "quantumVaultEmptyPublic": "Funds here are public.",
+  "@quantumVaultEmptyPublic": {
+    "description": "[security] Quantum vault first visit (Bonsai Regtest). Note that vault funds are public."
+  },
+  "quantumVaultEmptyTitle": "What’s a Post-quantum vault?",
+  "@quantumVaultEmptyTitle": {
+    "description": "Quantum vault first visit (Bonsai Regtest). Heading above the explanation."
+  },
+  "quantumVaultFromShielded": "From shielded",
+  "@quantumVaultFromShielded": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label for the shielded part of a Move all."
+  },
+  "quantumVaultFromTransparent": "From transparent",
+  "@quantumVaultFromTransparent": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label for the transparent part of a Move all."
+  },
+  "quantumVaultInThisAccount": "In this account · {address}",
+  "@quantumVaultInThisAccount": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Line under the To value; address is a shortened tu1 address.",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "quantumVaultMoveFrom": "Move from",
+  "@quantumVaultMoveFrom": {
+    "description": "Move-in page of the quantum vault (Bonsai Regtest). Label left of the Shielded / Transparent switch."
+  },
+  "quantumVaultMoveOutTitle": "Review withdraw",
+  "@quantumVaultMoveOutTitle": {
+    "description": "Quantum vault (Bonsai Regtest). Secondary button on the vault page and title of the move-out review."
+  },
+  "quantumVaultProgressTitle": "Moving your funds",
+  "@quantumVaultProgressTitle": {
+    "description": "Move-in progress of the quantum vault (Bonsai Regtest). Page title while the move is being sent."
+  },
+  "quantumVaultReceiveNote": "ZEC sent to this tu1 address lands in your Post-quantum vault, not your shielded balance.",
+  "@quantumVaultReceiveNote": {
+    "description": "Receive page, Transparent tab, Quantum-Safe option (Bonsai Regtest). Note under the address."
+  },
+  "quantumVaultReviewNote": "This can't be undone. Moving back to shielded later costs a higher fee.",
+  "@quantumVaultReviewNote": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Note above the buttons."
+  },
+  "quantumVaultReviewTitle": "Review deposit",
+  "@quantumVaultReviewTitle": {
+    "description": "Move-in and move-out review of the quantum vault (Bonsai Regtest). Page title."
+  },
+  "quantumVaultTransactions": "Transactions",
+  "@quantumVaultTransactions": {
+    "description": "Move-in review of the quantum vault (Bonsai Regtest). Row label: how many transactions the move sends."
+  },
+  "quantumVaultYouReceive": "You'll receive",
+  "@quantumVaultYouReceive": {
+    "description": "Move-out review of the quantum vault (Bonsai Regtest). Row label for the amount that arrives in the shielded balance after the fee."
+  },
   "receiveAboutAddressType": "About this address type",
   "@receiveAboutAddressType": {
     "description": "Accessibility label of the help button that explains shielded versus transparent addresses."
+  },
+  "receiveAboutPoolAddresses": "About {pool} addresses",
+  "@receiveAboutPoolAddresses": {
+    "description": "Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveAboutPostQuantumVault": "About Post-quantum vault",
+  "@receiveAboutPostQuantumVault": {
+    "description": "Receive overflow menu: opens the Post-quantum vault explanation."
   },
   "receiveAddressCouldNotLoad": "Address couldn't be loaded. Try again.",
   "@receiveAddressCouldNotLoad": {
@@ -11032,6 +11275,14 @@
   "receiveAddressLoadFailed": "We couldn't load your address. Try again in a moment.",
   "@receiveAddressLoadFailed": {
     "description": "Message shown in place of the QR code when the address could not be loaded."
+  },
+  "receiveBonsaiTransparent": "Post-quantum",
+  "@receiveBonsaiTransparent": {
+    "description": "Regtest receive option for a transparent address secured by Bonsai."
+  },
+  "receiveCopyPostQuantumAddress": "Copy Post-quantum address",
+  "@receiveCopyPostQuantumAddress": {
+    "description": "Receive: accessibility label of Copy address when Post-quantum is selected."
   },
   "receiveCopyTransparentAddress": "Copy transparent address",
   "@receiveCopyTransparentAddress": {
@@ -11094,6 +11345,10 @@
   "@receiveInfoTransparentSubtitle": {
     "description": "[security] Subtitle of the transparent address explainer; its activity is public."
   },
+  "receiveLegacy": "Legacy",
+  "@receiveLegacy": {
+    "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
+  },
   "receiveQrSaveFailed": "We couldn't save the QR image. Try another folder, or copy the request link instead.",
   "@receiveQrSaveFailed": {
     "description": "Error toast on the Receive screen when saving the payment-request QR image fails."
@@ -11110,6 +11365,10 @@
   "receiveQrUnavailable": "QR unavailable",
   "@receiveQrUnavailable": {
     "description": "Placeholder shown where a QR code would be when it cannot be drawn."
+  },
+  "receiveQuantumSafeLanding": "ZEC sent to this address lands in your Post-quantum vault.",
+  "@receiveQuantumSafeLanding": {
+    "description": "Receive: receiveQuantumSafeLanding label or explanation."
   },
   "receiveRenewAddressError": "We couldn't refresh your shielded address. Try again, or use your current one.",
   "@receiveRenewAddressError": {
@@ -11168,6 +11427,18 @@
   "@receiveRequestMessageHint": {
     "description": "[security] Placeholder in the payment request message field: the message is readable by anyone who gets the link."
   },
+  "receiveRequestPoolZec": "Request {pool} {ticker}",
+  "@receiveRequestPoolZec": {
+    "description": "Receive overflow menu: receiveRequestPoolZec. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      },
+      "ticker": {
+        "type": "String"
+      }
+    }
+  },
   "receiveRequestSaveQr": "Save QR image",
   "@receiveRequestSaveQr": {
     "description": "Button on the desktop payment request result that saves the QR code as an image file."
@@ -11199,6 +11470,15 @@
   "receiveShieldedAddressLoadFailed": "Couldn’t load your shielded address. Try again in a moment.",
   "@receiveShieldedAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the shielded address could not be read; a technical details line follows."
+  },
+  "receiveShowPoolAddress": "Show {pool} address",
+  "@receiveShowPoolAddress": {
+    "description": "Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "receiveTitle": "Receive {ticker}",
   "@receiveTitle": {
@@ -11400,6 +11680,14 @@
   "sendFinishingSync": "Finishing wallet sync.",
   "@sendFinishingSync": {
     "description": "Notice on the mobile review step while the wallet is finishing its sync before the fee can be shown."
+  },
+  "sendFundingPublic": "Post-quantum / Transparent",
+  "@sendFundingPublic": {
+    "description": "Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins."
+  },
+  "sendFundingSource": "From",
+  "@sendFundingSource": {
+    "description": "Label above the mutually exclusive Shielded and public input funding selector in Send."
   },
   "sendInsufficientBalanceIncludingFeeShielded": "Insufficient shielded balance including fee",
   "@sendInsufficientBalanceIncludingFeeShielded": {
@@ -11862,6 +12150,14 @@
   "sendQrScannerOpenFailed": "Couldn't open the QR scanner. Try again.",
   "@sendQrScannerOpenFailed": {
     "description": "Toast shown when the payment-request QR scanner could not be opened."
+  },
+  "sendQuantumSafeInsufficient": "Not enough Post-quantum or transparent funds.",
+  "@sendQuantumSafeInsufficient": {
+    "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
+  },
+  "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Post-quantum transfer. Remove the message or choose Shielded funds.",
+  "@sendQuantumSafeMemoUnsupported": {
+    "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
   "sendRecentsSection": "Recents",
   "@sendRecentsSection": {
@@ -15263,6 +15559,10 @@
   "@txFeeInfoTitle": {
     "description": "Title of the transaction fee info sheet. Shared by: activity, swap, tx."
   },
+  "unknownQuantumSafeAddress": "Unknown Post-quantum address",
+  "@unknownQuantumSafeAddress": {
+    "description": "Unknown recipient title in the Send full-address verification dialog."
+  },
   "updateFailedMessage": "Couldn't complete the update. Try again.",
   "@updateFailedMessage": {
     "description": "Message when installing a Vizor update failed."
@@ -15389,7 +15689,6 @@
   "@votingConfigCustomSource": {
     "description": "Name of the active voting config source when it is a URL the user added but did not save."
   },
-
   "votingConfigDeleteSaved": "Delete saved source",
   "@votingConfigDeleteSaved": {
     "description": "Accessibility label of the button that deletes a saved voting config source."
@@ -15479,7 +15778,6 @@
   "@votingConfigSource": {
     "description": "Mobile Vote config: label of the row naming where voting rounds come from, and title of the sheet that picks it."
   },
-
   "votingConfigTestVisibilityFailed": "Couldn't update the test round visibility setting.",
   "@votingConfigTestVisibilityFailed": {
     "description": "Error shown when changing the Show test rounds setting failed."
@@ -15987,7 +16285,9 @@
     "description": "Fallback body of the Ledger panel when the device has a problem and no detail is known."
   },
   "votingLedgerRequestRebuilt": "Your vote request was rebuilt for compatibility with the live vote. Review it again on your Ledger.",
-  "@votingLedgerRequestRebuilt": {"description": "Shown during the new Ledger approval after an unsigned voting request was repaired."},
+  "@votingLedgerRequestRebuilt": {
+    "description": "Shown during the new Ledger approval after an unsigned voting request was repaired."
+  },
   "votingLoadFailedRetry": "Try again in a moment.",
   "@votingLoadFailedRetry": {
     "description": "Shown in place of an untranslated voting SDK error when a voting screen fails to load: alone under a load-failed title, or as {error} in votingResultsLoadFailed, votingResultsRoundLoadFailed, votingReviewLoadFailed and votingConfirmationLoadFailed. The English error stays behind commonShowDetails."

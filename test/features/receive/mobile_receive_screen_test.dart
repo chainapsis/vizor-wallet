@@ -2,7 +2,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -10,11 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
-import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/profile_pictures.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_memo_sheet.dart';
-import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
@@ -179,64 +176,22 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
-  testWidgets('shows the shielded pool by default with share and copy', (
+  testWidgets('shows Shielded by default with copy and the address options', (
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-
     expect(find.text('Receive ZEC'), findsOneWidget);
     expect(find.text('Account Name'), findsOneWidget);
-    expect(find.text('Request ZEC'), findsOneWidget);
     expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
-    // Compact address line: leading 13 chars visible.
-    expect(
-      find.textContaining(_shielded.substring(0, 13), findRichText: true),
-      findsOneWidget,
-    );
-    expect(tester.getSize(find.byType(MobileTopNav)), const Size(520, 74));
-    final shieldedTab = tester.widget<Text>(find.text('Shielded'));
-    expect(shieldedTab.style?.fontSize, 16);
-    expect(shieldedTab.style?.height, 17 / 16);
-    expect(shieldedTab.style?.fontWeight, FontWeight.w500);
     expect(
       tester.getSize(find.byKey(const ValueKey('receive_address_type_tabs'))),
-      const Size(320, 44),
+      const Size(300, 44),
     );
-    expect(
-      tester.getSize(
-        find.descendant(
-          of: find.byKey(const ValueKey('mobile_receive_qr_shielded')),
-          matching: find.byType(ReceiveQrSurface),
-        ),
-      ),
-      const Size(260, 276),
-    );
-    expect(tester.getSize(find.byType(ReceiveRenewButton)), const Size(48, 48));
-    // Copy and request each span the QR card's width; share is in the nav.
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_copy'))),
-      const Size(260, 50),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_share'))),
-      const Size(44, 44),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_request'))),
-      const Size(260, 50),
-    );
-    final helpIcon = tester.widget<AppIcon>(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_receive_address_summary')),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is AppIcon &&
-              widget.name == AppIcons.help &&
-              widget.semanticLabel == 'About this address type',
-        ),
-      ),
-    );
-    expect(helpIcon.color, AppThemeData.dark.colors.icon.muted);
+    expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
+    await _openAddressOptions(tester);
+    expect(find.text('Show Shielded address'), findsOneWidget);
+    expect(find.text('Request Shielded ZEC'), findsOneWidget);
+    expect(find.text('About Shielded addresses'), findsOneWidget);
   });
 
   testWidgets('the address hands over with the cards, never doubled', (
@@ -272,15 +227,12 @@ void main() {
     expect(opacity(), 1);
   });
 
-  testWidgets('switching to transparent swaps labels and address', (
+  testWidgets('switching to Transparent updates address and copy semantics', (
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-
     await tester.tap(find.text('Transparent'));
     await _settle(tester);
-
-    expect(find.text('Request ZEC'), findsOneWidget);
     expect(find.bySemanticsLabel('Copy transparent address'), findsOneWidget);
     expect(
       find.textContaining(_transparent.substring(0, 13), findRichText: true),
@@ -288,33 +240,10 @@ void main() {
     );
     expect(
       tester
-          .widget<ReceiveAddressLine>(
-            find.byKey(
-              const ValueKey('mobile_receive_address_line_transparent'),
-            ),
-          )
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
           .scaleToFit,
       isTrue,
     );
-    final shareIcon = tester.widget<AppIcon>(
-      find.byWidgetPredicate(
-        (widget) => widget is AppIcon && widget.name == AppIcons.share,
-      ),
-    );
-    // The nav's share icon matches the back chevron opposite it.
-    expect(shareIcon.size, 24);
-    final copyIcon = tester.widget<AppIcon>(
-      find.byWidgetPredicate(
-        (widget) => widget is AppIcon && widget.name == AppIcons.copy,
-      ),
-    );
-    expect(copyIcon.size, 20);
-    for (final label in ['Copy address', 'Request ZEC']) {
-      final paragraph = tester.renderObject<RenderParagraph>(
-        find.descendant(of: find.text(label), matching: find.byType(RichText)),
-      );
-      expect(paragraph.text.style?.fontSize, AppTypography.labelLarge.fontSize);
-    }
   });
 
   testWidgets('slides the codes apart and out past the content edge', (
@@ -498,7 +427,7 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Request ZEC'), findsOneWidget);
+    expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     expect(find.bySemanticsLabel('Copy transparent address'), findsOneWidget);
 
     await tester.drag(
@@ -507,7 +436,7 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Request ZEC'), findsOneWidget);
+    expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
   });
 
@@ -622,12 +551,8 @@ void main() {
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
 
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_receive_address_summary')),
-        matching: find.bySemanticsLabel('About this address type'),
-      ),
-    );
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_about_button')));
     await _settle(tester);
     expect(find.text('Shielded address'), findsOneWidget);
     expect(find.text('Strong privacy by default.'), findsOneWidget);
@@ -643,12 +568,8 @@ void main() {
 
     await tester.tap(find.text('Transparent'));
     await _settle(tester);
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_receive_address_summary')),
-        matching: find.bySemanticsLabel('About this address type'),
-      ),
-    );
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_about_button')));
     await _settle(tester);
     expect(find.text('Transparent address'), findsOneWidget);
     expect(find.text('Publicly visible'), findsOneWidget);
@@ -685,85 +606,34 @@ void main() {
     );
   });
 
-  testWidgets('share hands the address to the platform share sheet', (
+  testWidgets('Back dismisses address options before leaving Receive', (
     tester,
   ) async {
-    // share_plus rides a method channel; capture the invocation instead
-    // of opening a real share sheet.
-    final shareCalls = <MethodCall>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('dev.fluttercommunity.plus/share'),
-      (call) async {
-        shareCalls.add(call);
-        return 'dev.fluttercommunity.plus/share/success';
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('dev.fluttercommunity.plus/share'),
-        null,
-      ),
-    );
-
     await _pumpReceive(tester, _FakeReceiveAddressService());
-
-    await tester.tap(find.bySemanticsLabel('Generate new shielded address'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_share')));
-    await _settle(tester);
-
-    expect(find.text('Not available yet'), findsNothing);
-    expect(shareCalls, hasLength(1));
+    await _openAddressOptions(tester);
     expect(
-      (shareCalls.single.arguments as Map<Object?, Object?>)['text'],
-      orchardReceiveAddress,
+      find.byKey(const ValueKey('receive_request_button')),
+      findsOneWidget,
     );
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('receive_request_button')), findsNothing);
+    expect(find.byType(MobileReceiveScreen), findsOneWidget);
   });
-
-  testWidgets(
-    'copy and a secondary request span the column under a nav share',
-    (tester) async {
-      await _pumpReceive(tester, _FakeReceiveAddressService());
-
-      final share = find.byKey(const ValueKey('mobile_receive_share'));
-      final request = find.byKey(const ValueKey('mobile_receive_request'));
-      final copy = find.byKey(const ValueKey('mobile_receive_copy'));
-
-      expect(request, findsOneWidget);
-      expect(find.text('Request ZEC'), findsOneWidget);
-      expect(find.bySemanticsLabel('Request ZEC'), findsOneWidget);
-      expect(tester.getSize(copy), const Size(260, 50));
-      expect(tester.getSize(request), const Size(260, 50));
-      final requestButton = tester.widget<AppButton>(request);
-      expect(requestButton.variant, AppButtonVariant.secondary);
-      expect(requestButton.leading, isNull);
-      // Share sits in the top nav's trailing slot, above the title's baseline
-      // and right of the column.
-      expect(find.bySemanticsLabel('Share shielded address'), findsOneWidget);
-      expect(
-        find.descendant(of: find.byType(MobileTopNav), matching: share),
-        findsOneWidget,
-      );
-      expect(tester.getSize(share), const Size(44, 44));
-      expect(
-        tester.getTopRight(share).dy,
-        lessThan(tester.getTopLeft(copy).dy),
-      );
-      // Request sits 12px below copy on the same left and right edges.
-      expect(
-        tester.getTopLeft(request).dy - tester.getBottomLeft(copy).dy,
-        moreOrLessEquals(AppSpacing.s, epsilon: 0.1),
-      );
-      expect(tester.getTopLeft(request).dx, tester.getTopLeft(copy).dx);
-      expect(tester.getTopRight(request).dx, tester.getTopRight(copy).dx);
-    },
-  );
 
   testWidgets('the text-only request can be opened with a keyboard', (
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-    Focus.of(tester.element(find.text('Request ZEC'))).requestFocus();
+    await _openAddressOptions(tester);
+    Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(const ValueKey('receive_request_button')),
+          matching: find.byType(Text),
+        ),
+      ),
+    ).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await _settle(tester);
@@ -788,7 +658,8 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
 
     expect(find.byKey(const ValueKey('request_amount_input')), findsOneWidget);
@@ -840,7 +711,8 @@ void main() {
       _FakeReceiveAddressService(),
       extraOverrides: [zecLiveUsdUnitPriceProvider.overrideWithValue(70)],
     );
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -871,7 +743,8 @@ void main() {
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -937,7 +810,8 @@ void main() {
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -989,7 +863,8 @@ void main() {
 
     await _pumpReceive(tester, _FakeReceiveAddressService());
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -1019,7 +894,8 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -1065,7 +941,8 @@ void main() {
 
     await _pumpReceive(tester, _FakeReceiveAddressService());
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('request_amount_input')),
@@ -1117,7 +994,8 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('request_amount_mode_toggle')));
     await _settle(tester);
@@ -1158,7 +1036,8 @@ void main() {
 
     await tester.tap(find.text('Transparent'));
     await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey('mobile_receive_request')));
+    await _openAddressOptions(tester);
+    await tester.tap(find.byKey(const ValueKey('receive_request_button')));
     await _settle(tester);
 
     expect(find.byKey(const ValueKey('request_amount_input')), findsOneWidget);
@@ -1177,4 +1056,11 @@ void main() {
       'zcash:$_transparent?amount=1',
     );
   });
+}
+
+Future<void> _openAddressOptions(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('receive_request_button')).evaluate().isEmpty) {
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await _settle(tester);
+  }
 }

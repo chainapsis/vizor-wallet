@@ -1,3 +1,4 @@
+import '../widgets/quantum_safe_funding_control.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -802,9 +803,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   void _handleCancel() => unawaited(
     _leaveReview(
-      () => context.go(
-        _reviewArgs.flowKind == SendFlowKind.donation ? '/donation' : '/send',
-      ),
+      () => context.go(switch (_reviewArgs.flowKind) {
+        SendFlowKind.donation => '/donation',
+        SendFlowKind.quantumSafeMoveIn => sendFlowExitLocation(
+          _reviewArgs.flowKind,
+        ),
+        SendFlowKind.send => '/send',
+      }),
     ),
   );
 
@@ -1276,6 +1281,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             : () => unawaited(_handleSend()),
                       )
                     : SendReviewContentView(
+                        fundingSource: _reviewArgs.fundingPool == null
+                            ? null
+                            : fundingPoolLabel(
+                                context,
+                                _reviewArgs.fundingPool!,
+                              ),
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null
@@ -1321,6 +1332,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                   accountUuid: _reviewArgs.proposalAccountUuid,
                   address: _reviewArgs.address.trim(),
                   isShieldedAddress: _reviewArgs.isShielded,
+                  isQuantumSafeAddress:
+                      _reviewArgs.addressType == 'quantum_safe',
                   onClose: () => setState(() => _showVerifyAddress = false),
                 ),
               // The review's outer hold protects its proposal inputs. This

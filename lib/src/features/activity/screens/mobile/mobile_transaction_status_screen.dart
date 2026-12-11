@@ -906,6 +906,7 @@ class _MobileTransactionStatusScreenState
 
   String? _poolLabel(String? pool, {bool ordinary = false}) {
     return switch (pool) {
+      'quantum_safe' => context.l10n.poolQuantumSafe,
       'transparent' => context.l10n.poolTransparent,
       'shielded' => context.l10n.poolShielded,
       'orchard' when ordinary => 'Orchard', // l10n-ignore: product name
@@ -931,6 +932,7 @@ class _MobileTransactionStatusScreenState
   String _poolIconNameFor(String? poolLabel, {String? address}) {
     final isTransparent =
         poolLabel == context.l10n.poolTransparent ||
+        poolLabel == context.l10n.poolQuantumSafe ||
         (address != null &&
             zcashAddressDisplayKind(address) ==
                 ZcashAddressDisplayKind.transparent);
@@ -944,6 +946,7 @@ class _MobileTransactionStatusScreenState
   }) {
     final isTransparent =
         poolLabel == context.l10n.poolTransparent ||
+        poolLabel == context.l10n.poolQuantumSafe ||
         (address != null &&
             zcashAddressDisplayKind(address) ==
                 ZcashAddressDisplayKind.transparent);
