@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns. A chain test's `tx` pins the built transaction's size, PQ input script sizes or PQ output values, and `unit_tests` names the Zakura or Common tests that cover a property no chain check runs. The testnet profile is pending until NU8 activates on public Testnet.",
+ "description": "Properties the Vizor Bonsai (Quantum-Safe, PQ transparent) e2e harness checks. scripts/e2e/bonsai-props.py runs them and reports every one, tested or not. Chain properties use Zakura pqnet-smoke cases; wallet properties are macOS app scenarios. Hardware properties (layer hardware, with signers) are device checks reported per firmware. Error texts are what a Zakura node's sendrawtransaction returns. A chain test's `tx` pins the built transaction's size, PQ input script sizes or PQ output values, and `unit_tests` names the Zakura or Common tests that cover a property no chain check runs.",
  "properties": [
   {
    "id": "C-SIG-01",
@@ -1771,9 +1771,9 @@
    "profiles": [
     "local",
     "devnet",
-    "nu8fork",
-    "testnet"
+    "nu8fork"
    ],
+   "profiles_reason": "Spends an OP_TRUE coinbase coin, which local Regtest, the devnet and the NU8 fork pay to every block. Public Testnet coinbases pay their miners.",
    "test": {
     "kind": "chain",
     "case": "op-true-spend",
@@ -1817,9 +1817,9 @@
    "profiles": [
     "local",
     "devnet",
-    "nu8fork",
-    "testnet"
+    "nu8fork"
    ],
+   "profiles_reason": "Mines its own block. Local Regtest and the devnet use `generate`, and the NU8 fork mines through its node's private RPC. Public Testnet would need a block at its real difficulty.",
    "test": {
     "kind": "chain",
     "case": "single-valid",

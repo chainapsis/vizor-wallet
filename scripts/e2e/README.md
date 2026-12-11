@@ -271,7 +271,7 @@ built.
 | `devnet` (default) | the shared devnet, `68.183.126.12` | anyone-can-spend coinbase | `generate`, at most 12 per request; it also mines every 25 s |
 | `local` | `scripts/bonsai-regtest`, the same parameters on this machine | anyone-can-spend coinbase | `generate` |
 | `nu8fork` | the NU8 fork of public Testnet, `nu8.valargroup.dev` | anyone-can-spend coinbase | waits for its 25 s blocks |
-| `testnet` | stub for the public Bonsai Testnet, pending until NU8 activates there | funded key (not built yet) | waits for real blocks |
+| `testnet` | public Testnet through Zakura's fleet node `167.99.103.111`, chain properties only (no lightwalletd) | TAZ sent to the anyone-can-spend address | waits for real blocks |
 
 The devnet is shared with other teams. Never reset it, and mine only what a test
 needs. `BONSAI_DEVNET_BLOCKS=wait` leaves its mining to its own timer. `BONSAI_DEVNET_LIGHTWALLETD` and `BONSAI_DEVNET_RPC` override its endpoints

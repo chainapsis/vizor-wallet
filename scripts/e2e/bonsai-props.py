@@ -192,7 +192,7 @@ def run_wallet(
 NETWORKS = ("local", "devnet", "nu8fork", "testnet")
 # Networks that cannot run the properties yet, and why. A property no run tested there is
 # pending rather than not run.
-PENDING_NETWORKS = {"testnet": "NU8 is not active on public Testnet"}
+PENDING_NETWORKS: Dict[str, str] = {}
 # How each network's tab is labeled.
 NETWORK_LABELS = {"local": "Local Regtest", "devnet": "Devnet", "nu8fork": "NU8 fork", "testnet": "Testnet"}
 # Where the wallet and device properties are reported when this report is chain-only.
