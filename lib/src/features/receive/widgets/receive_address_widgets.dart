@@ -211,6 +211,7 @@ class ReceiveQrSurface extends StatelessWidget {
               embeddedImageAsset: embeddedImageAsset,
               embeddedImageScale: badgeSize / size,
               scanOptimized: scanOptimized,
+              hexagonalBadge: quantumSafe && !isShielded && !scanOptimized,
             )
           : Center(
               child: Text(
@@ -253,6 +254,7 @@ class _CachedQrBitmap extends StatefulWidget {
     required this.embeddedImageAsset,
     required this.embeddedImageScale,
     required this.scanOptimized,
+    required this.hexagonalBadge,
   });
 
   static const _bitmapSize = 1536;
@@ -264,6 +266,7 @@ class _CachedQrBitmap extends StatefulWidget {
   final String embeddedImageAsset;
   final double embeddedImageScale;
   final bool scanOptimized;
+  final bool hexagonalBadge;
 
   @override
   State<_CachedQrBitmap> createState() => _CachedQrBitmapState();
@@ -358,7 +361,8 @@ class _CachedQrBitmapState extends State<_CachedQrBitmap> {
         oldWidget.type != widget.type ||
         oldWidget.embeddedImageAsset != widget.embeddedImageAsset ||
         oldWidget.embeddedImageScale != widget.embeddedImageScale ||
-        oldWidget.scanOptimized != widget.scanOptimized) {
+        oldWidget.scanOptimized != widget.scanOptimized ||
+        oldWidget.hexagonalBadge != widget.hexagonalBadge) {
       final previous = _image;
       setState(() {
         _image = null;
@@ -404,7 +408,9 @@ class _CachedQrBitmapState extends State<_CachedQrBitmap> {
             fit: BoxFit.fill,
             filterQuality: FilterQuality.high,
             isAntiAlias: true,
-            clipper: const _ReceiveQrEmbeddedImageClipper(),
+            clipper: widget.hexagonalBadge
+                ? const _ReceiveQrPostQuantumClipper()
+                : const _ReceiveQrEmbeddedImageClipper(),
             position: PrettyQrDecorationImagePosition.embedded,
           ),
           shape: widget.scanOptimized
@@ -501,6 +507,22 @@ QrCode _qrCodeForData(
     return natural;
   }
   return QrCode(_transparentMinimumQrVersion, errorCorrectLevel)..addData(data);
+}
+
+/// A small margin around the flat-topped Post-quantum badge. The QR painter
+/// removes whole intersecting modules, preserving the surrounding module grid.
+class _ReceiveQrPostQuantumClipper implements PrettyQrClipper {
+  const _ReceiveQrPostQuantumClipper();
+
+  @override
+  Path getClip(Size size) => Path()
+    ..moveTo(size.width * .25, 0)
+    ..lineTo(size.width * .75, 0)
+    ..lineTo(size.width, size.height * .5)
+    ..lineTo(size.width * .75, size.height)
+    ..lineTo(size.width * .25, size.height)
+    ..lineTo(0, size.height * .5)
+    ..close();
 }
 
 class _ReceiveQrEmbeddedImageClipper implements PrettyQrClipper {
