@@ -38,6 +38,7 @@ import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../ledger/services/ledger_signing_service.dart';
 import '../../ledger/services/ledger_device_selection.dart';
@@ -292,6 +293,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     if (signerKind == HardwareSignerKind.keystone) {
       _showKeystoneSigningModal();
       return;
+    }
+    if (signerKind == HardwareSignerKind.ledger) {
+      // A retried payment keeps its flow id; its status starts from no step.
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
     }
 
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(_reviewArgs);
@@ -1379,6 +1384,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final hasMemo = memo != null && memo.isNotEmpty;
     final requestedAmountZatoshi = _reviewArgs.differingRequestedAmountZatoshi;
     final backTarget = AppBackResolver.resolve(context);
+    final ledgerCoins = isLedger
+        ? ledgerBonsaiProposalCoins(ref, _reviewArgs)
+        : 0;
     final backToVault = _reviewArgs.fromVault && !context.canPop();
     void goBack() {
       if (backToVault) {

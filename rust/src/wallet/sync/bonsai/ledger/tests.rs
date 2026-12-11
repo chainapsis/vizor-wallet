@@ -86,6 +86,7 @@ pub(super) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
+    progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     let (seed, refuse_review) = {
         let ledgers = LEDGERS.lock().unwrap();
@@ -114,7 +115,7 @@ pub(super) fn sign_payment(
         sent: RefCell::default(),
         parts: RefCell::default(),
     };
-    let result = device::sign(&device, pczt, funding, keys, &|_| {});
+    let result = device::sign(&device, pczt, funding, keys, progress);
     LEDGERS
         .lock()
         .unwrap()
@@ -200,16 +201,28 @@ async fn ledger_signs_a_payment_with_pq_change() {
     let f = Fixture::ledger();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "ledger").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let steps = std::sync::Arc::new(Mutex::new(vec![]));
+    let seen = steps.clone();
     let result = execute_ledger(
         f.path(),
         &server.url,
         p.proposal_id,
         "ledger",
         "test".into(),
+        Box::new(move |step| seen.lock().unwrap().push(step)),
     )
     .await
     .unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!(
+        *steps.lock().unwrap(),
+        [
+            PaymentProgress::Sending,
+            PaymentProgress::AwaitingApproval,
+            PaymentProgress::Signing { coin: 1, coins: 1 },
+            PaymentProgress::Broadcasting,
+        ]
+    );
 
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let raw: Vec<u8> = conn
@@ -247,6 +260,7 @@ async fn a_refused_review_leaves_the_payment_unsigned() {
         p.proposal_id,
         "refused",
         "test".into(),
+        Box::new(|_| {}),
     )
     .await
     .err()
