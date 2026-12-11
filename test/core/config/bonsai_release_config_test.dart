@@ -9,7 +9,7 @@ void main() {
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
       expect(
         defaultRpcEndpointConfig('test').lightwalletdUrl,
-        'https://testnet.zec.rocks:443',
+        'https://testnet.fastz.cash:443',
       );
       expect(validateBonsaiReleaseConfiguration, returnsNormally);
       return;
@@ -54,6 +54,11 @@ void main() {
       expect(ZcashNetwork.regtest.isBonsaiReleaseNetwork, isFalse);
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
       expect(kTestnetRpcEndpointPresets.first.label, 'Bonsai Testnet');
+      expect(kTestnetRpcEndpointPresets, hasLength(1));
+      expect(
+        fallbackRpcEndpointCandidatesFor(defaultRpcEndpointConfig('test')),
+        isEmpty,
+      );
     } else {
       expect(bonsaiRegtestConfigured, isTrue);
       expect(rpcEndpointPresetsForNetwork('regtest'), hasLength(1));

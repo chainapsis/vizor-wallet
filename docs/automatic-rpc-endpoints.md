@@ -4,7 +4,12 @@ On mainnet, the saved `default-mainnet` choice means Automatic. The settings
 choice is independent of the currently selected physical server. Existing
 explicit presets and literal custom URLs retain their intent. `us-zec-stardust`
 is the explicit manual US preset; a custom URL is never inferred to be Automatic.
-Testnet and regtest keep their existing policies.
+Ordinary Testnet uses `https://testnet.fastz.cash:443`, with the explicit US East
+endpoint `https://use.testnet.fastz.cash:443` as its fallback. Both belong to
+FastZ and are not independent operators. The old Zec Rocks Testnet default and
+My Side of the Web preset selections resolve to the new default; explicitly
+saved Custom URLs retain their intent. Bonsai previews use only their configured
+fork endpoint, without public Testnet fallbacks. Regtest keeps its existing policy.
 
 ## Selection and routing
 

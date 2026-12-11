@@ -199,22 +199,30 @@ void main() {
       );
     });
 
-    test('testnet presets include the default and community fallback', () {
+    test('testnet presets use FastZ and its US East fallback', () {
+      expect(
+        ZcashNetwork.testnet.lightwalletdUrl,
+        'https://testnet.fastz.cash:443',
+      );
       final urls = kTestnetRpcEndpointPresets
           .map((preset) => preset.url)
           .map((url) => normalizeRpcEndpointUrl(url, allowDefaultPort: true))
           .toSet();
 
       expect(urls, {
-        'https://testnet.zec.rocks:443',
-        'https://zcash.mysideoftheweb.com:19067',
+        'https://testnet.fastz.cash:443',
+        'https://use.testnet.fastz.cash:443',
       });
       expect(
         findRpcEndpointPresetByUrl(
-          'zcash.mysideoftheweb.com:19067',
+          'use.testnet.fastz.cash:443',
           networkName: 'test',
         )?.id,
-        'mysideoftheweb-testnet',
+        'fastz-use-testnet',
+      );
+      expect(
+        findRpcEndpointPresetById('test', 'mysideoftheweb-testnet'),
+        isNull,
       );
     });
 
@@ -238,7 +246,7 @@ void main() {
 
     test('does not cross-match testnet URLs when mainnet is requested', () {
       final preset = findRpcEndpointPresetByUrl(
-        'testnet.zec.rocks:443',
+        'testnet.fastz.cash:443',
         networkName: 'main',
       );
 
@@ -291,6 +299,40 @@ void main() {
 
       expect(config.lightwalletdUrl, 'https://zec.rocks:443');
       expect(config.presetId, 'zec-rocks');
+    });
+
+    test('moves previous Testnet preset selections to the NU8 endpoint', () {
+      for (final (preset, url) in [
+        ('default-testnet', 'https://testnet.zec.rocks:443'),
+        ('mysideoftheweb-testnet', 'https://zcash.mysideoftheweb.com:19067'),
+      ]) {
+        final config = resolveStoredRpcEndpointConfig(
+          networkName: 'test',
+          storedUrl: url,
+          storedPresetId: preset,
+        );
+
+        expect(config.lightwalletdUrl, 'https://testnet.fastz.cash:443');
+        expect(config.presetId, 'default-testnet');
+      }
+    });
+
+    test('preserves explicitly saved Custom Testnet URLs', () {
+      for (final url in [
+        'https://testnet.zec.rocks:443',
+        'https://zcash.mysideoftheweb.com:19067',
+        'https://custom.example:443',
+      ]) {
+        final config = resolveStoredRpcEndpointConfig(
+          networkName: 'test',
+          storedUrl: url,
+          storedPresetId: kCustomRpcEndpointPresetId,
+        );
+
+        expect(config.lightwalletdUrl, url);
+        expect(config.presetId, kCustomRpcEndpointPresetId);
+        expect(fallbackRpcEndpointCandidatesFor(config), isEmpty);
+      }
     });
 
     test('keeps stored custom endpoint URLs literal', () {
@@ -346,7 +388,7 @@ void main() {
         );
         expect(testnet.networkName, 'test');
         expect(testnet.presetId, 'default-testnet');
-        expect(testnet.lightwalletdUrl, 'https://testnet.zec.rocks:443');
+        expect(testnet.lightwalletdUrl, 'https://testnet.fastz.cash:443');
 
         final presetIdWinsOverUrl = resolveStoredRpcEndpointConfig(
           networkName: 'main',
@@ -502,6 +544,17 @@ void main() {
   });
 
   group('fallbackRpcEndpointCandidatesFor', () {
+    test('Testnet only falls back to the verified FastZ US East preset', () {
+      final candidates = fallbackRpcEndpointCandidatesFor(
+        defaultRpcEndpointConfig('test'),
+      );
+
+      expect(candidates.map((candidate) => candidate.lightwalletdUrl), [
+        'https://use.testnet.fastz.cash:443',
+      ]);
+      expect(candidates.single.presetId, 'fastz-use-testnet');
+    });
+
     test(
       'Automatic fallbacks contain exactly its public pool including the compatibility host',
       () {
@@ -536,9 +589,8 @@ void main() {
       'orders Stardust Korea after Zec Rocks global, Americas, and Europe',
       () {
         final presetIds = fallbackRpcEndpointCandidatesFor(
-          defaultRpcEndpointConfig(
-            'main',
-          ).copyWith(presetId: kManualUsRpcEndpointPresetId),
+          defaultRpcEndpointConfig('main')
+              .copyWith(presetId: kManualUsRpcEndpointPresetId),
         ).map((candidate) => candidate.presetId).toList();
 
         expect(presetIds.sublist(0, 7), [
