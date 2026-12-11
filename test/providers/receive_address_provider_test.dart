@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
@@ -143,28 +144,38 @@ void main() {
   );
 
   for (final signer in [null, ...HardwareSignerKind.values]) {
-    testWidgets('${signer?.name ?? "software"} Bonsai receive availability', (
-      tester,
-    ) async {
-      final container = _container(signer, bonsai: true);
-      addTearDown(container.dispose);
-      await container.read(accountProvider.future);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            localizationsDelegates: appLocalizationsDelegates,
-            supportedLocales: appSupportedLocales(),
-            home: const BonsaiReceiveButton(),
+    for (final bonsaiHardware in [false, true]) {
+      testWidgets('${signer?.name ?? "software"} Bonsai receive availability, '
+          'hardware vault ${bonsaiHardware ? 'on' : 'off'}', (tester) async {
+        final container = _container(
+          signer,
+          bonsai: true,
+          bonsaiHardware: bonsaiHardware,
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: appSupportedLocales(),
+              home: const BonsaiReceiveButton(),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Quantum-Safe'),
-        signer == null ? findsOneWidget : findsNothing,
-      );
-    });
+        );
+        await tester.pumpAndSettle();
+        // A hardware vault build lets Keystone share its Quantum-Safe keys over
+        // QR. Ledger can't yet.
+        final shown =
+            signer == null ||
+            (bonsaiHardware && signer == HardwareSignerKind.keystone);
+        expect(
+          find.text('Quantum-Safe'),
+          shown ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     test(
       '${signer?.name ?? "software"} renewal updates receive state while reservation stays separate',
@@ -227,9 +238,11 @@ void main() {
 ProviderContainer _container(
   HardwareSignerKind? signer, {
   bool bonsai = false,
+  bool bonsaiHardware = false,
 }) => ProviderContainer(
   overrides: [
     bonsaiConfiguredProvider.overrideWithValue(bonsai),
+    bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(
         initialLocation: '/home',

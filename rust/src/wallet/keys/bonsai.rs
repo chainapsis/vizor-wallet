@@ -21,7 +21,12 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    if hardware_signer_kind(account.source()).is_some() {
+    // A `bonsai-hardware` build issues a Keystone account's receivers from the keys the
+    // device shared over QR before this call. Other hardware accounts have no Bonsai keys.
+    let kind = hardware_signer_kind(account.source());
+    if kind.is_some()
+        && !(cfg!(feature = "bonsai-hardware") && kind == Some(HardwareSignerKind::Keystone))
+    {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
     }
     if let Some(bytes) = mnemonic {
@@ -185,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn hardware_accounts_cannot_issue_preprovisioned_bonsai_addresses() {
+    fn only_keystone_in_a_hardware_build_issues_provisioned_bonsai_addresses() {
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
         configure_bonsai(2, 5).unwrap();
@@ -231,17 +236,20 @@ mod tests {
             .unwrap();
             drop(db);
 
-            for phrase in [None, Some(mnemonic.as_bytes())] {
+            let issued = receive_bonsai_address(path, network, &uuid, None);
+            if cfg!(feature = "bonsai-hardware") && kind == HardwareSignerKind::Keystone {
+                assert!(issued.unwrap().unwrap().starts_with("turegtest1"));
+            } else {
                 assert_eq!(
-                    receive_bonsai_address(path, network, &uuid, phrase).unwrap_err(),
+                    issued.unwrap_err(),
                     "Bonsai receive addresses are not supported for hardware accounts",
                 );
+                let mut db = open_wallet_db_for_mutation(path, network).unwrap();
+                assert!(matches!(
+                    db.issue_pq_transparent_receiver(account).unwrap(),
+                    IssuedReceiver::Fresh(_),
+                ));
             }
-            let mut db = open_wallet_db_for_mutation(path, network).unwrap();
-            assert!(matches!(
-                db.issue_pq_transparent_receiver(account).unwrap(),
-                IssuedReceiver::Fresh(_),
-            ));
         }
     }
 

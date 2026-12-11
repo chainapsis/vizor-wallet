@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'quantum_safe_discovery_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
@@ -4202,8 +4203,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ref.mounted &&
             !_requiresUnlock &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+            quantumSafeAccountSupported(
+              ref.read(accountProvider).value?.activeAccount,
+              ref.read(bonsaiHardwareEnabledProvider),
+            )) {
           try {
             await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
@@ -4712,7 +4715,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
-        account.isHardware) {
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(bonsaiHardwareEnabledProvider),
+        )) {
       return;
     }
     final accountUuid = account.uuid;
@@ -5128,7 +5134,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return addressType == 'transparent' &&
         fundingPool == null &&
         ref.read(bonsaiConfiguredProvider) &&
-        ref.read(accountProvider).value?.activeAccount?.isHardware == false &&
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+        ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }
 

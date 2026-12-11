@@ -1,8 +1,10 @@
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import '../../support/home_initialization_checks.dart';
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
@@ -97,16 +99,24 @@ void main() {
       await loader.load();
     }
   });
-  for (final kind in HardwareSignerKind.values) {
-    testWidgets('Quantum-Safe breakdown row is hidden for $kind', (
-      tester,
-    ) async {
+  for (final (kind, bonsaiHardware, shown) in [
+    (HardwareSignerKind.keystone, true, findsOneWidget),
+    (HardwareSignerKind.keystone, false, findsNothing),
+    (HardwareSignerKind.ledger, true, findsNothing),
+  ]) {
+    testWidgets('Quantum-Safe breakdown row for $kind, hardware vault '
+        '${bonsaiHardware ? 'on' : 'off'}', (tester) async {
       await tester.pumpWidget(
-        _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
+        _appHarness(
+          '/home',
+          quantumSafe: true,
+          hardwareSignerKind: kind,
+          bonsaiHardware: bonsaiHardware,
+        ),
       );
       await tester.pumpAndSettle();
       await _expandHomeBreakdown(tester);
-      expect(find.byKey(const ValueKey('home_quantum_safe_row')), findsNothing);
+      expect(find.byKey(const ValueKey('home_quantum_safe_row')), shown);
     });
   }
 
@@ -196,6 +206,47 @@ void main() {
       );
     },
   );
+
+  testWidgets('a Keystone vault receives without Move in or Move out', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          isSyncComplete: true,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          quantumSafeTotalBalance: BigInt.from(480000000),
+          quantumSafeBalance: BigInt.from(425000000),
+        ),
+        quantumSafe: true,
+        hardwareSignerKind: HardwareSignerKind.keystone,
+        bonsaiHardware: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _expandHomeBreakdown(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('home_quantum_safe_open_storage')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(QuantumSafeStorageScreen), findsOneWidget);
+    expect(find.byType(QuantumVaultView), findsNothing);
+    expect(
+      find.byKey(const ValueKey('quantum_safe_storage_address_row')),
+      findsOneWidget,
+    );
+    for (final key in [
+      'quantum_safe_storage_move_in_row',
+      'quantum_safe_storage_move_out_row',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a Quantum-Safe-only wallet retains the normal Send action', (
     tester,
@@ -2566,11 +2617,13 @@ Widget _appHarness(
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
   bool quantumSafe = false,
+  bool bonsaiHardware = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       if (quantumSafe)
         privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(

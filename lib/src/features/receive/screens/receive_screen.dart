@@ -22,6 +22,9 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart'
+    show KeystoneBonsaiKeysNeeded;
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
@@ -125,6 +128,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     _requestAmountController.dispose();
     _requestMessageController.dispose();
     super.dispose();
+  }
+
+  /// Gets the receiver keys a Keystone account's Quantum-Safe address needs
+  /// from the device, then loads the address again. A failed share leaves the
+  /// current error in place.
+  Future<void> _shareKeystoneBonsaiKeys(String account) async {
+    try {
+      if (!await shareKeystoneBonsaiKeys(context, account) || !mounted) return;
+    } catch (_) {
+      return;
+    }
+    ref.invalidate(bonsaiReceiveAddressProvider(account));
   }
 
   @override
@@ -639,6 +654,12 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         : quantumSafe
         ? quantumAddress.error?.toString()
         : _transparentErrorDetails;
+    final shareKeystoneKeys =
+        quantumSafe &&
+            account != null &&
+            quantumAddress.error is KeystoneBonsaiKeysNeeded
+        ? () => unawaited(_shareKeystoneBonsaiKeys(account))
+        : null;
     final infoDialogType = _infoDialogType;
     final scanOptimizedQr =
         ref.watch(accountProvider).value?.activeAccount?.isKeystone ?? false;
@@ -684,6 +705,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               address: address,
               errorText: selectedErrorText,
               errorDetails: selectedErrorDetails,
+              onShareKeystoneKeys: shareKeystoneKeys,
               isLoading: isLoadingSelectedAddress,
               isRenewingShielded: _isRenewingShielded,
               scanOptimizedQr: scanOptimizedQr,
@@ -759,6 +781,7 @@ class _ReceivePane extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
+    this.onShareKeystoneKeys,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -782,6 +805,7 @@ class _ReceivePane extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
+  final VoidCallback? onShareKeystoneKeys;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -817,6 +841,7 @@ class _ReceivePane extends StatelessWidget {
             address: address,
             errorText: errorText,
             errorDetails: errorDetails,
+            onShareKeystoneKeys: onShareKeystoneKeys,
             isLoading: isLoading,
             isRenewingShielded: isRenewingShielded,
             scanOptimizedQr: scanOptimizedQr,
@@ -847,6 +872,7 @@ class _ReceiveContentLayout extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
+    this.onShareKeystoneKeys,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -892,6 +918,7 @@ class _ReceiveContentLayout extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
+  final VoidCallback? onShareKeystoneKeys;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -1159,6 +1186,19 @@ class _ReceiveContentLayout extends StatelessWidget {
                                 ),
                               ),
                               ...untranslatedDetailsButton(errorDetails),
+                              if (onShareKeystoneKeys != null)
+                                AppButton(
+                                  key: const ValueKey(
+                                    'receive_share_keystone_bonsai_keys',
+                                  ),
+                                  variant: AppButtonVariant.ghost,
+                                  size: AppButtonSize.small,
+                                  growWithContent: true,
+                                  onPressed: onShareKeystoneKeys,
+                                  child: Text(
+                                    context.l10n.keystoneBonsaiKeysTitle,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

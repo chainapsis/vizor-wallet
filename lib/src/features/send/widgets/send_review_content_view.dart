@@ -30,6 +30,7 @@ class SendReviewContentView extends StatelessWidget {
     this.fundingSource,
     this.memoText,
     this.memoExpanded = false,
+    this.signingTimeText,
     this.requestedAmountText,
     this.isPaymentRequest = false,
     this.confirmLabel,
@@ -67,6 +68,10 @@ class SendReviewContentView extends StatelessWidget {
 
   /// Whether the Message row shows the full memo (see [ReviewMemoRows]).
   final bool memoExpanded;
+
+  /// How long the hardware wallet takes to sign this Quantum-Safe payment, or
+  /// null when no device signs it.
+  final String? signingTimeText;
 
   /// Preformatted requested amount, shown only when it differs from what is
   /// about to be sent.
@@ -133,6 +138,13 @@ class SendReviewContentView extends StatelessWidget {
               trailingIconTooltip: context.l10n.txFeeHelpTooltip,
               onPressed: onFeeHelp,
             ),
+            if (signingTimeText != null) ...[
+              const ReviewWrapDivider(),
+              ReviewListRow(
+                label: context.l10n.sendReviewSigningTime,
+                value: signingTimeText!,
+              ),
+            ],
           ],
         ),
         ReviewButtonsStack(

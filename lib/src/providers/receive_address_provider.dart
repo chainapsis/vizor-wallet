@@ -9,6 +9,7 @@ import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
 import '../core/config/bonsai_regtest.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
@@ -17,14 +18,18 @@ import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
-final quantumSafeReceiveAvailableProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(bonsaiConfiguredProvider) &&
-      ref.watch(
-            accountProvider.select((s) => s.value?.activeAccount?.isHardware),
-          ) ==
-          false,
-);
+/// Whether the active account can receive Quantum-Safe funds; see
+/// [quantumSafeAccountSupported].
+final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
+  final account = ref.watch(
+    accountProvider.select((s) => s.value?.activeAccount),
+  );
+  return ref.watch(bonsaiConfiguredProvider) &&
+      quantumSafeAccountSupported(
+        account,
+        ref.watch(bonsaiHardwareEnabledProvider),
+      );
+});
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -240,6 +245,8 @@ class ReceiveAddressService {
 
 /// Address display is independent of the spendable-balance state. The native
 /// slot is reconciled by PQ discovery; these notifications only read that slot.
+/// After a failure, sync notifications retry preparation instead, because sync
+/// never fills a Keystone account's slot before the device shares its keys.
 final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
     .family<BonsaiReceiveAddressNotifier, AsyncValue<String>, String>(
       BonsaiReceiveAddressNotifier.new,
@@ -256,7 +263,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   AsyncValue<String> build() {
     final account = ref.watch(
       accountProvider.select(
-        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isHardware),
+        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isLedger),
       ),
     );
     final locked = ref.watch(
@@ -269,19 +276,20 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _pendingRead = false;
     ref.onDispose(() => _generation++);
     if (locked ||
-        !ref.watch(bonsaiConfiguredProvider) ||
         account.$1 != accountUuid ||
-        account.$2 != false) {
+        !ref.watch(quantumSafeReceiveAvailableProvider)) {
       return const AsyncLoading();
     }
     ref.listen(syncProvider.select((s) => s.value?.isSyncComplete), (
       _,
       complete,
     ) {
-      if (complete == true) unawaited(_reload(generation, prepare: false));
+      if (complete == true) {
+        unawaited(_reload(generation, prepare: state.hasError));
+      }
     });
     ref.listen(syncFollowupProvider, (_, _) {
-      unawaited(_reload(generation, prepare: false));
+      unawaited(_reload(generation, prepare: state.hasError));
     });
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
@@ -305,7 +313,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (!ref.mounted || generation != _generation) return;
       // A successful miss means Rust no longer recognizes the SDK key. This
       // differs from a transient read failure, which preserves the last success.
-      state = address == null ? const AsyncLoading() : AsyncData(address);
+      // After a failure the slot was never filled, so the error stays.
+      if (address != null) {
+        state = AsyncData(address);
+      } else if (!state.hasError) {
+        state = const AsyncLoading();
+      }
     } catch (e, stack) {
       if (ref.mounted && generation == _generation && !state.hasValue) {
         state = AsyncError(e, stack);

@@ -63,6 +63,10 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final empty = total == BigInt.zero;
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    // Rust refuses Keystone conversions: its review lists only transparent and
+    // Bonsai outputs. Keystone moves value with Send and Receive instead.
+    final converts =
+        ref.watch(accountProvider).value?.activeAccount?.isKeystone != true;
     void moveIn() {
       unawaited(AppHaptics.action());
       unawaited(context.push(kQuantumSafeMoveInRoute));
@@ -96,7 +100,7 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xs),
         _Note(l10n.quantumSafeStorageSpendNote),
         const SizedBox(height: AppSpacing.lg),
-        if (empty) ...[
+        if (empty && converts) ...[
           AppButton(
             key: const ValueKey('quantum_safe_storage_move_in_button'),
             expand: true,
@@ -113,7 +117,7 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
           ),
           child: MobileSectionRows(
             rows: [
-              if (!empty)
+              if (!empty && converts)
                 MobileListRow(
                   key: const ValueKey('quantum_safe_storage_move_in_row'),
                   leading: const _RowIcon(AppIcons.arrowDownCircle),
@@ -122,13 +126,14 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
                   showChevron: true,
                   onTap: moveIn,
                 ),
-              _ConversionRow(
-                key: const ValueKey('quantum_safe_storage_move_out_row'),
-                source: 'quantum_safe',
-                icon: AppIcons.arrowUpward,
-                label: l10n.quantumSafeStorageMoveOut,
-                enabled: available != null && available > BigInt.zero,
-              ),
+              if (converts)
+                _ConversionRow(
+                  key: const ValueKey('quantum_safe_storage_move_out_row'),
+                  source: 'quantum_safe',
+                  icon: AppIcons.arrowUpward,
+                  label: l10n.quantumSafeStorageMoveOut,
+                  enabled: available != null && available > BigInt.zero,
+                ),
               MobileListRow(
                 key: const ValueKey('quantum_safe_storage_address_row'),
                 leading: const _RowIcon(AppIcons.qr),
@@ -138,7 +143,7 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
                 showChevron: true,
                 onTap: account == null
                     ? null
-                    : () => openBonsaiReceive(context),
+                    : () => unawaited(openBonsaiReceive(context)),
               ),
               MobileListRow(
                 key: const ValueKey('quantum_safe_storage_how_row'),
