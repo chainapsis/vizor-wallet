@@ -123,11 +123,11 @@ void main() {
             find.byKey(const ValueKey('receive_copy_shielded_address_button')),
           )
           .height,
-      44,
+      36,
     );
     expect(
       tester.getSize(_findRenewShieldedAddressButton()),
-      const Size(40, 40),
+      const Size(48, 48),
     );
     expect(
       find.descendant(
@@ -540,35 +540,19 @@ void main() {
 
     final surface = find.byType(ReceiveQrSurface);
     expect(tester.widget<ReceiveQrSurface>(surface).scanOptimized, isTrue);
-    final decoration =
-        tester
-                .widget<Container>(
-                  find
-                      .descendant(of: surface, matching: find.byType(Container))
-                      .first,
-                )
-                .decoration!
-            as BoxDecoration;
-    expect(decoration.color, AppThemeData.dark.colors.surface.qrCode);
-    final quietCard = tester.widget<Container>(
-      find.ancestor(
-        of: surface,
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is Container &&
-              w.constraints?.maxWidth == 232 &&
-              w.constraints?.maxHeight == 248,
-        ),
-      ),
-    );
+    expect(tester.widget<ReceiveQrSurface>(surface).showFrame, isFalse);
+    final cardFinder = find.byKey(const ValueKey('receive_plain_qr_card'));
+    final card = tester.widget<DecoratedBox>(cardFinder);
     expect(
-      (quietCard.decoration as BoxDecoration).color,
+      (card.decoration as BoxDecoration).color,
       AppThemeData.dark.colors.surface.qrCode,
     );
-    expect(
-      quietCard.padding!.resolve(TextDirection.ltr),
-      const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    );
+    final cardRect = tester.getRect(cardFinder);
+    final qrRect = tester.getRect(surface);
+    expect(qrRect.left - cardRect.left, 16);
+    expect(cardRect.right - qrRect.right, 16);
+    expect(qrRect.top - cardRect.top, 24);
+    expect(cardRect.bottom - qrRect.bottom, greaterThanOrEqualTo(24));
   });
 
   for (final (label, bootstrap) in [
@@ -689,7 +673,7 @@ void main() {
     final pagerFinder = find.byKey(const ValueKey('receive_qr_pager'));
     final pager = tester.getRect(pagerFinder);
     final tabs = find.byKey(const ValueKey('receive_address_type_tabs'));
-    expect(pager.width, 420);
+    expect(pager.width, 396);
     expect(
       pager.center.dx,
       moreOrLessEquals(tester.getCenter(tabs).dx, epsilon: 1),

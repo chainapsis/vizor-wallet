@@ -1,5 +1,4 @@
-import 'package:flutter/material.dart'
-    show CircularProgressIndicator, showDialog, SelectableText;
+import 'package:flutter/material.dart' show showDialog, SelectableText;
 import 'package:flutter/widgets.dart';
 import '../../../core/config/network_config.dart';
 import '../../../core/layout/app_form_factor.dart';
@@ -14,6 +13,7 @@ import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
+import 'receive_qr_card.dart';
 
 /// NU7 and NU8 share the Receive layout. Only the inner public-address choice
 /// is conditional. QR paging and the pool label-mask transition stay paired.
@@ -52,58 +52,229 @@ class PostQuantumReceiveContent extends StatelessWidget {
       quantumSafe,
       scanOptimized,
       renewing;
-  final Widget? transparentSelector;
+  final TransparentReceiveSelector? transparentSelector;
   final VoidCallback? onRenew;
   final VoidCallback onCopy, onRequest, onAbout;
   @override
   Widget build(BuildContext context) {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
     final c = context.colors, l = context.l10n;
-    final dark = AppTheme.of(context) == AppThemeData.dark;
-    Color qrBackground(ReceiveAddressType pool) => scanOptimized
-        ? c.surface.qrCode
-        : pool == ReceiveAddressType.shielded
-        ? (dark ? c.background.ground : c.background.inverse)
-        : (dark ? c.surface.card : c.background.ground);
     final address = type == ReceiveAddressType.shielded
         ? shieldedAddress
         : transparentAddress;
     final loading = type == ReceiveAddressType.shielded
         ? loadingShielded
         : loadingTransparent;
-    const cardWidth = mobile ? 280.0 : 232.0;
-    const cardHeight = mobile ? 296.0 : 248.0;
+    final pq = type == ReceiveAddressType.transparent && quantumSafe;
+    final info = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppProfilePicture(
+              profilePictureId: pictureId ?? kDefaultProfilePictureId,
+              size: mobile
+                  ? AppProfilePictureSize.large
+                  : AppProfilePictureSize.medium,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                accountName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.labelLarge.copyWith(
+                  fontWeight: FontWeight.w400,
+                  color: c.text.accent,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final position =
+                controller.hasClients && controller.position.haveDimensions
+                ? controller.page!
+                : type.index.toDouble();
+            final arrival = (position - type.index).abs().clamp(0.0, 1.0);
+            const handover = .65;
+            final showSelected = arrival <= handover;
+            final shown = showSelected
+                ? type
+                : ReceiveAddressType.values[position.round().clamp(0, 1)];
+            final opacity = showSelected
+                ? 1 - arrival / handover
+                : (arrival - handover) / (1 - handover);
+            final current = shown == ReceiveAddressType.shielded
+                ? shieldedAddress
+                : transparentAddress;
+            if (current.isEmpty) return const SizedBox(height: 24);
+            return Opacity(
+              opacity: opacity.clamp(0, 1),
+              child: Transform.translate(
+                offset: Offset(
+                  (Directionality.of(context) == TextDirection.rtl ? 1 : -1) *
+                      (position - shown.index) *
+                      12,
+                  0,
+                ),
+                child: ReceiveAddressLine(
+                  key: ValueKey(
+                    '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${shown.name}',
+                  ),
+                  type: shown,
+                  address: current,
+                  onShowHelp: onAbout,
+                  scaleToFit: mobile,
+                  showHelp: false,
+                  textStyle: AppTypography.labelLarge.copyWith(
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -.06,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        if (pq) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: mobile ? 276 : 250,
+            child: Text(
+              l.receiveQuantumSafeLanding,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySmall.copyWith(color: c.text.secondary),
+            ),
+          ),
+        ],
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!mobile)
+          ReceiveCopyAddressButton(
+            key: ValueKey(
+              type == ReceiveAddressType.shielded
+                  ? 'receive_copy_shielded_address_button'
+                  : 'receive_copy_transparent_address_button',
+            ),
+            label: l.commonCopyAddress,
+            type: type,
+            enabled: address.isNotEmpty && !loading,
+            onTap: onCopy,
+            compact: true,
+            quantumSafe: quantumSafe,
+          )
+        else
+          AppButton(
+            key: const ValueKey('mobile_receive_copy'),
+            height: 44,
+            onPressed: address.isEmpty || loading ? null : onCopy,
+            leading: AppIcon(
+              type == ReceiveAddressType.shielded
+                  ? AppIcons.shieldKeyhole
+                  : quantumSafe
+                  ? AppIcons.postQuantum
+                  : AppIcons.transparentBalance,
+              size: 16,
+            ),
+            child: Text(
+              l.commonCopyAddress,
+              semanticsLabel: type == ReceiveAddressType.shielded
+                  ? l.commonCopyShieldedAddress
+                  : quantumSafe
+                  ? l.receiveCopyPostQuantumAddress
+                  : l.receiveCopyTransparentAddress,
+            ),
+          ),
+        const SizedBox(width: 8),
+        _ReceiveOptions(
+          address: address,
+          poolName: type == ReceiveAddressType.shielded
+              ? l.poolShielded
+              : quantumSafe
+              ? l.poolQuantumSafe
+              : l.poolTransparent,
+          quantumSafe: quantumSafe,
+          onRequest: onRequest,
+          onAbout: onAbout,
+        ),
+      ],
+    );
+    // Reserve the same information and action slots for all three receivers.
+    // A PQ explanation rearranges content inside them, not the whole page.
+    final bottom = ConstrainedBox(
+      key: const ValueKey('receive_details_slot'),
+      constraints: BoxConstraints(minHeight: mobile ? 210 : 180),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (mobile) SizedBox(height: pq ? 9.5 : 16),
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: mobile && pq ? 123 : 110),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [info],
+            ),
+          ),
+          if (errorText != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              errorText!,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(color: c.text.secondary),
+            ),
+            ...untranslatedDetailsButton(errorDetails),
+          ],
+          const SizedBox(height: 24),
+          actions,
+          SizedBox(height: mobile ? (pq ? 9.5 : 16) : 10),
+        ],
+      ),
+    );
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
           child: Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                vertical: mobile ? 16 : 24,
-                horizontal: 12,
+              padding: EdgeInsets.only(
+                left: mobile ? 16 : 12,
+                right: mobile ? 16 : 12,
+                top: mobile ? 12 : 16,
+                bottom: mobile ? 0 : 16,
               ),
               child: SizedBox(
-                width: 420,
+                width: mobile ? 361 : 396,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!mobile) ...[
+                    if (mobile)
+                      const SizedBox(height: 15.5)
+                    else ...[
                       Text(
                         l.receiveTitle(kZcashDefaultCurrencyTicker),
                         style: AppTypography.headlineLarge.copyWith(
+                          fontWeight: FontWeight.w500,
                           color: c.text.accent,
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 32),
                     ],
                     AnimatedBuilder(
                       animation: controller,
                       builder: (context, _) => ReceiveTabs(
                         selectedType: type,
                         onChanged: onTypeChanged,
-                        width: mobile ? 300 : 244,
+                        width: mobile ? 284 : 244,
                         height: mobile ? 44 : 38,
+                        themeSelection: true,
                         labelStyle: AppTypography.labelLarge,
                         labelFontWeight: FontWeight.w500,
                         position:
@@ -113,16 +284,12 @@ class PostQuantumReceiveContent extends StatelessWidget {
                             : type.index.toDouble(),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    SizedBox(height: mobile ? 16 : 24),
                     SizedBox(
-                      height: transparentSelector != null
-                          ? cardHeight +
-                                (mobile ? 24 : 0) +
-                                TransparentReceiveSelector.preferredHeight(
-                                  context,
-                                  cardWidth,
-                                )
-                          : (mobile ? 332 : 280),
+                      height: ReceiveQrCard.stageHeight(
+                        context,
+                        transparentSelector != null,
+                      ),
                       child: _ReceivePagerFade(
                         child: PageView(
                           key: ValueKey(
@@ -136,252 +303,32 @@ class PostQuantumReceiveContent extends StatelessWidget {
                           clipBehavior: Clip.none,
                           children: [
                             for (final pool in ReceiveAddressType.values)
-                              Center(
-                                child: Column(
-                                  key: ValueKey(
-                                    '${mobile ? 'mobile_receive_qr_' : 'receive_qr_'}${pool.name}',
-                                  ),
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (pool ==
-                                            ReceiveAddressType.transparent &&
-                                        transparentSelector != null)
-                                      SizedBox(
-                                        width: cardWidth,
-                                        child: transparentSelector!,
-                                      ),
-                                    Stack(
-                                      clipBehavior: Clip.none,
-                                      alignment: Alignment.bottomCenter,
-                                      children: [
-                                        Container(
-                                          width: cardWidth,
-                                          height: cardHeight,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 24,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: qrBackground(pool),
-                                            borderRadius: BorderRadius.circular(
-                                              24,
-                                            ),
-                                          ),
-                                          child:
-                                              (pool ==
-                                                      ReceiveAddressType
-                                                          .shielded
-                                                  ? loadingShielded
-                                                  : loadingTransparent)
-                                              ? const Center(
-                                                  child:
-                                                      CircularProgressIndicator(),
-                                                )
-                                              : ReceiveQrSurface(
-                                                  address:
-                                                      pool ==
-                                                          ReceiveAddressType
-                                                              .shielded
-                                                      ? shieldedAddress
-                                                      : transparentAddress,
-                                                  size: mobile ? 248 : 200,
-                                                  paddingX: 0,
-                                                  paddingY: 0,
-                                                  type: pool,
-                                                  quantumSafe:
-                                                      pool ==
-                                                          ReceiveAddressType
-                                                              .transparent &&
-                                                      quantumSafe,
-                                                  scanOptimized: scanOptimized,
-                                                  backgroundColor: qrBackground(
-                                                    pool,
-                                                  ),
-                                                ),
-                                        ),
-                                        if (pool == ReceiveAddressType.shielded)
-                                          Transform.translate(
-                                            offset: const Offset(0, 16),
-                                            child: ReceiveRenewButton(
-                                              key: const ValueKey(
-                                                'receive_renew_shielded_address_button',
-                                              ),
-                                              renewing: renewing,
-                                              size: 40,
-                                              onTap: onRenew,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    if (pool == ReceiveAddressType.shielded)
-                                      const SizedBox(height: 16),
-                                  ],
+                              KeyedSubtree(
+                                key: ValueKey(
+                                  '${mobile ? 'mobile_receive_qr_' : 'receive_qr_'}${pool.name}',
+                                ),
+                                child: ReceiveQrCard(
+                                  address: pool == ReceiveAddressType.shielded
+                                      ? shieldedAddress
+                                      : transparentAddress,
+                                  type: pool,
+                                  loading: pool == ReceiveAddressType.shielded
+                                      ? loadingShielded
+                                      : loadingTransparent,
+                                  quantumSafe: quantumSafe,
+                                  scanOptimized: scanOptimized,
+                                  selector: transparentSelector,
+                                  renewing: renewing,
+                                  onRenew: onRenew,
                                 ),
                               ),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AppProfilePicture(
-                          profilePictureId:
-                              pictureId ?? kDefaultProfilePictureId,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            accountName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.labelMedium.copyWith(
-                              color: c.text.accent,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    AnimatedBuilder(
-                      animation: controller,
-                      builder: (context, _) {
-                        final position =
-                            controller.hasClients &&
-                                controller.position.haveDimensions
-                            ? controller.page!
-                            : type.index.toDouble();
-                        final arrival = (position - type.index).abs().clamp(
-                          0.0,
-                          1.0,
-                        );
-                        const handover = .65;
-                        final showSelected = arrival <= handover;
-                        final shown = showSelected
-                            ? type
-                            : ReceiveAddressType.values[position.round().clamp(
-                                0,
-                                1,
-                              )];
-                        final opacity = showSelected
-                            ? 1 - arrival / handover
-                            : (arrival - handover) / (1 - handover);
-                        final current = shown == ReceiveAddressType.shielded
-                            ? shieldedAddress
-                            : transparentAddress;
-                        if (current.isEmpty) return const SizedBox(height: 24);
-                        return Opacity(
-                          opacity: opacity.clamp(0, 1),
-                          child: Transform.translate(
-                            offset: Offset(
-                              (Directionality.of(context) == TextDirection.rtl
-                                      ? 1
-                                      : -1) *
-                                  (position - shown.index) *
-                                  12,
-                              0,
-                            ),
-                            child: ReceiveAddressLine(
-                              key: ValueKey(
-                                '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${shown.name}',
-                              ),
-                              type: shown,
-                              address: current,
-                              onShowHelp: onAbout,
-                              scaleToFit: mobile,
-                              showHelp: false,
-                              textStyle: AppTypography.labelLarge.copyWith(
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: -.06,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (type == ReceiveAddressType.transparent &&
-                        quantumSafe) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: 250,
-                        child: Text(
-                          l.receiveQuantumSafeLanding,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: c.text.secondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (errorText != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        errorText!,
-                        textAlign: TextAlign.center,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: c.text.secondary,
-                        ),
-                      ),
-                    ],
-                    if (errorText != null)
-                      ...untranslatedDetailsButton(errorDetails),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!mobile)
-                          ReceiveCopyAddressButton(
-                            key: ValueKey(
-                              type == ReceiveAddressType.shielded
-                                  ? 'receive_copy_shielded_address_button'
-                                  : 'receive_copy_transparent_address_button',
-                            ),
-                            label: l.commonCopyAddress,
-                            type: type,
-                            enabled: address.isNotEmpty && !loading,
-                            onTap: onCopy,
-                            compact: true,
-                            quantumSafe: quantumSafe,
-                          )
-                        else
-                          AppButton(
-                            key: const ValueKey('mobile_receive_copy'),
-                            onPressed: address.isEmpty || loading
-                                ? null
-                                : onCopy,
-                            leading: AppIcon(
-                              type == ReceiveAddressType.shielded
-                                  ? AppIcons.shieldKeyhole
-                                  : quantumSafe
-                                  ? AppIcons.postQuantum
-                                  : AppIcons.transparentBalance,
-                              size: 16,
-                            ),
-                            child: Text(
-                              l.commonCopyAddress,
-                              semanticsLabel:
-                                  type == ReceiveAddressType.shielded
-                                  ? l.commonCopyShieldedAddress
-                                  : quantumSafe
-                                  ? l.receiveCopyPostQuantumAddress
-                                  : l.receiveCopyTransparentAddress,
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        _ReceiveOptions(
-                          address: address,
-                          poolName: type == ReceiveAddressType.shielded
-                              ? l.poolShielded
-                              : quantumSafe
-                              ? l.poolQuantumSafe
-                              : l.poolTransparent,
-                          quantumSafe: quantumSafe,
-                          onRequest: onRequest,
-                          onAbout: onAbout,
-                        ),
-                      ],
-                    ),
+                    SizedBox(height: mobile ? 16 : 24),
+                    bottom,
+                    SizedBox(height: mobile ? 15.5 : 8),
                   ],
                 ),
               ),
@@ -507,6 +454,9 @@ class _OptionsState extends State<_ReceiveOptions> {
         child: AppButton(
           key: const ValueKey('receive_options'),
           variant: AppButtonVariant.secondary,
+          height: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
+          minWidth: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
+          contentPadding: EdgeInsets.zero,
           onPressed: widget.address.isEmpty ? null : _toggle,
           child: const RotatedBox(
             quarterTurns: 1,

@@ -12,6 +12,7 @@ import 'package:zcash_wallet/figma_compare/figma_compare_configuration.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_segmented_control.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/transparent_receive_selector.dart';
+import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 
 import 'figma_compare_font_loader.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
@@ -244,6 +245,8 @@ void runFigmaCompareCaptureTest({
       }
       if (const {
         'receive-desktop-quantum-safe',
+        'receive-desktop-post-nu8-shielded',
+        'mobile-receive-post-nu8-shielded',
         'receive-desktop-legacy',
         'receive-desktop-subtype-transition',
         'mobile-receive-quantum-safe',
@@ -263,7 +266,10 @@ void runFigmaCompareCaptureTest({
           ),
         );
         final bitmap = find.descendant(
-          of: card,
+          of: find.descendant(
+            of: card,
+            matching: find.byType(ReceiveQrSurface),
+          ),
           matching: find.byType(RawImage),
         );
         // Badge decoding/rasterization uses the real engine, while the live

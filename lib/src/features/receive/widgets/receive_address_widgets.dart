@@ -39,6 +39,7 @@ class ReceiveTabs extends StatelessWidget {
     this.labelStyle,
     this.labelFontWeight = FontWeight.w400,
     this.alwaysDarkSelected = false,
+    this.themeSelection = false,
     this.position,
     super.key,
   });
@@ -60,6 +61,9 @@ class ReceiveTabs extends StatelessWidget {
   /// desktop pane lightens it on the transparent tab.
   final bool alwaysDarkSelected;
 
+  /// The new Receive design uses one theme-based selected color for both pools.
+  final bool themeSelection;
+
   /// Pager page to track mid-swipe; see [AppSegmentedControl.position].
   final double? position;
 
@@ -68,7 +72,7 @@ class ReceiveTabs extends StatelessWidget {
     final colors = context.colors;
     // 0 is the dark shielded chip, 1 the light transparent one; a tracked
     // position blends them mid-slide instead of flipping halfway.
-    final lightness = alwaysDarkSelected
+    final lightness = themeSelection || alwaysDarkSelected
         ? 0.0
         : position?.clamp(0.0, 1.0) ??
               (selectedType == ReceiveAddressType.shielded ? 0.0 : 1.0);
@@ -89,6 +93,7 @@ class ReceiveTabs extends StatelessWidget {
       height: height,
       selected: selectedType,
       onChanged: onChanged,
+      backgroundColor: themeSelection ? colors.background.ground : null,
       selectedBackground: activeBg,
       selectedForeground: activeText,
       indicatorKey: const ValueKey('receive_address_type_tabs_indicator'),
@@ -128,6 +133,7 @@ class ReceiveQrSurface extends StatelessWidget {
     this.quantumSafe = false,
     this.scanOptimized = false,
     this.backgroundColor,
+    this.showFrame = true,
     super.key,
   });
 
@@ -149,6 +155,9 @@ class ReceiveQrSurface extends StatelessWidget {
   final bool scanOptimized;
   final bool quantumSafe;
   final Color? backgroundColor;
+
+  /// The surrounding card owns its background and border in the new layout.
+  final bool showFrame;
 
   @override
   Widget build(BuildContext context) {
@@ -182,15 +191,17 @@ class ReceiveQrSurface extends StatelessWidget {
       width: size + paddingX * 2,
       height: size + paddingY * 2,
       padding: EdgeInsets.symmetric(horizontal: paddingX, vertical: paddingY),
-      decoration: BoxDecoration(
-        color: qrBackground,
-        borderRadius: BorderRadius.circular(_wrapperRadius),
-        border: Border.all(
-          color: usesDarkQrSurface
-              ? colors.border.subtle
-              : colors.border.inverseOpacity,
-        ),
-      ),
+      decoration: showFrame
+          ? BoxDecoration(
+              color: qrBackground,
+              borderRadius: BorderRadius.circular(_wrapperRadius),
+              border: Border.all(
+                color: usesDarkQrSurface
+                    ? colors.border.subtle
+                    : colors.border.inverseOpacity,
+              ),
+            )
+          : null,
       child: address.isNotEmpty
           ? _CachedQrBitmap(
               data: address,
@@ -835,6 +846,7 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
     if (widget.compact) {
       return AppButton(
         variant: AppButtonVariant.primary,
+        height: 36,
         onPressed: widget.enabled ? widget.onTap : null,
         leading: AppIcon(
           widget.type == ReceiveAddressType.shielded

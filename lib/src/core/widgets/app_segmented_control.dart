@@ -75,8 +75,14 @@ class AppSegmentedControl<T> extends StatelessWidget {
     final indicatorIndex = tracked ?? index.toDouble();
     final selectedColor = selectedForeground ?? colors.text.inverse;
     final unselectedColor = unselectedForeground ?? colors.text.accent;
-    Color labelColor(int i) =>
-        tracked == null && i == index ? selectedColor : unselectedColor;
+    // The tracking shader owns opacity as well as color. Painting a translucent
+    // base label would multiply its alpha a second time, dimming even the
+    // selected label when the unselected color is translucent.
+    Color labelColor(int i) => tracked != null
+        ? selectedColor.withAlpha(255)
+        : i == index
+        ? selectedColor
+        : unselectedColor;
     final alignment = AlignmentDirectional(
       segments.length == 1
           ? 0

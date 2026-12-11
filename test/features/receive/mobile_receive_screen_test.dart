@@ -185,7 +185,7 @@ void main() {
     expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('receive_address_type_tabs'))),
-      const Size(300, 44),
+      const Size(284, 44),
     );
     expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     await _openAddressOptions(tester);

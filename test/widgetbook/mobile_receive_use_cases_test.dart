@@ -28,69 +28,25 @@ void main() {
     expect(find.byType(MobileReceiveScreen), findsOneWidget);
     expect(find.text('Receive ZEC'), findsOneWidget);
     expect(find.text('Account Name'), findsOneWidget);
-    expect(find.text('Request ZEC'), findsOneWidget);
     expect(find.text('Copy address'), findsOneWidget);
-    final copyLabel = tester.renderObject<RenderParagraph>(
-      find.descendant(
-        of: find.text('Copy address'),
-        matching: find.byType(RichText),
-      ),
-    );
-    expect(copyLabel.size.height, moreOrLessEquals(17, epsilon: 0.1));
-    expect(copyLabel.text.style?.fontSize, AppTypography.labelLarge.fontSize);
-    final requestLabel = tester.renderObject<RenderParagraph>(
-      find.text('Request ZEC'),
+    _expectCopyTypography(tester);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('mobile_receive_copy'))).height,
+      44,
     );
     expect(
-      requestLabel.text.style?.fontSize,
-      AppTypography.labelLarge.fontSize,
-    );
-
-    final scrollable = tester.state<ScrollableState>(
-      find.byType(Scrollable).first,
-    );
-    expect(scrollable.position.maxScrollExtent, 0);
-    // Copy and request each span the QR card's width; share is in the nav.
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_copy'))),
-      const Size(260, 50),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_share'))),
+      tester.getSize(find.byKey(const ValueKey('receive_options'))),
       const Size(44, 44),
     );
     expect(
-      tester.getSize(find.byKey(const ValueKey('mobile_receive_request'))),
-      const Size(260, 50),
-    );
-    expect(
       tester.getSize(find.byKey(const ValueKey('receive_address_type_tabs'))),
-      const Size(320, 44),
+      const Size(284, 44),
     );
     expect(
-      tester.getTopLeft(
-        find.byKey(const ValueKey('receive_address_type_tabs')),
-      ),
-      const Offset(36.5, 102.5),
+      tester.getSize(find.byType(ReceiveQrSurface)),
+      const Size.square(248),
     );
-    expect(
-      tester.getSize(
-        find.descendant(
-          of: find.byKey(const ValueKey('mobile_receive_qr_shielded')),
-          matching: find.byType(ReceiveQrSurface),
-        ),
-      ),
-      const Size(260, 276),
-    );
-    expect(
-      tester.getTopLeft(
-        find.descendant(
-          of: find.byKey(const ValueKey('mobile_receive_qr_shielded')),
-          matching: find.byType(ReceiveQrSurface),
-        ),
-      ),
-      const Offset(66.5, 178.5),
-    );
+    await _expectRequestOption(tester);
   });
 
   testWidgets('receive mobile transparent use case renders transparent state', (
@@ -102,23 +58,9 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Request ZEC'), findsOneWidget);
     expect(find.text('Copy address'), findsOneWidget);
-    final copyLabel = tester.renderObject<RenderParagraph>(
-      find.descendant(
-        of: find.text('Copy address'),
-        matching: find.byType(RichText),
-      ),
-    );
-    expect(copyLabel.size.height, moreOrLessEquals(17, epsilon: 0.1));
-    expect(copyLabel.text.style?.fontSize, AppTypography.labelLarge.fontSize);
-    final requestLabel = tester.renderObject<RenderParagraph>(
-      find.text('Request ZEC'),
-    );
-    expect(
-      requestLabel.text.style?.fontSize,
-      AppTypography.labelLarge.fontSize,
-    );
+    _expectCopyTypography(tester);
+    await _expectRequestOption(tester);
   });
 
   testWidgets('receive mobile shielded sheet use case opens info sheet', (
@@ -242,4 +184,21 @@ Future<void> _pumpReceiveMobileUseCase(
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pump(const Duration(milliseconds: 300));
+}
+
+void _expectCopyTypography(WidgetTester tester) {
+  final copyLabel = tester.renderObject<RenderParagraph>(
+    find.descendant(
+      of: find.text('Copy address'),
+      matching: find.byType(RichText),
+    ),
+  );
+  expect(copyLabel.text.style?.fontSize, AppTypography.labelLarge.fontSize);
+}
+
+Future<void> _expectRequestOption(WidgetTester tester) async {
+  // The new Receive design keeps request creation in the options menu.
+  await tester.tap(find.byKey(const ValueKey('receive_options')));
+  await tester.pump();
+  expect(find.byKey(const ValueKey('receive_request_button')), findsOneWidget);
 }

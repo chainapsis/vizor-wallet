@@ -17,20 +17,23 @@ class TransparentReceiveSelector extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.width,
+    this.frameBuilder,
     super.key,
   });
 
   final double? width;
+
+  /// Keeps the Figma card background and the shared label mask on one clock.
+  final Widget Function(BuildContext, double position, Widget tabs)?
+  frameBuilder;
   final TransparentReceiveKind selected;
   final ValueChanged<TransparentReceiveKind> onChanged;
 
   static double preferredHeight(BuildContext context, double width) {
-    final style =
-        (kAppFormFactor == AppFormFactor.mobile
-                ? AppTypography.labelLarge
-                : AppTypography.labelSmall)
-            .copyWith(fontWeight: FontWeight.w400);
-    var height = kAppFormFactor == AppFormFactor.mobile ? 50.0 : 38.0;
+    final style = AppTypography.labelLarge.copyWith(
+      fontWeight: FontWeight.w400,
+    );
+    var height = kAppFormFactor == AppFormFactor.mobile ? 50.0 : 37.0;
     for (final label in [
       context.l10n.receiveLegacy,
       context.l10n.receiveBonsaiTransparent,
@@ -56,96 +59,42 @@ class TransparentReceiveSelector extends StatelessWidget {
         ? Duration.zero
         : ReceiveSelectionMotion.duration,
     curve: ReceiveSelectionMotion.curve,
-    builder: (context, position, _) =>
-        AppSegmentedControl<TransparentReceiveKind>(
-          key: const ValueKey('receive_transparent_kind_tabs'),
-          indicatorKey: const ValueKey('receive_transparent_kind_indicator'),
-          width: width ?? (kAppFormFactor == AppFormFactor.mobile ? 288 : 232),
-          backgroundColor: const Color(0x00000000),
-          indicatorPadding: 0,
-          indicatorShape: _ReceiveTabShape(position),
-          height: preferredHeight(
-            context,
-            width ?? (kAppFormFactor == AppFormFactor.mobile ? 288 : 232),
-          ),
-          selected: selected,
-          onChanged: onChanged,
-          selectedBackground: AppTheme.of(context) == AppThemeData.dark
-              ? context.colors.surface.card
-              : context.colors.background.ground,
-          selectedForeground: context.colors.text.accent,
-          unselectedForeground: context.colors.text.secondary,
-          position: position,
-          indicatorBorder: BorderSide.none,
-          labelStyle: kAppFormFactor == AppFormFactor.mobile
-              ? AppTypography.labelLarge
-              : AppTypography.labelSmall,
-          labelFontWeight: FontWeight.w400,
-          iconSize: 16,
-          segments: [
-            AppSegment(
-              value: TransparentReceiveKind.legacy,
-              label: context.l10n.receiveLegacy,
-              key: const ValueKey('receive_transparent_kind_legacy'),
-            ),
-            AppSegment(
-              value: TransparentReceiveKind.quantumSafe,
-              label: context.l10n.receiveBonsaiTransparent,
-              key: const ValueKey('receive_transparent_kind_quantum_safe'),
-            ),
-          ],
+    builder: (context, position, _) {
+      final tabs = AppSegmentedControl<TransparentReceiveKind>(
+        key: const ValueKey('receive_transparent_kind_tabs'),
+        indicatorKey: const ValueKey('receive_transparent_kind_indicator'),
+        width: width ?? (kAppFormFactor == AppFormFactor.mobile ? 288 : 232),
+        backgroundColor: const Color(0x00000000),
+        indicatorPadding: 0,
+
+        height: preferredHeight(
+          context,
+          width ?? (kAppFormFactor == AppFormFactor.mobile ? 288 : 232),
         ),
+        selected: selected,
+        onChanged: onChanged,
+        selectedBackground: const Color(0x00000000),
+        selectedForeground: context.colors.text.accent,
+        unselectedForeground: context.colors.text.accent.withValues(alpha: .5),
+        position: position,
+        indicatorBorder: BorderSide.none,
+        labelStyle: AppTypography.labelLarge,
+        labelFontWeight: FontWeight.w400,
+        iconSize: 16,
+        segments: [
+          AppSegment(
+            value: TransparentReceiveKind.legacy,
+            label: context.l10n.receiveLegacy,
+            key: const ValueKey('receive_transparent_kind_legacy'),
+          ),
+          AppSegment(
+            value: TransparentReceiveKind.quantumSafe,
+            label: context.l10n.receiveBonsaiTransparent,
+            key: const ValueKey('receive_transparent_kind_quantum_safe'),
+          ),
+        ],
+      );
+      return frameBuilder?.call(context, position, tabs) ?? tabs;
+    },
   );
-}
-
-/// The selected tab joins the QR card with a soft inner shoulder. Its outline
-/// follows the same fractional position as the shared label-mask animation.
-class _ReceiveTabShape extends ShapeBorder {
-  const _ReceiveTabShape(this.position);
-  final double position;
-  @override
-  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
-  @override
-  ShapeBorder scale(double t) => this;
-  @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
-    final fraction = position.clamp(0.0, 1.0);
-    final rightSelected = textDirection == TextDirection.rtl
-        ? 1 - fraction
-        : fraction;
-    final leftTail = 16 * rightSelected;
-    final rightTail = 16 * (1 - rightSelected);
-    const radius = 20.0;
-    return Path()
-      ..moveTo(rect.left + radius, rect.top)
-      ..lineTo(rect.right - radius, rect.top)
-      ..quadraticBezierTo(rect.right, rect.top, rect.right, rect.top + radius)
-      ..lineTo(rect.right, rect.bottom - 12)
-      ..cubicTo(
-        rect.right,
-        rect.bottom - 4,
-        rect.right + rightTail / 3,
-        rect.bottom,
-        rect.right + rightTail,
-        rect.bottom,
-      )
-      ..lineTo(rect.left - leftTail, rect.bottom)
-      ..cubicTo(
-        rect.left - leftTail / 3,
-        rect.bottom,
-        rect.left,
-        rect.bottom - 4,
-        rect.left,
-        rect.bottom - 12,
-      )
-      ..lineTo(rect.left, rect.top + radius)
-      ..quadraticBezierTo(rect.left, rect.top, rect.left + radius, rect.top)
-      ..close();
-  }
-
-  @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      getOuterPath(rect, textDirection: textDirection);
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}
 }

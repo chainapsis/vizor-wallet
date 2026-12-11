@@ -5207,6 +5207,20 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'receive-desktop-post-nu8-shielded',
+    description: 'Production Shielded Receive with NU8 enabled',
+    builder: buildReceiveDesktopNu8ShieldedUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-post-nu8-shielded',
+    description: 'Production mobile Shielded Receive with NU8 enabled',
+    builder: buildReceiveMobileNu8ShieldedUseCase,
+    desktop: false,
+    mobile: true,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
     id: 'receive-desktop-quantum-safe',
     description:
         'Live Receive with the subordinate selector and Quantum-Safe default',
