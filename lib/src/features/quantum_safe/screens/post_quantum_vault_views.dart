@@ -257,163 +257,202 @@ class PostQuantumVaultView extends StatelessWidget {
   final double? phase;
   @override
   Widget build(BuildContext context) {
-    final l = context.l10n, c = context.colors;
     return PostQuantumPageShell(
-      title: _mobile ? l.quantumSafeStorageTitle : '',
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          PostQuantumVaultBackground(
-            dark: context.appTheme == AppThemeData.dark,
-            phase: phase,
-          ),
-          LayoutBuilder(
-            builder: (context, box) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: box.maxHeight),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 104, 20, 56),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: _mobile
-                              ? null
-                              : BoxDecoration(
-                                  borderRadius: BorderRadius.circular(20),
-                                  color: c.surface.card.withValues(alpha: .45),
-                                ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AppIcon(
-                                AppIcons.postQuantum,
-                                size: 24,
-                                color: c.icon.regular,
+      title: _mobile ? context.l10n.quantumSafeStorageTitle : '',
+      child: PostQuantumVaultContent(
+        amountText: amountText,
+        hasFunds: hasFunds,
+        onSend: onSend,
+        onDeposit: onDeposit,
+        onWithdraw: onWithdraw,
+        onReceive: onReceive,
+        onAbout: onAbout,
+        phase: phase,
+      ),
+    );
+  }
+}
+
+/// Pane content shares a geometry with Umbra independently of native chrome.
+class PostQuantumVaultContent extends StatelessWidget {
+  const PostQuantumVaultContent({
+    required this.amountText,
+    required this.hasFunds,
+    this.onSend,
+    this.onDeposit,
+    this.onWithdraw,
+    this.onReceive,
+    this.onAbout,
+    this.phase,
+    super.key,
+  });
+  final String amountText;
+  final bool hasFunds;
+  final VoidCallback? onSend, onDeposit, onWithdraw, onReceive, onAbout;
+  final double? phase;
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n, c = context.colors;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PostQuantumVaultBackground(
+          dark: context.appTheme == AppThemeData.dark,
+          phase: phase,
+        ),
+        LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Center(
+                child: Padding(
+                  // Keep the title/balance/actions near the orb center, but
+                  // release the upper spacing in short windows for scrolling.
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    (box.maxHeight - 440).clamp(24, 104),
+                    20,
+                    24,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: _mobile
+                            ? null
+                            : BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                color: c.surface.card.withValues(alpha: .45),
                               ),
-                              if (!_mobile) ...[
-                                const SizedBox(width: 4),
-                                Text(
-                                  l.quantumSafeStorageTitle,
-                                  style: AppTypography.labelMedium.copyWith(
-                                    color: c.text.primary,
-                                  ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppIcon(
+                              AppIcons.postQuantum,
+                              size: 24,
+                              color: c.icon.regular,
+                            ),
+                            if (!_mobile) ...[
+                              const SizedBox(width: 4),
+                              Text(
+                                l.quantumSafeStorageTitle,
+                                style: AppTypography.labelMedium.copyWith(
+                                  color: c.text.primary,
                                 ),
-                              ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: _mobile ? 24 : 24),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: amountText,
+                                style: _mobile
+                                    ? AppTypography.displayLarge.copyWith(
+                                        fontSize: 36,
+                                        height: 1,
+                                      )
+                                    : AppTypography.displayLarge,
+                              ),
+                              TextSpan(
+                                text: ' $kZcashDefaultCurrencyTicker',
+                                style: AppTypography.headlineLarge,
+                              ),
                             ],
                           ),
+                          style: TextStyle(color: c.text.accent),
                         ),
-                        SizedBox(height: _mobile ? 24 : 24),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: amountText,
-                                  style: _mobile
-                                      ? AppTypography.displayLarge.copyWith(
-                                          fontSize: 36,
-                                          height: 1,
-                                        )
-                                      : AppTypography.displayLarge,
-                                ),
-                                TextSpan(
-                                  text: ' $kZcashDefaultCurrencyTicker',
-                                  style: AppTypography.headlineLarge,
-                                ),
-                              ],
+                      ),
+                      SizedBox(height: _mobile ? 48 : 56),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        runSpacing: 16,
+                        children: [
+                          if (hasFunds)
+                            _VaultAction(
+                              icon: AppIcons.plane,
+                              label: l.homeSend,
+                              onTap: onSend,
                             ),
-                            style: TextStyle(color: c.text.accent),
+                          _VaultAction(
+                            icon: AppIcons.plus,
+                            label: l.quantumSafeStorageMoveIn,
+                            onTap: onDeposit,
+                            side: 1,
                           ),
-                        ),
-                        SizedBox(height: _mobile ? 48 : 56),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (hasFunds)
-                              _VaultAction(
-                                icon: AppIcons.plane,
-                                label: l.homeSend,
-                                onTap: onSend,
-                              ),
+                          if (hasFunds)
                             _VaultAction(
-                              icon: AppIcons.plus,
-                              label: l.quantumSafeStorageMoveIn,
-                              onTap: onDeposit,
-                              side: 1,
+                              icon: AppIcons.minus,
+                              label: l.quantumSafeStorageMoveOut,
+                              onTap: onWithdraw,
+                              side: 2,
                             ),
-                            if (hasFunds)
-                              _VaultAction(
-                                icon: AppIcons.minus,
-                                label: l.quantumSafeStorageMoveOut,
-                                onTap: onWithdraw,
-                                side: 2,
+                          _VaultAction(
+                            icon: AppIcons.qr,
+                            label: l.homeReceive,
+                            onTap: onReceive,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: _mobile ? 44 : 56),
+                      Opacity(
+                        opacity: .3,
+                        child: Column(
+                          children: [
+                            AppIcon(
+                              AppIcons.lock,
+                              size: 16,
+                              color: c.icon.regular,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              l.postQuantumProtected,
+                              style: AppTypography.bodySmall.copyWith(
+                                color: c.text.accent,
                               ),
-                            _VaultAction(
-                              icon: AppIcons.qr,
-                              label: l.homeReceive,
-                              onTap: onReceive,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              l.postQuantumVisible,
+                              style: AppTypography.bodySmall.copyWith(
+                                color: c.text.accent,
+                              ),
                             ),
                           ],
                         ),
-                        SizedBox(height: _mobile ? 44 : 56),
-                        Opacity(
-                          opacity: .3,
-                          child: Column(
-                            children: [
-                              AppIcon(
-                                AppIcons.lock,
-                                size: 16,
-                                color: c.icon.regular,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                l.postQuantumProtected,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: c.text.accent,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                l.postQuantumVisible,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: c.text.accent,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-          Positioned(
-            right: 20,
-            bottom: 20,
-            child: AppButton(
-              variant: AppButtonVariant.secondary,
-              height: 44,
-              minWidth: 44,
-              contentPadding: EdgeInsets.zero,
-              onPressed: onAbout,
-              child: AppIcon(
-                AppIcons.help,
-                semanticLabel: l.quantumSafeStorageHowItWorks,
-              ),
+        ),
+        Positioned(
+          right: 20,
+          bottom: 20,
+          child: AppButton(
+            variant: AppButtonVariant.secondary,
+            height: 44,
+            minWidth: 44,
+            contentPadding: EdgeInsets.zero,
+            onPressed: onAbout,
+            child: AppIcon(
+              AppIcons.help,
+              semanticLabel: l.quantumSafeStorageHowItWorks,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/features/receive/widgets/transparent_receive_se
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 
 import 'figma_compare_font_loader.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_background.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 
 const _windowAppearanceChannel = MethodChannel(
@@ -157,6 +158,11 @@ void runFigmaCompareCaptureTest({
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       await _precacheRenderedImages(tester);
+      if (find.byType(PostQuantumVaultBackground).evaluate().isNotEmpty) {
+        // Compare the actual Umbra shader, never its async loading fallback.
+        await tester.runAsync(PostQuantumVaultBackground.loadProgram);
+        await tester.pump();
+      }
       // Route- and provider-driven modal scenarios are presented after the
       // first frame. Advance the standard Material sheet transition to its
       // resting state without using pumpAndSettle, which would hang on the

@@ -9,6 +9,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 void postQuantumControlTests() {
@@ -40,6 +41,48 @@ void postQuantumControlTests() {
     );
     expect(tester.widget<AppTappable>(send).onTap, isNotNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('vault content fits narrow, short and enlarged text layouts', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final size in [
+      const Size(320, 440),
+      const Size(416, 600),
+      const Size(800, 656),
+    ]) {
+      await tester.binding.setSurfaceSize(size);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: appSupportedLocales(),
+          builder: (context, child) =>
+              AppThemeHost(themeMode: ThemeMode.dark, child: child!),
+          home: PostQuantumVaultContent(
+            amountText: '143.133312',
+            hasFunds: true,
+            phase: 0,
+            onSend: () {},
+            onDeposit: () {},
+            onWithdraw: () {},
+            onReceive: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      final receive = find.ancestor(
+        of: find.text('Receive'),
+        matching: find.byType(AppTappable),
+      );
+      await tester.ensureVisible(receive);
+      await tester.pump();
+      expect(receive.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Entire balance stays visible and cannot replace the source', (

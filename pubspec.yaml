@@ -133,6 +133,7 @@ flutter:
 
   shaders:
     - shaders/liquid_metal.frag
+    - shaders/vault_orb.frag
 
   assets:
     - assets/fonts/ShieldingSerif-OFL.txt
