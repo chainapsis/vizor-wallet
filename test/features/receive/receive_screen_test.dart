@@ -119,9 +119,7 @@ void main() {
     );
     expect(
       tester
-          .getSize(
-            find.byKey(const ValueKey('receive_copy_shielded_address_button')),
-          )
+          .getSize(find.byKey(const ValueKey('receive_copy_address_button')))
           .height,
       36,
     );
@@ -131,7 +129,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('receive_copy_shielded_address_button')),
+        of: find.byKey(const ValueKey('receive_copy_address_button')),
         matching: find.byType(AppIcon),
       ),
       findsOneWidget,
@@ -248,18 +246,34 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(service.transparentReceiveLoads, 0);
+    expect(service.transparentReceiveLoads, 1);
 
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump();
 
-    expect(service.transparentReceiveLoads, 1);
+    expect(service.transparentReceiveLoads, 2);
   });
 
-  testWidgets('disables transparent copy while cached address refreshes', (
+  testWidgets('keeps transparent copy enabled while cached address refreshes', (
     tester,
   ) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     await tester.binding.setSurfaceSize(const Size(1512, 982));
     addTearDown(() async {
       await tester.binding.setSurfaceSize(null);
@@ -277,36 +291,76 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+    final button = find.descendant(of: copy, matching: find.byType(AppButton));
+    final originalState = tester.state(button);
     await tester.tap(find.text('Transparent'));
     await tester.pump();
 
     expect(service.transparentReceiveLoads, 1);
+    expect(tester.state(button), same(originalState));
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied.last, _transparentAddress);
     expect(
       tester
           .widget<ReceiveCopyAddressButton>(
-            find.byKey(
-              const ValueKey('receive_copy_transparent_address_button'),
-            ),
+            find.byKey(const ValueKey('receive_copy_address_button')),
           )
           .enabled,
-      isFalse,
+      isTrue,
     );
 
     service.completeTransparentRefresh();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.state(button), same(originalState));
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied.last, _freshTransparentAddress);
 
     expect(
       tester
           .widget<ReceiveCopyAddressButton>(
-            find.byKey(
-              const ValueKey('receive_copy_transparent_address_button'),
-            ),
+            find.byKey(const ValueKey('receive_copy_address_button')),
           )
           .enabled,
       isTrue,
     );
   });
+
+  testWidgets(
+    'uncached transparent copy stays disabled until prefetch completes',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      late _UncachedDelayedTransparentReceiveAddressService service;
+      await tester.pumpWidget(
+        _receiveHarness(
+          receiveAddressService: (ref) {
+            service = _UncachedDelayedTransparentReceiveAddressService(ref);
+            return service;
+          },
+        ),
+      );
+      await tester.pump();
+      expect(service.transparentReceiveLoads, 1);
+      await tester.tap(find.text('Transparent'));
+      await tester.pump();
+      final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+      expect(tester.widget<ReceiveCopyAddressButton>(copy).enabled, isFalse);
+      service.completeTransparentRefresh();
+      await tester.pump();
+      expect(tester.widget<ReceiveCopyAddressButton>(copy).enabled, isTrue);
+      expect(
+        tester
+            .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+            .address,
+        _freshTransparentAddress,
+      );
+      expect(service.transparentReceiveLoads, 1);
+    },
+  );
 
   testWidgets('silently updates transparent address after sync completes', (
     tester,
@@ -336,7 +390,7 @@ void main() {
       _findAddressRichText('t1testtranspa ... 11111111111'),
       findsOneWidget,
     );
-    expect(service.transparentReceiveLoads, 1);
+    expect(service.transparentReceiveLoads, 2);
 
     service.transparentReceiveAddress = _freshTransparentAddress;
     final container = ProviderScope.containerOf(
@@ -353,7 +407,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(service.transparentReceiveLoads, 2);
+    expect(service.transparentReceiveLoads, 3);
     expect(
       _findAddressRichText('t1freshtransp ... 22222222222'),
       findsOneWidget,
@@ -361,9 +415,7 @@ void main() {
     expect(
       tester
           .widget<ReceiveCopyAddressButton>(
-            find.byKey(
-              const ValueKey('receive_copy_transparent_address_button'),
-            ),
+            find.byKey(const ValueKey('receive_copy_address_button')),
           )
           .enabled,
       isTrue,
@@ -398,7 +450,7 @@ void main() {
       _findAddressRichText('t1testtranspa ... 11111111111'),
       findsOneWidget,
     );
-    expect(service.transparentReceiveLoads, 1);
+    expect(service.transparentReceiveLoads, 2);
 
     service.transparentReceiveAddress = _freshTransparentAddress;
     final container = ProviderScope.containerOf(
@@ -415,7 +467,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(service.transparentReceiveLoads, 2);
+    expect(service.transparentReceiveLoads, 3);
     expect(
       _findAddressRichText('t1freshtransp ... 22222222222'),
       findsOneWidget,
@@ -450,7 +502,7 @@ void main() {
         _findAddressRichText('t1testtranspa ... 11111111111'),
         findsOneWidget,
       );
-      expect(service.transparentReceiveLoads, 1);
+      expect(service.transparentReceiveLoads, 2);
 
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ReceiveScreen)),
@@ -474,7 +526,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(service.transparentReceiveLoads, 2);
+      expect(service.transparentReceiveLoads, 3);
       expect(
         _findAddressRichText('t1freshtransp ... 22222222222'),
         findsOneWidget,
@@ -621,9 +673,7 @@ void main() {
       tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
       orchardReceiveAddress,
     );
-    await tester.tap(
-      find.byKey(const ValueKey('receive_copy_shielded_address_button')),
-    );
+    await tester.tap(find.byKey(const ValueKey('receive_copy_address_button')));
     await tester.pump();
     expect(copied, [orchardReceiveAddress]);
   });
@@ -730,7 +780,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(service.transparentReceiveLoads, 0);
+    expect(service.transparentReceiveLoads, 1);
 
     // Short of the halfway point, so the page change has not fired yet.
     final gesture = await tester.startGesture(
@@ -952,9 +1002,7 @@ void main() {
       expect(
         tester
             .widget<ReceiveCopyAddressButton>(
-              find.byKey(
-                const ValueKey('receive_copy_shielded_address_button'),
-              ),
+              find.byKey(const ValueKey('receive_copy_address_button')),
             )
             .enabled,
         isTrue,

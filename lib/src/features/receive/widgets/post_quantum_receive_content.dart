@@ -65,9 +65,6 @@ class PostQuantumReceiveContent extends StatelessWidget {
     final address = type == ReceiveAddressType.shielded
         ? shieldedAddress
         : transparentAddress;
-    final loading = type == ReceiveAddressType.shielded
-        ? loadingShielded
-        : loadingTransparent;
     final pq = type == ReceiveAddressType.transparent && quantumSafe;
     final identity = Column(
       mainAxisSize: MainAxisSize.min,
@@ -131,14 +128,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
       children: [
         if (!mobile)
           ReceiveCopyAddressButton(
-            key: ValueKey(
-              type == ReceiveAddressType.shielded
-                  ? 'receive_copy_shielded_address_button'
-                  : 'receive_copy_transparent_address_button',
-            ),
+            key: const ValueKey('receive_copy_address_button'),
             label: l.commonCopyAddress,
             type: type,
-            enabled: address.isNotEmpty && !loading,
+            enabled: address.isNotEmpty,
             onTap: onCopy,
             compact: true,
             quantumSafe: quantumSafe,
@@ -147,7 +140,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
           AppButton(
             key: const ValueKey('mobile_receive_copy'),
             height: 44,
-            onPressed: address.isEmpty || loading ? null : onCopy,
+            onPressed: address.isEmpty ? null : onCopy,
             leading: AppIcon(
               type == ReceiveAddressType.shielded
                   ? AppIcons.shieldKeyhole

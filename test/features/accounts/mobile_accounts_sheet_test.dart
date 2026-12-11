@@ -94,6 +94,9 @@ class _FakeReceiveAddressService implements ReceiveAddressService {
   final requested = <String>[];
 
   @override
+  String? getCachedTransparentAddress(String accountUuid) => null;
+
+  @override
   Future<String> loadShieldedAddress({
     required String accountUuid,
     String? currentShieldedAddress,

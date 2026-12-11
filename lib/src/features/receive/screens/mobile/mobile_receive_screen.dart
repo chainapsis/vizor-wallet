@@ -111,7 +111,11 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     setState(() {
       _renewing = false;
       _shieldedAddress = accountState?.activeAddress;
-      _transparentAddress = null;
+      _transparentAddress = accountUuid == null
+          ? null
+          : ref
+                .read(receiveAddressServiceProvider)
+                .getCachedTransparentAddress(accountUuid);
     });
     bool current() =>
         mounted &&
@@ -127,6 +131,22 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     }
 
     final service = ref.read(receiveAddressServiceProvider);
+    Future<void> preloadTransparent() async {
+      try {
+        final transparent = await service.loadTransparentReceiveAddress(
+          accountUuid: accountUuid,
+        );
+        if (!current()) return;
+        setState(() => _transparentAddress = transparent);
+      } catch (e) {
+        log('MobileReceive: ERROR loading transparent address: $e');
+        if (!current()) return;
+        setState(() => _transparentAddress ??= '');
+      }
+    }
+
+    // A slow Shielded read must not delay the public address prefetch.
+    unawaited(preloadTransparent());
     try {
       final shielded = await service.loadShieldedAddress(
         accountUuid: accountUuid,
@@ -137,18 +157,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     } catch (e) {
       log('MobileReceive: ERROR loading shielded address: $e');
       if (!current()) return;
-      setState(() => _shieldedAddress = '');
-    }
-    try {
-      final transparent = await service.loadTransparentReceiveAddress(
-        accountUuid: accountUuid,
-      );
-      if (!current()) return;
-      setState(() => _transparentAddress = transparent);
-    } catch (e) {
-      log('MobileReceive: ERROR loading transparent address: $e');
-      if (!current()) return;
-      setState(() => _transparentAddress = '');
+      setState(() => _shieldedAddress ??= '');
     }
   }
 

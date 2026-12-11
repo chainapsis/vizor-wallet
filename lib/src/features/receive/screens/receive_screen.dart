@@ -169,9 +169,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       _transparentAddress = cachedTransparentAddress;
     });
 
-    if (_selectedType == ReceiveAddressType.transparent) {
-      unawaited(_loadTransparentReceiveAddress(accountUuid: accountUuid));
-    }
+    // Prepare Legacy before a first selection, independently of Shielded.
+    unawaited(_loadTransparentReceiveAddress(accountUuid: accountUuid));
 
     try {
       final shieldedAddress = await service.loadShieldedAddress(

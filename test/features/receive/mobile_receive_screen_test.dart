@@ -1,6 +1,7 @@
 @Tags(['mobile'])
 library;
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import 'package:zcash_wallet/src/core/profile_pictures.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_memo_sheet.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_screen.dart';
@@ -78,6 +80,11 @@ class _FakeReceiveAddressService implements ReceiveAddressService {
   var renewals = 0;
   var transparentLoads = 0;
   var transparentAddress = _transparent;
+  String? cachedTransparentAddress;
+
+  @override
+  String? getCachedTransparentAddress(String accountUuid) =>
+      cachedTransparentAddress;
 
   @override
   Future<String> loadShieldedAddress({
@@ -101,6 +108,23 @@ class _FakeReceiveAddressService implements ReceiveAddressService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PendingReceiveAddressService extends _FakeReceiveAddressService {
+  final shielded = Completer<String>();
+  final transparent = Completer<String>();
+
+  @override
+  Future<String> loadShieldedAddress({
+    required String accountUuid,
+    String? currentShieldedAddress,
+  }) => shielded.future;
+
+  @override
+  Future<String> loadTransparentReceiveAddress({required String accountUuid}) {
+    transparentLoads++;
+    return transparent.future;
+  }
 }
 
 /// The QR placeholder spinner animates indefinitely, so pumpAndSettle
@@ -176,6 +200,98 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  testWidgets('cached addresses remain copyable while both reads are pending', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final service = _PendingReceiveAddressService()
+      ..cachedTransparentAddress = _transparent;
+    await _pumpReceive(tester, service);
+    expect(
+      service.transparentLoads,
+      1,
+      reason: 'Legacy prefetch does not wait for Shielded',
+    );
+    final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+    final copyState = tester.state(copy);
+    expect(tester.widget<AppButton>(copy).onPressed, isNotNull);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied.last, _shielded);
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    expect(tester.state(copy), same(copyState));
+    expect(tester.widget<AppButton>(copy).onPressed, isNotNull);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied.last, _transparent);
+    service.transparent.complete(_freshTransparent);
+    service.shielded.complete(_shielded);
+    await _settle(tester);
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied.last, _freshTransparent);
+  });
+
+  testWidgets('an uncached selected address cannot be copied until ready', (
+    tester,
+  ) async {
+    final service = _PendingReceiveAddressService();
+    await _pumpReceive(tester, service);
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+    expect(tester.widget<AppButton>(copy).onPressed, isNull);
+    service.transparent.complete(_freshTransparent);
+    service.shielded.complete(_shielded);
+    await _settle(tester);
+    expect(tester.widget<AppButton>(copy).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+          .address,
+      _freshTransparent,
+    );
+  });
+
+  testWidgets('failed entry refreshes retain cached receive addresses', (
+    tester,
+  ) async {
+    final service = _PendingReceiveAddressService()
+      ..cachedTransparentAddress = _transparent;
+    await _pumpReceive(tester, service);
+    service.shielded.completeError(StateError('offline'));
+    service.transparent.completeError(StateError('offline'));
+    await tester.pump();
+    final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+    expect(tester.widget<AppButton>(copy).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+          .address,
+      _shielded,
+    );
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    expect(tester.widget<AppButton>(copy).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+          .address,
+      _transparent,
+    );
+  });
   testWidgets('shows Shielded by default with copy and the address options', (
     tester,
   ) async {
