@@ -1143,6 +1143,72 @@
    ]
   },
   {
+   "id": "W-EXIT-01",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Leaving Send's Review without confirming (Back, the sidebar, or an account switch) releases the coins it reserved, so the same single coin pays right after.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the next send of the same coin completes"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "review-exits"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/screens/send_review_screen.dart (_scheduleDiscard)"
+   ]
+  },
+  {
+   "id": "W-EXIT-02",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "Leaving Move in's Review without confirming (Cancel, Back, the sidebar, or an account switch) leaves the vault usable: the next Move in reaches Review and moves every coin.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the next Move in completes with the same Max amount; Transparent ends empty"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "review-exits"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (_waitForVaultNavigation)"
+   ]
+  },
+  {
+   "id": "W-EXIT-03",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "Leaving Move out without confirming (Cancel, the sidebar, or tapping outside a phone's review dialog) leaves it usable: the next Move out becomes ready and moves everything.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the next Move out completes; the vault ends empty"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "review-exits"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (_waitForVaultNavigation)"
+   ]
+  },
+  {
    "id": "W-SEND-02",
    "layer": "wallet",
    "area": "send",
@@ -1218,16 +1284,63 @@
     "text": "the wallet re-syncs or retries and the send completes; no 'wallet and address index are at different tips' or 'Sync Quantum-Safe funds before sending' dead end"
    },
    "profiles": [
+    "local",
     "devnet",
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "needs a block to land at a chosen moment. The legacy scenario hit it three ways on devnet on 2026-12-06 (W-SEND-02, W-SEND-03, W-SEND-04): a send failed at signing, Review stayed disabled after recipient validation, and a mined send never showed completed."
+    "kind": "wallet",
+    "scenario": "block-mid-send"
    },
    "sources": [
     "vizor:rust/src/wallet/sync/bonsai.rs (require_index, require_live_index, live tip check at signing)",
     "vizor:lib/src/features/send (recipient validation, send status screen)"
+   ]
+  },
+  {
+   "id": "W-SEND-06",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Send pays another wallet's Quantum-Safe address from Shielded (Ironwood) funds when From is set to Shielded, spending no transparent or PQ coins, and Activity lists the payment on both accounts.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; no legacy or PQ inputs; one PQ output of the exact amount; both Activity rows show it as Quantum-Safe"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cross-pool-send"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/widgets/quantum_safe_funding_control.dart",
+    "vizor:lib/src/features/send/screens/send_screen.dart (_fundingPool)"
+   ]
+  },
+  {
+   "id": "W-SEND-07",
+   "layer": "wallet",
+   "area": "send",
+   "statement": "Send pays a Shielded address from Quantum-Safe funds when From is set to Quantum-Safe, spending PQ coins and no legacy coins, and the recipient's Shielded balance grows by the exact amount.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "send completes; PQ inputs, no legacy inputs or outputs; the recipient's Shielded balance grows by the amount; both Activity rows show it as Shielded"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "cross-pool-send"
+   },
+   "sources": [
+    "vizor:lib/src/features/send/widgets/quantum_safe_funding_control.dart",
+    "vizor:lib/src/features/send/screens/send_screen.dart (_fundingPool)"
    ]
   },
   {
@@ -1267,8 +1380,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Next batch: needs a hook that stops the app at broadcast."
+    "kind": "wallet",
+    "scenario": "interrupted"
    },
    "sources": [
     "vizor:rust/src/wallet/sync/bonsai.rs (ext_vizor_bonsai_payments.submitted)"
@@ -1338,8 +1451,8 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Needs a hook that stops the app between issuing a receiver and showing it (the same kind of hook as W-RESTART-01). W-RESTART-02 covers a clean stop after showing."
+    "kind": "wallet",
+    "scenario": "interrupted"
    },
    "sources": [
     "PQ transparent wallet ZIP draft (valargroup/zips PR 45) settlement-4",
@@ -1456,11 +1569,11 @@
   {
    "id": "W-SHIELD-01",
    "layer": "wallet",
-   "area": "send",
-   "statement": "Shielding Quantum-Safe funds into Ironwood.",
+   "area": "vault",
+   "statement": "The Quantum vault's Move out moves everything in the vault to the account's own Shielded (Ironwood) balance, spending only PQ coins.",
    "expect": {
-    "outcome": "rejected",
-    "error_contains": "Shielded recipients are not supported for Quantum-Safe funds yet"
+    "outcome": "behaves",
+    "text": "move completes; only PQ inputs; no transparent or PQ outputs; the vault is empty and Shielded holds the funds less the fee"
    },
    "profiles": [
     "local",
@@ -1468,11 +1581,100 @@
     "testnet"
    ],
    "test": {
-    "kind": "none",
-    "reason": "Not supported by the NU8 Regtest build: bonsai.rs refuses shielded recipients. Test once a shielding path lands."
+    "kind": "wallet",
+    "scenario": "vault-out"
    },
    "sources": [
-    "vizor:rust/src/wallet/sync/bonsai.rs (plan)"
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveOutRoute)",
+    "vizor:rust/src/wallet/sync/bonsai/conversion.rs"
+   ]
+  },
+  {
+   "id": "W-VAULT-01",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "The Quantum vault's Move in from Transparent moves all confirmed legacy transparent funds into the account's own vault in a v7 transaction spending only legacy coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "move completes; only legacy inputs; v7; the vault holds the moved amount and Transparent is empty"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-transparent"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveInRoute)"
+   ]
+  },
+  {
+   "id": "W-VAULT-02",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "The Quantum vault's Move in from Shielded moves a chosen amount of Shielded (Ironwood) funds into the account's own vault, spending no transparent or PQ coins.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "move completes; no legacy or PQ inputs; one PQ output of the chosen amount; the vault holds it"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-shielded"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (QuantumVaultMoveInRoute)"
+   ]
+  },
+  {
+   "id": "W-VAULT-03",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "After a Move in finishes, Move out in the same session reaches Review and completes.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "Move out becomes ready to confirm and completes; the vault ends empty"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-transparent"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (_waitForVaultNavigation)"
+   ]
+  },
+  {
+   "id": "W-VAULT-04",
+   "layer": "wallet",
+   "area": "vault",
+   "statement": "After a Move in finishes, another Move in in the same session reaches Review and completes.",
+   "expect": {
+    "outcome": "behaves",
+    "text": "the second Move in gets past Continue and completes; the vault holds both moves"
+   },
+   "profiles": [
+    "local",
+    "devnet",
+    "testnet"
+   ],
+   "test": {
+    "kind": "wallet",
+    "scenario": "vault-in-shielded"
+   },
+   "sources": [
+    "vizor:lib/src/features/quantum_safe/screens/quantum_vault_flow.dart (_waitForVaultNavigation)"
    ]
   },
   {

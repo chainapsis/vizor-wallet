@@ -7,6 +7,8 @@ pub(crate) mod balance_cache;
 pub(crate) mod block_times;
 pub(crate) mod bounded_runtime;
 pub(crate) mod db;
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) mod e2e_stop;
 pub(crate) mod endpoint_selection;
 pub mod failure;
 pub(crate) mod fees;

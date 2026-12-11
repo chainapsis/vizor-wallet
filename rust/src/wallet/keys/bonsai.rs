@@ -88,6 +88,11 @@ pub(crate) fn receive_bonsai_address(
             ],
         )
         .map_err(|e| e.to_string())?;
+        crate::wallet::e2e_stop::stop_point(
+            path,
+            "pq-receiver-issued",
+            &format!("{uuid} {address}"),
+        );
         Ok(Some(address))
     })
 }

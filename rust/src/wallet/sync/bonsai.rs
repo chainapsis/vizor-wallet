@@ -1531,6 +1531,9 @@ async fn authorize(
     // Recheck session/account after signing and before the first network submission.
     proposal_locks::require_active_session()?;
     account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+        .map_err(error)?;
+    crate::wallet::e2e_stop::stop_point(path, "pq-payment-signed", &tx.txid().to_string());
     let response =
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
     // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
@@ -1545,8 +1548,6 @@ async fn authorize(
     if let Some(message) = &message {
         log::warn!("Quantum-Safe: first broadcast failed: {message}");
     }
-    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        .map_err(error)?;
     REQUESTS.lock().map_err(error)?.remove(&handle);
     Ok(send::ExecuteProposalResult {
         txids: tx.txid().to_string(),

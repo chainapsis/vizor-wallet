@@ -1,0 +1,137 @@
+{
+ "version": 2,
+ "description": "Cases on the Bonsai demo status page (scripts/e2e/bonsai-demo.py page). The page shows each case for one platform and account type at a time. A case with a scenario takes its steps, video and on-chain links from that scenario's latest demo run on that platform and account, and its properties from properties.json, plus any it lists under properties that no scenario checks yet. A case not recorded there lists the steps we mean to record. notFor names the platforms or account types a case doesn't apply to, with the reason. blocked names the ones nothing can be recorded on yet. hardwareNote shows under the Hardware section. Issues are what a reviewer saw in a passing video that is not normal UX; each names the cases and the platform/account views it showed up in.",
+ "platforms": [
+  {"id": "mac", "label": "Mac"},
+  {"id": "iphone", "label": "iPhone"}
+ ],
+ "accounts": [
+  {"id": "software", "label": "Software"},
+  {"id": "ledger", "label": "Ledger"},
+  {"id": "keystone", "label": "Keystone"}
+ ],
+ "blocked": {
+  "ledger": "The bonsai branch doesn't sign Quantum-Safe payments with a Ledger yet, so its hardware accounts refuse them (W-HW-01). The Hardware section has the Speculos results from the Ledger signing branch.",
+  "keystone": "The bonsai branch doesn't sign Quantum-Safe payments with a Keystone yet, so its hardware accounts refuse them (W-HW-01). The Hardware section has the host-build results from the Keystone signing branch."
+ },
+ "hardwareNote": "Every device result here ran before the devnet restarted on the final v7 version group ID (7 Dec, 19:00 UTC), so none of them used the final v7 rules.",
+ "cases": [
+  {"scenario": "receive", "title": "Receive Quantum-Safe funds"},
+  {"scenario": "pq-send", "title": "Send between Quantum-Safe wallets"},
+  {"scenario": "cancel", "title": "Refuse an overspend, cancel at Review"},
+  {
+   "scenario": "review-exits",
+   "title": "Leave Review any way, then finish",
+   "note": "A Mac leaves by Cancel and Back, the sidebar and an account switch. An iPhone has no sidebar, so it leaves by Back, Cancel and tapping outside Move out's dialog."
+  },
+  {"scenario": "legacy", "title": "Pay across Quantum-Safe and transparent"},
+  {"scenario": "cross-pool-send", "title": "Pay across Quantum-Safe and Shielded"},
+  {
+   "scenario": "block-mid-send",
+   "title": "Keep sending when a block lands mid-send",
+   "steps": [
+    "create a wallet with two accounts and fund the first with 0.5 TAZ",
+    "enter the second account's address, then mine a block",
+    "mine a block between Review and Confirm",
+    "mine a block while the status screen waits",
+    "the send completes and the payment arrives"
+   ]
+  },
+  {
+   "scenario": "restore",
+   "title": "Restore a seed with Quantum-Safe funds",
+   "notFor": {
+    "ledger": "The seed stays on the device, so there's no seed phrase to restore. Re-add a hardware account covers this.",
+    "keystone": "The seed stays on the device, so there's no seed phrase to restore. Re-add a hardware account covers this."
+   }
+  },
+  {
+   "id": "readd-device",
+   "title": "Re-add a hardware account on a fresh install",
+   "notFor": {
+    "software": "Software accounts come back from the seed phrase. Restore covers this."
+   },
+   "steps": [
+    "install the app fresh and connect the device",
+    "add the device's account",
+    "discovery finds the account's Quantum-Safe funds",
+    "Receive shows a Quantum-Safe address not used before"
+   ]
+  },
+  {
+   "scenario": "restart",
+   "title": "Spend from an address shown before a restart",
+   "note": "Two app launches on one install.",
+   "steps": [
+    "create a wallet and open Receive for its Quantum-Safe address",
+    "quit the app",
+    "start the app again and unlock the same wallet",
+    "open Receive: it still shows that address, since nothing has paid it yet",
+    "fund the pre-restart address and wait for 6 confirmations",
+    "send to the wallet's own transparent address, spending that coin"
+   ]
+  },
+  {"scenario": "interrupted", "title": "Recover when the app stops at a bad moment"},
+  {"scenario": "vault-in-transparent", "title": "Vault: move in from Transparent, then out"},
+  {"scenario": "vault-out", "title": "Vault: move out to Shielded"},
+  {"scenario": "vault-in-shielded", "title": "Vault: move in from Shielded, then again"},
+  {
+   "id": "no-pq-server",
+   "title": "Server without Quantum-Safe support",
+   "properties": ["W-RECV-04"],
+   "note": "Needs a lightwalletd without PQ support in the local stack. This may fail: Vizor turns Quantum-Safe on from its build settings, not from the server.",
+   "steps": [
+    "point the wallet at a lightwalletd without Quantum-Safe support",
+    "open Receive",
+    "no Quantum-Safe address shows, and the error names the server"
+   ]
+  }
+ ],
+ "issues": [
+  {
+   "cases": ["vault-out", "vault-in-shielded", "cross-pool-send"],
+   "variants": ["mac/software", "iphone/software"],
+   "title": "Home's total double counts for a few seconds after a move out",
+   "at": "The status screen shows the move sent",
+   "detail": "Moving 0.3 TAZ out of the vault showed a 0.59945 TAZ total for about 5 seconds before it settled at 0.29945.",
+   "cause": "The Shielded balance updates as soon as the block is scanned. The vault balance read returns nothing until the PQ index reaches the new tip, and sync_provider.dart keeps showing the cached 0.3 TAZ meanwhile.",
+   "owner": "vault UI"
+  },
+  {
+   "cases": ["vault-in-shielded"],
+   "variants": ["mac/software"],
+   "title": "Home's total drops while a move into the vault is pending",
+   "at": "back on Home",
+   "detail": "Moving 0.1 TAZ from Shielded into the vault dropped the total from 0.29941 to 0.19941 TAZ for about 20 seconds, until the move confirmed. The account balance in the sidebar briefly read 0 TAZ as the move was sent. A move in from Transparent kept the total steady.",
+   "cause": "Probably the same split as the double count: the Shielded spend leaves the balance at once, but the vault balance only counts coins the Quantum-Safe index has seen mined.",
+   "owner": "vault UI"
+  },
+  {
+   "cases": ["vault-in-transparent", "vault-in-shielded", "interrupted"],
+   "variants": ["mac/software", "iphone/software"],
+   "title": "Activity shows a payment to your own address as \"Sent\"",
+   "at": {"vault-in-transparent": "back on Home", "vault-in-shielded": "back on Home", "interrupted": "Activity lists it once"},
+   "detail": "Moving 0.3 TAZ into the vault shows \"Sent -0.2999 TAZ\", though the balance only dropped by the 0.00002 TAZ fee. Paying 0.1 TAZ from the vault to the account's own transparent address reads \"Sent -0.1 TAZ\" the same way.",
+   "cause": "rust/src/wallet/sync/bonsai/history.rs gives an owned recipient the shielding kind only when its pool is Ironwood. A move in pays the account's own Quantum-Safe address, and the other payment its own transparent address, so both read as sent.",
+   "owner": "vault UI"
+  },
+  {
+   "cases": ["vault-in-transparent", "vault-out", "vault-in-shielded", "cross-pool-send"],
+   "variants": ["mac/software"],
+   "title": "Vault moves finish on \"Sent successfully\"",
+   "at": "The status screen shows the move sent",
+   "detail": "The status screen after a move uses Send's titles and shows the vault address as a recipient.",
+   "cause": "The design's QuantumVaultStatusView (\"Moved to your quantum vault\") exists but no route uses it yet.",
+   "owner": "vault UI"
+  },
+  {
+   "cases": ["vault-out", "vault-in-shielded", "cross-pool-send", "review-exits"],
+   "variants": ["iphone/software"],
+   "title": "iPhone reviews Move out in a desktop dialog",
+   "at": "Review shows everything moving out to Shielded",
+   "detail": "Move out and Move in from Shielded open a desktop-style dialog over the vault page. Its title wraps after \"Quantum-\" and the amount cuts off at \"0.29945 T...\". The dialog is taller than the screen, so Cancel sits below its bottom edge until you scroll it. Move in from Transparent uses phone Send's full-screen review instead.",
+   "cause": "The vault page's conversion rows call reviewQuantumSafeConversion, which shows SendReviewContentView in an AlertDialog on every form factor.",
+   "owner": "vault UI"
+  }
+ ]
+}

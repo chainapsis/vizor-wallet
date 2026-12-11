@@ -197,6 +197,10 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-pq-send.sh
 # Too large a payment is refused, and cancelling at Review releases the coins.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cancel.sh
 
+# Leaving Review without confirming (Back, Cancel, the sidebar, an account
+# switch), then finishing the same Send, Move in or Move out.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-review-exits.sh
+
 # PQ to legacy, legacy to PQ, and a payment spending both kinds of coin.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-legacy.sh
 
@@ -205,12 +209,87 @@ BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restore.sh
 
 # After a restart, the wallet spends a coin paid to the Quantum-Safe address it showed before.
 BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-restart.sh
+
+# A Quantum-Safe send keeps going when blocks land mid-send.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-block-mid-send.sh
+
+# Send pays Shielded to Quantum-Safe and back, and Activity lists both.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-cross-pool-send.sh
+
+# The app quits between signing and broadcasting a payment, then between saving
+# and showing a new address, and recovers from each on the next start.
+BONSAI_PROFILE=local scripts/e2e/flutter-macos-bonsai-interrupted.sh
 ```
 
 Each run saves `driver.log` and `flutter.log` under
-`.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac share the
-app's regtest wallet storage, so run one app test at a time per machine. Runs on
-different machines can share a chain.
+`.bonsai-e2e-logs/<UTC time>-<scenario>-<profile>/`. Runs on one Mac that build
+the same app ID (`FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER`) share its regtest wallet
+storage, and each run deletes that wallet when it starts. So the runner holds a lock
+per app ID in `~/.cache/vizor-bonsai-e2e/` and waits up to `BONSAI_LOCK_TIMEOUT`
+seconds (default 3600) for another run of the same ID to finish. Give a run its own
+app ID to run it alongside others. Runs on different machines can share a chain.
+
+### Demo recordings
+
+`BONSAI_DEMO=1` runs a scenario as a recorded walkthrough of the real app. It is the
+same test, built with `VIZOR_E2E_DEMO`, so a demo can't drift from what CI checks.
+The app window stays visible, a caption names each step, and each tap and text entry
+pauses for a second. `scripts/e2e/bonsai-demo.py` records the screen once the app is
+built, then writes these to the log directory:
+
+- `<scenario>-demo.mp4`: the app window from the first step, followed by a slide per
+  on-chain transaction showing its explorer page.
+- `explorer/`: screenshots of each transaction and block page, taken during the run,
+  since a devnet reset breaks the links.
+- `summary.md` and `summary.json`: pass or fail, the steps with their time in the
+  video, the explorer links, whether each one loaded and showed the transaction as
+  confirmed, and the property results.
+
+```bash
+BONSAI_DEMO=1 BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-pq-send.sh
+```
+
+Recording needs `ffmpeg` and macOS Screen Recording permission for the app that runs
+the script, such as Terminal. A shell over SSH can't record the screen. Explorer links
+exist only on `devnet` (`https://pqnet.zecblock.com`), and `BONSAI_EXPLORER_URL`
+overrides it. Scenarios mark steps with `e2eDemoStep` and transactions with
+`e2eDemoProof` from `integration_test/support/e2e_demo.dart`. Every devnet scenario
+has captions.
+
+`BONSAI_SIMULATOR=<udid>` runs a scenario on that booted iOS simulator with the phone
+layout. A demo then records the simulator's display with `simctl`, so it needs no
+Screen Recording permission, and its summary names the `iphone` platform. The phone's
+vault page always moves everything in a pool, so there `vault-in-shielded` moves all of
+its Shielded funds in rather than 0.1 TAZ.
+
+```bash
+BONSAI_SIMULATOR=<udid> BONSAI_DEMO=1 BONSAI_PROFILE=devnet scripts/e2e/flutter-macos-bonsai-receive.sh
+```
+
+`scripts/e2e/bonsai-demo.py page --out DIR` builds the demo status page: the static
+page in `scripts/e2e/demo-status/`, plus `status.json`, the videos from each case's
+latest demo run on each platform and account type under `.bonsai-e2e-logs/`, and a
+thumbnail of each video's title card. The page shows one platform (Mac, iPhone) and
+account type (software, Ledger, Keystone) at a time. `integration_test/bonsai/demos.json`
+lists those, the cases, the platforms or account types a case doesn't apply to (the page
+leaves it out there) or can't be recorded on yet, the steps of the ones not recorded yet, the checks a planned
+case will cover, and issues seen in the videos. An issue's `at` is part of a step or detail caption that is on screen when the issue shows, or a map of one per case, and the page jumps each run's video to the first caption that contains it. Each run's `summary.json` records its commit, and runs without one are left out.
+A summary that names no `platform` or `account` counts as a Mac software run.
+
+### Release config check
+
+The demos build for the regtest devnet, but the Bonsai preview release builds from
+`scripts/release-config/bonsai.json`, which targets the NU8 Testnet fork. Before cutting
+a preview, run the release config itself on a booted iOS simulator:
+
+```bash
+BONSAI_SIMULATOR=<udid> scripts/e2e/flutter-ios-bonsai-release-receive.sh
+```
+
+It creates a wallet on the fork and checks that Receive shows a `tutest1` Quantum-Safe
+address and that transaction links go to the fork's explorer. It needs no funds and no
+driver. It runs only on a simulator, which gives each run a fresh install, since the
+regtest cleanup helpers refuse to delete a Testnet wallet.
 
 ### Properties and report
 
