@@ -85,11 +85,11 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use zcash_primitives::transaction::{
+        TxVersion,
         builder::PcztParts,
         pq::pczt::{
             Bundle as PqBundle, Input as PqPcztInput, KeyOrigin, KeyTree, Output as PqPcztOutput,
         },
-        TxVersion,
     };
     use zcash_protocol::consensus::BranchId;
 
@@ -131,10 +131,7 @@ mod tests {
         )
         .expect("valid pq input");
         // A finalized PCZT must balance, so the fee takes what the outputs leave.
-        let paid = outputs
-            .iter()
-            .map(|o| o.txout().value().into_u64())
-            .sum::<u64>();
+        let paid: u64 = outputs.iter().map(|o| o.txout().value().into_u64()).sum();
         let pczt = Pczt::from_parts(
             PcztParts {
                 params: WalletNetwork::Regtest,
@@ -148,9 +145,7 @@ mod tests {
                 sapling: None,
                 orchard: None,
                 ironwood: None,
-                pq_transparent: Some(
-                    PqBundle::parse(vec![input], outputs).expect("valid pq bundle"),
-                ),
+                pq_transparent: Some(PqBundle::parse(vec![input], outputs).expect("valid pq bundle")),
             },
             height,
         )
@@ -159,33 +154,20 @@ mod tests {
         Pczt::parse(&bytes, &WalletNetwork::Regtest, height).expect("valid pczt")
     }
 
-    fn pq_output(value: u64, commitment: [u8; 32], origin: Option<KeyOrigin>) -> PqPcztOutput {
+    fn pq_output(
+        value: u64,
+        commitment: [u8; 32],
+        origin: Option<KeyOrigin>,
+    ) -> PqPcztOutput {
         // The tests check origins, not keys, so every origin names the same public key.
         let key_origins = origin.map(|o| (vec![0x33u8; 40], o)).into_iter().collect();
-        PqPcztOutput::parse(
-            value,
-            0,
-            1,
-            commitment,
-            None,
-            key_origins,
-            None,
-            BTreeMap::new(),
-        )
-        .unwrap()
+        PqPcztOutput::parse(value, 0, 1, commitment, None, key_origins, None, BTreeMap::new())
+            .unwrap()
     }
 
     /// The origin of external key `index` of `account` under Bonsai's first key slice.
     fn origin(fp: [u8; 32], account: u32, index: u32, scheme: u8, mode: u8) -> KeyOrigin {
-        KeyOrigin::new(
-            fp,
-            1,
-            account,
-            KeyTree::SingleKey { scope: 0 },
-            index,
-            scheme,
-            mode,
-        )
+        KeyOrigin::new(fp, 1, account, KeyTree::SingleKey { scope: 0 }, index, scheme, mode)
     }
 
     #[test]
@@ -200,11 +182,7 @@ mod tests {
         let fp = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret()).unwrap();
         let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, height).unwrap();
         let key = signer
-            .keygen_public(
-                account,
-                policy,
-                PqKeyIndex::new(2).unwrap()..PqKeyIndex::new(3).unwrap(),
-            )
+            .keygen_public(account, policy, PqKeyIndex::new(2).unwrap()..PqKeyIndex::new(3).unwrap())
             .unwrap()
             .remove(0);
         let expected_receiver =
@@ -218,63 +196,33 @@ mod tests {
         let ok_pczt = make_pczt(
             vec![
                 pq_output(50_000, recipient_commitment, None),
-                pq_output(
-                    10_000,
-                    *expected_receiver.commitment(),
-                    Some(valid_origin.clone()),
-                ),
+                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
             ],
             height,
         );
-        assert!(change(
-            &make_request(Some(2)),
-            &ok_pczt,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_ok());
+        assert!(change(&make_request(Some(2)), &ok_pczt, &mut signer, &fp, account, height).is_ok());
 
         // 2. No-change payment with only unlabelled outputs passes.
-        let no_change_pczt = make_pczt(vec![pq_output(50_000, recipient_commitment, None)], height);
-        assert!(change(
-            &make_request(None),
-            &no_change_pczt,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_ok());
+        let no_change_pczt = make_pczt(
+            vec![pq_output(50_000, recipient_commitment, None)],
+            height,
+        );
+        assert!(change(&make_request(None), &no_change_pczt, &mut signer, &fp, account, height).is_ok());
 
         // 3. No-change payment with a labelled output must be rejected.
         let unexpected_labelled = make_pczt(
-            vec![pq_output(
-                50_000,
-                attacker_commitment,
-                Some(valid_origin.clone()),
-            )],
+            vec![pq_output(50_000, attacker_commitment, Some(valid_origin.clone()))],
             height,
         );
-        assert!(change(
-            &make_request(None),
-            &unexpected_labelled,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_err());
+        assert!(
+            change(&make_request(None), &unexpected_labelled, &mut signer, &fp, account, height)
+                .is_err()
+        );
 
         // 4. Split-change attack: genuine change + hostile attacker output carrying key_origin.
         let split_hostile = make_pczt(
             vec![
-                pq_output(
-                    10_000,
-                    *expected_receiver.commitment(),
-                    Some(valid_origin.clone()),
-                ),
+                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
                 pq_output(
                     40_000,
                     attacker_commitment,
@@ -283,37 +231,23 @@ mod tests {
             ],
             height,
         );
-        assert!(change(
-            &make_request(Some(2)),
-            &split_hostile,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_err());
+        assert!(
+            change(&make_request(Some(2)), &split_hostile, &mut signer, &fp, account, height)
+                .is_err()
+        );
 
         // 5. Same key_index on hostile second output must also be rejected.
         let same_index_hostile = make_pczt(
             vec![
-                pq_output(
-                    10_000,
-                    *expected_receiver.commitment(),
-                    Some(valid_origin.clone()),
-                ),
+                pq_output(10_000, *expected_receiver.commitment(), Some(valid_origin.clone())),
                 pq_output(40_000, attacker_commitment, Some(valid_origin.clone())),
             ],
             height,
         );
-        assert!(change(
-            &make_request(Some(2)),
-            &same_index_hostile,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_err());
+        assert!(
+            change(&make_request(Some(2)), &same_index_hostile, &mut signer, &fp, account, height)
+                .is_err()
+        );
 
         // 6. Wrong seed fingerprint, account, scheme, or mode must be rejected.
         let mut wrong_fp = fp.to_bytes();
@@ -325,33 +259,18 @@ mod tests {
             origin(fp.to_bytes(), u32::from(account), 2, scheme + 1, mode),
         ] {
             let pczt = make_pczt(
-                vec![pq_output(
-                    10_000,
-                    *expected_receiver.commitment(),
-                    Some(bad_origin),
-                )],
+                vec![pq_output(10_000, *expected_receiver.commitment(), Some(bad_origin))],
                 height,
             );
-            assert!(change(
-                &make_request(Some(2)),
-                &pczt,
-                &mut signer,
-                &fp,
-                account,
-                height
-            )
-            .is_err());
+            assert!(
+                change(&make_request(Some(2)), &pczt, &mut signer, &fp, account, height).is_err()
+            );
         }
 
         // 7. Missing change when change_index is Some must be rejected.
-        assert!(change(
-            &make_request(Some(2)),
-            &no_change_pczt,
-            &mut signer,
-            &fp,
-            account,
-            height
-        )
-        .is_err());
+        assert!(
+            change(&make_request(Some(2)), &no_change_pczt, &mut signer, &fp, account, height)
+                .is_err()
+        );
     }
 }
