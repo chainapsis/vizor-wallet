@@ -2119,6 +2119,8 @@ fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
     assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));
 }
 
+/// Only a `bonsai-hardware` build supports a Keystone or Ledger account, so another
+/// build's sync skips discovery for one whose keys a build with the switch stored.
 #[test]
 fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
     assert!(supports(None));

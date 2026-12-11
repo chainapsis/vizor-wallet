@@ -415,13 +415,12 @@ fn schema(path: &str) -> Result<(), String> {
 }
 
 /// Whether this build gives Quantum-Safe payments to an account whose signer is `kind`:
-/// a software account (`None`), or in a `bonsai-hardware` build a Keystone
+/// a software account (`None`), or in a `bonsai-hardware` build a Keystone or Ledger
 /// account, whose device then provides keys and signs.
 pub(crate) fn supports(kind: Option<keys::HardwareSignerKind>) -> bool {
     match kind {
         None => true,
-        Some(keys::HardwareSignerKind::Keystone) => cfg!(feature = "bonsai-hardware"),
-        Some(_) => false,
+        Some(_) => cfg!(feature = "bonsai-hardware"),
     }
 }
 
