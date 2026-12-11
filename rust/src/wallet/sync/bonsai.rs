@@ -34,7 +34,7 @@ use zcash_client_sqlite::wallet::pq_transparent::{
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
 use zcash_protocol::{
-    consensus::{BlockHeight, Parameters},
+    consensus::{BlockHeight, NetworkConstants, Parameters},
     value::Zatoshis,
     PoolType,
 };
@@ -158,11 +158,14 @@ fn key_origin(
     let d = a.source().key_derivation().ok_or("Missing derivation")?;
     Ok(zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
         d.seed_fingerprint().to_bytes(),
+        bonsai_network().coin_type(),
         u32::from(d.account_index()),
-        key.origin.scope.code(),
+        zcash_primitives::transaction::pq::pczt::KeyTree::SingleKey {
+            scope: u32::from(key.origin.scope.code()),
+        },
         key.origin.index.index(),
+        key.origin.policy.scheme.code(),
         key.origin.policy.profile.code(),
-        1, // Wallet-libraries uses version 1 for PQ transparent signing requests.
     ))
 }
 
@@ -909,7 +912,7 @@ fn plan(
                 .map_err(|e| format!("Invalid PQ transparent input: {e:?}"))?
                 .ok_or("Missing PQ transparent change key")?
                 .1
-                .key_index(),
+                .index(),
         );
     }
     let durable_id = db
@@ -1150,6 +1153,10 @@ pub(crate) async fn execute(
             }
             let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            // The signers trust the coins the PCZT claims, so check them against
+            // their funding transactions before anything is signed.
+            pczt.verify_spent_coins(&r.funding)
+                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             let mut signer = SeedPqSigner::new(&seed, &bonsai_network(), height).map_err(error)?;
             signing_checks::change(r, &pczt, &mut signer, &seed_fingerprint, index, height)?;
@@ -1167,10 +1174,10 @@ pub(crate) async fn execute(
                     .transparent()
                     .derive_secret_key(*scope, *index)
                     .map_err(error)?;
-                pczt.sign_legacy(i, &sk, &r.funding)
+                pczt.sign_legacy(i, &sk)
                     .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
             }
-            pczt.sign_bonsai(&r.funding, |request| {
+            pczt.sign_bonsai(|request| {
                 let key = r
                     .pq_keys
                     .iter()
