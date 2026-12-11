@@ -1372,6 +1372,12 @@ fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
         PaymentAmount::Exact(Zatoshis::const_from_u64(70_000_001)),
     );
     assert!(with_change.change_value.is_positive());
+    // Each coin reserves its 40-byte public key and 7,812-byte signature.
+    let max = quote(8, PaymentAmount::Max).pczt;
+    assert_eq!(
+        keystone::reply_bound(&max),
+        Some(8 * 7_852 + max.serialize().len())
+    );
     assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
     assert!(keystone::signs(&with_change.pczt, false));
     assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));
