@@ -94,33 +94,18 @@ pub fn ledger_cancel_operation() {
     ledger::cancel_operation();
 }
 
-/// Whether this build signs Bonsai (Quantum-Safe) payments with a Ledger. Only
-/// a `ledger-bonsai` desktop build does. Dart offers Ledger Bonsai receive and
-/// send only when this is true.
-#[flutter_rust_bridge::frb(sync)]
-pub fn ledger_bonsai_enabled() -> bool {
-    cfg!(all(
-        feature = "ledger-bonsai",
-        any(
-            target_os = "macos",
-            target_os = "windows",
-            target_os = "linux"
-        )
-    ))
-}
-
 /// Whether `proposal_id` is a Bonsai payment. A Ledger account signs one with
 /// [`ledger_bonsai_execute_proposal`] instead of the PCZT signing flow.
 #[flutter_rust_bridge::frb(sync)]
 pub fn ledger_bonsai_owns_proposal(proposal_id: u64, send_flow_id: String) -> bool {
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     {
         matches!(
             crate::wallet::sync::bonsai::request_context(proposal_id, &send_flow_id),
             Ok(Some(_))
         )
     }
-    #[cfg(not(feature = "ledger-bonsai"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     {
         let _ = (proposal_id, send_flow_id);
         false
@@ -137,7 +122,7 @@ pub fn ledger_bonsai_refresh(
     account_uuid: String,
     app_version: String,
 ) -> Result<bool, String> {
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     {
         parse_ledger_bonsai_network(&db_path, &network)?;
         tokio::runtime::Runtime::new()
@@ -149,7 +134,7 @@ pub fn ledger_bonsai_refresh(
                 app_version,
             ))
     }
-    #[cfg(not(feature = "ledger-bonsai"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     {
         let _ = (
             db_path,
@@ -158,7 +143,7 @@ pub fn ledger_bonsai_refresh(
             account_uuid,
             app_version,
         );
-        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+        Err(crate::api::sync::BONSAI_HARDWARE_UNAVAILABLE.into())
     }
 }
 
@@ -172,7 +157,7 @@ pub fn ledger_bonsai_execute_proposal(
     send_flow_id: String,
     app_version: String,
 ) -> Result<crate::api::sync::ExecuteProposalResult, String> {
-    #[cfg(feature = "ledger-bonsai")]
+    #[cfg(feature = "bonsai-hardware")]
     {
         parse_ledger_bonsai_network(&db_path, &network)?;
         let r = tokio::runtime::Runtime::new()
@@ -194,7 +179,7 @@ pub fn ledger_bonsai_execute_proposal(
             broadcast_failure_kind: r.broadcast_failure_kind,
         })
     }
-    #[cfg(not(feature = "ledger-bonsai"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     {
         let _ = (
             db_path,
@@ -204,7 +189,7 @@ pub fn ledger_bonsai_execute_proposal(
             send_flow_id,
             app_version,
         );
-        Err(LEDGER_BONSAI_UNAVAILABLE.into())
+        Err(crate::api::sync::BONSAI_HARDWARE_UNAVAILABLE.into())
     }
 }
 
@@ -664,9 +649,9 @@ mod tests {
         // Only a `ledger-bonsai` build pairs Regtest, for Bonsai testing.
         assert_eq!(
             ledger_coin_type("regtest").ok(),
-            cfg!(feature = "ledger-bonsai").then_some(1)
+            cfg!(feature = "bonsai-hardware").then_some(1)
         );
-        let refused: &[&str] = if cfg!(feature = "ledger-bonsai") {
+        let refused: &[&str] = if cfg!(feature = "bonsai-hardware") {
             &["test"]
         } else {
             &["test", "regtest"]
@@ -714,11 +699,10 @@ mod tests {
     }
 
     /// A default build refuses Ledger Bonsai before touching the wallet.
-    #[cfg(not(feature = "ledger-bonsai"))]
+    #[cfg(not(feature = "bonsai-hardware"))]
     #[test]
     fn default_build_refuses_ledger_bonsai() {
         use super::*;
-        assert!(!ledger_bonsai_enabled());
         assert!(!ledger_bonsai_owns_proposal(1, "flow".into()));
         let missing = || "/nonexistent/wallet.db".to_string();
         assert_eq!(
@@ -729,7 +713,7 @@ mod tests {
                 String::new(),
                 String::new()
             ),
-            Err(LEDGER_BONSAI_UNAVAILABLE.into())
+            Err(crate::api::sync::BONSAI_HARDWARE_UNAVAILABLE.into())
         );
         let Err(error) = ledger_bonsai_execute_proposal(
             missing(),
@@ -741,7 +725,7 @@ mod tests {
         ) else {
             panic!("a default build must not execute a Ledger Bonsai payment");
         };
-        assert_eq!(error, LEDGER_BONSAI_UNAVAILABLE);
+        assert_eq!(error, crate::api::sync::BONSAI_HARDWARE_UNAVAILABLE);
     }
 }
 

@@ -1,5 +1,5 @@
 //! Ledger signing of Bonsai (PQ transparent) payments, built only with the
-//! `ledger-bonsai` feature. The APDUs follow the Zcash app's `BONSAI_APDU.md`
+//! `bonsai-hardware` feature. The APDUs follow the Zcash app's `BONSAI_APDU.md`
 //! and `PCZT_APDU.md`; see `docs/ledger/bonsai.md` for the wallet side.
 //!
 //! The device derives a Bonsai key for `(account, index)` from its seed. Key

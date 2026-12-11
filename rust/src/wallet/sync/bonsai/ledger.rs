@@ -1,4 +1,4 @@
-//! Bonsai payments from Ledger accounts, built only with `ledger-bonsai`. See
+//! Bonsai payments from Ledger accounts, built only with `bonsai-hardware`. See
 //! `docs/ledger/bonsai.md`.
 //!
 //! The device derives each Bonsai key from its seed. Setting one up returns the

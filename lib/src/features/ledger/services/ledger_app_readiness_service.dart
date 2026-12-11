@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/network_config.dart';
 import '../../../providers/account_models.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
+import '../../quantum_safe/quantum_safe_hardware.dart'
+    show readBonsaiHardwareEnabled;
 import '../ledger_capability.dart';
 import '../ledger_error_codes.dart';
 import '../widgets/ledger_device_app_prompt.dart' show ledgerZcashAppName;

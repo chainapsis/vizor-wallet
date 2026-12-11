@@ -306,5 +306,5 @@ opt-level = 3
 
 [features]
 default = ["bonsai-hardware"]
-bonsai-hardware = ["bonsai-regtest", "dep:postcard"]
+bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]

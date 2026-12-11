@@ -44,6 +44,8 @@ pub(crate) mod conversion;
 pub(crate) mod history;
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) mod ledger;
 mod legacy_recovery;
 pub(crate) mod shielded;
 mod signing_checks;
@@ -634,7 +636,7 @@ async fn refresh_inner(
             BonsaiSync::Provision(range) => {
                 let seed = match source.as_ref() {
                     Some(KeySource::Seed(seed)) => seed,
-                    #[cfg(feature = "ledger-bonsai")]
+                    #[cfg(feature = "bonsai-hardware")]
                     Some(KeySource::Ledger(app_version)) => {
                         tokio::task::block_in_place(|| {
                             ledger::provision(path, &mut db, id, range, app_version)
@@ -642,6 +644,7 @@ async fn refresh_inner(
                         continue;
                     }
                     None => {
+                        #[cfg(feature = "bonsai-hardware")]
                         if keystone::provision_stored(path, &mut db, id, range.clone())? {
                             continue;
                         }
@@ -1722,7 +1725,7 @@ async fn execute(
 
 /// Signs a Ledger account's reviewed payment on the device, then stores and broadcasts
 /// it like [`execute`].
-#[cfg(feature = "ledger-bonsai")]
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) async fn execute_ledger(
     path: &str,
     url: &str,

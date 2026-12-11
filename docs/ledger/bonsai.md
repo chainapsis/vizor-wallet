@@ -1,19 +1,21 @@
 # Ledger Bonsai signing
 
 Ledger signing of Quantum-Safe (Bonsai) payments is for testing only. It is
-behind the Cargo feature `ledger-bonsai`, which is off by default, so release
-builds leave it out. Without it, every Ledger Bonsai entry point returns
-"Ledger Bonsai signing is unavailable for this wallet derivation" before it
-reads the wallet, and the app offers no Quantum-Safe receive or send for Ledger
-accounts.
+part of [hardware vault signing](../bonsai-regtest.md#hardware-vault-signing),
+behind the Cargo feature `bonsai-hardware`, which is off by default, so release
+builds leave it out. Without it, every Ledger Bonsai entry point returns "This
+build does not sign Quantum-Safe payments with a hardware wallet" before it
+reads the wallet, the app offers no Quantum-Safe receive or send for Ledger
+accounts, and a Ledger pairs on mainnet only.
 
 ## Build
 
-The feature implies `bonsai-regtest`. Set both build switches for the app, plus
-the usual [Bonsai Regtest](../bonsai-regtest.md) defines:
+The feature implies `bonsai-regtest`. Turn it on for the app with
+`VIZOR_BONSAI_HARDWARE=1`, plus the usual [Bonsai Regtest](../bonsai-regtest.md)
+defines:
 
 ```bash
-VIZOR_BONSAI_REGTEST=1 VIZOR_LEDGER_BONSAI=1 fvm flutter run -d macos \
+VIZOR_BONSAI_HARDWARE=1 fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest ...
 ```
 
@@ -23,17 +25,17 @@ instead (see [Private Testnet fork](../bonsai-regtest.md#private-testnet-fork)).
 Rust tests:
 
 ```bash
-cd rust && cargo test --features ledger-bonsai --lib -- bonsai
+cd rust && cargo test --features bonsai-hardware --lib -- bonsai
 ```
 
-Dart reads the gate from `ledgerBonsaiEnabled()`, which is true only for a
-desktop build with the feature.
+Dart reads the switch from `bonsaiHardwareEnabledProvider` and offers Ledger
+Bonsai only on desktop, where a Ledger connects over USB.
 
 ## Device
 
 - The testnet build of the Zcash app with Bonsai support. It names itself
   `Zcash Test` and derives under coin type 1, on Regtest and on a Bonsai
-  Testnet fork alike. On Regtest, readiness accepts that name only in a feature
+  Testnet fork alike. Readiness accepts that name only in a `bonsai-hardware`
   build.
 - Desktop USB, or Speculos through `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` in a
   debug build (see [Speculos](speculos.md)). Bluetooth and mobile are not
