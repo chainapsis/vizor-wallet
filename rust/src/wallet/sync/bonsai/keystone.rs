@@ -117,7 +117,7 @@ pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
         .pq_transparent()
         .inputs()
         .iter()
-        .filter(|input| input.signature().is_none() && input.script_sig().is_none())
+        .filter(|input| input.partial_signatures().is_empty() && input.input_script().is_none())
         .try_fold(0usize, |n, input| {
             n.checked_add(signature_reply_bytes(
                 input.coin().parameters().signature_bytes(),
@@ -453,9 +453,10 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
         .iter()
         .map(|input| {
             input
-                .key_origin()
-                .map(|origin| origin.key_index())
-                .filter(|index| r.pq_keys.iter().any(|k| k.origin.index.index() == *index))
+                .key_origins()
+                .values()
+                .map(|origin| origin.index())
+                .find(|index| r.pq_keys.iter().any(|k| k.origin.index.index() == *index))
                 .ok_or("Missing Quantum-Safe input key")
         })
         .collect::<Result<_, _>>()?;
@@ -466,7 +467,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
                 .pq_transparent()
                 .outputs()
                 .iter()
-                .position(|o| o.key_origin().is_some_and(|k| k.key_index() == key_index))
+                .position(|o| o.key_origins().values().any(|k| k.index() == key_index))
                 .ok_or("Missing Quantum-Safe change")?;
             Ok::<_, String>(ChangeKey {
                 pq_output: u32::try_from(output).map_err(error)?,
