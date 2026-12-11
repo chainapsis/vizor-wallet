@@ -236,6 +236,12 @@ Dart reads the switch through `bonsaiHardwareEnabledProvider`, which asks Rust's
 receiver keys over QR from Receive and signs Quantum-Safe payments by QR. Move in
 and Move out stay software only, because Rust refuses Keystone conversions.
 
+A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
+64 KiB, which fits eight Quantum-Safe coins, and `plan()` checks the firmware's
+reply bound before the request QR shows. Max spends the largest coins that fit.
+A larger amount is refused with a message naming the device, its limit and what
+it can send now. Firmware with the older 32 KiB reply fits about four coins.
+
 ## SHA-2 acceleration
 
 This branch includes the target-gated SHA-2 assembly change from Vizor PR #1148
