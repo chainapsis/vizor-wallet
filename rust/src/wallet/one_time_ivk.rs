@@ -230,7 +230,7 @@ mod tests {
                 path,
                 network,
                 "Keystone",
-                &hardware_ufvk.encode(&network),
+                &hardware_ufvk.encode(&network).unwrap(),
                 &[2; 32],
                 0,
                 Some(100),

@@ -6,8 +6,7 @@ import '../../../providers/post_quantum_intro_provider.dart';
 import '../../send/models/send_prefill_args.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
-/// Source choices stay exclusive; the deferred SDK boundary rejects operations
-/// until native Post-quantum support is connected.
+/// Source choices stay exclusive through native funding selection.
 
 import 'dart:async';
 
@@ -110,7 +109,7 @@ final postQuantumWithdrawProposerProvider =
     Provider<Future<SendReviewArgs> Function(WidgetRef, String, BigInt)>(
       (_) => (ref, account, amount) async {
         throw UnsupportedError(
-          'Post-quantum SDK integration is not available in this build.',
+          'Amount-based Post-quantum withdrawal is not supported.',
         );
       },
     );
@@ -402,6 +401,7 @@ class _QuantumVaultMoveInRouteState
     };
     final amount = parseZecAmount(_controller.text);
     final valid =
+        source != QuantumVaultSource.entireBalance &&
         amount != null &&
         amount > BigInt.zero &&
         available != null &&

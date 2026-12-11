@@ -53,5 +53,6 @@ class QuantumSafeFundingControl extends StatelessWidget {
 String fundingPoolLabel(BuildContext context, String pool) => switch (pool) {
   'ironwood' => context.l10n.poolShielded,
   'transparent' => context.l10n.poolTransparent,
+  'quantum_safe_only' => context.l10n.poolQuantumSafe,
   _ => context.l10n.sendFundingPublic,
 };

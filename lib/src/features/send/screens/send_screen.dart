@@ -743,7 +743,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   }
 
   String? get _fundingPool {
-    if (widget.prefill?.source == 'post-quantum-vault') return 'quantum_safe';
+    if (widget.prefill?.source == 'post-quantum-vault') {
+      return _fundingPoolChoice == 'ironwood'
+          ? 'ironwood'
+          : 'quantum_safe_only';
+    }
     final account = ref.read(accountProvider).value?.activeAccount;
     final sync = ref.read(syncProvider).value;
     if (!ref.read(postQuantumActiveProvider) ||
@@ -770,7 +774,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
   // explicit Ironwood route is only for a Quantum-Safe recipient.
   String? get _nativeFundingPool =>
-      _fundingPool == 'quantum_safe' ||
+      _fundingPool == 'quantum_safe_only' ||
+          _fundingPool == 'quantum_safe' ||
+          (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
           (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
       ? _fundingPool
       : null;
@@ -791,6 +797,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final state = ref.watch(syncProvider).value;
     if (_nativeFundingPool != null &&
         state?.accountUuid == widget.activeAccountUuid) {
+      if (_nativeFundingPool == 'quantum_safe_only') {
+        return state!.displayQuantumSafeBalance ?? BigInt.zero;
+      }
+      if (_nativeFundingPool == 'transparent') return state!.transparentBalance;
       return _nativeFundingPool == 'ironwood'
           ? state!.displayIronwoodBalance
           : (state!.displayQuantumSafeBalance ?? BigInt.zero) +
@@ -1692,8 +1702,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                           ),
                           if (_fundingPool != null)
                             QuantumSafeFundingControl(
-                              value: _fundingPool!,
-                              includesLegacy: true,
+                              value: _fundingPool == 'quantum_safe_only'
+                                  ? 'quantum_safe'
+                                  : _fundingPool!,
+                              includesLegacy:
+                                  widget.prefill?.source !=
+                                  'post-quantum-vault',
                               onChanged: _setFundingPool,
                             ),
                           if (_recipientTarget.canRequireTransparentInputs)

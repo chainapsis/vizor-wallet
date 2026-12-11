@@ -200,7 +200,9 @@ async fn routed_response(
                     "Tor route changed before private-service request",
                 ))
             })?;
-        return Ok(stall_bound(idle, tor_response(&client, method, uri, body, should_exit)).await??);
+        return Ok(
+            stall_bound(idle, tor_response(&client, method, uri, body, should_exit)).await??,
+        );
     }
 
     let request = Request::builder()

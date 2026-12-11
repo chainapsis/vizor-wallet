@@ -873,7 +873,7 @@ mod tests {
             &path,
             WalletNetwork::Main,
             "Ledger",
-            &ufvk.encode(&WalletNetwork::Main),
+            &ufvk.encode(&WalletNetwork::Main).unwrap(),
             &fp,
             7,
             Some(2_500_000),

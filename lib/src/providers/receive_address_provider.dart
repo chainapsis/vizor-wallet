@@ -295,7 +295,9 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
     });
-    unawaited(_reload(generation, prepare: true));
+    // A service can fail before returning a Future. Publish the initial state
+    // before any reload path can inspect it, including its error handler.
+    unawaited(Future<void>.microtask(() => _reload(generation, prepare: true)));
     return const AsyncLoading();
   }
 

@@ -353,7 +353,8 @@ class PostQuantumVaultView extends StatelessWidget {
                               _VaultAction(
                                 icon: AppIcons.minus,
                                 label: l.quantumSafeStorageMoveOut,
-                                onTap: onWithdraw,
+                                onTap:
+                                    null, // Amount-based withdrawal is not supported yet.
                                 side: 2,
                               ),
                             _VaultAction(
@@ -433,47 +434,54 @@ class _VaultAction extends StatelessWidget {
     final dark = context.appTheme == AppThemeData.dark;
     return SizedBox(
       width: _mobile ? 78 : 68,
-      child: AppTappable(
-        onTap: onTap,
-        child: Column(
-          children: [
-            Container(
-              width: _mobile ? 70 : 60,
-              height: _mobile ? 44 : 40,
-              alignment: Alignment.center,
-              decoration: side == 0
-                  ? null
-                  : BoxDecoration(
-                      color: dark
-                          ? const Color(0x18FFFFFF)
-                          : const Color(0xFFFFFFFF),
-                      borderRadius: BorderRadius.only(
-                        topLeft: Radius.circular(side == 1 ? 32 : 8),
-                        bottomLeft: Radius.circular(side == 1 ? 32 : 8),
-                        topRight: Radius.circular(side == 2 ? 32 : 8),
-                        bottomRight: Radius.circular(side == 2 ? 32 : 8),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0xFF9F95CD,
-                          ).withValues(alpha: dark ? 0.3 : 0.55),
-                          blurRadius: dark ? 12 : 8,
-                          offset: const Offset(0, 3),
+      child: Opacity(
+        opacity: onTap == null ? .4 : 1,
+        child: AppTappable(
+          onTap: onTap,
+          child: Column(
+            children: [
+              Container(
+                width: _mobile ? 70 : 60,
+                height: _mobile ? 44 : 40,
+                alignment: Alignment.center,
+                decoration: side == 0
+                    ? null
+                    : BoxDecoration(
+                        color: dark
+                            ? const Color(0x18FFFFFF)
+                            : const Color(0xFFFFFFFF),
+                        borderRadius: BorderRadius.only(
+                          topLeft: Radius.circular(side == 1 ? 32 : 8),
+                          bottomLeft: Radius.circular(side == 1 ? 32 : 8),
+                          topRight: Radius.circular(side == 2 ? 32 : 8),
+                          bottomRight: Radius.circular(side == 2 ? 32 : 8),
                         ),
-                      ],
-                    ),
-              child: AppIcon(icon, size: 20, color: context.colors.icon.accent),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              label,
-              style: AppTypography.labelMedium.copyWith(
-                fontWeight: FontWeight.w400,
-                color: context.colors.text.primary,
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xFF9F95CD,
+                            ).withValues(alpha: dark ? 0.3 : 0.55),
+                            blurRadius: dark ? 12 : 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                child: AppIcon(
+                  icon,
+                  size: 20,
+                  color: context.colors.icon.accent,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text(
+                label,
+                style: AppTypography.labelMedium.copyWith(
+                  fontWeight: FontWeight.w400,
+                  color: context.colors.text.primary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -11,6 +11,7 @@ import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'quantum_safe_discovery_provider.dart';
+import 'post_quantum_activation_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/layout/app_process_work_policy.dart';
@@ -4198,6 +4199,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           accountUuid: accountUuid,
         );
         if (ref.read(bonsaiConfiguredProvider) &&
+            ref.read(postQuantumActiveProvider) &&
             event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&
@@ -4712,6 +4714,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (!ref.read(bonsaiConfiguredProvider) ||
+        !ref.read(postQuantumActiveProvider) ||
         account == null ||
         account.isHardware) {
       return;
@@ -5122,7 +5125,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required String addressType,
     String? fundingPool,
   }) {
-    if (addressType == 'quantum_safe' || fundingPool == 'quantum_safe') {
+    if (addressType == 'quantum_safe' ||
+        fundingPool == 'quantum_safe' ||
+        fundingPool == 'quantum_safe_only') {
       return true;
     }
     final scoped = _previousScopedState(state.value, accountUuid);

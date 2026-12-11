@@ -235,6 +235,9 @@ class _SeenPostQuantumIntro extends PostQuantumIntro {
 
 class _PostQuantumReceiveFixture implements ReceiveAddressService {
   @override
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
+      throw StateError('Synchronous receive fixture failure');
+  @override
   Future<String> loadShieldedAddress({
     required String accountUuid,
     String? currentShieldedAddress,
@@ -275,7 +278,7 @@ void main() {
             transparentBalance: BigInt.from(100000000),
             chainTipHeight: 100,
             scannedHeight: 100,
-            quantumSafeTotalBalance: BigInt.zero,
+            quantumSafeTotalBalance: BigInt.from(100000000),
           ),
           overrides: [
             postQuantumActiveProvider.overrideWithValue(true),
@@ -287,17 +290,36 @@ void main() {
         ),
       );
       await _settlePostQuantumNavigation(tester);
-      await tester.tap(find.text('Post-quantum is live'));
+      await tester.tap(find.text('Open vault'));
       await _settlePostQuantumNavigation(tester);
       expect(find.byType(PostQuantumVaultView), findsOneWidget);
       expect(find.byType(AppMobileTabBar), findsNothing);
       await tester.tap(find.text('Receive'));
       await _settlePostQuantumNavigation(tester);
       expect(find.byType(MobileReceiveScreen), findsOneWidget);
+      final receiveContainer = ProviderScope.containerOf(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      expect(
+        receiveContainer
+            .read(bonsaiReceiveAddressProvider('account-1'))
+            .hasError,
+        isTrue,
+      );
       expect(find.byType(AppDesktopShell), findsNothing);
       router.pop();
       await _settlePostQuantumNavigation(tester);
       expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      await tester.tap(find.text('Send'));
+      await _settlePostQuantumNavigation(tester);
+      expect(
+        tester
+            .widget<MobileSendScreen>(find.byType(MobileSendScreen))
+            .initialFundingPool,
+        'quantum_safe_only',
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
       await tester.tap(find.text('Deposit'));
       await _settlePostQuantumNavigation(tester);
       final deposit = find.byType(QuantumVaultMoveInView);
@@ -310,7 +332,7 @@ void main() {
       await _settlePostQuantumNavigation(tester);
       expect(
         tester.widget<QuantumVaultMoveInView>(deposit).source,
-        QuantumVaultSource.entireBalance,
+        QuantumVaultSource.transparent,
       );
       router.pop();
       await _settlePostQuantumNavigation(tester);

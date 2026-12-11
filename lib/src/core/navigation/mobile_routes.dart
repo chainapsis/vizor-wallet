@@ -318,7 +318,7 @@ List<RouteBase> _walletRoutes() {
           child: MobileSendScreen(
             useRouteSteps: true,
             initialFundingPool: prefill?.source == 'post-quantum-vault'
-                ? 'quantum_safe'
+                ? 'quantum_safe_only'
                 : null,
             initialRecipient:
                 prefill?.address ?? (extra is String ? extra : null),

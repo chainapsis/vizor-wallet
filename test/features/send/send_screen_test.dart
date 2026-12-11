@@ -56,6 +56,25 @@ void main() {
 
   tearDownAll(RustLib.dispose);
 
+  testWidgets('Vault Send cannot spend a legacy-only balance', (tester) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        prefill: const SendPrefillArgs(
+          id: 'vault-send',
+          source: 'post-quantum-vault',
+          address: _shieldedAddress,
+        ),
+        transparentBalance: BigInt.from(500000000),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(find.text('Insufficient shielded balance'), findsOneWidget);
+    expect(rustApi.proposeSendCalls, 0);
+  });
+
   testWidgets(
     'transparent input option appears only for eligible validated recipients',
     (tester) async {
@@ -2806,6 +2825,7 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     lastEstimateFeeToAddress = toAddress;
     return BigInt.from(10000);
@@ -2818,6 +2838,7 @@ class _RustApiFake implements RustLibApi {
     required String accountUuid,
     required String toAddress,
     String? memo,
+    String? fundingPool,
   }) async {
     estimateSendMaxCalls++;
     lastEstimateSendMaxToAddress = toAddress;
@@ -2838,6 +2859,7 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     proposeSendCalls++;
     lastProposeToAddress = toAddress;

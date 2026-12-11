@@ -1238,6 +1238,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProposalResult dco_decode_proposal_result(dynamic raw);
 
   @protected
+  QuantumSafeShieldProposal dco_decode_quantum_safe_shield_proposal(
+    dynamic raw,
+  );
+
+  @protected
   ReceiveDeposit dco_decode_receive_deposit(dynamic raw);
 
   @protected
@@ -3061,6 +3066,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProposalResult sse_decode_proposal_result(SseDeserializer deserializer);
+
+  @protected
+  QuantumSafeShieldProposal sse_decode_quantum_safe_shield_proposal(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ReceiveDeposit sse_decode_receive_deposit(SseDeserializer deserializer);
@@ -5287,6 +5297,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_proposal_result(
     ProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_quantum_safe_shield_proposal(
+    QuantumSafeShieldProposal self,
     SseSerializer serializer,
   );
 

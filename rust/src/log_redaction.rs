@@ -254,6 +254,9 @@ const KEY_HRPS: &[&str] = &[
     "uivk",
 ];
 const ADDRESS_HRPS: &[&str] = &[
+    "turegtest",
+    "tutest",
+    "tu",
     "zregtestsapling",
     "ztestsapling",
     "texregtest",

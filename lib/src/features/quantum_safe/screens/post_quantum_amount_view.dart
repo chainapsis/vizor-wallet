@@ -327,8 +327,11 @@ class _PickerState extends State<_SourcePicker> {
                 QuantumVaultSource.entireBalance =>
                   '${l.postQuantumEntireBalance}: ${widget.entire}',
               },
+              enabled: source != QuantumVaultSource.entireBalance,
               selected: _value == source,
-              onTap: () => setState(() => _value = source),
+              onTap: source == QuantumVaultSource.entireBalance
+                  ? null
+                  : () => setState(() => _value = source),
             ),
           ),
         const SizedBox(height: 16),
@@ -344,7 +347,9 @@ class _PickerState extends State<_SourcePicker> {
             const SizedBox(width: 8),
             Expanded(
               child: AppButton(
-                onPressed: () => Navigator.of(context).pop(_value),
+                onPressed: _value == QuantumVaultSource.entireBalance
+                    ? null
+                    : () => Navigator.of(context).pop(_value),
                 child: Text(l.postQuantumConfirm),
               ),
             ),

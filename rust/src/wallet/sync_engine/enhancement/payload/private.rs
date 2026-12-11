@@ -101,9 +101,11 @@ pub(super) fn rediscovery_cover_range(
 ) -> (BlockHeight, BlockHeight) {
     let height = u32::from(height);
     let tip = tip.map_or(height, |tip| u32::from(tip).max(height));
-    let cover = REDISCOVERY_COVER_BLOCKS
-        * BlockSpacing::for_network(&network)
-            .blocks_per_reference_block(BlockHeight::from_u32(tip));
+    let cover = crate::wallet::network::blocks_at_spacing(
+        network,
+        BlockHeight::from_u32(tip),
+        REDISCOVERY_COVER_BLOCKS,
+    );
     let end = height
         .saturating_add(draw_offset(cover).min(cover - 1))
         .min(tip);

@@ -58,51 +58,7 @@ void main() {
       BigInt.from(100),
     );
   });
-  test(
-    'exclusive funding is refused before native dispatch when SDK is deferred',
-    () async {
-      for (final source in [
-        'quantum_safe',
-        'transparent',
-        'ironwood',
-        'entire_balance',
-      ]) {
-        await expectLater(
-          Future.sync(
-            () => pq.proposeSend(
-              dbPath: 'not-a-wallet',
-              network: 'test',
-              accountUuid: 'fixture',
-              sendFlowId: 'fixture',
-              toAddress: 'fixture',
-              amountZatoshi: BigInt.one,
-              fundingPool: source,
-            ),
-          ),
-          throwsUnsupportedError,
-        );
-        await expectLater(
-          Future.sync(
-            () => pq.estimateSendMax(
-              dbPath: 'not-a-wallet',
-              network: 'test',
-              accountUuid: 'fixture',
-              toAddress: 'fixture',
-              fundingPool: source,
-            ),
-          ),
-          throwsUnsupportedError,
-        );
-      }
-      expect(pq.postQuantumBackendAvailable, false);
-      expect(
-        await pq.getCachedBonsaiReceiveAddress(
-          dbPath: 'not-a-wallet',
-          network: 'test',
-          accountUuid: 'fixture',
-        ),
-        isNull,
-      );
-    },
-  );
+  test('Post-quantum native capability is included in testnet builds', () {
+    expect(pq.postQuantumBackendAvailable, isTrue);
+  });
 }

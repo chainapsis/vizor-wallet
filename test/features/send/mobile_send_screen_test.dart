@@ -174,6 +174,7 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     // Real fee estimation crosses the FFI boundary and takes real time;
     // the timer keeps an in-flight validation window open so tests can
@@ -189,6 +190,7 @@ class _RustApiFake implements RustLibApi {
     required String accountUuid,
     required String toAddress,
     String? memo,
+    String? fundingPool,
   }) async {
     _estimateSendMaxCalls++;
     _lastEstimateSendMaxToAddress = toAddress;
@@ -213,6 +215,7 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     _proposeCalls++;
     _lastProposeToAddress = toAddress;
@@ -407,7 +410,7 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
-    bool requireScanComplete=false,
+    bool requireScanComplete = false,
   }) => _authoritative.future;
 
   void completeSync({BigInt? spendableBalance}) {

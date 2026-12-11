@@ -238,6 +238,7 @@ fn prepare_tex_pczt_for_keystone(
 ) -> Result<Vec<u8>, String> {
     use pczt::roles::updater::Updater;
 
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse TEX PCZT: {e:?}"))?;
     let output_addresses = pczt
         .transparent()
@@ -371,7 +372,7 @@ pub(crate) fn expiry_height_from_io_finalized_pczt(pczt_bytes: &[u8]) -> Result<
     Ok(u32::from(effects.expiry_height()))
 }
 
-fn ironwood_orchard_proving_key() -> &'static orchard::circuit::ProvingKey {
+pub(super) fn ironwood_orchard_proving_key() -> &'static orchard::circuit::ProvingKey {
     cached_orchard_proving_key(ironwood_orchard_circuit_version())
         .expect("the current Orchard circuit supports proving")
 }
@@ -875,6 +876,8 @@ pub async fn create_tex_pczts_from_proposal(
 /// safe to call for a proposal that has already been consumed or
 /// never existed.
 pub fn discard_proposal(proposal_id: u64, send_flow_id: &str) -> Result<(), String> {
+    #[cfg(feature = "bonsai-regtest")]
+    super::bonsai::discard(proposal_id, send_flow_id)?;
     discard_stored_proposal(proposal_id, send_flow_id)
 }
 
@@ -997,6 +1000,7 @@ fn checked_keystone_batch_signature_count(count: usize) -> Result<u32, WalletFai
 pub fn prepare_pczt_for_keystone_batch(
     pczt_bytes: &[u8],
 ) -> Result<KeystoneBatchPczt, WalletFailure> {
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes)
         .map_err(|e| format!("Parse PCZT for Keystone batch signing: {e:?}"))?;
     if !pczt.transparent().inputs().is_empty() {
@@ -1086,6 +1090,7 @@ fn apply_signer_redaction(pczt: pczt::Pczt, for_batch: bool) -> pczt::Pczt {
 /// Shared parser and serializer for [`redact_pczt_for_signer`] and
 /// [`redact_pczt_for_batch_signer`].
 fn redact_pczt_for_signer_inner(pczt_bytes: &[u8], for_batch: bool) -> Result<Vec<u8>, String> {
+    crate::wallet::keystone::ensure_supported_pczt(pczt_bytes)?;
     let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
 
     serialize_signer_view(apply_signer_redaction(pczt, for_batch))
@@ -1435,9 +1440,7 @@ fn pczt_broadcast_step(
     attempt: PcztBroadcastAttempt,
 ) -> PcztBroadcastStep {
     match attempt {
-        PcztBroadcastAttempt::Accepted if index + 1 < total_count => {
-            PcztBroadcastStep::Continue
-        }
+        PcztBroadcastAttempt::Accepted if index + 1 < total_count => PcztBroadcastStep::Continue,
         PcztBroadcastAttempt::Accepted => PcztBroadcastStep::Stop(PcztBroadcastPlan {
             persisted_prefix_len: index + 1,
             broadcasted_count: (index + 1) as u32,
@@ -2626,6 +2629,22 @@ mod tests {
     use zcash_client_backend::data_api::{WalletRead, WalletWrite};
     use zcash_protocol::consensus::BlockHeight;
 
+    #[test]
+    fn rejects_bonsai_before_preparing_keystone_signer_views() {
+        let bytes = b"PCZT\x04\x00\x00\x00";
+        let expected = "Keystone Bonsai signing is not supported";
+        assert_eq!(
+            prepare_pczt_for_keystone_batch(bytes).unwrap_err().message,
+            expected
+        );
+        assert_eq!(redact_pczt_for_signer(bytes).unwrap_err(), expected);
+        assert_eq!(redact_pczt_for_batch_signer(bytes).unwrap_err(), expected);
+        assert_eq!(
+            prepare_tex_pczt_for_keystone(bytes, WalletNetwork::Regtest, None).unwrap_err(),
+            expected,
+        );
+    }
+
     fn expiry_message<P: Parameters>(
         network: &P,
         txid: &TxId,
@@ -2784,10 +2803,12 @@ mod tests {
         )
         .freeze()
         .unwrap();
-        assert!(
-            pczt_broadcast_branch_and_expiry_error(&pending_nu7, &newer_branch_tx, u64::from(tip))
-                .is_none()
-        );
+        assert!(pczt_broadcast_branch_and_expiry_error(
+            &pending_nu7,
+            &newer_branch_tx,
+            u64::from(tip)
+        )
+        .is_none());
         // The fresh pre-submission check must refuse that future-branch tx
         // before calling SendTransaction.
         assert!(pczt_fresh_submission_future_branch_error(
@@ -2812,10 +2833,9 @@ mod tests {
 
         let _route = network_privacy::test_route_policy::lock_route_policy();
         let tip = 3_600_000u32;
-        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(
-            u64::from(tip),
-        )
-        .await;
+        let server =
+            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(u64::from(tip))
+                .await;
         let scope = TipRequestScope::capture();
         let transport = crate::wallet::sync_engine::open_isolated_lwd_transport(&server.url)
             .await
@@ -3410,27 +3430,20 @@ mod tests {
         let capped_expiry = activation - 1;
 
         // Built at A - 5, the last tip a capped expiry still clears.
-        assert!(expiry_message(
-            &network,
-            &txid,
-            capped_expiry,
-            u64::from(activation - 5),
-        )
-        .is_none());
+        assert!(
+            expiry_message(&network, &txid, capped_expiry, u64::from(activation - 5),).is_none()
+        );
         // One block arrived during device approval.
         assert_eq!(
             expiry_message(&network, &txid, capped_expiry, u64::from(activation - 4)),
             Some(crate::wallet::network_upgrade::SEND_HOLD_MESSAGE.to_string())
         );
         // Once its last block is the tip, a new transaction can target NU7.
-        assert!(expiry_message(
-            &network,
-            &txid,
-            capped_expiry,
-            u64::from(activation - 1),
-        )
-        .unwrap()
-        .contains("expired before broadcast"));
+        assert!(
+            expiry_message(&network, &txid, capped_expiry, u64::from(activation - 1),)
+                .unwrap()
+                .contains("expired before broadcast")
+        );
     }
 
     #[test]

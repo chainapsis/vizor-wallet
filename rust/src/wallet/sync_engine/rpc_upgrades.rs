@@ -58,10 +58,7 @@ const STARDUST_PROBE_URLS: &[&str] = &[
     "https://eu.zec.stardust.rest:443",
 ];
 const ZEC_ROCKS_PROBE_URLS: &[&str] = &["https://zec.rocks:443", "https://eu.zec.rocks:443"];
-const ZCASH_LABS_PROBE_URLS: &[&str] = &[
-    "https://rpc.fastz.cash:443",
-    "https://eu.fastz.cash:443",
-];
+const ZCASH_LABS_PROBE_URLS: &[&str] = &["https://rpc.fastz.cash:443", "https://eu.fastz.cash:443"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ResolvedSendNetwork {
@@ -125,7 +122,8 @@ struct ParsedObservation {
 }
 
 fn base_resolved(network: WalletNetwork, height: u64) -> Result<ResolvedSendNetwork, SyncError> {
-    let tip_height = u32::try_from(height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
+    let tip_height =
+        u32::try_from(height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
     Ok(ResolvedSendNetwork {
         network: RuntimeNetwork::from_base(network),
         tip_height,
@@ -144,7 +142,15 @@ pub(crate) async fn resolve_send_network(
     let scope = TipRequestScope::capture();
     scope.ensure_current(|| false)?;
     let mut client = open_lwd_channel(lightwalletd_url).await?;
-    resolve_with_policy(&mut client, lightwalletd_url, network, scope, &eligible, None).await
+    resolve_with_policy(
+        &mut client,
+        lightwalletd_url,
+        network,
+        scope,
+        &eligible,
+        None,
+    )
+    .await
 }
 
 pub(crate) async fn resolve_send_network_with_client(
@@ -205,8 +211,15 @@ async fn resolve_with_policy(
 
     if !matches!(trust, EndpointTrust::PinnedSingleServer) {
         let initial_votes = usize::from(matches!(trust, EndpointTrust::ReviewedPublic(_)));
-        verify_public_quorum(network, eligible, selected, initial_votes, &peer_groups, scope)
-            .await?;
+        verify_public_quorum(
+            network,
+            eligible,
+            selected,
+            initial_votes,
+            &peer_groups,
+            scope,
+        )
+        .await?;
     }
 
     Ok(ResolvedSendNetwork {
@@ -609,8 +622,8 @@ mod tests {
     #[test]
     fn observation_parsing_and_expiry_cap() {
         let eligible = [NetworkUpgrade::Nu7];
-        let floor = highest_known_activation_before(WalletNetwork::Main, NetworkUpgrade::Nu7)
-            .unwrap();
+        let floor =
+            highest_known_activation_before(WalletNetwork::Main, NetworkUpgrade::Nu7).unwrap();
 
         // Cold-boot active upgrade (no upgradeName/upgradeHeight) resolves active branch.
         let active = parse_observation(
@@ -652,7 +665,12 @@ mod tests {
             parse_observation(
                 WalletNetwork::Main,
                 &eligible,
-                &info(u64::from(floor + 110), BranchId::Nu6_3, "NU7", u64::from(floor + 110)),
+                &info(
+                    u64::from(floor + 110),
+                    BranchId::Nu6_3,
+                    "NU7",
+                    u64::from(floor + 110)
+                ),
             )
             .unwrap()
             .claim,
@@ -728,10 +746,7 @@ mod tests {
             &[NetworkUpgrade::Nu7],
             Some((
                 EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
-                vec![
-                    vec![disagreeing.url.clone()],
-                    vec![disagreeing.url.clone()],
-                ],
+                vec![vec![disagreeing.url.clone()], vec![disagreeing.url.clone()],],
             )),
         )
         .await
