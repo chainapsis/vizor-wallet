@@ -726,6 +726,8 @@ impl Inputs {
 enum Device {
     #[cfg(feature = "bonsai-hardware")]
     Keystone,
+    #[cfg(feature = "bonsai-hardware")]
+    Ledger,
 }
 
 impl Device {
@@ -734,6 +736,10 @@ impl Device {
         #[cfg(feature = "bonsai-hardware")]
         if keystone::is_keystone(db, id)? {
             return Ok(Some(Self::Keystone));
+        }
+        #[cfg(feature = "bonsai-hardware")]
+        if ledger::account_index(db, id)?.is_some() {
+            return Ok(Some(Self::Ledger));
         }
         let _ = (db, id);
         Ok(None)
@@ -747,6 +753,11 @@ impl Device {
         match self {
             #[cfg(feature = "bonsai-hardware")]
             Self::Keystone => keystone::signs(pczt, change_room),
+            // The Ledger's review limit counts inputs, so change never matters.
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Ledger => {
+                pczt.pq_transparent().inputs().len() <= crate::wallet::ledger::bonsai::MAX_PQ_INPUTS
+            }
         }
     }
 
@@ -755,6 +766,8 @@ impl Device {
         match self {
             #[cfg(feature = "bonsai-hardware")]
             Self::Keystone => "Keystone",
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Ledger => "Ledger",
         }
     }
 }
@@ -1009,9 +1022,10 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
+    let device = Device::of(&db, id)?;
     // A Ledger signs only PQ inputs, paying PQ or transparent recipients.
     #[cfg(feature = "bonsai-hardware")]
-    let ledger = ledger::account_index(&db, id)?.is_some();
+    let ledger = matches!(device, Some(Device::Ledger));
     #[cfg(not(feature = "bonsai-hardware"))]
     let ledger = false;
     if ledger
@@ -1040,7 +1054,6 @@ fn plan(
     )
     .ok_or("Invalid fee rule")?;
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let device = Device::of(&db, id)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
             path,
@@ -1091,10 +1104,6 @@ fn plan(
         }
         selected => selected,
     };
-    #[cfg(feature = "bonsai-hardware")]
-    if ledger && source.pq_keys.len() > crate::wallet::ledger::bonsai::MAX_PQ_INPUTS {
-        return Err(crate::wallet::ledger::bonsai::too_many_inputs(source.pq_keys.len()).into());
-    }
     let Some(flow) = reserve else {
         return Ok((quote, None));
     };

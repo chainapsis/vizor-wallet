@@ -1398,11 +1398,12 @@ fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
     );
 }
 
-/// A Keystone account's Max spends the eight largest coins, any amount they cover goes
-/// through, and one that needs a ninth coin is refused with what fits instead.
+/// A Keystone or Ledger account's Max spends the eight largest coins, as many as a
+/// Keystone reply holds or a Ledger reviews. Any amount they cover goes through, and one
+/// that needs a ninth coin is refused with what fits instead.
 #[cfg(feature = "bonsai-hardware")]
 #[test]
-fn keystone_payments_spend_only_the_coins_it_signs() {
+fn hardware_payments_spend_only_the_coins_the_device_signs() {
     let f = Fixture::new();
     let source = || Inputs {
         selected: pq_coins(),
@@ -1412,40 +1413,54 @@ fn keystone_payments_spend_only_the_coins_it_signs() {
         locks: vec![],
     };
     let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
-    let keystone = Some(Device::Keystone);
+    for (device, name) in [(Device::Keystone, "Keystone"), (Device::Ledger, "Ledger")] {
+        let device = Some(device);
+        let mut max_source = source();
+        let max = select_quote(&mut max_source, None, device, quote).unwrap();
+        assert_eq!(max_source.selected.len(), 8, "{name}");
+        assert_eq!(
+            max.recipient_value.into_u64() + max.fee.into_u64(),
+            80_000_000
+        );
 
-    let mut max_source = source();
-    let max = select_quote(&mut max_source, None, keystone, quote).unwrap();
-    assert_eq!(max_source.selected.len(), 8);
-    assert_eq!(
-        max.recipient_value.into_u64() + max.fee.into_u64(),
-        80_000_000
-    );
+        let mut covered = source();
+        select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
+        assert_eq!(covered.selected.len(), 8, "{name}");
 
-    let mut covered = source();
-    select_quote(&mut covered, Some(max.recipient_value), keystone, quote).unwrap();
-    assert_eq!(covered.selected.len(), 8);
+        let Err(refused) = select_quote(
+            &mut source(),
+            Some(Zatoshis::const_from_u64(80_000_000)),
+            device,
+            quote,
+        ) else {
+            panic!("{name} refuses a ninth coin");
+        };
+        assert_eq!(
+            refused.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: name,
+                coins: 8,
+                needed: 9,
+                sendable_zatoshi: max.recipient_value.into_u64(),
+            }))
+        );
+        assert_eq!(
+            refused.message,
+            format!(
+                "Your {name} can sign up to 8 coins in one payment. This one needs 9. You can \
+                 send up to 0.79578 TAZ now."
+            )
+        );
+    }
+}
 
-    let Err(refused) = select_quote(
-        &mut source(),
-        Some(Zatoshis::const_from_u64(80_000_000)),
-        keystone,
-        quote,
-    ) else {
-        panic!("a ninth coin is refused");
-    };
-    assert_eq!(
-        refused.code,
-        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
-            device: "Keystone",
-            coins: 8,
-            needed: 9,
-            sendable_zatoshi: max.recipient_value.into_u64(),
-        }))
-    );
-    assert_eq!(
-        refused.message,
-        "Your Keystone can sign up to 8 coins in one payment. This one needs 9. You can send \
-         up to 0.79578 TAZ now."
-    );
+/// `plan()` finds a Ledger account's device, so its payments spend only the coins the
+/// Ledger signs.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn a_ledger_account_signs_with_its_device() {
+    let f = Fixture::ledger();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
 }
