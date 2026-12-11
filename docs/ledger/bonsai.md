@@ -60,8 +60,9 @@ Bonsai only on desktop, where a Ledger connects over USB.
 
 - Spends Quantum-Safe coins only: no legacy transparent, Sapling, Orchard or
   Ironwood inputs. Recipients are transparent or Quantum-Safe addresses.
-- At most 8 Quantum-Safe inputs and 10 outputs per payment. Vizor refuses a
-  larger payment before it asks for review.
+- At most 8 Quantum-Safe inputs and 10 outputs per payment. Max spends the 8
+  largest coins. An amount that needs more is refused before review, with a
+  message saying how much the account can send now.
 - Change goes to a Quantum-Safe key the device set up, which the device checks.
 - When the device can't verify a payment it shows "Transaction cannot be
   verified" and refuses it with status `0x6985`, the same status as a rejected

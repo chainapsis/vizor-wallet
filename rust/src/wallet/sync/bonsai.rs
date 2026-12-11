@@ -860,6 +860,8 @@ impl Inputs {
 enum Device {
     #[cfg(feature = "bonsai-hardware")]
     Keystone,
+    #[cfg(feature = "bonsai-hardware")]
+    Ledger,
 }
 
 impl Device {
@@ -868,6 +870,10 @@ impl Device {
         #[cfg(feature = "bonsai-hardware")]
         if keystone::is_keystone(db, id)? {
             return Ok(Some(Self::Keystone));
+        }
+        #[cfg(feature = "bonsai-hardware")]
+        if ledger::account_index(db, id)?.is_some() {
+            return Ok(Some(Self::Ledger));
         }
         let _ = (db, id);
         Ok(None)
@@ -881,6 +887,15 @@ impl Device {
         match self {
             #[cfg(feature = "bonsai-hardware")]
             Self::Keystone => keystone::signs(pczt, change_room),
+            // The Ledger's review limit counts inputs, so change never matters.
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Ledger => {
+                pczt.pq_transparent().inputs().len() <= crate::wallet::ledger::bonsai::MAX_PQ_INPUTS
+                    && pczt.transparent().inputs().len()
+                        <= crate::wallet::ledger::limits::MAX_TRANSPARENT_INPUTS
+                    && (pczt.transparent().inputs().is_empty()
+                        || pczt.pq_transparent().inputs().is_empty())
+            }
         }
     }
 
@@ -889,6 +904,8 @@ impl Device {
         match self {
             #[cfg(feature = "bonsai-hardware")]
             Self::Keystone => "Keystone",
+            #[cfg(feature = "bonsai-hardware")]
+            Self::Ledger => "Ledger",
         }
     }
 }
@@ -1221,6 +1238,15 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
+    let device = Device::of(&db, id)?;
+    // Ledger funding sources are selected independently.
+    #[cfg(feature = "bonsai-hardware")]
+    let ledger = matches!(device, Some(Device::Ledger));
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let ledger = false;
+    if ledger && funding == Funding::Legacy && !matches!(recipient, Destination::PqTransparent(_)) {
+        return Err("Select a Quantum-Safe recipient for transparent funding".into());
+    }
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
