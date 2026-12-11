@@ -309,8 +309,11 @@ void runFigmaCompareCaptureTest({
                 find.byKey(const ValueKey('receive_transparent_kind_tabs')),
               );
           expect(selector.selected, TransparentReceiveKind.legacy);
-          expect(selector.position, greaterThan(0));
-          expect(selector.position, lessThan(1));
+          // Public receiver selection is immediate; only the details reflow.
+          expect(
+            selector.position,
+            TransparentReceiveKind.legacy.index.toDouble(),
+          );
         }
       }
       if (scenario.id == 'pq-deposit' || scenario.id == 'pq-withdraw') {

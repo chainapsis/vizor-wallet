@@ -270,9 +270,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     });
     final supportsQuantumSafe = ref.watch(quantumSafeReceiveAvailableProvider);
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    if (supportsQuantumSafe && account != null) {
-      ref.watch(bonsaiReceiveAddressProvider(account));
-    }
+    final quantumAddress = supportsQuantumSafe && account != null
+        ? ref.watch(bonsaiReceiveAddressProvider(account))
+        : const AsyncValue<String>.loading();
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
     return Scaffold(
       backgroundColor: context.colors.background.window,
@@ -292,6 +292,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                   onPageChanged: _handlePageChanged,
                   shieldedAddress: _shieldedAddress ?? '',
                   transparentAddress: _transparentReceiver,
+                  legacyTransparentAddress: _transparentAddress ?? '',
+                  postQuantumAddress: quantumAddress.value ?? '',
                   loadingShielded: _shieldedAddress == null,
                   loadingTransparent: _usesQuantumSafe
                       ? _quantumLoading

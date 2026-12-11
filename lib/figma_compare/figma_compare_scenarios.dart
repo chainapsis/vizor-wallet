@@ -5236,7 +5236,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'receive-desktop-subtype-transition',
     description:
-        'Live Receive during the Quantum-Safe to Legacy label-mask transition',
+        'Live Receive after immediate Legacy selection, during details reflow',
     builder: buildReceiveDesktopSubtypeTransitionUseCase,
     allowPointer: true,
   ),
@@ -5259,7 +5259,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   FigmaCompareScenario(
     id: 'mobile-receive-subtype-transition',
     description:
-        'Live mobile Receive during the Quantum-Safe to Legacy label-mask transition',
+        'Live mobile Receive after immediate Legacy selection, during details reflow',
     builder: buildReceiveMobileSubtypeTransitionUseCase,
     allowPointer: true,
     desktop: false,

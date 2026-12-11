@@ -134,6 +134,7 @@ class ReceiveQrSurface extends StatelessWidget {
     this.scanOptimized = false,
     this.backgroundColor,
     this.showFrame = true,
+    this.onReady,
     super.key,
   });
 
@@ -158,6 +159,9 @@ class ReceiveQrSurface extends StatelessWidget {
 
   /// The surrounding card owns its background and border in the new layout.
   final bool showFrame;
+
+  /// Signals that the current address/style bitmap has finished rendering.
+  final VoidCallback? onReady;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +216,7 @@ class ReceiveQrSurface extends StatelessWidget {
               embeddedImageScale: badgeSize / size,
               scanOptimized: scanOptimized,
               hexagonalBadge: quantumSafe && !isShielded && !scanOptimized,
+              onReady: onReady,
             )
           : Center(
               child: Text(
@@ -255,6 +260,7 @@ class _CachedQrBitmap extends StatefulWidget {
     required this.embeddedImageScale,
     required this.scanOptimized,
     required this.hexagonalBadge,
+    this.onReady,
   });
 
   static const _bitmapSize = 1536;
@@ -267,6 +273,7 @@ class _CachedQrBitmap extends StatefulWidget {
   final double embeddedImageScale;
   final bool scanOptimized;
   final bool hexagonalBadge;
+  final VoidCallback? onReady;
 
   @override
   State<_CachedQrBitmap> createState() => _CachedQrBitmapState();
@@ -437,6 +444,7 @@ class _CachedQrBitmapState extends State<_CachedQrBitmap> {
         _error = null;
       });
       _disposeImageAfterFrame(previous);
+      widget.onReady?.call();
     } catch (e) {
       log('Receive: ERROR rendering QR bitmap: $e');
       if (!mounted || generation != _generation) return;

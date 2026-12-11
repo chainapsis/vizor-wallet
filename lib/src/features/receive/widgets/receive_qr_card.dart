@@ -9,7 +9,7 @@ import 'transparent_receive_selector.dart';
 
 /// The card and its selected tab are one Figma surface. The QR itself has no
 /// second frame. Selection semantics and label masking remain in the shared
-/// segmented control; its fractional position also drives the background.
+/// segmented control. A public receiver changes its background immediately.
 class ReceiveQrCard extends StatelessWidget {
   const ReceiveQrCard({
     required this.address,
@@ -20,6 +20,8 @@ class ReceiveQrCard extends StatelessWidget {
     this.selector,
     this.renewing = false,
     this.onRenew,
+    this.legacyTransparentAddress,
+    this.postQuantumAddress,
     super.key,
   });
   final String address;
@@ -27,6 +29,7 @@ class ReceiveQrCard extends StatelessWidget {
   final bool loading, quantumSafe, scanOptimized, renewing;
   final TransparentReceiveSelector? selector;
   final VoidCallback? onRenew;
+  final String? legacyTransparentAddress, postQuantumAddress;
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
   static const width = _mobile ? 280.0 : 232.0;
   static const qrSize = _mobile ? 248.0 : 200.0;
@@ -79,7 +82,7 @@ class ReceiveQrCard extends StatelessWidget {
           width: width,
           selected: selector.selected,
           onChanged: selector.onChanged,
-          frameBuilder: (context, position, tabs) => SizedBox(
+          frameBuilder: (context, tabs) => SizedBox(
             width: width,
             height: tabHeight + bodyHeight,
             child: Stack(
@@ -88,7 +91,7 @@ class ReceiveQrCard extends StatelessWidget {
                 Positioned.fill(
                   child: IgnorePointer(
                     child: ExcludeSemantics(
-                      child: _ReceiveJoinedBackground(position: position),
+                      child: _ReceiveJoinedBackground(quantumSafe: quantumSafe),
                     ),
                   ),
                 ),
@@ -99,7 +102,20 @@ class ReceiveQrCard extends StatelessWidget {
                   height: tabHeight,
                   child: tabs,
                 ),
-                Positioned(left: 16, top: tabHeight + 24, child: qr()),
+                Positioned(
+                  left: 16,
+                  top: tabHeight + 24,
+                  child: _TransparentQrPair(
+                    legacyAddress:
+                        legacyTransparentAddress ??
+                        (!quantumSafe ? address : ''),
+                    postQuantumAddress:
+                        postQuantumAddress ?? (quantumSafe ? address : ''),
+                    quantumSafe: quantumSafe,
+                    loading: loading,
+                    background: background,
+                  ),
+                ),
               ],
             ),
           ),
@@ -160,14 +176,13 @@ class ReceiveQrCard extends StatelessWidget {
 }
 
 class _ReceiveJoinedBackground extends StatelessWidget {
-  const _ReceiveJoinedBackground({required this.position});
-  final double position;
+  const _ReceiveJoinedBackground({required this.quantumSafe});
+  final bool quantumSafe;
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
   @override
   Widget build(BuildContext context) {
     final dark = AppTheme.of(context) == AppThemeData.dark;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final t = position.clamp(0.0, 1.0);
     // Figma Tr-BG exports (desktop: 9728:146439/146444/146463/149225;
     // mobile: 9728:142146/142150/142177/143570). Rasterized at 3x to
     // preserve the original SVG filters, then verified lossless WebP. Their
@@ -208,36 +223,72 @@ class _ReceiveJoinedBackground extends StatelessWidget {
       );
     }
 
-    return Stack(
-      clipBehavior: Clip.none,
+    // Only the selected silhouette paints. Keep the other asset warm without
+    // crossfading its rim/shadow or adding a second body underneath it.
+    return IndexedStack(
+      index: quantumSafe ? 1 : 0,
+      children: [image(false), image(true)],
+    );
+  }
+}
+
+/// Keep at most the latest bitmap of each public receiver in this card. The
+/// visible QR finishes first; the other known address then renders offstage.
+/// No address lookup/issuance is performed here. Updating data/theme flows into
+/// the bitmap's existing generation guard and disposal path.
+class _TransparentQrPair extends StatefulWidget {
+  const _TransparentQrPair({
+    required this.legacyAddress,
+    required this.postQuantumAddress,
+    required this.quantumSafe,
+    required this.loading,
+    required this.background,
+  });
+  final String legacyAddress, postQuantumAddress;
+  final bool quantumSafe, loading;
+  final Color background;
+
+  @override
+  State<_TransparentQrPair> createState() => _TransparentQrPairState();
+}
+
+class _TransparentQrPairState extends State<_TransparentQrPair> {
+  bool _preload = false;
+
+  void _ready() {
+    if (mounted && !_preload) setState(() => _preload = true);
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: ReceiveQrCard.qrSize,
+    child: IndexedStack(
+      index: widget.quantumSafe ? 1 : 0,
       children: [
-        // Keep the shared body opaque while the tab silhouettes crossfade.
-        // Source-over compositing two half-opacity images alone would expose
-        // the window through the card's padding at the animation midpoint.
-        Positioned(
-          left: 1,
-          right: 1,
-          top:
-              TransparentReceiveSelector.preferredHeight(
-                context,
-                ReceiveQrCard.width,
-              ) +
-              1,
-          bottom: 1,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.colors.background.ground,
-              borderRadius: BorderRadius.circular(32),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: Opacity(opacity: 1 - t, child: image(false)),
-        ),
-        Positioned.fill(
-          child: Opacity(opacity: t, child: image(true)),
-        ),
+        for (final pq in [false, true])
+          if (_preload || pq == widget.quantumSafe)
+            _qr(pq)
+          else
+            const SizedBox.square(dimension: ReceiveQrCard.qrSize),
       ],
+    ),
+  );
+
+  Widget _qr(bool pq) {
+    final address = pq ? widget.postQuantumAddress : widget.legacyAddress;
+    if (widget.loading && pq == widget.quantumSafe && address.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return ReceiveQrSurface(
+      address: address,
+      size: ReceiveQrCard.qrSize,
+      paddingX: 0,
+      paddingY: 0,
+      type: ReceiveAddressType.transparent,
+      quantumSafe: pq,
+      backgroundColor: widget.background,
+      showFrame: false,
+      onReady: _ready,
     );
   }
 }

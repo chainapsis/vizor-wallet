@@ -36,6 +36,8 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.errorText,
     this.errorDetails,
     this.onRenew,
+    this.legacyTransparentAddress,
+    this.postQuantumAddress,
     required this.onCopy,
     required this.onRequest,
     required this.onAbout,
@@ -46,6 +48,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final ValueChanged<ReceiveAddressType> onTypeChanged;
   final ValueChanged<int> onPageChanged;
   final String shieldedAddress, transparentAddress, accountName;
+  final String? legacyTransparentAddress, postQuantumAddress;
   final String? pictureId, errorText, errorDetails;
   final bool loadingShielded,
       loadingTransparent,
@@ -66,7 +69,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ? loadingShielded
         : loadingTransparent;
     final pq = type == ReceiveAddressType.transparent && quantumSafe;
-    final info = Column(
+    final identity = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(
@@ -93,65 +96,35 @@ class PostQuantumReceiveContent extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        AnimatedBuilder(
-          animation: controller,
-          builder: (context, _) {
-            final position =
-                controller.hasClients && controller.position.haveDimensions
-                ? controller.page!
-                : type.index.toDouble();
-            final arrival = (position - type.index).abs().clamp(0.0, 1.0);
-            const handover = .65;
-            final showSelected = arrival <= handover;
-            final shown = showSelected
-                ? type
-                : ReceiveAddressType.values[position.round().clamp(0, 1)];
-            final opacity = showSelected
-                ? 1 - arrival / handover
-                : (arrival - handover) / (1 - handover);
-            final current = shown == ReceiveAddressType.shielded
-                ? shieldedAddress
-                : transparentAddress;
-            if (current.isEmpty) return const SizedBox(height: 24);
-            return Opacity(
-              opacity: opacity.clamp(0, 1),
-              child: Transform.translate(
-                offset: Offset(
-                  (Directionality.of(context) == TextDirection.rtl ? 1 : -1) *
-                      (position - shown.index) *
-                      12,
-                  0,
-                ),
-                child: ReceiveAddressLine(
-                  key: ValueKey(
-                    '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${shown.name}',
-                  ),
-                  type: shown,
-                  address: current,
-                  onShowHelp: onAbout,
-                  scaleToFit: mobile,
-                  showHelp: false,
-                  textStyle: AppTypography.labelLarge.copyWith(
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: -.06,
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-        if (pq) ...[
-          const SizedBox(height: 12),
-          SizedBox(
-            width: mobile ? 276 : 250,
-            child: Text(
-              l.receiveQuantumSafeLanding,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodySmall.copyWith(color: c.text.secondary),
+        if (address.isEmpty)
+          const SizedBox(height: 24)
+        else
+          ReceiveAddressLine(
+            key: ValueKey(
+              '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${type.name}',
+            ),
+            type: type,
+            address: address,
+            onShowHelp: onAbout,
+            scaleToFit: mobile,
+            showHelp: false,
+            textStyle: AppTypography.labelLarge.copyWith(
+              fontWeight: FontWeight.w500,
+              letterSpacing: -.06,
             ),
           ),
-        ],
       ],
+    );
+    final description = Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SizedBox(
+        width: mobile ? 276 : 250,
+        child: Text(
+          l.receiveQuantumSafeLanding,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodySmall.copyWith(color: c.text.secondary),
+        ),
+      ),
     );
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
@@ -208,34 +181,63 @@ class PostQuantumReceiveContent extends StatelessWidget {
     );
     // Reserve the same information and action slots for all three receivers.
     // A PQ explanation rearranges content inside them, not the whole page.
-    final bottom = ConstrainedBox(
-      key: const ValueKey('receive_details_slot'),
-      constraints: BoxConstraints(minHeight: mobile ? 210 : 180),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (mobile) SizedBox(height: pq ? 9.5 : 16),
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: mobile && pq ? 123 : 110),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [info],
+    final bottom = TweenAnimationBuilder<double>(
+      tween: Tween(begin: pq ? 1 : 0, end: pq ? 1 : 0),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+      builder: (context, progress, _) => ConstrainedBox(
+        key: const ValueKey('receive_details_slot'),
+        constraints: BoxConstraints(minHeight: mobile ? 210 : 180),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (mobile) SizedBox(height: 16 - 6.5 * progress),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: mobile ? 110 + 13 * progress : 110,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  identity,
+                  if (progress > 0)
+                    ExcludeSemantics(
+                      excluding: !pq,
+                      child: ClipRect(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          heightFactor: progress,
+                          // Collapse the reserved space smoothly, but never
+                          // label a newly selected Legacy address as PQ.
+                          child: Opacity(
+                            opacity: pq ? progress : 0,
+                            child: description,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          if (errorText != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              errorText!,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyMedium.copyWith(color: c.text.secondary),
-            ),
-            ...untranslatedDetailsButton(errorDetails),
+            if (errorText != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                errorText!,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: c.text.secondary,
+                ),
+              ),
+              ...untranslatedDetailsButton(errorDetails),
+            ],
+            const SizedBox(height: 24),
+            actions,
+            SizedBox(height: mobile ? 16 - 6.5 * progress : 10),
           ],
-          const SizedBox(height: 24),
-          actions,
-          SizedBox(height: mobile ? (pq ? 9.5 : 16) : 10),
-        ],
+        ),
       ),
     );
     return LayoutBuilder(
@@ -317,6 +319,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
                                       : loadingTransparent,
                                   quantumSafe: quantumSafe,
                                   scanOptimized: scanOptimized,
+                                  legacyTransparentAddress:
+                                      legacyTransparentAddress,
+                                  postQuantumAddress: postQuantumAddress,
                                   selector: transparentSelector,
                                   renewing: renewing,
                                   onRenew: onRenew,
@@ -471,18 +476,38 @@ class _OptionsState extends State<_ReceiveOptions> {
 class _ReceivePagerFade extends StatelessWidget {
   const _ReceivePagerFade({required this.child});
   final Widget child;
+
   @override
-  Widget build(BuildContext context) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (rect) => const LinearGradient(
-      colors: [
-        Color(0x00FFFFFF),
-        Color(0xFFFFFFFF),
-        Color(0xFFFFFFFF),
-        Color(0x00FFFFFF),
-      ],
-      stops: [0, .025, .975, 1],
-    ).createShader(rect),
-    child: child,
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      // The fade and clip cover the same horizontal bounds. Include the card's
+      // outer shadows vertically so neither they nor the floating renew button
+      // are cut by the pager's nominal stage height.
+      Positioned(
+        left: 0,
+        right: 0,
+        top: -64,
+        bottom: -64,
+        child: ClipRect(
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => const LinearGradient(
+              colors: [
+                Color(0x00FFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0x00FFFFFF),
+              ],
+              stops: [0, .025, .975, 1],
+            ).createShader(rect),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 64),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    ],
   );
 }

@@ -650,6 +650,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                     onPageChanged: _handleQrPageChanged,
                     shieldedAddress: _shieldedAddress ?? '',
                     transparentAddress: _transparentReceiver,
+                    legacyTransparentAddress: _transparentAddress ?? '',
+                    postQuantumAddress: quantumAddress.value ?? '',
                     loadingShielded: _isLoading,
                     loadingTransparent: transparentLoading,
                     quantumSafe: quantumSafe,

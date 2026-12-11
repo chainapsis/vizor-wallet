@@ -194,37 +194,26 @@ void main() {
     expect(find.text('About Shielded addresses'), findsOneWidget);
   });
 
-  testWidgets('the address hands over with the cards, never doubled', (
+  testWidgets('the selected address stays visible while the cards slide', (
     tester,
   ) async {
     await _pumpReceive(tester, _FakeReceiveAddressService());
-
-    final line = find.byType(ReceiveAddressLine);
-    double opacity() => tester
-        .widget<Opacity>(
-          find.ancestor(of: line, matching: find.byType(Opacity)).first,
-        )
-        .opacity;
-    Finder lineFor(String pool) =>
-        find.byKey(ValueKey('mobile_receive_address_line_$pool'));
-
     await tester.tap(find.text('Transparent'));
     await tester.pump();
-    // Early in the switch the shielded address is fading out with the cards.
-    await tester.pump(const Duration(milliseconds: 33));
-    expect(line, findsOneWidget);
-    expect(lineFor('shielded'), findsOneWidget);
-    expect(opacity(), inExclusiveRange(0, 0.5));
-    // Then the transparent address fades in as the cards settle.
-    await tester.pump(const Duration(milliseconds: 33));
-    expect(line, findsOneWidget);
-    expect(lineFor('transparent'), findsOneWidget);
-    expect(opacity(), inExclusiveRange(0.2, 0.9));
-
-    await _settle(tester);
-    expect(line, findsOneWidget);
-    expect(lineFor('transparent'), findsOneWidget);
-    expect(opacity(), 1);
+    for (final elapsed in [33, 33, 300]) {
+      await tester.pump(Duration(milliseconds: elapsed));
+      final line = find.byType(ReceiveAddressLine);
+      expect(line, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('mobile_receive_address_line_transparent')),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(of: line, matching: find.byType(Opacity)),
+        findsNothing,
+      );
+      expect(tester.widget<ReceiveAddressLine>(line).address, _transparent);
+    }
   });
 
   testWidgets('switching to Transparent updates address and copy semantics', (
