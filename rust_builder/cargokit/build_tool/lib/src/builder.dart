@@ -168,6 +168,11 @@ class RustBuilder {
         '-p',
         environment.crateInfo.packageName,
         if (!environment.configuration.isDebug) '--release',
+        // Quantum vault signing with a Keystone or Ledger, off by default. See
+        // docs/bonsai-regtest.md.
+        if (Platform.environment['VIZOR_BONSAI_HARDWARE'] == '1') ...[
+          '--features', 'bonsai-hardware',
+        ],
         '--target',
         target.rust,
         '--target-dir',

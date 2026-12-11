@@ -1,7 +1,5 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
-
 import 'dart:async';
-
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'sync_provider.dart';
 
@@ -11,6 +9,7 @@ import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
 import '../core/config/bonsai_regtest.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/storage/wallet_paths.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
@@ -19,14 +18,18 @@ import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
-final quantumSafeReceiveAvailableProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(bonsaiConfiguredProvider) &&
-      ref.watch(
-            accountProvider.select((s) => s.value?.activeAccount?.isLedger),
-          ) ==
-          false,
-);
+/// Whether the active account can receive Quantum-Safe funds; see
+/// [quantumSafeAccountSupported].
+final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
+  final account = ref.watch(
+    accountProvider.select((s) => s.value?.activeAccount),
+  );
+  return ref.watch(bonsaiConfiguredProvider) &&
+      quantumSafeAccountSupported(
+        account,
+        ref.watch(bonsaiHardwareEnabledProvider),
+      );
+});
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -273,9 +276,8 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _pendingRead = false;
     ref.onDispose(() => _generation++);
     if (locked ||
-        !ref.watch(bonsaiConfiguredProvider) ||
         account.$1 != accountUuid ||
-        account.$2 != false) {
+        !ref.watch(quantumSafeReceiveAvailableProvider)) {
       return const AsyncLoading();
     }
     ref.listen(syncProvider.select((s) => s.value?.isSyncComplete), (

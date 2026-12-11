@@ -41,6 +41,7 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+#[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
 mod legacy_recovery;
 pub(crate) mod shielded;
@@ -234,7 +235,6 @@ impl Drop for DraftReservation<'_> {
 
 fn schema(path: &str) -> Result<(), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-    // `ext_vizor_bonsai_device_keys`: see `keystone::KEYS_PER_ROUND`.
     conn.execute_batch("CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_payments (
         proposal_id BLOB PRIMARY KEY,
         account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
@@ -242,12 +242,9 @@ fn schema(path: &str) -> Result<(), String> {
         txid TEXT, created INTEGER NOT NULL DEFAULT (unixepoch()), submitted INTEGER NOT NULL DEFAULT 0,
         owner_process TEXT NOT NULL, last_attempt INTEGER NOT NULL DEFAULT 0,
         source_pool TEXT NOT NULL, recipient_owned INTEGER NOT NULL, expiry_height INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
-        account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
-        key_index INTEGER NOT NULL, public_key BLOB NOT NULL,
-        PRIMARY KEY(account_uuid, key_index)
     );").map_err(error)?;
+    #[cfg(feature = "bonsai-hardware")]
+    keystone::create_device_keys(&conn)?;
     let has_pool = conn
         .prepare("PRAGMA table_info(ext_vizor_bonsai_payments)")
         .map_err(error)?
@@ -275,14 +272,18 @@ fn schema(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns the HD account index of a software or Keystone account. Ledger can't sign
-/// Bonsai inputs, so its accounts are refused.
+/// Returns the HD account index of a software account, or in a `bonsai-hardware` build
+/// of a Keystone account, whose device then provides keys and signs. Other hardware
+/// accounts are refused.
 fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let account = db
         .get_account(id)
         .map_err(error)?
         .ok_or("Account not found")?;
-    if keys::hardware_signer_kind(account.source()) == Some(keys::HardwareSignerKind::Ledger) {
+    let kind = keys::hardware_signer_kind(account.source());
+    if kind.is_some()
+        && !(cfg!(feature = "bonsai-hardware") && kind == Some(keys::HardwareSignerKind::Keystone))
+    {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     account
@@ -292,11 +293,16 @@ fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, Str
         .ok_or("Account has no software signer".into())
 }
 
-/// Like [`account`], but also refuses Keystone. Keystone's Bonsai review lists only
-/// transparent and Bonsai outputs, so payments that move Ironwood value stay software-only.
+/// Like [`account`], but also refuses hardware accounts. A device's Bonsai review lists
+/// only transparent and Bonsai outputs, so payments that move Ironwood value stay
+/// software-only.
 fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let index = account(db, id)?;
-    if keystone::is_keystone(db, id)? {
+    let account = db
+        .get_account(id)
+        .map_err(error)?
+        .ok_or("Account not found")?;
+    if keys::hardware_signer_kind(account.source()).is_some() {
         return Err("Quantum-Safe payments are not supported for hardware accounts".into());
     }
     Ok(index)
@@ -384,7 +390,7 @@ pub(crate) async fn refresh_at(
 
 /// Runs discovery over a new channel to `url`, provisioning keys from `seed` when it is
 /// given. Without a seed, returns the key range discovery stopped at, for another signer
-/// to provide, once stored Keystone keys run out (see [`keystone::provision_stored`]).
+/// to provide, once any stored Keystone keys run out (see `keystone::provision_stored`).
 /// Completed discovery retries pending payments, as in [`refresh`].
 async fn discover(
     path: &str,
@@ -470,6 +476,7 @@ async fn refresh_inner(
             }
             BonsaiSync::Provision(range) => {
                 let Some(seed) = seed.as_ref() else {
+                    #[cfg(feature = "bonsai-hardware")]
                     if keystone::provision_stored(path, &mut db, id, range.clone())? {
                         continue;
                     }

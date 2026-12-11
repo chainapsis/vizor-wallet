@@ -76,6 +76,18 @@ fn network() -> Network {
     }
 }
 
+/// Creates the table that keeps each round's spare receiver keys (see [`KEYS_PER_ROUND`]).
+pub(super) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
+            account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
+            key_index INTEGER NOT NULL, public_key BLOB NOT NULL,
+            PRIMARY KEY(account_uuid, key_index)
+        );",
+    )
+    .map_err(error)
+}
+
 /// Writes `message` after its magic prefix.
 fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
     postcard::to_extend(message, magic.to_vec()).map_err(error)

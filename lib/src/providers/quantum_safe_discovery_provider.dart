@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import 'account_provider.dart';
@@ -74,7 +75,10 @@ class QuantumSafeDiscovery {
         store.isAuthenticationGenerationCurrent(generation) &&
         !ref.read(appSecurityProvider).requiresUnlock &&
         ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
-        ref.read(accountProvider).value?.activeAccount?.isLedger == false;
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+        );
     void check() {
       if (!current()) {
         throw StateError('Unlock the wallet to discover Quantum-Safe funds.');

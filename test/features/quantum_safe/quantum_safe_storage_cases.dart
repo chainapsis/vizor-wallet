@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -45,6 +46,7 @@ Widget _harness(
   required SyncState sync,
   bool bonsai = true,
   HardwareSignerKind? signer,
+  bool bonsaiHardware = false,
   bool hidden = false,
   Future<QuantumSafeMoveIn> Function()? load,
 }) {
@@ -83,6 +85,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       quantumSafeMoveInLoaderProvider.overrideWithValue(
         (ref, account) => load?.call() ?? Future.value(_move),
       ),
@@ -128,6 +131,7 @@ void defineQuantumSafeStorageTests() {
   for (final (name, bonsai, signer) in [
     ('Bonsai is off', false, null),
     ('the account is Ledger', true, HardwareSignerKind.ledger),
+    ('hardware vault signing is off', true, HardwareSignerKind.keystone),
   ]) {
     testWidgets('storage is unavailable when $name', (tester) async {
       await _pump(
@@ -159,6 +163,7 @@ void defineQuantumSafeStorageTests() {
         kQuantumSafeStorageRoute,
         sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
         signer: HardwareSignerKind.keystone,
+        bonsaiHardware: true,
       ),
     );
     expect(

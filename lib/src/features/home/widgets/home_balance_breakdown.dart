@@ -16,17 +16,18 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../quantum_safe/quantum_safe_move_in.dart'
     show kQuantumSafeStorageRoute;
 
 /// Whether Home shows the Quantum-Safe row: a Bonsai build with an active
-/// software or Keystone account. Ledger has no Bonsai keys.
-bool homeShowsQuantumSafe(WidgetRef ref) {
-  final account = ref.watch(accountProvider).value?.activeAccount;
-  return ref.watch(bonsaiConfiguredProvider) &&
-      account != null &&
-      !account.isLedger;
-}
+/// account that can hold Quantum-Safe funds (see [quantumSafeAccountSupported]).
+bool homeShowsQuantumSafe(WidgetRef ref) =>
+    ref.watch(bonsaiConfiguredProvider) &&
+    quantumSafeAccountSupported(
+      ref.watch(accountProvider).value?.activeAccount,
+      ref.watch(bonsaiHardwareEnabledProvider),
+    );
 
 /// The active account's Quantum-Safe total when Home shows it and an
 /// account-scoped read exists. Null when unknown, never zero.
@@ -59,9 +60,9 @@ String homeBreakdownAmount(BigInt? value, {required bool privacyModeEnabled}) =>
     value == null
     ? '—'
     : hideAmountIfPrivacyMode(
-        ZecAmount.fromZatoshi(value)
-            .compactBalancePretty(denomStyle: ZecDenomStyle.upper)
-            .toString(),
+        ZecAmount.fromZatoshi(
+          value,
+        ).compactBalancePretty(denomStyle: ZecDenomStyle.upper).toString(),
         privacyModeEnabled: privacyModeEnabled,
       );
 
@@ -223,8 +224,9 @@ class HomeBalanceBreakdownRow extends StatelessWidget {
                   alignment: AlignmentDirectional.topEnd,
                   child: DefaultTextStyle.merge(
                     textAlign: TextAlign.end,
-                    style: withTabularFigures(AppTypography.labelLarge)
-                        .copyWith(color: cardText),
+                    style: withTabularFigures(
+                      AppTypography.labelLarge,
+                    ).copyWith(color: cardText),
                     child: value,
                   ),
                 ),

@@ -3,12 +3,10 @@ import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flo
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
-
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import '../../support/home_initialization_checks.dart';
-
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
-
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -63,9 +61,7 @@ import '../../fakes/fake_enhance_pir_notifier.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/wallet_path_read_blocker.dart';
 import '../../fakes/fake_zec_market_data_cache.dart';
-
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
-
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -102,13 +98,20 @@ void main() {
       await loader.load();
     }
   });
-  for (final (kind, shown) in [
-    (HardwareSignerKind.keystone, findsOneWidget),
-    (HardwareSignerKind.ledger, findsNothing),
+  for (final (kind, bonsaiHardware, shown) in [
+    (HardwareSignerKind.keystone, true, findsOneWidget),
+    (HardwareSignerKind.keystone, false, findsNothing),
+    (HardwareSignerKind.ledger, true, findsNothing),
   ]) {
-    testWidgets('Quantum-Safe breakdown row for $kind', (tester) async {
+    testWidgets('Quantum-Safe breakdown row for $kind, hardware vault '
+        '${bonsaiHardware ? 'on' : 'off'}', (tester) async {
       await tester.pumpWidget(
-        _appHarness('/home', quantumSafe: true, hardwareSignerKind: kind),
+        _appHarness(
+          '/home',
+          quantumSafe: true,
+          hardwareSignerKind: kind,
+          bonsaiHardware: bonsaiHardware,
+        ),
       );
       await tester.pumpAndSettle();
       await _expandHomeBreakdown(tester);
@@ -189,9 +192,9 @@ void main() {
       final toggle = find.byKey(
         const ValueKey('home_balance_breakdown_toggle'),
       );
-      await ProviderScope.containerOf(tester.element(toggle))
-          .read(privacyModeProvider.notifier)
-          .set(true);
+      await ProviderScope.containerOf(
+        tester.element(toggle),
+      ).read(privacyModeProvider.notifier).set(true);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('4.80 ZEC'), findsNothing);
@@ -317,9 +320,9 @@ void main() {
         ),
       );
 
-      await ProviderScope.containerOf(tester.element(toggle))
-          .read(privacyModeProvider.notifier)
-          .set(true);
+      await ProviderScope.containerOf(
+        tester.element(toggle),
+      ).read(privacyModeProvider.notifier).set(true);
       await tester.pumpAndSettle();
       for (final visible in ['12.45 ZEC', '4.80 ZEC', '2.42 ZEC']) {
         expect(find.text(visible), findsNothing, reason: visible);
@@ -1915,8 +1918,9 @@ void main() {
     await tester.pump();
 
     store.seen.clear();
-    ProviderScope.containerOf(tester.element(find.byType(ZcashWalletApp)))
-        .invalidate(nu7AnnouncementProvider);
+    ProviderScope.containerOf(
+      tester.element(find.byType(ZcashWalletApp)),
+    ).invalidate(nu7AnnouncementProvider);
     await tester.pump();
     await tester.pump();
 
@@ -2309,9 +2313,11 @@ void main() {
     await tester.pump();
 
     expect(privacy.retryCalls, 0);
-    final sync = ProviderScope.containerOf(
-      tester.element(find.byType(HomeScreen)),
-    ).read(syncProvider.notifier) as FakeSyncNotifier;
+    final sync =
+        ProviderScope.containerOf(
+              tester.element(find.byType(HomeScreen)),
+            ).read(syncProvider.notifier)
+            as FakeSyncNotifier;
     expect(sync.startSyncs, 1);
   });
 
@@ -2569,11 +2575,13 @@ Widget _appHarness(
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
   bool quantumSafe = false,
+  bool bonsaiHardware = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       if (quantumSafe)
         privacyModeProvider.overrideWith(_QuantumHomePrivacyNotifier.new),
       nu7AnnouncementProvider.overrideWith(

@@ -4341,6 +4341,20 @@ pub fn estimate_swap_funding_fee(
     })
 }
 
+/// Whether this build signs Quantum vault payments with a hardware wallet: a build with
+/// the `bonsai-hardware` feature, which app builds turn on with `VIZOR_BONSAI_HARDWARE=1`.
+/// Dart offers hardware accounts the Quantum vault only when this is true.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bonsai_hardware_enabled() -> bool {
+    cfg!(feature = "bonsai-hardware")
+}
+
+/// What the Keystone Quantum vault entry points return, before reading the wallet, in a
+/// build without `bonsai-hardware`.
+#[cfg(not(feature = "bonsai-hardware"))]
+const BONSAI_HARDWARE_UNAVAILABLE: &str =
+    "This build does not sign Quantum-Safe payments with a hardware wallet";
+
 /// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
 /// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
 pub fn bonsai_keystone_key_request(
@@ -4350,9 +4364,9 @@ pub fn bonsai_keystone_key_request(
     account_uuid: String,
 ) -> Result<Option<Vec<u8>>, String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        #[cfg(feature = "bonsai-regtest")]
+        #[cfg(feature = "bonsai-hardware")]
         {
+            let network = parse_network_and_migrate(&db_path, &network)?;
             if crate::wallet::network::bonsai_activation(network).is_none() {
                 return Err("Quantum-Safe payments are not activated on this network".into());
             }
@@ -4363,10 +4377,10 @@ pub fn bonsai_keystone_key_request(
                 &account_uuid,
             ))
         }
-        #[cfg(not(feature = "bonsai-regtest"))]
+        #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (network, lightwalletd_url, account_uuid);
-            Err("This build does not include Quantum-Safe Regtest".into())
+            let _ = (db_path, network, lightwalletd_url, account_uuid);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
         }
     })
 }
@@ -4379,35 +4393,35 @@ pub fn bonsai_keystone_provision(
     reply: Vec<u8>,
 ) -> Result<(), String> {
     catch(|| {
-        let network = parse_network_and_migrate(&db_path, &network)?;
-        #[cfg(feature = "bonsai-regtest")]
+        #[cfg(feature = "bonsai-hardware")]
         {
+            let network = parse_network_and_migrate(&db_path, &network)?;
             if crate::wallet::network::bonsai_activation(network).is_none() {
                 return Err("Quantum-Safe payments are not activated on this network".into());
             }
             wallet_sync::bonsai::keystone::provision(&db_path, &account_uuid, &reply)
         }
-        #[cfg(not(feature = "bonsai-regtest"))]
+        #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (network, account_uuid, reply);
-            Err("This build does not include Quantum-Safe Regtest".into())
+            let _ = (db_path, network, account_uuid, reply);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
         }
     })
 }
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
-/// when the proposal is an ordinary one.
+/// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
     proposal_id: u64,
     send_flow_id: String,
 ) -> Result<Option<Vec<u8>>, String> {
     catch(|| {
-        #[cfg(feature = "bonsai-regtest")]
+        #[cfg(feature = "bonsai-hardware")]
         {
             wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
         }
-        #[cfg(not(feature = "bonsai-regtest"))]
+        #[cfg(not(feature = "bonsai-hardware"))]
         {
             let _ = (db_path, proposal_id, send_flow_id);
             Ok(None)
@@ -4425,7 +4439,7 @@ pub fn bonsai_keystone_finish(
     signed_pczt: Vec<u8>,
 ) -> Result<ExecuteProposalResult, String> {
     catch(|| {
-        #[cfg(feature = "bonsai-regtest")]
+        #[cfg(feature = "bonsai-hardware")]
         {
             let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
             let r = rt.block_on(wallet_sync::bonsai::keystone::finish(
@@ -4445,7 +4459,7 @@ pub fn bonsai_keystone_finish(
                 broadcast_failure_kind: r.broadcast_failure_kind,
             })
         }
-        #[cfg(not(feature = "bonsai-regtest"))]
+        #[cfg(not(feature = "bonsai-hardware"))]
         {
             let _ = (
                 db_path,
@@ -4454,9 +4468,41 @@ pub fn bonsai_keystone_finish(
                 send_flow_id,
                 signed_pczt,
             );
-            Err("This build does not include Quantum-Safe Regtest".into())
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
         }
     })
+}
+
+#[cfg(all(test, not(feature = "bonsai-hardware")))]
+mod bonsai_hardware_tests {
+    use super::*;
+
+    /// A build without `bonsai-hardware` refuses the Keystone Quantum vault before it
+    /// reads the wallet.
+    #[test]
+    fn a_default_build_refuses_keystone_quantum_vault_signing() {
+        assert!(!bonsai_hardware_enabled());
+        let missing = || "/nonexistent/wallet.db".to_string();
+        let refused = || BONSAI_HARDWARE_UNAVAILABLE.to_string();
+        assert_eq!(
+            bonsai_keystone_key_request(missing(), "regtest".into(), String::new(), String::new()),
+            Err(refused())
+        );
+        assert_eq!(
+            bonsai_keystone_provision(missing(), "regtest".into(), String::new(), vec![1]),
+            Err(refused())
+        );
+        assert_eq!(
+            bonsai_keystone_sign_request(missing(), 1, "flow".into()),
+            Ok(None)
+        );
+        let Err(error) =
+            bonsai_keystone_finish(missing(), String::new(), 1, "flow".into(), vec![1])
+        else {
+            panic!("a default build must not finish a Keystone Quantum-Safe payment");
+        };
+        assert_eq!(error, BONSAI_HARDWARE_UNAVAILABLE);
+    }
 }
 
 /// Discover indexed Quantum-Safe receipts. A false result asks the unlocked signer for keys.
