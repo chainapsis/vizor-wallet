@@ -181,7 +181,7 @@ impl Fixture {
 }
 
 #[test]
-fn automatic_pq_refresh_only_runs_for_provisioned_software_accounts() {
+fn automatic_pq_refresh_only_runs_for_provisioned_supported_accounts() {
     let f = Fixture::new();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -192,7 +192,10 @@ fn automatic_pq_refresh_only_runs_for_provisioned_software_accounts() {
     for source in ["vizor.hardware.keystone.v1", "vizor.hardware.ledger.v1"] {
         conn.execute("UPDATE accounts SET key_source=?1", [source])
             .unwrap();
-        assert!(!should_refresh_pq_account(&conn, provisioned).unwrap());
+        assert_eq!(
+            should_refresh_pq_account(&conn, provisioned).unwrap(),
+            source == "vizor.hardware.keystone.v1" && cfg!(feature = "bonsai-hardware")
+        );
     }
     conn.execute("UPDATE accounts SET key_source=NULL", [])
         .unwrap();

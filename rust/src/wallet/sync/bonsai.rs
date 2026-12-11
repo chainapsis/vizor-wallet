@@ -52,8 +52,8 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// An experimental build may have stored hardware PQ keys. Skip those accounts
-/// here so that refusing hardware discovery never interrupts ordinary sync.
+/// Refresh provisioned accounts only when this build supports their signer.
+/// Unsupported hardware must never interrupt ordinary sync.
 pub(crate) fn should_refresh_pq_account(
     conn: &rusqlite::Connection,
     account: AccountUuid,
@@ -64,7 +64,9 @@ pub(crate) fn should_refresh_pq_account(
         [account.expose_uuid()],
         |row| {
             let source: Option<String> = row.get(0)?;
-            Ok(keys::HardwareSignerKind::from_key_source(source.as_deref()).is_none())
+            Ok(supports(keys::HardwareSignerKind::from_key_source(
+                source.as_deref(),
+            )))
         },
     )
     .optional()
