@@ -1418,7 +1418,7 @@ void main() {
       expect(tester.getRect(list).topLeft, before.topLeft);
       expect(
         tester.getRect(list).height,
-        before.height + 5 * (56 + AppSpacing.s),
+        before.height + 5 * (44 + AppSpacing.sm),
       );
       expect(find.byType(HomeActivitySkeletonRow), findsNothing);
       expect(tester.takeException(), isNull);
@@ -3402,19 +3402,20 @@ void main() {
     final amountSpan = balanceSpan.children![0] as TextSpan;
     final tickerSpan = balanceSpan.children![1] as TextSpan;
 
-    expect(privacyButtonRect.size, const Size(32, 32));
+    expect(privacyButtonRect.size, const Size(40, 40));
     expect(privacyIcon.size, 16);
     expect(payIcon.name, AppIcons.paid);
     expect(payIcon.size, 20);
     expect(find.bySemanticsLabel('Pay'), findsOneWidget);
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
-    expect(payRect.size, const Size(50, 50));
+    expect(payRect.height, 36);
+    expect(payRect.width, moreOrLessEquals(sendRect.width, epsilon: 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));
     expect(payRect.left, greaterThan(receiveRect.right));
     expect(find.text('NEW'), findsNothing);
     expect(find.bySemanticsLabel('New: Pay in USDC'), findsNothing);
-    expect(sendRect.height, AppButtonSizing.largeHeight);
+    expect(sendRect.height, 36);
     expect(sendLabelStyle.fontSize, AppTypography.labelLarge.fontSize);
     expect(sendLabelStyle.height, AppTypography.labelLarge.height);
     expect(sendLabelStyle.fontWeight, AppTypography.labelLarge.fontWeight);
@@ -3432,10 +3433,10 @@ void main() {
     expect(shieldedLabel.style?.fontSize, 16);
     expect(shieldedLabel.style?.height, 17 / 16);
     expect(fiatLabel.style?.fontSize, 16);
-    expect(amountSpan.style?.fontSize, 40);
-    expect(amountSpan.style?.height, 44 / 40);
+    expect(amountSpan.style?.fontSize, 36);
+    expect(amountSpan.style?.height, 1);
     expect(tickerSpan.style?.fontSize, 28);
-    expect(tickerSpan.style?.height, 31 / 28);
+    expect(tickerSpan.style?.height, 30 / 28);
   });
 
   testWidgets('zero balance offers the first-receive action', (tester) async {
@@ -4144,9 +4145,7 @@ void main() {
     expect(checked, isNot(contains(swapChainTxidToWalletTxidHex(txid(0)))));
   });
 
-  testWidgets('recent activity section shares the screen margin', (
-    tester,
-  ) async {
+  testWidgets('recent activity section uses its Home inset', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() async {
       await tester.binding.setSurfaceSize(null);
@@ -4186,14 +4185,8 @@ void main() {
     final seeAllText = tester.widget<Text>(seeAllFinder);
 
     // Rows share the screen margin with the action buttons above.
-    expect(
-      rowRect.left,
-      moreOrLessEquals(sendRect.left - AppSpacing.sm, epsilon: 0.1),
-    );
-    expect(
-      rowRect.right,
-      moreOrLessEquals(payRect.right + AppSpacing.sm, epsilon: 0.1),
-    );
+    expect(rowRect.left, moreOrLessEquals(sendRect.left - 8, epsilon: 0.1));
+    expect(rowRect.right, moreOrLessEquals(payRect.right + 8, epsilon: 0.1));
     expect(headerRect.left, rowRect.left);
     // 24px minimum target; the label's own line height may grow it.
     expect(seeAllRect.height, greaterThanOrEqualTo(24));

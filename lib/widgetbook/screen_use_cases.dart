@@ -1339,6 +1339,54 @@ Widget buildMobileHomeQuantumSafeUseCase(BuildContext context) =>
       constrainToPreviewFrame: false,
     );
 
+// Home visual fixtures keep upgrade and balance states independent of Rust.
+Widget buildDesktopHomeNu7DesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      zecUsdPrice: 70,
+    );
+Widget buildMobileHomeNu7DesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+Widget buildDesktopHomePqEmptyDesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState().copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.zero,
+          spendable: BigInt.zero,
+          tipHeight: 3428143,
+        ),
+      ),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+Widget buildMobileHomePqEmptyDesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState().copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.zero,
+          spendable: BigInt.zero,
+          tipHeight: 3428143,
+        ),
+      ),
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+
 Widget buildDesktopHomeSetupUseCase(BuildContext context) =>
     _buildDesktopSetupHomeUseCase();
 

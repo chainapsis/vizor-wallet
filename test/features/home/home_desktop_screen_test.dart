@@ -248,7 +248,7 @@ void main() {
     final fiatText = tester.widget<Text>(
       find.byKey(const ValueKey('home_desktop_balance_fiat_text')),
     );
-    expect(fiatText.style?.color, colors.text.homeCard);
+    expect(fiatText.style?.color, colors.text.homeCard.withValues(alpha: 0.8));
     expect(fiatText.style?.fontSize, 14);
 
     final shieldIcon = tester.widget<AppIcon>(
@@ -1138,8 +1138,8 @@ void main() {
         matching: find.byType(AppIcon),
       ),
     );
-    // Icon-only 60px pay entry per Figma 5407:152492.
-    expect(payIcon.size, 20);
+    // Home now shows the Figma labelled 90px Pay pill.
+    expect(payIcon.size, 16);
     expect(
       find.ancestor(
         of: find.byKey(const ValueKey('home_desktop_pay_button')),
@@ -1147,7 +1147,7 @@ void main() {
       ),
       findsNothing,
     );
-    expect(payRect.width, moreOrLessEquals(60, epsilon: 0.1));
+    expect(payRect.width, moreOrLessEquals(90, epsilon: 0.1));
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));

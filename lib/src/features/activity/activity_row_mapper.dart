@@ -34,6 +34,7 @@ Color inboundAmountColor(AppColors colors) =>
     : colors.text.positiveStrong;
 
 ActivityRowData buildTransactionActivityRow({
+  bool homeStyle = false,
   required BuildContext context,
   required rust_sync.TransactionInfo transaction,
   GiftCardActivityKind? giftCardKind,
@@ -160,7 +161,9 @@ ActivityRowData buildTransactionActivityRow({
     amountColor: isFailed
         ? colors.text.accent
         : isInbound
-        ? inboundAmountColor(colors)
+        ? homeStyle
+              ? colors.text.positiveStrong
+              : inboundAmountColor(colors)
         : outgoingAmountColor(colors),
     amountSubtitle: isFailed && amount != BigInt.zero
         ? l10n.commonRefunded
