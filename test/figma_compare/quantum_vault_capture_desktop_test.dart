@@ -13,7 +13,7 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'figma_compare_capture_support.dart';
 
 /// Post-quantum vault v2 pages at 1080×750, light and dark, into
-/// build/quantum-vault-captures. Run with
+/// build/post-quantum-captures/desktop. Run with
 /// `--update-goldens --tags figma-capture --run-skipped`.
 const _pages = [
   'pq-intro',
@@ -22,15 +22,18 @@ const _pages = [
   'pq-vault-phase',
   'pq-vault-empty',
   'pq-withdraw',
-  'qv-move-in',
-  'qv-before-move',
+  'pq-deposit',
+  'pq-before-move',
   'qv-review-shielded',
   'receive-desktop-quantum-safe',
+  'receive-desktop-legacy',
+  'receive-desktop-live-shielded',
   'desktop-home-quantum-safe',
 ];
 
 void main() {
-  final output = '${Directory.current.path}/build/quantum-vault-captures';
+  final output =
+      '${Directory.current.path}/build/post-quantum-captures/desktop';
   const viewport = Size(1080, 750);
   for (final (index, id) in _pages.indexed) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {

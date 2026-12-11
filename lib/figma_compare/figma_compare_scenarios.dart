@@ -1038,6 +1038,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     description: 'Total balance card with its pool breakdown collapsed',
     builder: buildDesktopHomeQuantumSafeUseCase,
     platform: TargetPlatform.macOS,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-home-quantum-safe',
@@ -1045,6 +1046,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildMobileHomeQuantumSafeUseCase,
     desktop: false,
     mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'desktop-home-quantum-safe-breakdown',
@@ -3645,6 +3647,22 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildPostQuantumWithdrawCapture,
     mobile: true,
     renderShadows: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pq-deposit',
+    description: 'Production Post-quantum deposit route with entered amount',
+    builder: buildPostQuantumDepositCapture,
+    mobile: true,
+    renderShadows: true,
+    allowFocus: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pq-before-move',
+    description: 'Production deposit acknowledgement, before accepting',
+    builder: buildPostQuantumBeforeMoveCapture,
+    mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'qv-empty',
@@ -5102,6 +5120,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildReceiveMobileShieldedUseCase,
     desktop: false,
     mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-wallet-pir-server-sheet',
@@ -5192,11 +5211,13 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     description:
         'Live Receive with the subordinate selector and Quantum-Safe default',
     builder: buildReceiveDesktopQuantumSafeUseCase,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'receive-desktop-legacy',
     description: 'Live Bonsai Receive after choosing Legacy',
     builder: buildReceiveDesktopLegacyUseCase,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'receive-desktop-subtype-transition',
@@ -5211,6 +5232,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildReceiveMobileQuantumSafeUseCase,
     desktop: false,
     mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-receive-legacy',
@@ -5218,6 +5240,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildReceiveMobileLegacyUseCase,
     desktop: false,
     mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-receive-subtype-transition',
@@ -5232,6 +5255,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'receive-desktop-live-shielded',
     description: 'Production desktop receive pane with a shielded address',
     builder: buildReceiveDesktopLiveShieldedUseCase,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'receive-desktop-live-transparent',

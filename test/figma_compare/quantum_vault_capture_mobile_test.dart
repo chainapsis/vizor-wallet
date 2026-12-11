@@ -18,9 +18,12 @@ void main() {
     'pq-vault-phase',
     'pq-vault-empty',
     'pq-withdraw',
-    'qv-move-in',
-    'qv-before-move',
+    'pq-deposit',
+    'pq-before-move',
+    'qv-review-shielded',
     'mobile-receive-quantum-safe',
+    'mobile-receive-legacy',
+    'mobile-receive-shielded',
     'mobile-home-quantum-safe',
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
@@ -33,7 +36,7 @@ void main() {
           scenarioId: id,
           themeMode: theme,
           outputPath:
-              'build/quantum-vault-mobile-captures/$id-${theme.name}.png',
+              'build/post-quantum-captures/mobile/$id-${theme.name}.png',
           logicalSize: viewport,
           pixelRatio: 3,
         ),

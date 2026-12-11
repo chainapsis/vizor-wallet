@@ -1,6 +1,5 @@
-import '../src/core/l10n/l10n.dart';
+import '../figma_compare/figma_compare_viewport.dart';
 import '../src/features/quantum_safe/screens/post_quantum_vault_views.dart';
-import '../src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../src/core/storage/wallet_balance_cache.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_flow.dart';
@@ -5852,13 +5851,17 @@ class _MobilePreviewFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final frameSize = constrainToDesignSize ? size : mediaQuery.size;
+    final capture = FigmaCompareViewport.contains(context);
+    final preserveInsets = capture || preserveWindowPadding;
+    final frameSize = capture || !constrainToDesignSize
+        ? mediaQuery.size
+        : size;
     final frame = ClipRect(
       child: MediaQuery(
         data: mediaQuery.copyWith(
           size: frameSize,
-          padding: preserveWindowPadding ? mediaQuery.padding : safeAreaPadding,
-          viewPadding: preserveWindowPadding
+          padding: preserveInsets ? mediaQuery.padding : safeAreaPadding,
+          viewPadding: preserveInsets
               ? mediaQuery.viewPadding
               : safeAreaPadding,
         ),
@@ -5868,7 +5871,7 @@ class _MobilePreviewFrame extends StatelessWidget {
         ),
       ),
     );
-    if (!constrainToDesignSize) return frame;
+    if (capture || !constrainToDesignSize) return frame;
     return Center(
       child: SizedBox.fromSize(size: size, child: frame),
     );
@@ -7767,6 +7770,7 @@ Widget _buildQuantumSafeUseCase(
 }) => ProviderScope(
   overrides: [
     postQuantumActiveProvider.overrideWithValue(true),
+    zecHomeUsdUnitPriceProvider.overrideWithValue(70),
     quantumSafeMoveInLoaderProvider.overrideWithValue(
       (ref, account) async => _previewQuantumSafeMove,
     ),
@@ -7910,7 +7914,7 @@ Widget _vaultPage(Widget page, {bool funded = false}) =>
     _buildQuantumSafeUseCase(
       kQuantumSafeStorageRoute,
       page,
-      mobile: false,
+      mobile: kAppFormFactor == AppFormFactor.mobile,
       syncState: funded ? _vaultFundedState() : _vaultBeforeState(),
     );
 
@@ -7970,6 +7974,9 @@ Widget _vaultReview(QuantumVaultMoveKind kind) {
       transparentText: '0.45',
       feeText: fee,
       vaultAddressText: truncatedAddress(_vaultAddress),
+      onCopyAddress: () {},
+      onConfirm: () {},
+      onCancel: () {},
     ),
   );
 }
@@ -8069,33 +8076,38 @@ Widget buildPostQuantumVaultEmptyCapture(BuildContext context) =>
     );
 Widget buildPostQuantumWithdrawCapture(BuildContext context) =>
     _buildQuantumSafeUseCase(
-      kQuantumSafeStorageRoute,
-      _WithdrawCapture(),
+      kQuantumVaultMoveOutRoute,
+      const QuantumVaultMoveOutRoute(),
       mobile: kAppFormFactor == AppFormFactor.mobile,
+      syncState: _homeSyncedState(ironwoodBalance: BigInt.from(1200000000))
+          .copyWith(
+            quantumSafeTotalBalance: BigInt.from(14313331200),
+            quantumSafeBalance: BigInt.from(14313331200),
+            hasQuantumSafeBalanceData: true,
+          ),
     );
 
-class _WithdrawCapture extends StatefulWidget {
-  @override
-  State<_WithdrawCapture> createState() => _WithdrawCaptureState();
-}
+Widget buildPostQuantumDepositCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeMoveInRoute,
+      const QuantumVaultMoveInRoute(),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+      syncState: _homeSyncedState(
+        ironwoodBalance: BigInt.from(1200000000),
+        transparentBalance: BigInt.from(45000000),
+      ),
+    );
 
-class _WithdrawCaptureState extends State<_WithdrawCapture> {
-  final controller = TextEditingController(text: '1.23');
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => PostQuantumAmountView(
-    title: context.l10n.postQuantumWithdrawTitle,
-    sourceLabel: context.l10n.poolQuantumSafe,
-    sourceIcon: AppIcons.postQuantum,
-    controller: controller,
-    fiatText: r'$123.33',
-    availableText: '143.133312 ZEC',
-    destinationLabel: context.l10n.commonShieldedBalance,
-    destinationIcon: AppIcons.shieldKeyhole,
-  );
-}
+Widget buildPostQuantumBeforeMoveCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeBeforeMoveRoute,
+      QuantumVaultBeforeMoveRoute(
+        draft: QuantumVaultMoveDraft(
+          accountUuid: _accountsDesignState.activeAccountUuid!,
+          source: QuantumVaultSource.shielded,
+          address: _vaultAddress,
+          amountZatoshi: BigInt.from(1200000000),
+        ),
+      ),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
