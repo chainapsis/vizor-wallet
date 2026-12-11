@@ -401,24 +401,30 @@ class PostQuantumVaultContent extends StatelessWidget {
                                     label: l.homeSend,
                                     onTap: onSend,
                                   ),
-                                _VaultAction(
-                                  icon: AppIcons.plus,
-                                  label: l.quantumSafeStorageMoveIn,
-                                  onTap: onDeposit,
-                                  side: 1,
+                                _VaultActionPair(
+                                  left: _VaultAction(
+                                    icon: AppIcons.plus,
+                                    label: l.quantumSafeStorageMoveIn,
+                                    onTap: onDeposit,
+                                    side: 1,
+                                  ),
+                                  right: _VaultAction(
+                                    icon: hasFunds
+                                        ? AppIcons.minus
+                                        : AppIcons.qr,
+                                    label: hasFunds
+                                        ? l.quantumSafeStorageMoveOut
+                                        : l.homeReceive,
+                                    onTap: hasFunds ? onWithdraw : onReceive,
+                                    side: 2,
+                                  ),
                                 ),
                                 if (hasFunds)
                                   _VaultAction(
-                                    icon: AppIcons.minus,
-                                    label: l.quantumSafeStorageMoveOut,
-                                    onTap: onWithdraw,
-                                    side: 2,
+                                    icon: AppIcons.qr,
+                                    label: l.homeReceive,
+                                    onTap: onReceive,
                                   ),
-                                _VaultAction(
-                                  icon: AppIcons.qr,
-                                  label: l.homeReceive,
-                                  onTap: onReceive,
-                                ),
                               ],
                             ),
                           ],
@@ -554,6 +560,86 @@ class _VaultInfo extends StatelessWidget {
   );
 }
 
+const _vaultActionWidth = _mobile ? 70.0 : 68.0;
+const _vaultPillWidth = _mobile ? 70.0 : 60.0;
+const _vaultPillHeight = _mobile ? 50.0 : 40.0;
+const _vaultActionPairGap = _mobile ? AppSpacing.xs : 0.0;
+const _vaultPillShadows = [
+  BoxShadow(color: Color(0xFFBFBBE0), blurRadius: 8, offset: Offset(0, 5)),
+  BoxShadow(color: Color(0x8CBFBBE0), blurRadius: 55, offset: Offset(0, 5)),
+];
+
+BorderRadius _vaultPillRadius(int side) => BorderRadius.only(
+  topLeft: Radius.circular(side == 1 ? 32 : 8),
+  bottomLeft: Radius.circular(side == 1 ? 32 : 8),
+  topRight: Radius.circular(side == 2 ? 32 : 8),
+  bottomRight: Radius.circular(side == 2 ? 32 : 8),
+);
+
+/// Paint both shadows before either surface. Per-button shadows would let the
+/// right button's wide glow tint the already-painted left button.
+class _VaultActionPair extends StatelessWidget {
+  const _VaultActionPair({required this.left, required this.right});
+
+  final _VaultAction left, right;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: context.appTheme == AppThemeData.dark
+        ? null
+        : _VaultPairShadowPainter(
+            leftOpacity: left.onTap == null ? .4 : 1,
+            rightOpacity: right.onTap == null ? .4 : 1,
+          ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        left,
+        const SizedBox(width: _vaultActionPairGap),
+        right,
+      ],
+    ),
+  );
+}
+
+class _VaultPairShadowPainter extends CustomPainter {
+  const _VaultPairShadowPainter({
+    required this.leftOpacity,
+    required this.rightOpacity,
+  });
+
+  final double leftOpacity, rightOpacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (index, opacity) in [leftOpacity, rightOpacity].indexed) {
+      final origin = Offset(
+        index * (_vaultActionWidth + _vaultActionPairGap) +
+            (_vaultActionWidth - _vaultPillWidth) / 2,
+        0,
+      );
+      final shape = _vaultPillRadius(
+        index + 1,
+      ).toRRect(origin & const Size(_vaultPillWidth, _vaultPillHeight));
+      for (final shadow in _vaultPillShadows) {
+        canvas.drawRRect(
+          shape.shift(shadow.offset),
+          shadow
+              .copyWith(
+                color: shadow.color.withValues(alpha: shadow.color.a * opacity),
+              )
+              .toPaint(),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_VaultPairShadowPainter old) =>
+      old.leftOpacity != leftOpacity || old.rightOpacity != rightOpacity;
+}
+
 class _VaultAction extends StatelessWidget {
   const _VaultAction({
     required this.icon,
@@ -567,12 +653,7 @@ class _VaultAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.appTheme == AppThemeData.dark;
-    final radius = BorderRadius.only(
-      topLeft: Radius.circular(side == 1 ? 32 : 8),
-      bottomLeft: Radius.circular(side == 1 ? 32 : 8),
-      topRight: Radius.circular(side == 2 ? 32 : 8),
-      bottomRight: Radius.circular(side == 2 ? 32 : 8),
-    );
+    final radius = _vaultPillRadius(side);
     Widget glyph = AppIcon(icon, size: 20, color: context.colors.icon.accent);
     if (side != 0) {
       glyph = Transform.translate(
@@ -593,7 +674,7 @@ class _VaultAction extends StatelessWidget {
     return SizedBox(
       // The canonical "Withdraw" label is wider than Figma's misspelled
       // label. Keep the pill centers and 8px visible gaps, with a wider label.
-      width: _mobile ? 70 : 68,
+      width: _vaultActionWidth,
       child: Opacity(
         opacity: onTap == null ? .4 : 1,
         child: AppTappable(
@@ -601,28 +682,10 @@ class _VaultAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: _mobile ? 70 : 60,
-                height: _mobile ? 50 : 40,
-                decoration: side == 0
-                    ? null
-                    : BoxDecoration(
-                        borderRadius: radius,
-                        boxShadow: dark
-                            ? null
-                            : const [
-                                BoxShadow(
-                                  color: Color(0xFFBFBBE0),
-                                  blurRadius: 8,
-                                  offset: Offset(0, 5),
-                                ),
-                                BoxShadow(
-                                  color: Color(0x8CBFBBE0),
-                                  blurRadius: 55,
-                                  offset: Offset(0, 5),
-                                ),
-                              ],
-                      ),
+              SizedBox(
+                key: ValueKey('vault_action_pill_$icon'),
+                width: _vaultPillWidth,
+                height: _vaultPillHeight,
                 child: CustomPaint(
                   painter: side == 0
                       ? null

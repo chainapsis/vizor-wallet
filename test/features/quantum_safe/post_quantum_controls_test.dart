@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/app_test_fonts.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
@@ -8,6 +11,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
@@ -16,6 +20,97 @@ import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_scr
 
 void postQuantumControlTests() {
   setUpAll(loadAppTestFonts);
+  for (final hasFunds in [false, true]) {
+    for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('vault pair surfaces and taps ($hasFunds, $theme)', (
+        tester,
+      ) async {
+        final previousShadows = debugDisableShadows;
+        debugDisableShadows = false;
+        try {
+          await tester.binding.setSurfaceSize(const Size(800, 720));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final boundaryKey = GlobalKey();
+          var deposits = 0, withdrawals = 0, receives = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: appSupportedLocales(),
+              builder: (context, child) =>
+                  AppThemeHost(themeMode: theme, child: child!),
+              home: RepaintBoundary(
+                key: boundaryKey,
+                child: PostQuantumVaultContent(
+                  amountText: hasFunds ? '1' : '0',
+                  hasFunds: hasFunds,
+                  showBackground: false,
+                  onDeposit: () => deposits++,
+                  onWithdraw: () => withdrawals++,
+                  onReceive: () => receives++,
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final left = find.byKey(
+            ValueKey('vault_action_pill_${AppIcons.plus}'),
+          );
+          final right = find.byKey(
+            ValueKey(
+              'vault_action_pill_${hasFunds ? AppIcons.minus : AppIcons.qr}',
+            ),
+          );
+          final leftRect = tester.getRect(left);
+          final rightRect = tester.getRect(right);
+          expect(rightRect.top, leftRect.top);
+          expect(rightRect.size, leftRect.size);
+          final boundary =
+              boundaryKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            // Mirror interior points away from the different plus/minus/QR glyphs.
+            // A neighbor's wide purple shadow must not tint either button surface.
+            for (final fraction in [.15, .85]) {
+              final inset = (leftRect.width * fraction).round();
+              final a = Offset(
+                leftRect.left + inset,
+                leftRect.top + leftRect.height * .75,
+              );
+              final b = Offset(
+                rightRect.right - 1 - inset,
+                rightRect.top + rightRect.height * .75,
+              );
+              for (var channel = 0; channel < 3; channel++) {
+                int sample(Offset point) => bytes.getUint8(
+                  (point.dy.round() * image.width + point.dx.round()) * 4 +
+                      channel,
+                );
+                expect((sample(a) - sample(b)).abs(), lessThanOrEqualTo(2));
+              }
+            }
+            image.dispose();
+          });
+          await tester.tap(left);
+          await tester.tap(right);
+          expect(deposits, 1);
+          expect(withdrawals, hasFunds ? 1 : 0);
+          expect(receives, hasFunds ? 0 : 1);
+          expect(
+            find.text('Withdraw'),
+            hasFunds ? findsOneWidget : findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDisableShadows = previousShadows;
+        }
+      });
+    }
+  }
+
   testWidgets('Withdraw is enabled for a funded vault', (tester) async {
     await tester.binding.setSurfaceSize(
       kAppFormFactor == AppFormFactor.mobile
