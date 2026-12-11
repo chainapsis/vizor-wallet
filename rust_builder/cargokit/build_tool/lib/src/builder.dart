@@ -168,9 +168,13 @@ class RustBuilder {
         '-p',
         environment.crateInfo.packageName,
         if (!environment.configuration.isDebug) '--release',
-        // Quantum vault signing with a Keystone or Ledger, off by default. See
-        // docs/bonsai-regtest.md.
-        if (Platform.environment['VIZOR_BONSAI_HARDWARE'] == '1') ...[
+        // Quantum vault signing with a Keystone or Ledger, off by default and
+        // desktop only, since the phone app can't share a device's keys or
+        // sign with it. See docs/bonsai-regtest.md.
+        if (Platform.environment['VIZOR_BONSAI_HARDWARE'] == '1' &&
+            target.android == null &&
+            (target.darwinPlatform == null ||
+                target.darwinPlatform == 'macosx')) ...[
           '--features', 'bonsai-hardware',
         ],
         '--target',

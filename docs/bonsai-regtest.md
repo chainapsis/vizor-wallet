@@ -218,8 +218,9 @@ discovery or vault, and the hardware entry points in Rust refuse before they
 read the wallet. A wallet that stored a device's keys in a build with the
 feature keeps them, and still syncs in a build without it.
 
-The feature implies `bonsai-regtest`. App builds turn it on with
-`VIZOR_BONSAI_HARDWARE=1`, alongside the defines above:
+The feature implies `bonsai-regtest`. Desktop app builds turn it on with
+`VIZOR_BONSAI_HARDWARE=1`, alongside the defines above. Android and iOS builds
+leave it off, because the phone app can't share a device's keys or sign with it:
 
 ```sh
 VIZOR_BONSAI_HARDWARE=1 fvm flutter run -d macos \
