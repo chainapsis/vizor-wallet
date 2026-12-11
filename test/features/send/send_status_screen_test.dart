@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +34,8 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart'
+    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep, LedgerDeviceApp;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -93,6 +97,85 @@ void main() {
     expect(rustApi.macosExecuteCalls, Platform.isMacOS ? 1 : 0);
     expect(rustApi.mnemonicExecuteCalls, Platform.isMacOS ? 0 : 1);
     expect(_sendStatusTerminal(tester), isTrue);
+  });
+
+  testWidgets('a Ledger Bonsai payment shows each step of the Ledger', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pump();
+    await _flushBroadcast(tester);
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.awaitingApproval,
+        coin: 0,
+        coins: 0,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(
+      find.text('Review the payment on your Ledger, then hold to sign'),
+      findsOneWidget,
+    );
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 1,
+        coins: 6,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(find.text('Signing coin 1 of 6'), findsOneWidget);
+    expect(find.text('About 66 s left'), findsOneWidget);
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.broadcasting,
+        coin: 0,
+        coins: 0,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(find.text('Submitting the transaction'), findsOneWidget);
+
+    payment.add(
+      LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.done,
+        coin: 0,
+        coins: 0,
+        result: _executeResult(status: 'broadcasted'),
+      ),
+    );
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(rustApi.discardCalls, isEmpty);
+  });
+
+  testWidgets('a Ledger Bonsai payment the Ledger refuses fails', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pump();
+    await _flushBroadcast(tester);
+
+    payment.addError(AnyhowException('The Ledger refused the payment'));
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send failed'), findsOneWidget);
+    expect(find.textContaining("couldn't be sent"), findsOneWidget);
   });
 
   testWidgets('a whitespace-only memo keeps its Message row on the receipt', (
@@ -1542,6 +1625,9 @@ class _RustApiFake implements RustLibApi {
   Completer<void>? discardGate;
   int macosExecuteCalls = 0;
   int mnemonicExecuteCalls = 0;
+
+  /// The steps of a Ledger Bonsai payment, which makes the proposal one.
+  StreamController<LedgerBonsaiPaymentEvent>? ledgerBonsaiPayment;
   String unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
   String transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
 
@@ -1558,6 +1644,7 @@ class _RustApiFake implements RustLibApi {
     discardGate = null;
     macosExecuteCalls = 0;
     mnemonicExecuteCalls = 0;
+    ledgerBonsaiPayment = null;
     unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
     transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
   }
@@ -1567,6 +1654,29 @@ class _RustApiFake implements RustLibApi {
     if (error != null) throw error;
     return executeResult!;
   }
+
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiPayment != null;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => ledgerBonsaiPayment != null;
+
+  @override
+  Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async =>
+      const LedgerDeviceApp(appName: 'Zcash', appVersion: '3.12.0');
+
+  @override
+  Stream<LedgerBonsaiPaymentEvent> crateApiLedgerLedgerBonsaiExecuteProposal({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required String appVersion,
+  }) => ledgerBonsaiPayment!.stream;
 
   @override
   Future<void> crateApiSyncDiscardProposal({

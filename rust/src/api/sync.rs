@@ -4383,10 +4383,10 @@ pub fn bonsai_hardware_enabled() -> bool {
     cfg!(feature = "bonsai-hardware")
 }
 
-/// What the Keystone Quantum vault entry points return, before reading the wallet, in a
-/// build without `bonsai-hardware`.
+/// What the Keystone and Ledger Quantum vault entry points return, before reading the
+/// wallet, in a build without `bonsai-hardware`.
 #[cfg(not(feature = "bonsai-hardware"))]
-const BONSAI_HARDWARE_UNAVAILABLE: &str =
+pub(crate) const BONSAI_HARDWARE_UNAVAILABLE: &str =
     "This build does not sign Quantum-Safe payments with a hardware wallet";
 
 /// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show

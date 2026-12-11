@@ -44,6 +44,8 @@ pub(crate) mod conversion;
 pub(crate) mod history;
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) mod ledger;
 mod legacy_recovery;
 pub(crate) mod shielded;
 mod signing_checks;
@@ -274,14 +276,12 @@ fn schema(path: &str) -> Result<(), String> {
 }
 
 /// Whether this build gives Quantum-Safe payments to an account whose signer is `kind`:
-/// a software account (`None`), or in a `bonsai-hardware` build a Keystone account, whose
-/// device then provides keys and signs.
+/// a software account (`None`), or in a `bonsai-hardware` build a Keystone or Ledger
+/// account, whose device then provides keys and signs.
 pub(crate) fn supports(kind: Option<keys::HardwareSignerKind>) -> bool {
     match kind {
         None => true,
-        Some(kind) => {
-            cfg!(feature = "bonsai-hardware") && kind == keys::HardwareSignerKind::Keystone
-        }
+        Some(_) => cfg!(feature = "bonsai-hardware"),
     }
 }
 
@@ -377,7 +377,12 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    let complete = within_refresh_limit(refresh_inner(path, client, uuid, seed))
+    let complete = within_refresh_limit(refresh_inner(
+        path,
+        client,
+        uuid,
+        seed.map(KeySource::Seed),
+    ))
         .await?
         .is_none();
     if complete {
@@ -411,7 +416,7 @@ async fn discover(
         let mut client = crate::wallet::sync_engine::open_lwd_channel(url)
             .await
             .map_err(error)?;
-        let stopped_at = refresh_inner(path, &mut client, uuid, seed).await?;
+        let stopped_at = refresh_inner(path, &mut client, uuid, seed.map(KeySource::Seed)).await?;
         Ok((client, stopped_at))
     })
     .await?;
@@ -452,11 +457,22 @@ async fn rebroadcast_account(
     }
 }
 
+/// What provisions an account's next Bonsai keys during discovery.
+enum KeySource {
+    Seed(SecretVec<u8>),
+    /// The paired Ledger, whose Zcash app reported this version.
+    #[cfg(feature = "bonsai-hardware")]
+    Ledger(String),
+}
+
+/// Discovers `uuid`'s Bonsai receipts, provisioning keys from `source`. Without a
+/// source, provisions from stored Keystone keys, then returns the key range discovery
+/// stopped at for another signer to provide.
 async fn refresh_inner(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     uuid: &str,
-    seed: Option<SecretVec<u8>>,
+    source: Option<KeySource>,
 ) -> Result<Option<std::ops::Range<PqKeyIndex>>, String> {
     proposal_locks::require_active_session()?;
     schema(path)?;
@@ -484,14 +500,24 @@ async fn refresh_inner(
                 return Ok(None);
             }
             BonsaiSync::Provision(range) => {
-                let Some(seed) = seed.as_ref() else {
+                let seed = match source.as_ref() {
+                    Some(KeySource::Seed(seed)) => seed,
                     #[cfg(feature = "bonsai-hardware")]
-                    if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                    Some(KeySource::Ledger(app_version)) => {
+                        tokio::task::block_in_place(|| {
+                            ledger::provision(path, &mut db, id, range, app_version)
+                        })?;
                         continue;
                     }
-                    // Partial coverage cannot establish that the inputs remain unspent.
-                    // Retain signed bytes until the signer completes discovery.
-                    return Ok(Some(range));
+                    None => {
+                        #[cfg(feature = "bonsai-hardware")]
+                        if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                            continue;
+                        }
+                        // Partial coverage cannot establish that the inputs remain unspent.
+                        // Retain signed bytes until the signer completes discovery.
+                        return Ok(Some(range));
+                    }
                 };
                 verify_seed(&db, id, seed)?;
                 let mut signer =
@@ -969,6 +995,25 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
+    // A Ledger signs only PQ inputs, paying PQ or transparent recipients.
+    #[cfg(feature = "bonsai-hardware")]
+    let ledger = ledger::account_index(&db, id)?.is_some();
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let ledger = false;
+    if ledger
+        && !matches!(
+            recipient,
+            Destination::Legacy { .. } | Destination::PqTransparent(_)
+        )
+    {
+        return Err(
+            "Ledger signs Quantum-Safe payments to Quantum-Safe or transparent addresses only"
+                .into(),
+        );
+    }
+    if ledger && legacy_only {
+        return Err("Ledger signs payments from Quantum-Safe coins only".into());
+    }
     if matches!(recipient, Destination::Ironwood { .. }) {
         software_account(&db, id)?;
     }
@@ -989,7 +1034,7 @@ fn plan(
             id,
             height,
             !legacy_only,
-            true,
+            !ledger,
             include_coinbase,
         )?;
         if source.selected.is_empty() {
@@ -1032,6 +1077,10 @@ fn plan(
         }
         selected => selected,
     };
+    #[cfg(feature = "bonsai-hardware")]
+    if ledger && source.pq_keys.len() > crate::wallet::ledger::bonsai::MAX_PQ_INPUTS {
+        return Err(crate::wallet::ledger::bonsai::too_many_inputs(source.pq_keys.len()).into());
+    }
     let Some(flow) = reserve else {
         return Ok((quote, None));
     };
@@ -1273,6 +1322,8 @@ pub(crate) async fn execute(
         flow,
         move |path, r, db, index, height| {
             let signed = (|| {
+                // Hardware accounts sign on their device; a seed never stands in for one.
+                software_account(db, r.account)?;
                 let seed_fingerprint = verify_seed(db, r.account, &seed)?;
                 let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                     .map_err(|e| format!("Invalid proposal: {e:?}"))?;
@@ -1322,6 +1373,44 @@ pub(crate) async fn execute(
         },
     )
     .await
+}
+
+/// Receives a Ledger payment's progress, from the thread that signs it.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) type LedgerProgress =
+    Box<dyn Fn(crate::wallet::ledger::bonsai::PaymentProgress) + Send + Sync>;
+
+/// Signs a Ledger account's reviewed payment on the device, then stores and
+/// broadcasts it like [`execute`], reporting how far it has got to `progress`.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) async fn execute_ledger(
+    path: &str,
+    url: &str,
+    handle: u64,
+    flow: &str,
+    app_version: String,
+    progress: LedgerProgress,
+) -> Result<send::ExecuteProposalResult, String> {
+    authorize(path, url, handle, flow, move |path, r, db, _, height| {
+        if ledger::account_index(db, r.account)?.is_none() {
+            return Err("This account is not a Ledger account".into());
+        }
+        let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        signing_checks::inputs(path, r, &pczt)?;
+        ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
+        Ok(pczt.serialize())
+    })
+    .await
+}
+
+/// The Quantum-Safe coins a Ledger signs for proposal `handle` of `flow`, or
+/// `None` when it is not a pending Bonsai payment.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn pq_coins(handle: u64, flow: &str) -> Option<usize> {
+    let requests = REQUESTS.lock().ok()?;
+    let r = requests.get(&handle)?;
+    (r.flow == flow).then_some(r.pq_keys.len())
 }
 
 /// Authorizes a reviewed payment with `sign` after the account and chain checks every

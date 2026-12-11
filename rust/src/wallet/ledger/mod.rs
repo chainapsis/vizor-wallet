@@ -6,6 +6,8 @@
 
 pub(crate) mod account_identity;
 pub(crate) mod apdu;
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) mod bonsai;
 pub(crate) mod device_account;
 pub(crate) mod limits;
 mod operations;
@@ -81,6 +83,9 @@ impl LedgerAppSupport {
 }
 
 const ZCASH_APP_NAME: &str = "Zcash";
+/// The testnet build of the Zcash app, which derives at coin type 1. Ledger
+/// Bonsai testing on Regtest runs it too.
+const ZCASH_TESTNET_APP_NAME: &str = "Zcash Test";
 const DASHBOARD_APP_NAMES: [&str; 3] = ["BOLOS", "OLOS", "OLOS\0"];
 /// Leads errors where the device's signatures verify against keys other than
 /// this account's, so the UI can ask for the Ledger that holds the account.
@@ -571,8 +576,9 @@ pub fn get_device_app() -> Result<DeviceAppInfo, String> {
 pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     let operation = lock_operation()?;
     let context = operation.context();
+    let app_name = zcash_app_name();
     let current = read_device_app(context)?;
-    if current.name == ZCASH_APP_NAME {
+    if is_zcash_app(&current.name) {
         return Ok(current);
     }
 
@@ -584,9 +590,9 @@ pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
     }
 
     let transport = transport::LedgerTransport::connect(context)?;
-    transport.open_app(ZCASH_APP_NAME)?;
+    transport.open_app(app_name)?;
     drop(transport);
-    wait_for_device_app(context, |name| name == ZCASH_APP_NAME, "Zcash app")
+    wait_for_device_app(context, |name| name == app_name, &format!("{app_name} app"))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -602,7 +608,7 @@ fn require_readiness_app(
     app: &transport::RunningDeviceApp,
     expected_version: &str,
 ) -> Result<(), String> {
-    if app.name == ZCASH_APP_NAME && app.version == expected_version {
+    if is_zcash_app(&app.name) && app.version == expected_version {
         Ok(())
     } else {
         Err(LEDGER_APP_CHANGED.into())
@@ -644,6 +650,43 @@ fn wait_for_device_app(
     }
 }
 
+/// Whether this process pairs Ledger accounts on Testnet. Only a `bonsai-hardware`
+/// build serving a Bonsai Testnet does, through the testnet build of the Zcash app.
+pub(crate) fn pairs_on_testnet() -> bool {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        crate::wallet::network::bonsai_activation(crate::wallet::network::WalletNetwork::Test)
+            .is_some()
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        false
+    }
+}
+
+/// The Zcash app this process pairs with (see [`pairs_on_testnet`]). Keep in
+/// step with `ledgerZcashAppName` in
+/// `lib/src/features/ledger/widgets/ledger_device_app_prompt.dart`.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn zcash_app_name() -> &'static str {
+    if pairs_on_testnet() {
+        ZCASH_TESTNET_APP_NAME
+    } else {
+        ZCASH_APP_NAME
+    }
+}
+
+/// Whether `name` is the Zcash app this process pairs with, or in a `bonsai-hardware`
+/// build also the testnet build that Regtest testing runs.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn is_zcash_app(name: &str) -> bool {
+    #[cfg(feature = "bonsai-hardware")]
+    if name == ZCASH_TESTNET_APP_NAME {
+        return true;
+    }
+    name == zcash_app_name()
+}
+
 fn is_dashboard_app(name: &str) -> bool {
     DASHBOARD_APP_NAMES.contains(&name)
 }
@@ -662,18 +705,23 @@ fn is_terminal_app_transition_error(error: &str) -> bool {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-pub fn get_ufvk(account_index: u32, expected_app_version: Option<&str>) -> Result<String, String> {
+pub fn get_ufvk(
+    account_index: u32,
+    coin_type: u32,
+    expected_app_version: Option<&str>,
+) -> Result<String, String> {
     let operation = lock_operation()?;
     let transport = transport::LedgerTransport::connect_ufvk(operation.context())?;
     if let Some(version) = expected_app_version {
         require_readiness_app(&transport.current_app()?, version)?;
     }
-    transport.ufvk(account_index)
+    transport.ufvk(account_index, coin_type)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn get_ufvk(
     _account_index: u32,
+    _coin_type: u32,
     _expected_app_version: Option<&str>,
 ) -> Result<String, String> {
     Err(unsupported_platform())
@@ -1309,6 +1357,17 @@ mod tests {
         assert!(is_dashboard_app("OLOS\0"));
         assert!(!is_dashboard_app("Zcash"));
         assert!(!is_dashboard_app("Bitcoin"));
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn only_a_hardware_build_pairs_with_the_testnet_app_on_a_bonsai_testnet() {
+        assert!(!pairs_on_testnet());
+        assert_eq!(zcash_app_name(), "Zcash");
+        crate::wallet::network::configure_testnet_bonsai(4_726_000).unwrap();
+        let hardware = cfg!(feature = "bonsai-hardware");
+        assert_eq!(pairs_on_testnet(), hardware);
+        assert_eq!(zcash_app_name(), if hardware { "Zcash Test" } else { "Zcash" });
     }
 
     #[test]

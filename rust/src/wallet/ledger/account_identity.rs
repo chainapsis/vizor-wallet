@@ -6,13 +6,18 @@ use zcash_protocol::consensus::NetworkType;
 
 /// Ledger exports Orchard and transparent keys. A stored account can additionally
 /// hold Sapling material that the device cannot export. Permit only that omission;
-/// every other item (including unknown items) must match in full.
-pub(crate) fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool, String> {
+/// every other item (including unknown items) must match in full. Both keys must
+/// be encoded for `network`.
+pub(crate) fn viewing_keys_match(
+    expected: &str,
+    exported: &str,
+    network: NetworkType,
+) -> Result<bool, String> {
     let decode = |encoded: &str| {
         // Decoder errors can contain key bytes. Return no key material to callers.
         let invalid = || "Invalid Ledger account viewing key".to_owned();
-        let (network, revision, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
-        if network != NetworkType::Main || revision != zcash_address::unified::Revision::R0 {
+        let (encoded_for, revision, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
+        if encoded_for != network || revision != zcash_address::unified::Revision::R0 {
             return Err(invalid());
         }
         UnifiedFullViewingKey::parse(&key).map_err(|_| invalid())?;
@@ -64,6 +69,11 @@ mod tests {
         crate::wallet::keys::test_legacy_ufvk(items)
             .unwrap()
             .encode(&NetworkType::Main)
+    }
+
+    /// Compares on mainnet, which every other case here encodes for.
+    fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool, String> {
+        super::viewing_keys_match(expected, exported, NetworkType::Main)
     }
 
     #[test]
@@ -159,6 +169,16 @@ mod tests {
             data: vec![43; 32],
         };
         assert!(!viewing_keys_match(&encode(stored), &encode(device)).unwrap());
+    }
+
+    #[test]
+    fn keys_match_only_on_the_network_they_are_encoded_for() {
+        let items = ledger(&full(1, 0));
+        let testnet = crate::wallet::keys::test_legacy_ufvk(items.clone())
+            .unwrap()
+            .encode(&NetworkType::Test);
+        assert!(super::viewing_keys_match(&testnet, &testnet, NetworkType::Test).unwrap());
+        assert!(super::viewing_keys_match(&encode(items), &testnet, NetworkType::Test).is_err());
     }
 
     #[test]

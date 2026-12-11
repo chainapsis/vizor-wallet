@@ -120,6 +120,27 @@ void main() {
     });
   }
 
+  testWidgets('a Ledger Bonsai review says how long the Ledger signs', (
+    tester,
+  ) async {
+    rustApi.ledgerBonsaiCoins = 6;
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        _reviewArgs(addressType: 'unified'),
+        bootstrap: _bootstrap(
+          isHardware: true,
+          hardwareSignerKind: HardwareSignerKind.ledger,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signing time'), findsOneWidget);
+    expect(find.text('About 66 s'), findsOneWidget);
+  });
+
   testWidgets('a whitespace-only memo keeps its Message row, with a '
       'placeholder', (tester) async {
     // An edited ZIP-321 request can carry a memo made only of whitespace, and
@@ -3453,7 +3474,11 @@ class _RustApiFake implements RustLibApi {
   List<String> legacyAddresses = [];
   String transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
 
+  /// The Quantum-Safe coins of a Ledger Bonsai proposal; 0 for any other.
+  int ledgerBonsaiCoins = 0;
+
   void reset() {
+    ledgerBonsaiCoins = 0;
     discardCalls.clear();
     proposedAccounts.clear();
     pcztUrls.clear();
@@ -3476,6 +3501,15 @@ class _RustApiFake implements RustLibApi {
     legacyAddresses = [];
     transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
   }
+
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiCoins > 0;
+
+  @override
+  int crateApiLedgerLedgerBonsaiProposalCoins({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => ledgerBonsaiCoins;
 
   @override
   Future<ProposalResult> crateApiSyncProposeSend({

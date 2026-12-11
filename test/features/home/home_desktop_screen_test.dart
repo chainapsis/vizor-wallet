@@ -99,10 +99,13 @@ void main() {
       await loader.load();
     }
   });
+  // These run as macOS, since a Ledger qualifies only where it connects over
+  // USB.
   for (final (kind, bonsaiHardware, shown) in [
     (HardwareSignerKind.keystone, true, findsOneWidget),
     (HardwareSignerKind.keystone, false, findsNothing),
-    (HardwareSignerKind.ledger, true, findsNothing),
+    (HardwareSignerKind.ledger, true, findsOneWidget),
+    (HardwareSignerKind.ledger, false, findsNothing),
   ]) {
     testWidgets('Quantum-Safe breakdown row for $kind, hardware vault '
         '${bonsaiHardware ? 'on' : 'off'}', (tester) async {
@@ -117,7 +120,7 @@ void main() {
       await tester.pumpAndSettle();
       await _expandHomeBreakdown(tester);
       expect(find.byKey(const ValueKey('home_quantum_safe_row')), shown);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
   testWidgets(

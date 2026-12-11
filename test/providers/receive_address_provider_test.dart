@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart'
     show MaterialApp, ThemeMode, Text, ValueKey, SizedBox;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -145,36 +146,45 @@ void main() {
 
   for (final signer in [null, ...HardwareSignerKind.values]) {
     for (final bonsaiHardware in [false, true]) {
-      testWidgets('${signer?.name ?? "software"} Bonsai receive availability, '
-          'hardware vault ${bonsaiHardware ? 'on' : 'off'}', (tester) async {
-        final container = _container(
-          signer,
-          bonsai: true,
-          bonsaiHardware: bonsaiHardware,
-        );
-        addTearDown(container.dispose);
-        await container.read(accountProvider.future);
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              localizationsDelegates: appLocalizationsDelegates,
-              supportedLocales: appSupportedLocales(),
-              home: const BonsaiReceiveButton(),
+      testWidgets(
+        '${signer?.name ?? "software"} Bonsai receive availability, '
+        'hardware vault ${bonsaiHardware ? 'on' : 'off'}',
+        (tester) async {
+          final container = _container(
+            signer,
+            bonsai: true,
+            bonsaiHardware: bonsaiHardware,
+          );
+          addTearDown(container.dispose);
+          await container.read(accountProvider.future);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                localizationsDelegates: appLocalizationsDelegates,
+                supportedLocales: appSupportedLocales(),
+                home: const BonsaiReceiveButton(),
+              ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        // A hardware vault build lets Keystone share its Quantum-Safe keys over
-        // QR. Ledger can't yet.
-        final shown =
-            signer == null ||
-            (bonsaiHardware && signer == HardwareSignerKind.keystone);
-        expect(
-          find.text('Quantum-Safe'),
-          shown ? findsOneWidget : findsNothing,
-        );
-      });
+          );
+          await tester.pumpAndSettle();
+          // A hardware vault build lets a Keystone share its Quantum-Safe keys
+          // over QR, and a Ledger set them up over USB, which only desktop has.
+          final shown =
+              signer == null ||
+              (bonsaiHardware &&
+                  (signer == HardwareSignerKind.keystone ||
+                      defaultTargetPlatform == TargetPlatform.macOS));
+          expect(
+            find.text('Quantum-Safe'),
+            shown ? findsOneWidget : findsNothing,
+          );
+        },
+        variant: TargetPlatformVariant({
+          TargetPlatform.macOS,
+          TargetPlatform.android,
+        }),
+      );
     }
 
     test(

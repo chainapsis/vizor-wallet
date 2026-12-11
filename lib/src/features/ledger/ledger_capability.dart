@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/rpc_endpoint_provider.dart';
+import '../../core/config/bonsai_regtest.dart' show bonsaiTestnetConfigured;
 import '../../core/config/network_config.dart';
 import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
+import '../quantum_safe/quantum_safe_hardware.dart'
+    show bonsaiHardwareEnabledProvider;
 
 /// What Vizor may ask a connected Ledger Zcash app to do, by app version.
 /// Transaction budgets are enforced by Rust `ledger/limits.rs`;
@@ -156,16 +159,28 @@ class LedgerCapability {
   }
 }
 
+/// What this build lets a Ledger do on [networkName]. Mainnet only, except that
+/// a build with hardware vault signing ([bonsaiHardware]) also pairs over USB
+/// on Regtest, and on Testnet when it serves a Bonsai Testnet
+/// ([bonsaiTestnet]), through the testnet build of the Zcash app.
 LedgerCapability ledgerStaticCapability({
   required TargetPlatform platform,
   required String networkName,
+  bool bonsaiTestnet = false,
+  bool bonsaiHardware = false,
 }) {
   if (!ledgerSupportsUsb(platform) && !isLedgerMobilePlatform(platform)) {
     return const LedgerCapability.unsupported(
       'Ledger is supported on Vizor for macOS, Windows, Linux, iOS, and Android.', // l10n-ignore: exception text
     );
   }
-  if (zcashNetworkFromName(networkName) != ZcashNetwork.mainnet) {
+  final network = zcashNetworkFromName(networkName);
+  final bonsaiPairs =
+      bonsaiHardware &&
+      ledgerSupportsUsb(platform) &&
+      (network == ZcashNetwork.regtest ||
+          (bonsaiTestnet && network == ZcashNetwork.testnet));
+  if (network != ZcashNetwork.mainnet && !bonsaiPairs) {
     return const LedgerCapability.unsupported(
       'Ledger is currently supported only for Zcash mainnet.', // l10n-ignore: exception text
     );
@@ -202,7 +217,12 @@ final ledgerStaticCapabilityProvider = Provider<LedgerCapability>((ref) {
   final networkName = ref.watch(
     rpcEndpointProvider.select((endpoint) => endpoint.networkName),
   );
-  return ledgerStaticCapability(platform: platform, networkName: networkName);
+  return ledgerStaticCapability(
+    platform: platform,
+    networkName: networkName,
+    bonsaiTestnet: bonsaiTestnetConfigured,
+    bonsaiHardware: ref.watch(bonsaiHardwareEnabledProvider),
+  );
 });
 
 /// The number the app at `appVersion` shows for `accountIndex` when sharing a

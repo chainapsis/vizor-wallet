@@ -777,6 +777,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (account.isKeystone) {
       return _addressType == 'quantum_safe' ? 'quantum_safe' : null;
     }
+    // A Ledger signs only Quantum-Safe coins paid to Quantum-Safe addresses.
+    if (account.isLedger) {
+      return _addressType == 'quantum_safe' &&
+              sync!.quantumSafeBalance > BigInt.zero
+          ? _fundingPoolChoice = 'quantum_safe'
+          : null;
+    }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
         (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {

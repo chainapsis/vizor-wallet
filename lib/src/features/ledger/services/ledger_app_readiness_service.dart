@@ -1,9 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/network_config.dart';
 import '../../../providers/account_models.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
+import '../../quantum_safe/quantum_safe_hardware.dart'
+    show readBonsaiHardwareEnabled;
 import '../ledger_capability.dart';
 import '../ledger_error_codes.dart';
+import '../widgets/ledger_device_app_prompt.dart' show ledgerZcashAppName;
 import 'ledger_device_request.dart';
 import 'ledger_mobile_ble_service.dart';
 
@@ -351,8 +355,13 @@ class _RustLedgerAppReadinessDevice implements LedgerAppReadinessDevice {
   }
 
   LedgerDeviceAppSnapshot _snapshotFromRust(rust_ledger.LedgerDeviceApp app) {
+    final zcashApp = ledgerZcashAppName(kZcashDefaultNetworkName);
     final status = switch (app.appName) {
-      'Zcash' => LedgerDeviceAppStatus.open,
+      final name when name == zcashApp => LedgerDeviceAppStatus.open,
+      // The testnet build of the app, which Ledger Bonsai testing on Regtest
+      // also runs.
+      'Zcash Test' when readBonsaiHardwareEnabled() =>
+        LedgerDeviceAppStatus.open,
       'BOLOS' || 'OLOS' || 'OLOS\u0000' => LedgerDeviceAppStatus.dashboard,
       _ => LedgerDeviceAppStatus.other,
     };

@@ -29,7 +29,7 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 `ZCASH_E2E_LIGHTWALLETD_URL` applies only to debug builds. A release build needs the fork's endpoint set as a custom server in Settings. The fork's ztreamer must report `pqTransparentSupport` and Testnet's genesis as block one's parent. Use a fresh Testnet wallet for each fork generation, because a reset fork rewrites the history after its fork point.
 
-After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified. A test build with [hardware vault signing](#hardware-vault-signing) lifts both limits for a Keystone.
+After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified. A test build with [hardware vault signing](#hardware-vault-signing) lifts both limits for a Keystone, and for a Ledger over USB.
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
@@ -235,8 +235,10 @@ cd rust && cargo test --features bonsai-hardware --lib -- bonsai
 
 Dart reads the switch through `bonsaiHardwareEnabledProvider`, which asks Rust's
 `bonsai_hardware_enabled()`. With it on, a Keystone account shares its Bonsai
-receiver keys over QR from Receive and signs Quantum-Safe payments by QR. Move in
-and Move out stay software only, because Rust refuses Keystone conversions.
+receiver keys over QR from Receive and signs Quantum-Safe payments by QR. A Ledger
+account sets up its keys and signs over USB on desktop, and pairs on Regtest and
+a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Move in
+and Move out stay software only, because Rust refuses hardware conversions.
 
 A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
 64 KiB, which fits eight Quantum-Safe coins, and `plan()` checks the firmware's

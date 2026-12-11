@@ -21,11 +21,11 @@ pub(crate) fn receive_bonsai_address(
         .get_account(id)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
-    // A `bonsai-hardware` build issues a Keystone account's receivers from the keys the
-    // device shared over QR before this call. Other hardware accounts have no Bonsai keys.
-    let kind = hardware_signer_kind(account.source());
-    if kind.is_some()
-        && !(cfg!(feature = "bonsai-hardware") && kind == Some(HardwareSignerKind::Keystone))
+    // A `bonsai-hardware` build issues a hardware account's receivers from the keys its
+    // device shared before this call, and never takes a seed for one. Other builds give
+    // hardware accounts no Bonsai keys.
+    if hardware_signer_kind(account.source()).is_some()
+        && !(cfg!(feature = "bonsai-hardware") && mnemonic.is_none())
     {
         return Err("Bonsai receive addresses are not supported for hardware accounts".into());
     }
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn only_keystone_in_a_hardware_build_issues_provisioned_bonsai_addresses() {
+    fn only_a_hardware_build_issues_provisioned_bonsai_addresses_for_devices() {
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
         configure_bonsai(2, 5).unwrap();
@@ -237,7 +237,8 @@ mod tests {
             drop(db);
 
             let issued = receive_bonsai_address(path, network, &uuid, None);
-            if cfg!(feature = "bonsai-hardware") && kind == HardwareSignerKind::Keystone {
+            if cfg!(feature = "bonsai-hardware") {
+                // Issued from keys already provisioned, as the device's would be.
                 assert!(issued.unwrap().unwrap().starts_with("turegtest1"));
             } else {
                 assert_eq!(
@@ -250,6 +251,12 @@ mod tests {
                     IssuedReceiver::Fresh(_),
                 ));
             }
+            // A device's keys never come from a seed.
+            assert_eq!(
+                receive_bonsai_address(path, network, &uuid, Some(mnemonic.as_bytes()))
+                    .unwrap_err(),
+                "Bonsai receive addresses are not supported for hardware accounts",
+            );
         }
     }
 

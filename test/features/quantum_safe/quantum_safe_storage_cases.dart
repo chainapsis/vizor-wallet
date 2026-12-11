@@ -130,8 +130,8 @@ Future<void> _pump(WidgetTester tester, Widget app) async {
 void defineQuantumSafeStorageTests() {
   for (final (name, bonsai, signer) in [
     ('Bonsai is off', false, null),
-    ('the account is Ledger', true, HardwareSignerKind.ledger),
-    ('hardware vault signing is off', true, HardwareSignerKind.keystone),
+    for (final kind in HardwareSignerKind.values)
+      ('hardware vault signing is off for $kind', true, kind),
   ]) {
     testWidgets('storage is unavailable when $name', (tester) async {
       await _pump(
@@ -154,29 +154,36 @@ void defineQuantumSafeStorageTests() {
     });
   }
 
-  testWidgets('Keystone storage shows its address without conversions', (
-    tester,
-  ) async {
-    await _pump(
+  // Hardware accounts hold Quantum-Safe funds only with hardware vault
+  // signing, and a Ledger only where it connects over USB.
+  for (final signer in [
+    HardwareSignerKind.keystone,
+    HardwareSignerKind.ledger,
+  ]) {
+    testWidgets('$signer storage shows its address without conversions', (
       tester,
-      _harness(
-        kQuantumSafeStorageRoute,
-        sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
-        signer: HardwareSignerKind.keystone,
-        bonsaiHardware: true,
-      ),
-    );
-    expect(
-      find.byKey(const ValueKey('quantum_safe_storage_address_row')),
-      findsOneWidget,
-    );
-    for (final key in [
-      'quantum_safe_storage_move_in_row',
-      'quantum_safe_storage_move_out_row',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsNothing);
-    }
-  });
+    ) async {
+      await _pump(
+        tester,
+        _harness(
+          kQuantumSafeStorageRoute,
+          sync: quantumSafeTestState(quantumSafe: BigInt.from(100000000)),
+          signer: signer,
+          bonsaiHardware: true,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('quantum_safe_storage_address_row')),
+        findsOneWidget,
+      );
+      for (final key in [
+        'quantum_safe_storage_move_in_row',
+        'quantum_safe_storage_move_out_row',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
 
   testWidgets('empty storage offers Move funds in; move out is disabled', (
     tester,

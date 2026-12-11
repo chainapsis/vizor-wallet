@@ -16,6 +16,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
@@ -40,8 +42,12 @@ import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded;
 import '../../../providers/sync_provider.dart';
+import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../ledger/ledger_bonsai.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
+import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
@@ -1041,8 +1047,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final String? receiptTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
+    // arrives here without a hardware payload and runs like a software send.
+    final ledgerBonsai =
+        isHardware && !hasHardwarePayload && isLedgerBonsaiProposal(ref, args);
 
-    if (isHardware) {
+    if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
       }
@@ -1218,6 +1228,39 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     } else {
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (ledgerBonsai) {
+          final appVersion = await ledgerBonsaiAppVersion(
+            ref.read(ledgerAppReadinessStateProvider).version,
+          );
+          // Read once: the status screen may be gone before the payment ends.
+          final progress = ref.read(
+            ledgerBonsaiPaymentProgressProvider.notifier,
+          );
+          rust_sync.ExecuteProposalResult? result;
+          try {
+            await for (final event in rust_ledger.ledgerBonsaiExecuteProposal(
+              dbPath: dbPath,
+              network: endpoint.networkName,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              appVersion: appVersion,
+            )) {
+              if (event.result case final done?) {
+                result = done;
+              } else {
+                progress.report(args.sendFlowId, event);
+              }
+            }
+          } on AnyhowException catch (error) {
+            // The message itself, as the other execute paths throw it.
+            throw error.message;
+          }
+          return result ??
+              (throw StateError(
+                'Ledger Bonsai payment ended without a result',
+              ));
+        }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
               .read(appSecurityProvider.notifier)
@@ -1420,6 +1463,25 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
   }
 }
+
+/// Whether [args] is a Quantum-Safe payment a Ledger signs in Rust, which
+/// skips the PCZT signing modal.
+bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider) &&
+    rust_ledger.ledgerBonsaiOwnsProposal(
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+    );
+
+/// The Quantum-Safe coins a Ledger signs for [args], or 0 when it is not a
+/// Bonsai payment.
+int ledgerBonsaiProposalCoins(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider)
+    ? rust_ledger.ledgerBonsaiProposalCoins(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      )
+    : 0;
 
 /// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {

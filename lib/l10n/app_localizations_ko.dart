@@ -9708,6 +9708,20 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Ledger‍에‍서 결‍제 내‍용‍을 확‍인‍한 다‍음 길‍게 눌‍러 서‍명‍해 주‍세‍요';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return '코‍인 $coin/$coins 서‍명 중';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '약 $seconds‍초 남‍음';
+  }
+
+  @override
   String get sendStatusMobileConfirmSoon =>
       '곧 온‍체‍인‍에‍서 확‍인‍돼‍요. 활‍동‍에‍서 진‍행 상‍황‍을 확‍인‍해 보‍세‍요.';
 

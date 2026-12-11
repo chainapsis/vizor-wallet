@@ -12538,6 +12538,34 @@
       }
     }
   },
+  "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
+  "@sendStatusLedgerReviewAndHold": {
+    "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
+  },
+  "sendStatusLedgerSigningCoin": "Signing coin {coin} of {coins}",
+  "@sendStatusLedgerSigningCoin": {
+    "description": "Desktop send status panel while a Ledger signs a Quantum-Safe payment. Says which coin (note) it signs and how many the payment spends.",
+    "placeholders": {
+      "coin": {
+        "type": "String",
+        "example": "3"
+      },
+      "coins": {
+        "type": "String",
+        "example": "6"
+      }
+    }
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} s left",
+  "@sendStatusLedgerTimeLeft": {
+    "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "35"
+      }
+    }
+  },
   "sendStatusMobileConfirmSoon": "It will confirm on-chain shortly. Track it in Activity.",
   "@sendStatusMobileConfirmSoon": {
     "description": "Subtitle on the mobile status screen after a successful send."

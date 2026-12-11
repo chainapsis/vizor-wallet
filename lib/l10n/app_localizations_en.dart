@@ -9869,6 +9869,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Review the payment on your Ledger, then hold to sign';
+
+  @override
+  String sendStatusLedgerSigningCoin(String coin, String coins) {
+    return 'Signing coin $coin of $coins';
+  }
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return 'About $seconds s left';
+  }
+
+  @override
   String get sendStatusMobileConfirmSoon =>
       'It will confirm on-chain shortly. Track it in Activity.';
 

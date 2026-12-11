@@ -88,6 +88,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_StreamSink_api_voting_observability_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<LedgerBonsaiPaymentEvent>
+  dco_decode_StreamSink_ledger_bonsai_payment_event_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   dco_decode_StreamSink_ledger_signing_event_Sse(dynamic raw);
 
@@ -343,6 +347,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DelegationSetupFieldView dco_decode_box_autoadd_delegation_setup_field_view(
+    dynamic raw,
+  );
+
+  @protected
+  ExecuteProposalResult dco_decode_box_autoadd_execute_proposal_result(
     dynamic raw,
   );
 
@@ -646,6 +655,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LedgerAppSupport dco_decode_ledger_app_support(dynamic raw);
+
+  @protected
+  LedgerBonsaiPaymentEvent dco_decode_ledger_bonsai_payment_event(dynamic raw);
+
+  @protected
+  LedgerBonsaiPaymentStep dco_decode_ledger_bonsai_payment_step(dynamic raw);
 
   @protected
   LedgerDeviceApp dco_decode_ledger_device_app(dynamic raw);
@@ -1086,6 +1101,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   DelegationSetupFieldView?
   dco_decode_opt_box_autoadd_delegation_setup_field_view(dynamic raw);
+
+  @protected
+  ExecuteProposalResult? dco_decode_opt_box_autoadd_execute_proposal_result(
+    dynamic raw,
+  );
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
@@ -1612,6 +1632,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<LedgerBonsaiPaymentEvent>
+  sse_decode_StreamSink_ledger_bonsai_payment_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   sse_decode_StreamSink_ledger_signing_event_Sse(SseDeserializer deserializer);
 
@@ -1955,6 +1981,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DelegationSetupFieldView sse_decode_box_autoadd_delegation_setup_field_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ExecuteProposalResult sse_decode_box_autoadd_execute_proposal_result(
     SseDeserializer deserializer,
   );
 
@@ -2346,6 +2377,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LedgerAppSupport sse_decode_ledger_app_support(SseDeserializer deserializer);
+
+  @protected
+  LedgerBonsaiPaymentEvent sse_decode_ledger_bonsai_payment_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerBonsaiPaymentStep sse_decode_ledger_bonsai_payment_step(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LedgerDeviceApp sse_decode_ledger_device_app(SseDeserializer deserializer);
@@ -2902,6 +2943,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   DelegationSetupFieldView?
   sse_decode_opt_box_autoadd_delegation_setup_field_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ExecuteProposalResult? sse_decode_opt_box_autoadd_execute_proposal_result(
     SseDeserializer deserializer,
   );
 
@@ -3576,6 +3622,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_ledger_bonsai_payment_event_Sse(
+    RustStreamSink<LedgerBonsaiPaymentEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_ledger_signing_event_Sse(
     RustStreamSink<LedgerSigningEvent> self,
     SseSerializer serializer,
@@ -3995,6 +4047,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_delegation_setup_field_view(
     DelegationSetupFieldView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_execute_proposal_result(
+    ExecuteProposalResult self,
     SseSerializer serializer,
   );
 
@@ -4469,6 +4527,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_ledger_app_support(
     LedgerAppSupport self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_bonsai_payment_event(
+    LedgerBonsaiPaymentEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_bonsai_payment_step(
+    LedgerBonsaiPaymentStep self,
     SseSerializer serializer,
   );
 
@@ -5141,6 +5211,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_delegation_setup_field_view(
     DelegationSetupFieldView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_execute_proposal_result(
+    ExecuteProposalResult? self,
     SseSerializer serializer,
   );
 

@@ -16147,6 +16147,24 @@ abstract class AppLocalizations {
   /// **'{amount} to {recipient}'**
   String sendStatusFailureSummary(String amount, String recipient);
 
+  /// [security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Review the payment on your Ledger, then hold to sign'**
+  String get sendStatusLedgerReviewAndHold;
+
+  /// Desktop send status panel while a Ledger signs a Quantum-Safe payment. Says which coin (note) it signs and how many the payment spends.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing coin {coin} of {coins}'**
+  String sendStatusLedgerSigningCoin(String coin, String coins);
+
+  /// Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} s left'**
+  String sendStatusLedgerTimeLeft(String seconds);
+
   /// Subtitle on the mobile status screen after a successful send.
   ///
   /// In en, this message translates to:
