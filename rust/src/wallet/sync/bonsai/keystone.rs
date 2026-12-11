@@ -19,6 +19,22 @@ const KEY_REPLY: &[u8] = b"ZBKR\x01";
 /// `ext_vizor_bonsai_device_keys`, so that payment needs no second round.
 const KEYS_PER_ROUND: u32 = 2;
 
+/// The most bytes a Keystone signs into one reply, `REPLY_CAPACITY` in the firmware's
+/// signer crate. The reply leaves the device as an animated QR, so this also bounds the
+/// time it takes to scan.
+const REPLY_CAPACITY: usize = 64 * 1024;
+
+/// Reply bytes a Max payment leaves free, so that a smaller amount over the same coins,
+/// which adds a change output, still fits.
+const CHANGE_ROOM: usize = 256;
+
+/// Reply bytes Vizor reads per second from the Keystone's animated QR, as measured.
+const SCAN_BYTES_PER_SECOND: usize = 350;
+
+/// Seconds a Keystone takes to sign one Quantum-Safe coin. Provisional until it is
+/// measured on a ForgeBox.
+const SIGN_SECONDS_PER_PQ_COIN: usize = 15;
+
 #[derive(Serialize)]
 struct LegacyKey {
     internal: bool,
@@ -91,6 +107,87 @@ pub(super) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), Stri
 /// Writes `message` after its magic prefix.
 fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
     postcard::to_extend(message, magic.to_vec()).map_err(error)
+}
+
+/// The reply size the firmware's `Request::review` reserves for signing `pczt`, which it
+/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, the signature each
+/// unsigned PQ input gains, and the request's envelope. `None` if the sum overflows.
+pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
+    let pq_signatures = pczt
+        .pq_transparent()
+        .inputs()
+        .iter()
+        .filter(|input| input.signature().is_none() && input.script_sig().is_none())
+        .try_fold(0usize, |n, input| {
+            n.checked_add(signature_reply_bytes(
+                input.coin().parameters().signature_bytes(),
+            ))
+        })?;
+    pczt.transparent()
+        .inputs()
+        .len()
+        .checked_mul(112)?
+        .checked_add(pq_signatures)?
+        .checked_add(pczt.serialize().len())
+}
+
+/// What a signature of `bytes` adds to its PQ input in the reply: the postcard size of
+/// `Some(signature)` less that of `None`, as the firmware counts it.
+fn signature_reply_bytes(bytes: usize) -> usize {
+    let size = |signature: &Option<Vec<u8>>| {
+        postcard::serialize_with_flavor::<_, postcard::ser_flavors::Size, _>(
+            signature,
+            Default::default(),
+        )
+        .expect("a byte string always encodes")
+    };
+    size(&Some(vec![0; bytes])) - size(&None)
+}
+
+/// Whether a Keystone signs `pczt` in one reply. With `change_room`, the reply must also
+/// leave [`CHANGE_ROOM`] bytes free.
+pub(super) fn signs(pczt: &Pczt, change_room: bool) -> bool {
+    reply_bound(pczt)
+        .and_then(|bound| bound.checked_add(if change_room { CHANGE_ROOM } else { 0 }))
+        .is_some_and(|bound| bound <= REPLY_CAPACITY)
+}
+
+/// How long a Keystone takes over a reviewed payment.
+pub(crate) struct SigningTime {
+    /// The coins the payment spends.
+    pub(crate) coins: usize,
+    /// About how many seconds the device takes to sign them.
+    pub(crate) sign_seconds: usize,
+    /// About how many seconds Vizor takes to scan the device's signed reply.
+    pub(crate) scan_seconds: usize,
+}
+
+/// How long the Keystone takes over a reviewed payment, or `None` when `handle` is not a
+/// Bonsai payment of a Keystone account.
+pub(crate) fn signing_time(
+    path: &str,
+    handle: u64,
+    flow: &str,
+) -> Result<Option<SigningTime>, String> {
+    let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
+        return Ok(None);
+    };
+    if r.path != path || r.flow != flow {
+        return Err("Proposal owner mismatch".into());
+    }
+    let db = open_wallet_db_for_read(path, bonsai_network())?;
+    if !is_keystone(&db, r.account)? {
+        return Ok(None);
+    }
+    let pczt = Pczt::parse(&r.envelope, &bonsai_network(), target(&db)?)
+        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    let pq = pczt.pq_transparent().inputs().len();
+    let reply = reply_bound(&pczt).ok_or("The Keystone reply is too large")?;
+    Ok(Some(SigningTime {
+        coins: pq + pczt.transparent().inputs().len(),
+        sign_seconds: pq * SIGN_SECONDS_PER_PQ_COIN,
+        scan_seconds: reply.div_ceil(SCAN_BYTES_PER_SECOND),
+    }))
 }
 
 /// Returns whether the account's keys live on a Keystone.
