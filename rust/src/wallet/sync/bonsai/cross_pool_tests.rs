@@ -138,6 +138,7 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     assert_eq!(first.fee_zatoshi, fee);
     // The reviewed note is locked. The remaining public funds cannot replace it.
     let error = propose().err().expect("reserved note must not be replaced");
+    let error = error.message;
     assert!(error.contains("Insufficient balance"), "{error}");
     super::super::super::pczt::discard_proposal(first.proposal_id, "service").unwrap();
 }
@@ -159,7 +160,7 @@ fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
     let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
         panic!("Proposal must still require complete PQ discovery");
     };
-    assert_eq!(e, SYNC_REQUIRED);
+    assert_eq!(e.message, SYNC_REQUIRED);
     assert!(super::quote(f.path(), &f.uuid, &f.address, None).is_err());
 }
 

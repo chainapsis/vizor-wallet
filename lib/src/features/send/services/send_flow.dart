@@ -24,6 +24,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../core/formatting/zec_amount.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
@@ -672,12 +674,47 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
 bool isSendShortfall(String lower) =>
     lower.contains('insufficient') || lower.contains('not enough');
 
+/// The device limit behind Rust's refusal of a Quantum-Safe payment that
+/// spends more coins than the account's hardware wallet signs at once, or
+/// `null` for any other error.
+rust_sync.ApiSignerLimit? quantumSafeSignerLimit(Object error) =>
+    error is rust_sync.ApiWalletError &&
+        error.code == rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit
+    ? error.signerLimit
+    : null;
+
+/// The message for a hardware wallet's [limit]. The amount it offers comes
+/// from the balance, so privacy mode masks it.
+String quantumSafeSignerLimitMessage(
+  AppLocalizations l10n,
+  rust_sync.ApiSignerLimit limit, {
+  required bool privacyModeEnabled,
+}) => l10n.sendErrorQuantumSafeSignerLimit(
+  limit.device,
+  '${limit.coins}',
+  '${limit.needed}',
+  hideAmountIfPrivacyMode(
+    ZecAmount.fromZatoshi(limit.sendableZatoshi).activityDetail.toString(),
+    privacyModeEnabled: privacyModeEnabled,
+  ),
+);
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
-  String raw, {
+  Object error, {
   SendFlowKind flowKind = SendFlowKind.send,
+  required bool privacyModeEnabled,
   bool fromVault = false,
 }) {
+  final signerLimit = quantumSafeSignerLimit(error);
+  if (signerLimit != null) {
+    return quantumSafeSignerLimitMessage(
+      l10n,
+      signerLimit,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+  }
+  final raw = error.toString();
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {

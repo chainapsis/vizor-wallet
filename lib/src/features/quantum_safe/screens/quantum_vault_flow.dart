@@ -649,8 +649,11 @@ class _QuantumVaultBeforeMoveRouteState
     } catch (error) {
       if (mounted) {
         setState(
-          () =>
-              _error = friendlyProposeSendError(context.l10n, error.toString()),
+          () => _error = friendlyProposeSendError(
+            context.l10n,
+            error,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+          ),
         );
       }
     } finally {

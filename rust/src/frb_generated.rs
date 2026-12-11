@@ -3264,7 +3264,7 @@ fn wire__crate__api__sync__estimate_fee_impl(
             let api_funding_pool = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::estimate_fee(
                         api_db_path,
                         api_network,
@@ -3442,7 +3442,7 @@ fn wire__crate__api__sync__estimate_send_max_impl(
             let api_funding_pool = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::estimate_send_max(
                         api_db_path,
                         api_network,
@@ -8560,7 +8560,7 @@ fn wire__crate__api__sync__propose_send_impl(
             let api_funding_pool = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::propose_send(
                         api_db_path,
                         api_network,
@@ -12870,6 +12870,22 @@ impl SseDecode for crate::api::voting_session::ApiShareTrackingRunEvent {
     }
 }
 
+impl SseDecode for crate::api::sync::ApiSignerLimit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_device = <String>::sse_decode(deserializer);
+        let mut var_coins = <u32>::sse_decode(deserializer);
+        let mut var_needed = <u32>::sse_decode(deserializer);
+        let mut var_sendableZatoshi = <u64>::sse_decode(deserializer);
+        return crate::api::sync::ApiSignerLimit {
+            device: var_device,
+            coins: var_coins,
+            needed: var_needed,
+            sendable_zatoshi: var_sendableZatoshi,
+        };
+    }
+}
+
 impl SseDecode for crate::api::voting::ApiSnapshotBundlePirResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -13054,9 +13070,12 @@ impl SseDecode for crate::api::sync::ApiWalletError {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_code = <crate::api::sync::ApiWalletErrorCode>::sse_decode(deserializer);
         let mut var_message = <String>::sse_decode(deserializer);
+        let mut var_signerLimit =
+            <Option<crate::api::sync::ApiSignerLimit>>::sse_decode(deserializer);
         return crate::api::sync::ApiWalletError {
             code: var_code,
             message: var_message,
+            signer_limit: var_signerLimit,
         };
     }
 }
@@ -13084,6 +13103,7 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             15 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling,
             16 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge,
             17 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
+            18 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -15538,6 +15558,17 @@ impl SseDecode for Option<crate::api::voting_session::ApiShareTrackingDrivePolic
             return Some(
                 <crate::api::voting_session::ApiShareTrackingDrivePolicy>::sse_decode(deserializer),
             );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::sync::ApiSignerLimit> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::sync::ApiSignerLimit>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -19129,6 +19160,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::voting_session::ApiShareTrack
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiSignerLimit {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.device.into_into_dart().into_dart(),
+            self.coins.into_into_dart().into_dart(),
+            self.needed.into_into_dart().into_dart(),
+            self.sendable_zatoshi.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sync::ApiSignerLimit
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::ApiSignerLimit>
+    for crate::api::sync::ApiSignerLimit
+{
+    fn into_into_dart(self) -> crate::api::sync::ApiSignerLimit {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::voting::ApiSnapshotBundlePirResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -19364,6 +19418,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletError {
         [
             self.code.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
+            self.signer_limit.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19401,6 +19456,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchLedgerSapling => 15.into_dart(),
             Self::PaymentLinkBatchLedgerTooLarge => 16.into_dart(),
             Self::SaplingDepositAfterNu8 => 17.into_dart(),
+            Self::QuantumSafeSignerLimit => 18.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -24249,6 +24305,16 @@ impl SseEncode for crate::api::voting_session::ApiShareTrackingRunEvent {
     }
 }
 
+impl SseEncode for crate::api::sync::ApiSignerLimit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.device, serializer);
+        <u32>::sse_encode(self.coins, serializer);
+        <u32>::sse_encode(self.needed, serializer);
+        <u64>::sse_encode(self.sendable_zatoshi, serializer);
+    }
+}
+
 impl SseEncode for crate::api::voting::ApiSnapshotBundlePirResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -24377,6 +24443,7 @@ impl SseEncode for crate::api::sync::ApiWalletError {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::sync::ApiWalletErrorCode>::sse_encode(self.code, serializer);
         <String>::sse_encode(self.message, serializer);
+        <Option<crate::api::sync::ApiSignerLimit>>::sse_encode(self.signer_limit, serializer);
     }
 }
 
@@ -24403,6 +24470,7 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling => 15,
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge => 16,
                 crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 17,
+                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 18,
                 _ => {
                     unimplemented!("");
                 }
@@ -26231,6 +26299,16 @@ impl SseEncode for Option<crate::api::voting_session::ApiShareTrackingDrivePolic
             <crate::api::voting_session::ApiShareTrackingDrivePolicy>::sse_encode(
                 value, serializer,
             );
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::sync::ApiSignerLimit> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::sync::ApiSignerLimit>::sse_encode(value, serializer);
         }
     }
 }

@@ -200,6 +200,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiShareTrackingRunEvent dco_decode_api_share_tracking_run_event(dynamic raw);
 
   @protected
+  ApiSignerLimit dco_decode_api_signer_limit(dynamic raw);
+
+  @protected
   ApiSnapshotBundlePirResult dco_decode_api_snapshot_bundle_pir_result(
     dynamic raw,
   );
@@ -296,6 +299,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy
   dco_decode_box_autoadd_api_share_tracking_drive_policy(dynamic raw);
+
+  @protected
+  ApiSignerLimit dco_decode_box_autoadd_api_signer_limit(dynamic raw);
 
   @protected
   ApiSyncCheckingProgress dco_decode_box_autoadd_api_sync_checking_progress(
@@ -1042,6 +1048,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_api_share_tracking_drive_policy(dynamic raw);
 
   @protected
+  ApiSignerLimit? dco_decode_opt_box_autoadd_api_signer_limit(dynamic raw);
+
+  @protected
   ApiSyncCheckingProgress?
   dco_decode_opt_box_autoadd_api_sync_checking_progress(dynamic raw);
 
@@ -1761,6 +1770,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiSignerLimit sse_decode_api_signer_limit(SseDeserializer deserializer);
+
+  @protected
   ApiSnapshotBundlePirResult sse_decode_api_snapshot_bundle_pir_result(
     SseDeserializer deserializer,
   );
@@ -1887,6 +1899,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy
   sse_decode_box_autoadd_api_share_tracking_drive_policy(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiSignerLimit sse_decode_box_autoadd_api_signer_limit(
     SseDeserializer deserializer,
   );
 
@@ -2835,6 +2852,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiSignerLimit? sse_decode_opt_box_autoadd_api_signer_limit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiSyncCheckingProgress?
   sse_decode_opt_box_autoadd_api_sync_checking_progress(
     SseDeserializer deserializer,
@@ -3752,6 +3774,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_signer_limit(
+    ApiSignerLimit self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_api_snapshot_bundle_pir_result(
     ApiSnapshotBundlePirResult self,
     SseSerializer serializer,
@@ -3904,6 +3932,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_share_tracking_drive_policy(
     ApiShareTrackingDrivePolicy self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_api_signer_limit(
+    ApiSignerLimit self,
     SseSerializer serializer,
   );
 
@@ -5050,6 +5084,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_share_tracking_drive_policy(
     ApiShareTrackingDrivePolicy? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_api_signer_limit(
+    ApiSignerLimit? self,
     SseSerializer serializer,
   );
 

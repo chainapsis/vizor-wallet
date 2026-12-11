@@ -660,6 +660,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("funding"));
     conn.execute(
         "UPDATE pq_transparent_keys SET scanned_hash=?1",
@@ -668,6 +669,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("Sync"));
 }
 
@@ -985,6 +987,8 @@ fn shielded_only_never_falls_back_to_public_inputs() {
         let proposal_error = propose(policy()).err().expect("public inputs forbidden");
         let max_error = max(policy()).err().expect("public Max forbidden");
         if to == &legacy {
+            let (max_error, error, proposal_error) =
+                (max_error.message, error.message, proposal_error.message);
             assert!(
                 max_error.contains("Insufficient shielded balance"),
                 "{max_error}"
@@ -1064,6 +1068,7 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
     assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "fail")
         .err()
         .unwrap()
+        .message
         .contains("injected"));
     assert_eq!(
         conn.query_row(

@@ -2267,7 +2267,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _phase = _SendPhase.failed;
         _error = friendlyProposeSendError(
           context.l10n,
-          e.toString(),
+          e,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
           flowKind: widget.flowKind,
         );

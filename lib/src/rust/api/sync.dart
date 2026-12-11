@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -1852,6 +1852,46 @@ class ApiMempoolTxEvent {
           observedTipHeight == other.observedTipHeight;
 }
 
+/// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
+/// short. It comes with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+class ApiSignerLimit {
+  /// The device's name, such as "Keystone".
+  final String device;
+
+  /// The most coins of the account the device signs in one payment.
+  final int coins;
+
+  /// The coins the refused payment needs.
+  final int needed;
+
+  /// The most the account can send now, in zatoshis.
+  final BigInt sendableZatoshi;
+
+  const ApiSignerLimit({
+    required this.device,
+    required this.coins,
+    required this.needed,
+    required this.sendableZatoshi,
+  });
+
+  @override
+  int get hashCode =>
+      device.hashCode ^
+      coins.hashCode ^
+      needed.hashCode ^
+      sendableZatoshi.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiSignerLimit &&
+          runtimeType == other.runtimeType &&
+          device == other.device &&
+          coins == other.coins &&
+          needed == other.needed &&
+          sendableZatoshi == other.sendableZatoshi;
+}
+
 /// Progress of one additional scan cycle; absent during ordinary syncing.
 class ApiSyncCheckingProgress {
   final int cycle;
@@ -2001,13 +2041,20 @@ class ApiWalletError implements FrbException {
   final ApiWalletErrorCode code;
   final String message;
 
-  const ApiWalletError({required this.code, required this.message});
+  /// Set with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+  final ApiSignerLimit? signerLimit;
+
+  const ApiWalletError({
+    required this.code,
+    required this.message,
+    this.signerLimit,
+  });
 
   @override
   String toString() => message;
 
   @override
-  int get hashCode => code.hashCode ^ message.hashCode;
+  int get hashCode => code.hashCode ^ message.hashCode ^ signerLimit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2015,7 +2062,8 @@ class ApiWalletError implements FrbException {
       other is ApiWalletError &&
           runtimeType == other.runtimeType &&
           code == other.code &&
-          message == other.message;
+          message == other.message &&
+          signerLimit == other.signerLimit;
 }
 
 /// What the app should do about a failure, beyond showing its message.
@@ -2086,6 +2134,11 @@ enum ApiWalletErrorCode {
   /// A payment into Sapling after NU8, which consensus refuses. Retrying
   /// cannot help; the recipient needs another address.
   saplingDepositAfterNu8,
+
+  /// A Quantum-Safe payment needing more coins than the account's hardware
+  /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
+  /// many fit and how much the account can send now.
+  quantumSafeSignerLimit,
 }
 
 class BlockMetaInfo {

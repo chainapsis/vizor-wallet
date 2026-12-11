@@ -1,3 +1,4 @@
+import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -117,6 +118,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   List<List<String>> _keystoneUrPartsByRound = const [];
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
   bool _keystoneQuantumSafe = false;
+  rust_sync.ApiKeystoneSigningTime? _keystoneSigningTime;
   bool get _keystoneRequestReady =>
       _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   List<List<int>> _keystonePcztsWithProofs = const [];
@@ -154,7 +156,33 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       if (!mounted) return;
       _externalActionLease ??= _externalActionGuard.acquire();
       ref.read(appLayoutProvider.notifier).setMode(AppLayoutMode.large);
+      unawaited(_loadKeystoneSigningTime());
     });
+  }
+
+  /// Reads how long the Keystone takes over the reviewed Quantum-Safe payment,
+  /// for the review row and the reply scanner.
+  Future<void> _loadKeystoneSigningTime() async {
+    final args = _reviewArgs;
+    if (args.usesTexFlow ||
+        !ref.read(bonsaiHardwareEnabledProvider) ||
+        ref
+                .read(accountProvider.notifier)
+                .hardwareSignerKindForAccount(args.proposalAccountUuid) !=
+            HardwareSignerKind.keystone) {
+      return;
+    }
+    try {
+      final time = await rust_sync.bonsaiKeystoneSigningTime(
+        dbPath: await getWalletDbPath(),
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      );
+      if (!mounted || !identical(args, _reviewArgs)) return;
+      setState(() => _keystoneSigningTime = time);
+    } catch (error) {
+      log('SendReview: Keystone signing time unavailable: $error');
+    }
   }
 
   @override
@@ -1124,11 +1152,13 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       }
       setState(() {
         _reviewArgs = refreshed;
+        _keystoneSigningTime = null;
         _discardFuture = null;
         _proposalConsumption = null;
         _proposalAbandoned = false;
         _cancelling = false;
       });
+      unawaited(_loadKeystoneSigningTime());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1139,7 +1169,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         context,
         friendlyProposeSendError(
           context.l10n,
-          error.toString(),
+          error,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: previous.fromVault,
         ),
         iconName: AppIcons.warningCircle,
@@ -1162,6 +1193,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       '/send/keystone/scan',
       extra: _keystoneBatchRequestsByRound[_keystoneRound] == null
           ? KeystoneSendScanArgs(
+              quantumSafeTime: _keystoneQuantumSafe
+                  ? _keystoneSigningTime
+                  : null,
               suppressSidebarSelection:
                   _reviewArgs.flowKind == SendFlowKind.donation,
             )
@@ -1350,6 +1384,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
+                        signingTimeText: _keystoneSigningTime == null
+                            ? null
+                            : keystoneSigningTimeText(
+                                context.l10n,
+                                _keystoneSigningTime!,
+                              ),
                         confirmLabel: _reviewRecoveryFailed
                             ? context.l10n.commonRetry
                             : _cancelling

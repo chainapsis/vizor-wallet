@@ -4,6 +4,7 @@
 use super::*;
 use crate::wallet::{
     db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT},
+    failure::{FailureCode, SignerLimit, WalletFailure},
     keys,
     network::{bonsai_activation, bonsai_network},
 };
@@ -873,13 +874,13 @@ impl Device {
 ///
 /// When a `device` signs, Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
-/// needs more coins is refused with the signer limit.
+/// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
 fn select_quote(
     source: &mut Inputs,
     amount: Option<Zatoshis>,
     device: Option<Device>,
     quote: impl Fn(&[SelectedCoin], PaymentAmount) -> Result<QuotedPayment, payment::PaymentError>,
-) -> Result<QuotedPayment, String> {
+) -> Result<QuotedPayment, WalletFailure> {
     let failed = |e: payment::PaymentError| format!("Quantum-Safe payment: {e:?}").into();
     let insufficient = || "Not enough Quantum-Safe or transparent funds".into();
     // A longer prefix never needs less room, so the first one that doesn't fit ends the
@@ -930,10 +931,34 @@ fn select_quote(
     Err(insufficient())
 }
 
-fn signer_limit(device: Device, coins: usize, needed: usize, _max: &QuotedPayment) -> String {
-    format!(
-        "{} can sign up to {coins} inputs in one payment. This payment needs {needed}.",
-        device.name()
+/// The refusal of a payment that needs `needed` coins when `device` signs at most
+/// `coins`, whose Max payment is `max`.
+fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
+    let limit = SignerLimit {
+        device: device.name(),
+        coins: u32::try_from(coins).unwrap_or(u32::MAX),
+        needed: u32::try_from(needed).unwrap_or(u32::MAX),
+        sendable_zatoshi: max.recipient_value.into_u64(),
+    };
+    let (whole, fraction) = (
+        limit.sendable_zatoshi / 100_000_000,
+        limit.sendable_zatoshi % 100_000_000,
+    );
+    let amount = format!("{whole}.{fraction:08}");
+    let ticker = match bonsai_network().network_type() {
+        zcash_protocol::consensus::NetworkType::Main => "ZEC",
+        _ => "TAZ",
+    };
+    WalletFailure::coded(
+        FailureCode::QuantumSafeSignerLimit(limit),
+        format!(
+            "Your {} can sign up to {} coins in one payment. This one needs {}. You can send \
+             up to {} {ticker} now.",
+            limit.device,
+            limit.coins,
+            limit.needed,
+            amount.trim_end_matches('0').trim_end_matches('.'),
+        ),
     )
 }
 
@@ -1144,7 +1169,7 @@ fn plan(
     amount: Option<u64>,
     reserve: Option<&str>,
     funding: Funding,
-) -> Result<(QuotedPayment, Option<u64>), String> {
+) -> Result<(QuotedPayment, Option<u64>), WalletFailure> {
     proposal_locks::require_active_session()?;
     if reserve.is_some() {
         schema(path)?;
@@ -1164,7 +1189,7 @@ fn plan(
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
-    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), String> {
+    let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
             path,
             &db,
@@ -1282,7 +1307,7 @@ fn plan(
         Err(e) => {
             db.cancel_pq_transparent_payment(durable_id)
                 .map_err(error)?;
-            return Err(e);
+            return Err(e.into());
         }
     };
     draft.handle = Some(handle);
@@ -1315,7 +1340,7 @@ pub(crate) fn quote(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (q, _) = plan(path, uuid, to, amount, None, Funding::Automatic)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -1325,7 +1350,7 @@ pub(crate) fn quote_transparent(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (q, _) = plan(path, uuid, to, amount, None, Funding::Legacy)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -1334,7 +1359,7 @@ pub(crate) fn quote_pq(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (q, _) = plan(path, uuid, to, amount, None, Funding::Pq)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -1344,7 +1369,7 @@ pub(crate) fn propose_pq(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     propose_with_source(path, uuid, to, amount, flow, Funding::Pq)
 }
 pub(crate) fn propose(
@@ -1353,7 +1378,7 @@ pub(crate) fn propose(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     propose_with_source(path, uuid, to, amount, flow, Funding::Automatic)
 }
 
@@ -1363,7 +1388,7 @@ pub(crate) fn propose_transparent(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     propose_with_source(path, uuid, to, amount, flow, Funding::Legacy)
 }
 
@@ -1374,7 +1399,7 @@ fn propose_with_source(
     amount: u64,
     flow: &str,
     funding: Funding,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
         let (q, id) = plan(path, uuid, to, Some(amount), Some(flow), funding)?;
         Ok(send::ProposalResult {

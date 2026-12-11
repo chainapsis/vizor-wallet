@@ -135,6 +135,24 @@ pub enum ApiWalletErrorCode {
     /// A payment into Sapling after NU8, which consensus refuses. Retrying
     /// cannot help; the recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A Quantum-Safe payment needing more coins than the account's hardware
+    /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
+    /// many fit and how much the account can send now.
+    QuantumSafeSignerLimit,
+}
+
+/// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
+/// short. It comes with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiSignerLimit {
+    /// The device's name, such as "Keystone".
+    pub device: String,
+    /// The most coins of the account the device signs in one payment.
+    pub coins: u32,
+    /// The coins the refused payment needs.
+    pub needed: u32,
+    /// The most the account can send now, in zatoshis.
+    pub sendable_zatoshi: u64,
 }
 
 /// An error from a call whose failures the app acts on. Its Dart
@@ -147,6 +165,8 @@ pub enum ApiWalletErrorCode {
 pub struct ApiWalletError {
     pub code: ApiWalletErrorCode,
     pub message: String,
+    /// Set with [`ApiWalletErrorCode::QuantumSafeSignerLimit`].
+    pub signer_limit: Option<ApiSignerLimit>,
 }
 
 impl From<WalletFailure> for ApiWalletError {
@@ -188,11 +208,23 @@ impl From<WalletFailure> for ApiWalletError {
                 Some(FailureCode::PaymentLinkBatchLedgerTooLarge) => {
                     ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge
                 }
+                Some(FailureCode::QuantumSafeSignerLimit(_)) => {
+                    ApiWalletErrorCode::QuantumSafeSignerLimit
+                }
                 Some(FailureCode::SaplingDepositAfterNu8) => {
                     ApiWalletErrorCode::SaplingDepositAfterNu8
                 }
             },
             message: failure.message,
+            signer_limit: match failure.code {
+                Some(FailureCode::QuantumSafeSignerLimit(limit)) => Some(ApiSignerLimit {
+                    device: limit.device.into(),
+                    coins: limit.coins,
+                    needed: limit.needed,
+                    sendable_zatoshi: limit.sendable_zatoshi,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -1890,7 +1922,7 @@ pub fn propose_send(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<ProposalResult, String> {
+) -> Result<ProposalResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
@@ -1906,7 +1938,8 @@ pub fn propose_send(
                 memo.as_deref(),
                 wallet_sync::SendPurpose::Ordinary,
             )
-            .map(api_proposal_result);
+            .map(api_proposal_result)
+            .map_err(Into::into);
         }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
@@ -1960,6 +1993,7 @@ pub fn propose_send(
             memo.as_deref(),
         )
         .map(api_proposal_result)
+        .map_err(Into::into)
     })
 }
 
@@ -1996,7 +2030,7 @@ pub fn estimate_fee(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<u64, String> {
+) -> Result<u64, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
@@ -2009,7 +2043,8 @@ pub fn estimate_fee(
                 &to_address,
                 amount_zatoshi,
                 memo.as_deref(),
-            );
+            )
+            .map_err(Into::into);
         }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
@@ -2057,6 +2092,7 @@ pub fn estimate_fee(
             amount_zatoshi,
             memo.as_deref(),
         )
+        .map_err(Into::into)
     })
 }
 
@@ -2068,7 +2104,7 @@ pub fn estimate_send_max(
     to_address: String,
     memo: Option<String>,
     funding_pool: Option<String>,
-) -> Result<SendMaxEstimateResult, String> {
+) -> Result<SendMaxEstimateResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
@@ -2082,7 +2118,8 @@ pub fn estimate_send_max(
                 memo.as_deref(),
                 wallet_sync::SendPurpose::Ordinary,
             )
-            .map(api_send_max_result);
+            .map(api_send_max_result)
+            .map_err(Into::into);
         }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;

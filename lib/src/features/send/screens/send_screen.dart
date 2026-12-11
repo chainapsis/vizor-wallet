@@ -260,8 +260,24 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// every gate that already refuses bad addresses keeps refusing this one;
   /// this flag changes nothing but the sentence under the field.
   bool _addressWrongNetwork = false;
-  String?
-  _amountError; // null = no error, empty string = silent invalid (empty/dot)
+  String? _amountErrorValue;
+
+  /// The hardware wallet limit the amount error reports, if any. Its message
+  /// offers an amount from the balance, so the field builds it as it draws,
+  /// to follow privacy mode.
+  rust_sync.ApiSignerLimit? _amountSignerLimit;
+
+  /// The amount error: null for none, empty for a silent invalid amount (an
+  /// empty field or a lone dot).
+  String? get _amountError => _amountErrorValue;
+
+  /// Replaces the amount error, dropping any hardware wallet limit behind the
+  /// old one.
+  set _amountError(String? value) {
+    _amountErrorValue = value;
+    _amountSignerLimit = null;
+  }
+
   // Canonical wallet amount used for validation and Rust calls. The controller
   // is only the visible text for the currently selected amount input mode.
   String _amountText = '';
@@ -838,6 +854,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
+
+  /// The amount error as the field shows it. A hardware wallet limit's message
+  /// is built here, so the amount it offers follows privacy mode.
+  String? _amountErrorText(bool privacyModeEnabled) {
+    final limit = _amountSignerLimit;
+    if (limit == null) return _amountError;
+    return quantumSafeSignerLimitMessage(
+      context.l10n,
+      limit,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+  }
+
   bool get _showAmountError =>
       _amountError != null && _amountError!.trim().isNotEmpty;
   String? get _ctaWarningText => null;
@@ -1208,6 +1237,18 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         });
         return;
       }
+      final signerLimit = quantumSafeSignerLimit(e);
+      if (signerLimit != null) {
+        setState(() {
+          _amountError = quantumSafeSignerLimitMessage(
+            context.l10n,
+            signerLimit,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+          );
+          _amountSignerLimit = signerLimit;
+        });
+        return;
+      }
       // Lowercase first, like the max estimate above: what Rust actually
       // sends up is "Propose failed: Insufficient balance (have …, need …
       // including fee)", so a case-sensitive match on either literal never
@@ -1355,7 +1396,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _error = friendlyProposeSendError(
           context.l10n,
-          e.toString(),
+          e,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
         );
         _isSending = false;
@@ -1421,9 +1463,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final visibleSpendableText = ZecAmount.fromZatoshi(
       available,
     ).pretty(denomStyle: ZecDenomStyle.upper).toString();
+    final privacyModeEnabled = ref.watch(privacyModeProvider);
     final spendableText = hideAmountIfPrivacyMode(
       visibleSpendableText,
-      privacyModeEnabled: ref.watch(privacyModeProvider),
+      privacyModeEnabled: privacyModeEnabled,
     );
     final colors = context.colors;
     final addressBookContacts =
@@ -1816,7 +1859,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                             },
                           ),
                           _SendAmountSubRows(
-                            errorText: _showAmountError ? _amountError : null,
+                            errorText: _showAmountError
+                                ? _amountErrorText(privacyModeEnabled)
+                                : null,
                             conversionText: amountConversionText,
                             conversionLoading: amountConversionLoading,
                             onConversionTap: _toggleAmountInputMode,

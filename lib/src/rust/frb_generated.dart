@@ -5025,7 +5025,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_64,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_api_wallet_error,
         ),
         constMeta: kCrateApiSyncEstimateFeeConstMeta,
         argValues: [
@@ -5223,7 +5223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_send_max_estimate_result,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_api_wallet_error,
         ),
         constMeta: kCrateApiSyncEstimateSendMaxConstMeta,
         argValues: [dbPath, network, accountUuid, toAddress, memo, fundingPool],
@@ -10588,7 +10588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_proposal_result,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_api_wallet_error,
         ),
         constMeta: kCrateApiSyncProposeSendConstMeta,
         argValues: [
@@ -14501,6 +14501,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ApiSignerLimit dco_decode_api_signer_limit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ApiSignerLimit(
+      device: dco_decode_String(arr[0]),
+      coins: dco_decode_u_32(arr[1]),
+      needed: dco_decode_u_32(arr[2]),
+      sendableZatoshi: dco_decode_u_64(arr[3]),
+    );
+  }
+
+  @protected
   ApiSnapshotBundlePirResult dco_decode_api_snapshot_bundle_pir_result(
     dynamic raw,
   ) {
@@ -14637,11 +14651,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ApiWalletError dco_decode_api_wallet_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return ApiWalletError(
       code: dco_decode_api_wallet_error_code(arr[0]),
       message: dco_decode_String(arr[1]),
+      signerLimit: dco_decode_opt_box_autoadd_api_signer_limit(arr[2]),
     );
   }
 
@@ -14815,6 +14830,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_box_autoadd_api_share_tracking_drive_policy(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_api_share_tracking_drive_policy(raw);
+  }
+
+  @protected
+  ApiSignerLimit dco_decode_box_autoadd_api_signer_limit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_api_signer_limit(raw);
   }
 
   @protected
@@ -16795,6 +16816,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return raw == null
         ? null
         : dco_decode_box_autoadd_api_share_tracking_drive_policy(raw);
+  }
+
+  @protected
+  ApiSignerLimit? dco_decode_opt_box_autoadd_api_signer_limit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_api_signer_limit(raw);
   }
 
   @protected
@@ -19186,6 +19213,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ApiSignerLimit sse_decode_api_signer_limit(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_device = sse_decode_String(deserializer);
+    var var_coins = sse_decode_u_32(deserializer);
+    var var_needed = sse_decode_u_32(deserializer);
+    var var_sendableZatoshi = sse_decode_u_64(deserializer);
+    return ApiSignerLimit(
+      device: var_device,
+      coins: var_coins,
+      needed: var_needed,
+      sendableZatoshi: var_sendableZatoshi,
+    );
+  }
+
+  @protected
   ApiSnapshotBundlePirResult sse_decode_api_snapshot_bundle_pir_result(
     SseDeserializer deserializer,
   ) {
@@ -19376,7 +19418,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_code = sse_decode_api_wallet_error_code(deserializer);
     var var_message = sse_decode_String(deserializer);
-    return ApiWalletError(code: var_code, message: var_message);
+    var var_signerLimit = sse_decode_opt_box_autoadd_api_signer_limit(
+      deserializer,
+    );
+    return ApiWalletError(
+      code: var_code,
+      message: var_message,
+      signerLimit: var_signerLimit,
+    );
   }
 
   @protected
@@ -19568,6 +19617,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_api_share_tracking_drive_policy(deserializer));
+  }
+
+  @protected
+  ApiSignerLimit sse_decode_box_autoadd_api_signer_limit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_api_signer_limit(deserializer));
   }
 
   @protected
@@ -22225,6 +22282,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       return (sse_decode_box_autoadd_api_share_tracking_drive_policy(
         deserializer,
       ));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ApiSignerLimit? sse_decode_opt_box_autoadd_api_signer_limit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_api_signer_limit(deserializer));
     } else {
       return null;
     }
@@ -25109,6 +25179,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_api_signer_limit(
+    ApiSignerLimit self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.device, serializer);
+    sse_encode_u_32(self.coins, serializer);
+    sse_encode_u_32(self.needed, serializer);
+    sse_encode_u_64(self.sendableZatoshi, serializer);
+  }
+
+  @protected
   void sse_encode_api_snapshot_bundle_pir_result(
     ApiSnapshotBundlePirResult self,
     SseSerializer serializer,
@@ -25241,6 +25323,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_api_wallet_error_code(self.code, serializer);
     sse_encode_String(self.message, serializer);
+    sse_encode_opt_box_autoadd_api_signer_limit(self.signerLimit, serializer);
   }
 
   @protected
@@ -25410,6 +25493,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_api_share_tracking_drive_policy(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_api_signer_limit(
+    ApiSignerLimit self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_api_signer_limit(self, serializer);
   }
 
   @protected
@@ -27646,6 +27738,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_api_share_tracking_drive_policy(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_api_signer_limit(
+    ApiSignerLimit? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_api_signer_limit(self, serializer);
     }
   }
 

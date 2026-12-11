@@ -307,14 +307,17 @@ fn claimable(card: &Wallet, recipient: &Wallet) -> u64 {
 }
 
 fn ordinary_claimable(card: &Wallet, recipient: &Wallet) -> u64 {
-    zero_when_insufficient(sync_api::estimate_send_max(
-        card.db.clone(),
-        NETWORK.into(),
-        card.account.clone(),
-        recipient.address.clone(),
-        None,
-        None,
-    ))
+    zero_when_insufficient(
+        sync_api::estimate_send_max(
+            card.db.clone(),
+            NETWORK.into(),
+            card.account.clone(),
+            recipient.address.clone(),
+            None,
+            None,
+        )
+        .map_err(|error| error.message),
+    )
 }
 
 fn zero_when_insufficient(result: Result<sync_api::SendMaxEstimateResult, String>) -> u64 {

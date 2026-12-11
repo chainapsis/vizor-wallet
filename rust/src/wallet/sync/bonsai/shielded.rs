@@ -139,7 +139,7 @@ pub(crate) fn quote(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
     let (_, q) = quote_payment(path, uuid, to, amount)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
@@ -150,7 +150,7 @@ fn quote_payment(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(usize, QuotedPayment), String> {
+) -> Result<(usize, QuotedPayment), WalletFailure> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
@@ -173,7 +173,7 @@ fn quote_payment(
         .transpose()
         .map_err(error)?
         .map_or(PaymentAmount::Max, PaymentAmount::Exact);
-    let select = |amount| -> Result<_, String> {
+    let select = |amount| -> Result<_, WalletFailure> {
         let mut best: Option<(usize, QuotedPayment)> = None;
         for count in 1..=coins.len() {
             let q = match payment::propose(
@@ -220,7 +220,7 @@ pub(crate) fn propose(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.ironwood.propose", || {
         proposal_locks::require_active_session()?;
         if flow.trim().is_empty() {
@@ -257,7 +257,7 @@ pub(super) fn register(
     q: QuotedPayment,
     source: &str,
     owned: bool,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut draft = DraftReservation {
         path,
