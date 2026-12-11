@@ -29,7 +29,10 @@ void main() {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       runFigmaCompareCaptureTest(
         expectedFormFactor: AppFormFactor.mobile,
-        logicalSafeInsets: const EdgeInsets.only(top: 59, bottom: 34),
+        // Match the Vault reference's frame; retain device insets elsewhere.
+        logicalSafeInsets: id.startsWith('pq-vault')
+            ? const EdgeInsets.only(top: 55, bottom: 24)
+            : const EdgeInsets.only(top: 59, bottom: 34),
         defaultLogicalSize: viewport,
         defaultPixelRatio: 3,
         overrideConfiguration: FigmaCompareConfiguration(

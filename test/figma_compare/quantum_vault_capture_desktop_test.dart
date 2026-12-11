@@ -12,7 +12,7 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 
 import 'figma_compare_capture_support.dart';
 
-/// Post-quantum vault v2 pages at 1080×750, light and dark, into
+/// Post-quantum vault v2 pages (Vault at 1080×720), light and dark, into
 /// build/post-quantum-captures/desktop. Run with
 /// `--update-goldens --tags figma-capture --run-skipped`.
 const _pages = [
@@ -38,6 +38,7 @@ void main() {
   for (final (index, id) in _pages.indexed) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       final number = '${index + 1}'.padLeft(2, '0');
+      final size = id.startsWith('pq-vault') ? const Size(1080, 720) : viewport;
       runFigmaCompareCaptureTest(
         expectedFormFactor: AppFormFactor.desktop,
         defaultLogicalSize: viewport,
@@ -48,7 +49,7 @@ void main() {
           outputPath: autoUpdateGoldenFiles
               ? '$output/$number-$id-${theme.name}.png'
               : '',
-          logicalSize: viewport,
+          logicalSize: size,
           pixelRatio: 2,
         ),
         // The receive QR is rasterized off the test clock.

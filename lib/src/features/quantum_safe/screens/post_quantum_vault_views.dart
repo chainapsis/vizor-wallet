@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart' show Scaffold;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
@@ -14,12 +15,19 @@ import '../../../core/widgets/app_tappable.dart';
 import 'post_quantum_vault_background.dart';
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
+const _paneToolbarHeight = 48.0;
 
 /// Shared app-content shell. The mobile route remains a full-screen stack push,
 /// so its native edge-swipe back gesture and the originating tab survive.
 class PostQuantumPageShell extends StatelessWidget {
-  const PostQuantumPageShell({required this.child, this.title = '', super.key});
+  const PostQuantumPageShell({
+    required this.child,
+    this.title = '',
+    this.background,
+    super.key,
+  });
   final Widget child;
+  final Widget? background;
   final String title;
   @override
   Widget build(BuildContext context) {
@@ -27,15 +35,20 @@ class PostQuantumPageShell extends StatelessWidget {
       if (context.canPop()) context.pop();
     }
 
+    Widget backed(Widget contents) => background == null
+        ? contents
+        : Stack(fit: StackFit.expand, children: [background!, contents]);
     if (_mobile) {
       return Scaffold(
         backgroundColor: context.colors.background.window,
-        body: SafeArea(
-          child: Column(
-            children: [
-              MobileTopNav.back(title: title, onBack: back),
-              Expanded(child: child),
-            ],
+        body: backed(
+          SafeArea(
+            child: Column(
+              children: [
+                MobileTopNav.back(title: title, onBack: back),
+                Expanded(child: child),
+              ],
+            ),
           ),
         ),
       );
@@ -44,11 +57,16 @@ class PostQuantumPageShell extends StatelessWidget {
       sidebar: const AppMainSidebar(),
       pane: AppDesktopPane(
         padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            const AppPaneToolbar(backLinkMinWidth: 60),
-            Expanded(child: child),
-          ],
+        child: backed(
+          Column(
+            children: [
+              const AppPaneToolbar(
+                height: _paneToolbarHeight,
+                backLinkMinWidth: 60,
+              ),
+              Expanded(child: child),
+            ],
+          ),
         ),
       ),
     );
@@ -259,7 +277,16 @@ class PostQuantumVaultView extends StatelessWidget {
   Widget build(BuildContext context) {
     return PostQuantumPageShell(
       title: _mobile ? context.l10n.quantumSafeStorageTitle : '',
+      background: PostQuantumVaultBackground(
+        dark: context.appTheme == AppThemeData.dark,
+        phase: phase,
+      ),
       child: PostQuantumVaultContent(
+        showBackground: false,
+        viewportTopInset: _mobile
+            ? MediaQuery.paddingOf(context).top + kMobileTopNavHeight
+            : _paneToolbarHeight,
+        viewportBottomInset: _mobile ? MediaQuery.paddingOf(context).bottom : 0,
         amountText: amountText,
         hasFunds: hasFunds,
         onSend: onSend,
@@ -273,7 +300,8 @@ class PostQuantumVaultView extends StatelessWidget {
   }
 }
 
-/// Pane content shares a geometry with Umbra independently of native chrome.
+/// Foreground zones stay independent of the animated viewport. IntrinsicHeight
+/// lets short windows and scaled text scroll instead of overlapping the footer.
 class PostQuantumVaultContent extends StatelessWidget {
   const PostQuantumVaultContent({
     required this.amountText,
@@ -284,170 +312,144 @@ class PostQuantumVaultContent extends StatelessWidget {
     this.onReceive,
     this.onAbout,
     this.phase,
+    this.showBackground = true,
+    this.viewportTopInset = 0,
+    this.viewportBottomInset = 0,
     super.key,
   });
   final String amountText;
-  final bool hasFunds;
+  final bool hasFunds, showBackground;
   final VoidCallback? onSend, onDeposit, onWithdraw, onReceive, onAbout;
   final double? phase;
+  final double viewportTopInset, viewportBottomInset;
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n, c = context.colors;
     return Stack(
       fit: StackFit.expand,
       children: [
-        PostQuantumVaultBackground(
-          dark: context.appTheme == AppThemeData.dark,
-          phase: phase,
-        ),
+        if (showBackground)
+          PostQuantumVaultBackground(
+            dark: context.appTheme == AppThemeData.dark,
+            phase: phase,
+          ),
         LayoutBuilder(
-          builder: (context, box) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: box.maxHeight),
-              child: Center(
-                child: Padding(
-                  // Keep the title/balance/actions near the orb center, but
-                  // release the upper spacing in short windows for scrolling.
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    (box.maxHeight - 440).clamp(24, 104),
-                    20,
-                    24,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: _mobile
-                            ? null
-                            : BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                color: c.surface.card.withValues(alpha: .45),
-                              ),
-                        child: Row(
+          builder: (context, box) {
+            // Figma's normal core is 228 desktop / 227 mobile pixels tall.
+            // Distribute spare room around it; extra text/run height consumes that
+            // space first, then the page grows naturally into its scroll view.
+            const coreHeight = _mobile ? 227.0 : 228.0;
+            const infoHeight = _mobile ? 74.0 : 58.0;
+            const footerGap = _mobile ? 37.0 : 16.0;
+            final canvasHeight =
+                box.maxHeight + viewportTopInset + viewportBottomInset;
+            final center =
+                canvasHeight / 2 - viewportTopInset + (_mobile ? -7.5 : 16);
+            final spare =
+                box.maxHeight - 24 - coreHeight - 32 - infoHeight - footerGap;
+            final ratio = spare > 0
+                ? ((center - coreHeight / 2 - 24) / spare).clamp(0.0, 1.0)
+                : .5;
+            final topFlex = (ratio * 10000).round().clamp(1, 9999);
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: IntrinsicHeight(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, footerGap),
+                    child: Column(
+                      children: [
+                        Spacer(flex: topFlex),
+                        Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            AppIcon(
-                              AppIcons.postQuantum,
-                              size: 24,
-                              color: c.icon.regular,
-                            ),
-                            if (!_mobile) ...[
-                              const SizedBox(width: 4),
-                              Text(
-                                l.quantumSafeStorageTitle,
-                                style: AppTypography.labelMedium.copyWith(
-                                  color: c.text.primary,
+                            const _VaultTitleBadge(),
+                            const SizedBox(height: 24),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: amountText,
+                                      style: _mobile
+                                          ? AppTypography.displayLarge.copyWith(
+                                              fontSize: 36,
+                                              height: 1,
+                                            )
+                                          : AppTypography.displayLarge,
+                                    ),
+                                    TextSpan(
+                                      text: ' $kZcashDefaultCurrencyTicker',
+                                      style: AppTypography.headlineLarge,
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      SizedBox(height: _mobile ? 24 : 24),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: amountText,
-                                style: _mobile
-                                    ? AppTypography.displayLarge.copyWith(
-                                        fontSize: 36,
-                                        height: 1,
-                                      )
-                                    : AppTypography.displayLarge,
-                              ),
-                              TextSpan(
-                                text: ' $kZcashDefaultCurrencyTicker',
-                                style: AppTypography.headlineLarge,
-                              ),
-                            ],
-                          ),
-                          style: TextStyle(color: c.text.accent),
-                        ),
-                      ),
-                      SizedBox(height: _mobile ? 48 : 56),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        runSpacing: 16,
-                        children: [
-                          if (hasFunds)
-                            _VaultAction(
-                              icon: AppIcons.plane,
-                              label: l.homeSend,
-                              onTap: onSend,
-                            ),
-                          _VaultAction(
-                            icon: AppIcons.plus,
-                            label: l.quantumSafeStorageMoveIn,
-                            onTap: onDeposit,
-                            side: 1,
-                          ),
-                          if (hasFunds)
-                            _VaultAction(
-                              icon: AppIcons.minus,
-                              label: l.quantumSafeStorageMoveOut,
-                              onTap: onWithdraw,
-                              side: 2,
-                            ),
-                          _VaultAction(
-                            icon: AppIcons.qr,
-                            label: l.homeReceive,
-                            onTap: onReceive,
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: _mobile ? 44 : 56),
-                      Opacity(
-                        opacity: .3,
-                        child: Column(
-                          children: [
-                            AppIcon(
-                              AppIcons.lock,
-                              size: 16,
-                              color: c.icon.regular,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              l.postQuantumProtected,
-                              style: AppTypography.bodySmall.copyWith(
-                                color: c.text.accent,
+                                style: TextStyle(color: c.text.accent),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              l.postQuantumVisible,
-                              style: AppTypography.bodySmall.copyWith(
-                                color: c.text.accent,
-                              ),
+                            const SizedBox(height: 48),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: _mobile ? 8 : 0,
+                              runSpacing: 16,
+                              children: [
+                                if (hasFunds)
+                                  _VaultAction(
+                                    icon: AppIcons.plane,
+                                    label: l.homeSend,
+                                    onTap: onSend,
+                                  ),
+                                _VaultAction(
+                                  icon: AppIcons.plus,
+                                  label: l.quantumSafeStorageMoveIn,
+                                  onTap: onDeposit,
+                                  side: 1,
+                                ),
+                                if (hasFunds)
+                                  _VaultAction(
+                                    icon: AppIcons.minus,
+                                    label: l.quantumSafeStorageMoveOut,
+                                    onTap: onWithdraw,
+                                    side: 2,
+                                  ),
+                                _VaultAction(
+                                  icon: AppIcons.qr,
+                                  label: l.homeReceive,
+                                  onTap: onReceive,
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 32),
+                        Spacer(flex: 10000 - topFlex),
+                        // Reserve horizontal space for the floating help control too.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 44),
+                          child: const _VaultInfo(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
         Positioned(
-          right: 20,
-          bottom: 20,
+          right: _mobile ? 20 : 13,
+          bottom: _mobile ? 11 : 16,
           child: AppButton(
             variant: AppButtonVariant.secondary,
-            height: 44,
-            minWidth: 44,
+            height: _mobile ? 44 : 36,
+            minWidth: _mobile ? 44 : 36,
             contentPadding: EdgeInsets.zero,
             onPressed: onAbout,
             child: AppIcon(
               AppIcons.help,
+              size: 20,
               semanticLabel: l.quantumSafeStorageHowItWorks,
             ),
           ),
@@ -455,6 +457,101 @@ class PostQuantumVaultContent extends StatelessWidget {
       ],
     );
   }
+}
+
+class _VaultTitleBadge extends StatelessWidget {
+  const _VaultTitleBadge();
+  @override
+  Widget build(BuildContext context) {
+    if (_mobile) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: AppIcon(
+          AppIcons.postQuantum,
+          size: 24,
+          color: context.colors.icon.regular,
+        ),
+      );
+    }
+    final dark = context.appTheme == AppThemeData.dark;
+    return SizedBox(
+      width: 178,
+      height: 36,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // The exported asset includes its native shadow margins. Keep those
+          // outside the 178x36 layout slot rather than shrinking the artwork.
+          Positioned(
+            left: dark ? 1.35 : -53.65,
+            top: dark ? 0 : -50,
+            child: Image.asset(
+              'assets/illustrations/post_quantum_vault_badge_${dark ? 'dark' : 'light'}.webp',
+              width: dark ? 175.057 : 285.057,
+              height: dark ? 36 : 146,
+              excludeFromSemantics: true,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              children: [
+                AppIcon(
+                  AppIcons.postQuantum,
+                  size: 24,
+                  color: context.colors.icon.regular,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    context.l10n.quantumSafeStorageTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.labelLarge.copyWith(
+                      fontWeight: FontWeight.w400,
+                      color: context.colors.text.accent.withValues(alpha: .8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VaultInfo extends StatelessWidget {
+  const _VaultInfo();
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: .3,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppIcon(
+          AppIcons.lock,
+          size: _mobile ? 20 : 16,
+          color: context.colors.icon.regular,
+        ),
+        const SizedBox(height: 4),
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: _mobile ? 50 : 38),
+          child: Text(
+            '${context.l10n.postQuantumProtected}\n${context.l10n.postQuantumVisible}',
+            textAlign: TextAlign.center,
+            style:
+                (_mobile ? AppTypography.bodyMedium : AppTypography.bodySmall)
+                    .copyWith(
+                      height: _mobile ? 25 / 16 : 1.55,
+                      color: context.colors.text.accent,
+                    ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _VaultAction extends StatelessWidget {
@@ -470,51 +567,80 @@ class _VaultAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.appTheme == AppThemeData.dark;
+    final radius = BorderRadius.only(
+      topLeft: Radius.circular(side == 1 ? 32 : 8),
+      bottomLeft: Radius.circular(side == 1 ? 32 : 8),
+      topRight: Radius.circular(side == 2 ? 32 : 8),
+      bottomRight: Radius.circular(side == 2 ? 32 : 8),
+    );
+    Widget glyph = AppIcon(icon, size: 20, color: context.colors.icon.accent);
+    if (side != 0) {
+      glyph = Transform.translate(
+        offset: Offset(side == 1 ? 2 : -2, 0),
+        child: Stack(
+          children: [
+            ExcludeSemantics(
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 3.75, sigmaY: 3.75),
+                child: AppIcon(icon, size: 20, color: const Color(0xFFFFFFFF)),
+              ),
+            ),
+            glyph,
+          ],
+        ),
+      );
+    }
     return SizedBox(
-      width: _mobile ? 78 : 68,
+      // The canonical "Withdraw" label is wider than Figma's misspelled
+      // label. Keep the pill centers and 8px visible gaps, with a wider label.
+      width: _mobile ? 70 : 68,
       child: Opacity(
         opacity: onTap == null ? .4 : 1,
         child: AppTappable(
           onTap: onTap,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 width: _mobile ? 70 : 60,
-                height: _mobile ? 44 : 40,
-                alignment: Alignment.center,
+                height: _mobile ? 50 : 40,
                 decoration: side == 0
                     ? null
                     : BoxDecoration(
-                        color: dark
-                            ? const Color(0x18FFFFFF)
-                            : const Color(0xFFFFFFFF),
-                        borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(side == 1 ? 32 : 8),
-                          bottomLeft: Radius.circular(side == 1 ? 32 : 8),
-                          topRight: Radius.circular(side == 2 ? 32 : 8),
-                          bottomRight: Radius.circular(side == 2 ? 32 : 8),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(
-                              0xFF9F95CD,
-                            ).withValues(alpha: dark ? 0.3 : 0.55),
-                            blurRadius: dark ? 12 : 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
+                        borderRadius: radius,
+                        boxShadow: dark
+                            ? null
+                            : const [
+                                BoxShadow(
+                                  color: Color(0xFFBFBBE0),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 5),
+                                ),
+                                BoxShadow(
+                                  color: Color(0x8CBFBBE0),
+                                  blurRadius: 55,
+                                  offset: Offset(0, 5),
+                                ),
+                              ],
                       ),
-                child: AppIcon(
-                  icon,
-                  size: 20,
-                  color: context.colors.icon.accent,
+                child: CustomPaint(
+                  painter: side == 0
+                      ? null
+                      : _VaultPillPainter(
+                          radius,
+                          context.colors.button.secondary.bg,
+                          dark,
+                        ),
+                  child: Center(child: glyph),
                 ),
               ),
               const SizedBox(height: 16),
               Text(
                 label,
-                style: AppTypography.labelMedium.copyWith(
+                textAlign: TextAlign.center,
+                style: AppTypography.labelLarge.copyWith(
                   fontWeight: FontWeight.w400,
+                  letterSpacing: _mobile ? -.04 : -.06,
                   color: context.colors.text.primary,
                 ),
               ),
@@ -524,4 +650,34 @@ class _VaultAction extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Blur the exterior into the clipped pill, as the shared welcome accent does.
+class _VaultPillPainter extends CustomPainter {
+  const _VaultPillPainter(this.radius, this.color, this.dark);
+  final BorderRadius radius;
+  final Color color;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size, shape = radius.toRRect(Offset.zero & size);
+    canvas.drawRRect(shape, Paint()..color = color);
+    canvas.save();
+    canvas.clipRRect(shape);
+    final outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(60))
+      ..addRRect(shape);
+    canvas.drawPath(
+      outside,
+      Paint()
+        ..color = (dark ? const Color(0x8CCAD2E4) : const Color(0x26FFFFFF))
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, dark ? 7.5 : 1),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_VaultPillPainter old) =>
+      old.radius != radius || old.color != color || old.dark != dark;
 }
