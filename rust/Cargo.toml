@@ -312,6 +312,9 @@ opt-level = 3
 opt-level = 3
 
 [features]
+# Official Testnet supports Bonsai; runtime activation still excludes Mainnet
+# and requires an explicit Regtest schedule. Keep the historical feature name.
+default = ["bonsai-regtest"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "zcash_voting/bonsai-regtest"]
 
 [patch.crates-io]

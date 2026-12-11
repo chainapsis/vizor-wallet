@@ -118,21 +118,24 @@ pub(crate) fn configure_bonsai(nu7_1: u32, pq: u32) -> Result<(), String> {
     })
 }
 
-/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
-/// Testnet, in place of Common's Testnet NU8 height. A process that never calls this keeps
-/// Common's Testnet schedule and offers no Bonsai payments.
+/// Activates Bonsai on official Testnet using Common's NU8 schedule unless a private
+/// fork supplies an explicit height override. Startup calls this before opening a DB.
 #[cfg(feature = "bonsai-regtest")]
-pub(crate) fn configure_testnet_bonsai(height: u32) -> Result<(), String> {
+pub(crate) fn configure_testnet_bonsai(height: Option<u32>) -> Result<(), String> {
+    let height = height
+        .map(BlockHeight::from_u32)
+        .or_else(|| Network::TestNetwork.activation_height(NetworkUpgrade::Nu8))
+        .ok_or("The SDK does not define a Testnet NU8 activation height")?;
     if Network::TestNetwork
         .activation_height(NetworkUpgrade::Nu7)
-        .is_none_or(|nu7| height <= u32::from(nu7))
+        .is_none_or(|nu7| height <= nu7)
     {
         return Err("Testnet Bonsai must activate after NU7".into());
     }
     set_bonsai_activation(BonsaiActivation {
         network: WalletNetwork::Test,
-        nu8: height.into(),
-        pq: height.into(),
+        nu8: height,
+        pq: height,
     })
 }
 
@@ -254,16 +257,46 @@ mod regtest_tests {
 
     #[cfg(feature = "bonsai-regtest")]
     #[test]
-    fn testnet_bonsai_activates_only_when_configured() {
+    fn testnet_bonsai_uses_sdk_schedule_by_default() {
+        let sdk_height = Network::TestNetwork.activation_height(NetworkUpgrade::Nu8);
+        assert!(sdk_height.is_some());
+        assert_eq!(bonsai_activation(WalletNetwork::Test), None);
+
+        configure_testnet_bonsai(None).unwrap();
+        assert_eq!(bonsai_activation(WalletNetwork::Test), sdk_height);
+        assert_eq!(
+            WalletNetwork::Test.activation_height(NetworkUpgrade::Nu8),
+            sdk_height
+        );
+        assert_eq!(bonsai_network(), WalletNetwork::Test);
+        assert_eq!(bonsai_activation(WalletNetwork::Main), None);
+        assert_eq!(bonsai_activation(WalletNetwork::Regtest), None);
+        assert_eq!(
+            WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8),
+            None
+        );
+        assert_eq!(
+            WalletNetwork::Regtest.activation_height(NetworkUpgrade::Nu8),
+            None
+        );
+        configure_testnet_bonsai(None).unwrap();
+        configure_testnet_bonsai(sdk_height.map(u32::from)).unwrap();
+        assert!(configure_testnet_bonsai(sdk_height.map(|h| u32::from(h) + 1)).is_err());
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn testnet_bonsai_preserves_private_fork_override() {
         let network = WalletNetwork::Test;
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu8),
-            Some(BlockHeight::from_u32(4_726_000))
+            Network::TestNetwork.activation_height(NetworkUpgrade::Nu8)
         );
         assert_eq!(bonsai_activation(network), None);
 
-        assert!(configure_testnet_bonsai(4_465_026).is_err());
-        configure_testnet_bonsai(4_708_038).unwrap();
+        assert!(configure_testnet_bonsai(Some(4_465_026)).is_err());
+        assert!(configure_testnet_bonsai(Some(0)).is_err());
+        configure_testnet_bonsai(Some(4_708_038)).unwrap();
         let fork = Some(BlockHeight::from_u32(4_708_038));
         assert_eq!(network.activation_height(NetworkUpgrade::Nu8), fork);
         assert_eq!(bonsai_activation(network), fork);
@@ -274,8 +307,9 @@ mod regtest_tests {
             None
         );
 
-        configure_testnet_bonsai(4_708_038).unwrap();
-        assert!(configure_testnet_bonsai(4_708_039).is_err());
+        configure_testnet_bonsai(Some(4_708_038)).unwrap();
+        assert!(configure_testnet_bonsai(Some(4_708_039)).is_err());
+        assert!(configure_testnet_bonsai(None).is_err());
         assert_eq!(network.activation_height(NetworkUpgrade::Nu8), fork);
     }
 }

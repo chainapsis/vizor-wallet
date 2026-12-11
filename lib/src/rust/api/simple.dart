@@ -39,7 +39,8 @@ Future<void> configureBonsaiRegtest({
   pqHeight: pqHeight,
 );
 
-/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
-/// Testnet. Call once at startup; a different height later is refused.
-Future<void> configureBonsaiTestnet({required int height}) =>
+/// Activates Bonsai payments at the SDK's official Testnet NU8 height, or at an
+/// explicit private-fork override. Call once at startup; a different height later
+/// is refused.
+Future<void> configureBonsaiTestnet({int? height}) =>
     RustLib.instance.api.crateApiSimpleConfigureBonsaiTestnet(height: height);

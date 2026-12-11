@@ -209,10 +209,7 @@ build_flavor() {
       --dart-define="VIZOR_WALLET_LINK_BACKEND_URL=${VIZOR_WALLET_LINK_BACKEND_URL:-https://functions.vizor.cash}"
     )
     if [[ "$flavor" == bonsai ]]; then
-      export VIZOR_BONSAI_REGTEST=1
       flutter_args+=(--dart-define-from-file="$ROOT_DIR/scripts/release-config/bonsai.json")
-    else
-      unset VIZOR_BONSAI_REGTEST
     fi
     if [[ -n "${VIZOR_RELEASE_VERSION:-}" ]]; then
       release_build_name="${VIZOR_RELEASE_BUILD_NAME:-$VIZOR_RELEASE_VERSION}"

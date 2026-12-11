@@ -1049,7 +1049,6 @@ platform :mac do
           end
           rustflags = metadata[:rustflags].to_s.strip
           build_environment = rustflags.empty? ? "" : "RUSTFLAGS=#{shell_escape(rustflags)} "
-          build_environment += "VIZOR_BONSAI_REGTEST=1 " if metadata[:flavor] == "bonsai"
           sh(
             [
               "cd #{shell_escape(workspace_root)} &&",

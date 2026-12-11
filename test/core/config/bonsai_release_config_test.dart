@@ -4,6 +4,23 @@ import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 
 void main() {
+  test(
+    'Bonsai is enabled for Testnet and explicitly configured Regtest only',
+    () {
+      expect(bonsaiTestnetConfigured, kZcashDefaultNetworkName == 'test');
+      expect(
+        bonsaiConfigured,
+        kZcashDefaultNetworkName == 'test' || bonsaiRegtestConfigured,
+      );
+      if (kZcashDefaultNetworkName == 'main') {
+        expect(bonsaiConfigured, isFalse);
+      }
+      if (kZcashDefaultNetworkName == 'regtest' && kBonsaiNu71Height < 0) {
+        expect(bonsaiConfigured, isFalse);
+      }
+    },
+  );
+
   test('Bonsai preview resolves its configured network endpoint', () {
     if (kVizorReleaseFlavor != 'bonsai') {
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
@@ -16,6 +33,7 @@ void main() {
     }
     if (kBonsaiReleaseEndpoint.isEmpty ||
         !bonsaiConfigured ||
+        (bonsaiTestnetConfigured && kTestnetBonsaiActivationHeight <= 0) ||
         Uri.tryParse(kBonsaiReleaseEndpoint)?.scheme != 'https') {
       expect(validateBonsaiReleaseConfiguration, throwsStateError);
       return;

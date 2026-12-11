@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 class DesktopReleaseTest(unittest.TestCase):
-    def test_linux_builds_keep_native_identity_and_feature_scopes(self):
+    def test_linux_builds_keep_native_identity_and_fork_config_scopes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root/'scripts/release-config').mkdir(parents=True)
@@ -30,7 +30,7 @@ binary=re.search(r'set\(BINARY_NAME "([^"]+)"\)',config)[1]
 bundle=root/'build/linux/x64/release/bundle';bundle.mkdir(parents=True)
 exe=bundle/binary;exe.write_text('fixture');exe.chmod(0o755)
 with (root/'commands.jsonl').open('a') as out:
- out.write(json.dumps({'args':sys.argv[1:], 'feature':os.environ.get('VIZOR_BONSAI_REGTEST'), 'native':config})+'\n')
+ out.write(json.dumps({'args':sys.argv[1:], 'native':config})+'\n')
 ''')
             fvm.chmod(0o755)
             env=dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'], FVM_BIN=str(fvm))
@@ -41,12 +41,14 @@ with (root/'commands.jsonl').open('a') as out:
             self.assertEqual(len(commands),3)
             for command,flavor in zip(commands,['bonsai','mainnet','testnet']):
                 self.assertIn('--dart-define=VIZOR_RELEASE_FLAVOR='+flavor,command['args'])
-                self.assertEqual(command['feature'],'1' if flavor=='bonsai' else None)
                 if flavor=='bonsai':
                     self.assertIn('app.keplr.vizor.bonsai',command['native'])
                     self.assertIn('--dart-define=ZCASH_DEFAULT_NETWORK=test',command['args'])
                     file_arg=next(a for a in command['args'] if a.startswith('--dart-define-from-file='))
                     self.assertTrue(Path(file_arg.split('=',1)[1]).is_file())
+                else:
+                    self.assertFalse(any(a.startswith('--dart-define-from-file=') for a in command['args']))
+                    self.assertIn('--dart-define=ZCASH_DEFAULT_NETWORK='+('test' if flavor=='testnet' else 'main'),command['args'])
             self.assertFalse((root/'linux/FlavorOverrides.cmake').exists())
 
     def test_all_platforms_select_bonsai_only_from_preview_tags(self):

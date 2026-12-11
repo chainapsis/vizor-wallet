@@ -256,7 +256,9 @@ Future<void> initializeZcashWalletRuntime() async {
   }
   if (bonsaiTestnetConfigured) {
     await rust_simple.configureBonsaiTestnet(
-      height: kTestnetBonsaiActivationHeight,
+      height: kTestnetBonsaiActivationHeight == -1
+          ? null
+          : kTestnetBonsaiActivationHeight,
     );
   }
 

@@ -50,9 +50,10 @@ pub fn configure_bonsai_regtest(nu7_1_height: u32, pq_height: u32) -> Result<(),
     }
 }
 
-/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
-/// Testnet. Call once at startup; a different height later is refused.
-pub fn configure_bonsai_testnet(height: u32) -> Result<(), String> {
+/// Activates Bonsai payments at the SDK's official Testnet NU8 height, or at an
+/// explicit private-fork override. Call once at startup; a different height later
+/// is refused.
+pub fn configure_bonsai_testnet(height: Option<u32>) -> Result<(), String> {
     #[cfg(feature = "bonsai-regtest")]
     {
         crate::wallet::network::configure_testnet_bonsai(height)

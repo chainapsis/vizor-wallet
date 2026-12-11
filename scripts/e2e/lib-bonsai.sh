@@ -76,7 +76,7 @@ run_bonsai_macos_e2e() {
     echo "running $file on $profile; logs in $log_dir"
     # The app reads the NU8 height from the NU7_1 define. These profiles activate
     # NU8 and PQ outputs at the same height.
-    VIZOR_BONSAI_REGTEST=1 fvm flutter test "$file" -d macos \
+    fvm flutter test "$file" -d macos \
       --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
       --dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true \
       --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$app_lightwalletd_url" \

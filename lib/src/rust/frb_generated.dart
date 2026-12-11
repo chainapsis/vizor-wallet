@@ -305,7 +305,7 @@ abstract class RustLibApi extends BaseApi {
     required int pqHeight,
   });
 
-  Future<void> crateApiSimpleConfigureBonsaiTestnet({required int height});
+  Future<void> crateApiSimpleConfigureBonsaiTestnet({int? height});
 
   Future<void> crateApiSimpleConfigureFastTestnetMigration({
     required bool enabled,
@@ -3335,12 +3335,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiSimpleConfigureBonsaiTestnet({required int height}) {
+  Future<void> crateApiSimpleConfigureBonsaiTestnet({int? height}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_u_32(height, serializer);
+          sse_encode_opt_box_autoadd_u_32(height, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,

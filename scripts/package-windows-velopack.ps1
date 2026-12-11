@@ -474,10 +474,7 @@ $flutterBuildArgs = @(
 )
 
 if ($Network -eq "bonsai") {
-  $env:VIZOR_BONSAI_REGTEST = "1"
   $flutterBuildArgs += "--dart-define-from-file=scripts/release-config/bonsai.json"
-} else {
-  $env:VIZOR_BONSAI_REGTEST = ""
 }
 
 $cmakeCache = Join-Path $repoRoot "build\windows\$Arch\CMakeCache.txt"

@@ -168,10 +168,8 @@ $global:LASTEXITCODE = 0
         Assert-Equal $packArgs[$packArgs.IndexOf('--channel') + 1] 'win-x64-bonsai'
         Assert-Equal ([System.IO.Path]::GetFileName($packArgs[$packArgs.IndexOf('--icon') + 1])) 'app_icon_bonsai.ico'
         Assert-Equal $env:VIZOR_WINDOWS_STORAGE_PREFIX 'VizorBonsai'
-        Assert-Equal $env:VIZOR_BONSAI_REGTEST '1'
         Assert-Equal $env:VIZOR_WINDOWS_BONSAI '1'
       } else {
-        Assert-Equal $env:VIZOR_BONSAI_REGTEST ''
         Assert-Equal $env:VIZOR_WINDOWS_BONSAI '0'
       }
       if ($case.NativeSigning -and $case.Network -eq 'mainnet') {

@@ -1,11 +1,30 @@
-# Bonsai payments on Regtest
+# Bonsai payments on Testnet and Regtest
+
+## Official Testnet
+
+Bonsai is enabled by default on official Testnet. Native builds include the
+Bonsai feature without an environment variable; startup uses the Rust SDK's
+Testnet NU8 activation height (currently 4,726,000). No activation-height define
+is needed:
+
+```sh
+fvm flutter run -d macos \
+  --dart-define=ZCASH_DEFAULT_NETWORK=test \
+  --dart-define=VIZOR_RELEASE_FLAVOR=testnet
+```
+
+The normal desktop Testnet flavor uses the public FastZ endpoint. Mainnet does
+not enable Bonsai payments, and Regtest still needs its explicit schedule below.
+The separate Bonsai preview flavor continues to target its private fork.
+
+## Regtest
 
 Use a disposable seed and the indexed Zakura and ztreamer from the Bonsai integration branches. The demo chain activates NU6 through NU8 at height 103, and Bonsai outputs activate with NU8. Set Vizor’s Regtest server to the local ztreamer. Indexed discovery discloses the receivers queried to that service.
 
-Build the Flutter app with its native Bonsai feature and matching activation heights:
+Build the Flutter app with matching activation heights:
 
 ```sh
-VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
+fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
   --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="${BONSAI_ZTREAMER_URL:-http://127.0.0.1:9067}" \
   --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=103 \
@@ -18,10 +37,12 @@ The debug build uses `BONSAI_ZTREAMER_URL` from the shell when supplied. For a s
 
 ### Private Testnet fork
 
-A private fork of public Testnet activates NU8 and Bonsai together at one height, which changes whenever the fork is reset. Pass that height to a Testnet build; without it, Testnet keeps Common's schedule (NU8 at 4,726,000) and offers no Bonsai payments:
+A private fork of public Testnet activates NU8 and Bonsai together at one height,
+which changes whenever the fork is reset. Override the official Testnet schedule
+with that height and pair it with the fork's endpoint:
 
 ```sh
-VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
+fvm flutter run -d macos \
   --dart-define=ZCASH_DEFAULT_NETWORK=test \
   --dart-define=ZCASH_E2E_LIGHTWALLETD_URL="$FORK_ZTREAMER_URL" \
   --dart-define=ZCASH_TESTNET_BONSAI_ACTIVATION_HEIGHT="$FORK_NU8_HEIGHT"
@@ -63,7 +84,7 @@ test device so the preview opens a fresh wallet database and keychain.
 
 ```sh
 python3 scripts/bonsai_fork_config.py fork-manifest.json --network "$FORK_NAME" > fork-defines.json
-VIZOR_BONSAI_REGTEST=1 fvm flutter build macos --release --dart-define-from-file=fork-defines.json
+fvm flutter build macos --release --dart-define-from-file=fork-defines.json
 ```
 
 This sets the fork's gRPC endpoint, NU8 height, and transaction explorer

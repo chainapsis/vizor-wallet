@@ -160,9 +160,6 @@ class RustBuilder {
         'cargo',
         'build',
         ...extraArgs,
-        if (Platform.environment['VIZOR_BONSAI_REGTEST'] == '1') ...[
-          '--features', 'bonsai-regtest',
-        ],
         '--manifest-path',
         manifestPath,
         '-p',
