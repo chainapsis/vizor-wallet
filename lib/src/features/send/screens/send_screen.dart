@@ -1125,7 +1125,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _isResolvingMax = false;
         _maxQuote = null;
-        if (sendNeedsWalletSync(e.toString())) {
+        if (ledgerPreparationError(context.l10n, e) case final message?) {
+          _amountError = message;
+        } else if (sendNeedsWalletSync(e.toString())) {
           _amountError = context.l10n.sendErrorSyncFinishing;
         } else if (msg.contains('requires an ironwood receiver')) {
           _amountError = context.l10n.sendQuantumSafeIronwoodRequired;
@@ -1270,7 +1272,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // including fee)", so a case-sensitive match on either literal never
       // fired and this warning could not reach the composer at all.
       final msg = e.toString().toLowerCase();
-      if (msg.contains('requires an ironwood receiver')) {
+      if (ledgerPreparationError(context.l10n, e) case final message?) {
+        setState(() => _amountError = message);
+      } else if (msg.contains('requires an ironwood receiver')) {
         setState(
           () => _amountError = context.l10n.sendQuantumSafeIronwoodRequired,
         );

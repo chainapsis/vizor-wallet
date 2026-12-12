@@ -105,9 +105,17 @@ class QuantumSafeDiscovery {
 
     final path = await ref.read(quantumSafeWalletDbPathProvider)();
     checkEndpoint();
+    // Discovery can check receipts and spends with the stored public keys.
+    // Only an uncovered key range needs a signer, even after a cold start.
+    final ready = await rust_sync.refreshBonsaiAccount(
+      dbPath: path,
+      network: endpoint.networkName,
+      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+      accountUuid: accountUuid,
+    );
+    checkEndpoint();
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
-      // The Ledger sets up any keys discovery needs, so this never asks for
-      // the wallet's secrets.
+      if (ready) return;
       final appVersion = await ledgerBonsaiAppVersion(
         ref.read(ledgerAppReadinessStateProvider).version,
       );
@@ -123,13 +131,6 @@ class QuantumSafeDiscovery {
       if (!completed) throw StateError('Bonsai key refill is incomplete.');
       return;
     }
-    final ready = await rust_sync.refreshBonsaiAccount(
-      dbPath: path,
-      network: endpoint.networkName,
-      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-      accountUuid: accountUuid,
-    );
-    checkEndpoint();
     if (!ready &&
         ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
       throw const KeystoneBonsaiKeysNeeded();
