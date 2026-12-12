@@ -701,6 +701,14 @@ String quantumSafeSignerLimitMessage(
   ),
 );
 
+bool sendNeedsWalletSync(String raw) {
+  final lower = raw.toLowerCase();
+  return isQuantumSafeTipRace(raw) ||
+      lower.contains('wallet sync is still finishing') ||
+      lower.contains('wallet sync failed before balance refresh') ||
+      lower.contains('wallet must sync');
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
@@ -728,6 +736,7 @@ String friendlyProposeSendError(
   if (isTransparentRecoveryIncompleteError(raw)) {
     return transparentRecoveryIncompleteMessage(l10n);
   }
+  if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   final lower = raw.toLowerCase();
   if (lower.contains('wallet sync is still finishing') ||
       lower.contains('wallet sync failed before balance refresh') ||
@@ -1285,6 +1294,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       }
     } else {
       final guard = secretGuard;
+      var ledgerStarted = false;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
           final appVersion = await ref
@@ -1307,6 +1317,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               sendFlowId: args.sendFlowId,
               appVersion: appVersion,
             )) {
+              // Rust emits Sending before device review. Never replay a
+              // stream once the device or broadcast may have been involved.
+              ledgerStarted = true;
               if (event.result case final done?) {
                 result = done;
               } else {
@@ -1376,12 +1389,33 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       try {
         result = await retryAfterQuantumSafeTipRace(
           executeOnce,
-          catchUp: () =>
-              syncNotifier.catchUpToTip(accountUuid: args.proposalAccountUuid),
+          canRetry: () => !ledgerStarted,
+          catchUp: () async {
+            if (ledgerBonsai) {
+              ref
+                  .read(ledgerBonsaiPaymentProgressProvider.notifier)
+                  .syncing(args.sendFlowId);
+            }
+            await syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            );
+            if (ledgerBonsai) {
+              if (await abortRequested() || !ref.context.mounted) {
+                throw const _SendAborted();
+              }
+              // The block scan can finish before PQ discovery. Refresh the
+              // index before Rust rechecks the same reviewed proposal.
+              await ref
+                  .read(quantumSafeDiscoveryProvider)
+                  .refresh(args.proposalAccountUuid);
+            }
+          },
           // Without this, a send left during the catch-up would still sign and
           // broadcast when the Linux secret guard is off.
           beforeRetry: () async {
-            if (await abortRequested()) throw const _SendAborted();
+            if (await abortRequested() || !ref.context.mounted) {
+              throw const _SendAborted();
+            }
           },
         );
       } on _SendAborted {

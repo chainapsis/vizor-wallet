@@ -66,7 +66,9 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    context.l10n.sendStatusLedgerReviewAndHold,
+                    progress.isSyncing
+                        ? context.l10n.syncCatchingUp
+                        : context.l10n.sendStatusLedgerReviewAndHold,
                     textAlign: TextAlign.center,
                     style: textStyle,
                   ),
