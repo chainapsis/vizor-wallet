@@ -1297,12 +1297,12 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
         .any(|p| p.ends_with("/GetTaddressTransactions")));
 }
 
-/// Ten Bonsai coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
+/// PQ transparent coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
 #[cfg(feature = "bonsai-hardware")]
-fn pq_coins() -> Vec<SelectedCoin> {
+fn pq_coins(count: u8) -> Vec<SelectedCoin> {
     use transparent::pq::{single_key, ParameterSet};
     use zcash_primitives::transaction::pq::pczt::{KeyOrigin, KeyTree};
-    (0..10u8)
+    (0..count)
         .map(|index| {
             let public_key = [index + 7; 40];
             SelectedCoin::PqTransparent {
@@ -1365,7 +1365,7 @@ fn quote_coins(
 #[test]
 fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
     let f = Fixture::new();
-    let coins = pq_coins();
+    let coins = pq_coins(9);
     let quote = |count, amount| quote_coins(&f, &coins[..count], amount).unwrap();
     let with_change = quote(
         8,
@@ -1398,59 +1398,58 @@ fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
     );
 }
 
-/// A Keystone or Ledger account's Max spends the eight largest coins, as many as a
-/// Keystone reply holds or a Ledger reviews. Any amount they cover goes through, and one
-/// that needs a ninth coin is refused with what fits instead.
+/// Max and exact payments use the same device limit. The next coin triggers a coded refusal.
 #[cfg(feature = "bonsai-hardware")]
 #[test]
 fn hardware_payments_spend_only_the_coins_the_device_signs() {
     let f = Fixture::new();
-    let source = || Inputs {
-        selected: pq_coins(),
-        funding: vec![],
-        legacy: vec![],
-        pq_keys: vec![],
-        locks: vec![],
-    };
     let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
-    for (device, name) in [(Device::Keystone, "Keystone"), (Device::Ledger, "Ledger")] {
+    for (device, name, limit) in [
+        (Device::Keystone, "Keystone", 8u8),
+        (Device::Ledger, "Ledger", 32),
+    ] {
+        let source = || Inputs {
+            selected: pq_coins(limit + 1),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
         let device = Some(device);
+        let total = u64::from(limit) * 10_000_000;
         let mut max_source = source();
         let max = select_quote(&mut max_source, None, device, quote).unwrap();
-        assert_eq!(max_source.selected.len(), 8, "{name}");
-        assert_eq!(
-            max.recipient_value.into_u64() + max.fee.into_u64(),
-            80_000_000
-        );
+        assert_eq!(max_source.selected.len(), usize::from(limit), "{name}");
+        assert_eq!(max.recipient_value.into_u64() + max.fee.into_u64(), total);
 
         let mut covered = source();
         select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
-        assert_eq!(covered.selected.len(), 8, "{name}");
+        assert_eq!(covered.selected.len(), usize::from(limit), "{name}");
 
         let Err(refused) = select_quote(
             &mut source(),
-            Some(Zatoshis::const_from_u64(80_000_000)),
+            Some(Zatoshis::from_u64(total).unwrap()),
             device,
             quote,
         ) else {
-            panic!("{name} refuses a ninth coin");
+            panic!("{name} should refuse a payment above its input limit");
         };
         assert_eq!(
             refused.code,
             Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
                 device: name,
-                coins: 8,
-                needed: 9,
+                coins: u32::from(limit),
+                needed: u32::from(limit) + 1,
                 sendable_zatoshi: max.recipient_value.into_u64(),
             }))
         );
-        assert_eq!(
-            refused.message,
-            format!(
-                "Your {name} can sign up to 8 coins in one payment. This one needs 9. You can \
-                 send up to 0.79578 TAZ now."
-            )
-        );
+        assert!(refused.message.starts_with(&format!(
+            "Your {name} can sign up to {limit} coins in one payment. This one needs {}. You can send up to ",
+            limit + 1
+        )));
+        if name == "Keystone" {
+            assert!(refused.message.ends_with("0.79578 TAZ now."));
+        }
     }
 }
 
