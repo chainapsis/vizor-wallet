@@ -50,8 +50,10 @@ pub(super) fn payments(
         let raw: Vec<u8> = row.get(1).map_err(error)?;
         let spent: u64 = row.get(3).map_err(error)?;
         let received: u64 = row.get(4).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        else {
+        let Ok(tx) = zcash_client_backend::data_api::read_history_transaction(
+            raw.as_slice(),
+            zcash_protocol::consensus::BranchId::Nu8,
+        ) else {
             continue;
         };
         if tx.txid().as_ref() != txid.as_slice()
@@ -154,8 +156,10 @@ fn legacy_payments(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(1).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        else {
+        let Ok(tx) = zcash_client_backend::data_api::read_history_transaction(
+            raw.as_slice(),
+            zcash_protocol::consensus::BranchId::Nu8,
+        ) else {
             continue;
         };
         if tx.txid().as_ref() != txid.as_slice()
@@ -275,8 +279,10 @@ pub(super) fn shields(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(1).map_err(error)?;
-        let Ok(tx) = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        else {
+        let Ok(tx) = zcash_client_backend::data_api::read_history_transaction(
+            raw.as_slice(),
+            zcash_protocol::consensus::BranchId::Nu8,
+        ) else {
             continue;
         };
         if tx.txid().as_ref() != txid.as_slice()

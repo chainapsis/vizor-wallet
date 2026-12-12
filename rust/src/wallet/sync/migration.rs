@@ -18,7 +18,7 @@ use crate::wallet::db::{
 use crate::wallet::network::WalletNetwork;
 use crate::wallet::network_upgrade;
 use crate::wallet::secret_payload;
-use zcash_primitives::transaction::{Transaction, TxVersion};
+use zcash_primitives::transaction::TxVersion;
 use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
 use zcash_protocol::zip318::{AnchorBucketInterval, AnchorGrid, BlockSpacing};
 
@@ -5401,7 +5401,11 @@ fn unmined_transaction_branches(
     Ok(rows
         .into_iter()
         .filter_map(|(txid, raw)| {
-            let tx = Transaction::read(&raw[..], BranchId::Sapling).ok()?;
+            let tx = zcash_client_backend::data_api::read_history_transaction(
+                &raw[..],
+                BranchId::Sapling,
+            )
+            .ok()?;
             matches!(tx.version(), TxVersion::V5 | TxVersion::V6)
                 .then(|| (txid, tx.consensus_branch_id()))
         })

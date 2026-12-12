@@ -11329,6 +11329,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String syncUpgradeVerifying(int verified, int remaining) {
+    return '正在验证网络升级 · 已验证 $verified 个区块 · 剩余 $remaining 个区块';
+  }
+
+  @override
+  String get syncUpgradePaused => '发送已暂停。请在设置中检查服务器，然后重新同步。';
+
+  @override
+  String get syncUpgradeUnsupported => '请更新 Vizor 以在网络升级后发送交易。';
+
+  @override
   String syncFailedSemantics(String reason) {
     return '同步失败。$reason';
   }

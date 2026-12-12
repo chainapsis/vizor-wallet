@@ -6,6 +6,7 @@ pub(crate) mod addresses;
 pub(crate) mod balance_cache;
 pub(crate) mod block_times;
 pub(crate) mod bounded_runtime;
+pub(crate) mod branch_discovery;
 pub(crate) mod db;
 pub(crate) mod endpoint_selection;
 pub mod failure;

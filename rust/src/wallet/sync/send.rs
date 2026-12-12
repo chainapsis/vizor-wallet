@@ -1095,6 +1095,12 @@ fn propose_send_with_request(
             &network,
             BlockHeight::from(proposal.min_target_height()),
         )?;
+        let reviewed_branch = crate::wallet::branch_discovery::snapshot(
+            db_path,
+            network,
+            proposal.min_target_height().into(),
+        )?
+        .branch();
         let input_refs = proposal_input_refs(&proposal);
         let lock_expiry_height =
             send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
@@ -1112,6 +1118,7 @@ fn propose_send_with_request(
         store.proposals.insert(
             id,
             StoredProposal {
+                reviewed_branch,
                 proposal_id: id,
                 proposal,
                 proposed_tx_version: stored_tx_version,
@@ -1659,6 +1666,15 @@ pub(crate) async fn shield_transparent_balance(
         u32::try_from(tip.height).map_err(|_| "Shielding chain tip exceeds u32")?
     };
 
+    let payment = crate::wallet::branch_discovery::resolve(
+        db_path,
+        lightwalletd_url,
+        network,
+        live_tip,
+        &[],
+        |_, _| true,
+    )
+    .await?;
     let (txids, fee_zatoshi, shielded_zatoshi) = with_wallet_db_write_lock(
         "send.shield_transparent_balance.create_transactions",
         move || {
@@ -1697,7 +1713,7 @@ pub(crate) async fn shield_transparent_balance(
             )?;
             let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                 &mut db,
-                &network,
+                &payment,
                 &spend_prover,
                 &output_prover,
                 &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1839,18 +1855,37 @@ async fn execute_stored_proposal(
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_expiry_height =
-        match live_send_expiry_height(lightwalletd_url, network, min_target_height).await {
-            Ok(height) => height,
-            Err(error) => {
-                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                    Ok(()) => Err(error),
-                    Err(cleanup_error) => Err(format!(
-                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                    )),
-                };
-            }
-        };
+    let prepare = async {
+        let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
+            .await
+            .map_err(|e| e.to_string())?;
+        let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
+        let expiry = send_expiry_height_for_live_tip(&network, min_target_height, tip)?;
+        let payment = crate::wallet::branch_discovery::resolve(
+            db_path,
+            lightwalletd_url,
+            network,
+            tip,
+            &[],
+            |_, _| true,
+        )
+        .await?;
+        if payment.branch() != stored.reviewed_branch {
+            return Err("Network upgrade changed. Review the payment again.".to_string());
+        }
+        Ok::<_, String>((expiry, payment))
+    };
+    let (live_expiry_height, payment) = match prepare.await {
+        Ok(height) => height,
+        Err(error) => {
+            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(format!(
+                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                )),
+            };
+        }
+    };
 
     // Scope DB writes and signing material so they are dropped before network I/O (broadcast).
     let send_flow_id_for_create = send_flow_id.clone();
@@ -1917,7 +1952,7 @@ async fn execute_stored_proposal(
                         LocalTxProver::new(std::path::Path::new(sp), std::path::Path::new(op));
                     create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &network,
+                        &payment,
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1932,7 +1967,7 @@ async fn execute_stored_proposal(
                     let output_prover = NoOpOutputProver;
                     create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &network,
+                        &payment,
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -6843,11 +6878,13 @@ fn reconcile_orchard_migration_outbox_receipt(
                 "Accepted migration outbox receipt is missing its raw transaction".to_string()
             })?;
             let actual_txid = {
-                use zcash_primitives::transaction::Transaction;
                 use zcash_protocol::consensus::BranchId;
 
-                let tx = Transaction::read(&raw_tx[..], BranchId::Sapling)
-                    .map_err(|e| format!("Failed to read accepted migration transaction: {e}"))?;
+                let tx = zcash_client_backend::data_api::read_history_transaction(
+                    &raw_tx[..],
+                    BranchId::Sapling,
+                )
+                .map_err(|e| format!("Failed to read accepted migration transaction: {e}"))?;
                 tx.txid().to_string()
             };
             if !actual_txid.eq_ignore_ascii_case(txid_hex) {
@@ -7551,7 +7588,7 @@ fn order_resubmittable_transactions(
         } else {
             by_txid.insert(candidate.txid_bytes.clone(), index);
         }
-        let transaction = match zcash_primitives::transaction::Transaction::read(
+        let transaction = match zcash_client_backend::data_api::read_history_transaction(
             candidate.raw_tx.as_slice(),
             BranchId::Sapling,
         ) {

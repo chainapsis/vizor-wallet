@@ -15671,6 +15671,28 @@
       }
     }
   },
+  "syncUpgradeVerifying": "Verifying network upgrade · {verified} verified · {remaining} remaining",
+  "@syncUpgradeVerifying": {
+    "description": "Home sync status while the wallet verifies block headers for a new network upgrade.",
+    "placeholders": {
+      "verified": {
+        "type": "int",
+        "example": "120"
+      },
+      "remaining": {
+        "type": "int",
+        "example": "120"
+      }
+    }
+  },
+  "syncUpgradePaused": "Sending paused. Check your server in Settings and sync again.",
+  "@syncUpgradePaused": {
+    "description": "Home status when the wallet cannot verify the upgrade through the selected server."
+  },
+  "syncUpgradeUnsupported": "Update Vizor to send on this network upgrade.",
+  "@syncUpgradeUnsupported": {
+    "description": "Home status when an upgrade needs a newer wallet to send payments."
+  },
   "syncFailedSemantics": "Syncing failed. {reason}",
   "@syncFailedSemantics": {
     "description": "Screen-reader sync status after a sync failed.",

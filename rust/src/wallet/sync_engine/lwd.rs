@@ -627,7 +627,8 @@ pub(crate) async fn send_transaction_with_status(
     client: &mut CompactTxStreamerClient<Channel>,
     data: &[u8],
 ) -> Result<SendResponse, Status> {
-    await_tonic_response(
+    crate::wallet::branch_discovery::check_broadcast(client, data).await?;
+    let result = await_tonic_response(
         "send_transaction",
         LIGHTWALLETD_UNARY_RPC_TIMEOUT,
         client.send_transaction(timed_request(
@@ -638,7 +639,9 @@ pub(crate) async fn send_transaction_with_status(
             LIGHTWALLETD_UNARY_RPC_TIMEOUT,
         )),
     )
-    .await
+    .await;
+    crate::wallet::branch_discovery::observe_rejection(client, &result).await;
+    result
 }
 
 /// Like [`send_transaction_with_status`], over `transport`, firing
@@ -648,10 +651,12 @@ pub(crate) async fn send_transaction_signalling(
     data: &[u8],
     dispatched: dispatch_signal::Dispatched,
 ) -> Result<SendResponse, Status> {
+    let mut observer = CompactTxStreamerClient::new(transport.clone());
+    crate::wallet::branch_discovery::check_broadcast(&mut observer, data).await?;
     let mut client = CompactTxStreamerClient::new(dispatch_signal::DispatchSignalService::new(
         transport, dispatched,
     ));
-    await_tonic_response(
+    let result = await_tonic_response(
         "send_transaction",
         LIGHTWALLETD_UNARY_RPC_TIMEOUT,
         client.send_transaction(timed_request(
@@ -662,7 +667,9 @@ pub(crate) async fn send_transaction_signalling(
             LIGHTWALLETD_UNARY_RPC_TIMEOUT,
         )),
     )
-    .await
+    .await;
+    crate::wallet::branch_discovery::observe_rejection(&mut observer, &result).await;
+    result
 }
 
 /// Submit a raw transaction with a bounded response wait and map tonic

@@ -2674,7 +2674,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           // Seed the shared priority synchronously before the asynchronous Rust
           // sync task starts. Later account switches update the same target.
           rust_sync.setActiveSyncAccount(accountUuid: _getActiveAccountUuid());
+          final primary = ref.read(rpcEndpointFailoverProvider).primary;
           final stream = rust_sync.startFullSync(
+            upgradePeers: upgradeVerificationPeers(primary, endpoint),
             dbPath: dbPath,
             lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             network: endpoint.networkName,

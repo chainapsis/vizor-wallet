@@ -3421,6 +3421,33 @@ pub async fn run_sync_inner(
     allow_resubmit: bool,
     progress_fn: impl Fn(SyncProgressEvent) + Send + Sync,
 ) -> Result<(), String> {
+    run_sync_with_upgrade_peers(
+        &[],
+        db_data_path,
+        lightwalletd_url,
+        network,
+        cancel,
+        running_mode,
+        desired_mode,
+        active_account_target,
+        allow_resubmit,
+        progress_fn,
+    )
+    .await
+}
+
+pub(crate) async fn run_sync_with_upgrade_peers(
+    upgrade_peers: &[String],
+    db_data_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    cancel: Arc<AtomicBool>,
+    running_mode: u8,
+    desired_mode: &AtomicU8,
+    active_account_target: Option<ActiveSyncAccountTarget>,
+    allow_resubmit: bool,
+    progress_fn: impl Fn(SyncProgressEvent) + Send + Sync,
+) -> Result<(), String> {
     const MAX_RETRIES: u32 = 3;
     let mut last_err = String::new();
     let progress = std::sync::Mutex::new(retry_progress::RetryProgress::default());
@@ -3486,6 +3513,7 @@ pub async fn run_sync_inner(
         };
 
         match run_sync_impl(
+            upgrade_peers,
             db_data_path,
             lightwalletd_url,
             network,
@@ -3882,6 +3910,7 @@ async fn refresh_bonsai_account(
 /// Erase only the progress callback so each caller shares this implementation
 /// and its downstream futures instead of monomorphizing the whole sync loop.
 async fn run_sync_impl(
+    upgrade_peers: &[String],
     db_data_path: &str,
     lightwalletd_url: &str,
     network: WalletNetwork,
@@ -6033,6 +6062,45 @@ async fn run_sync_impl(
         phase: String::new(),
         sync_job_id: job.id().to_string(),
     };
+    let mut final_progress = final_progress;
+    if !should_exit() {
+        let tip =
+            u32::try_from(final_tip_height).map_err(|_| SyncError::db("Invalid upgrade height"))?;
+        let result = crate::wallet::branch_discovery::resolve(
+            db_data_path,
+            lightwalletd_url,
+            network,
+            tip,
+            upgrade_peers,
+            |verified, total| {
+                if should_exit() {
+                    return false;
+                }
+                progress_fn(SyncProgressEvent {
+                    kind: SyncEventKind::Progress,
+                    is_syncing: true,
+                    phase: "verify_upgrade".into(),
+                    phase_completed_units: verified.into(),
+                    phase_total_units: total.into(),
+                    ..final_progress.clone()
+                });
+                true
+            },
+        )
+        .await;
+        if should_exit() {
+            return Ok(());
+        }
+        if let Err(reason) = result {
+            log::warn!("Upgrade verification paused: {reason}");
+            final_progress.phase = if reason.contains("wallet update required") {
+                "upgrade_unsupported"
+            } else {
+                "upgrade_paused"
+            }
+            .into();
+        }
+    }
     progress_fn(final_progress);
 
     // Private transparent recovery runs once completion is reported, so

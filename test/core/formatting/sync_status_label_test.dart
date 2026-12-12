@@ -6,6 +6,30 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('upgrade progress and failures keep their recovery instructions', () {
+    final sync = SyncState(
+      isSyncing: true,
+      phase: 'verify_upgrade',
+      phaseCompletedUnits: 120,
+      phaseTotalUnits: 170,
+    );
+    expect(
+      SyncStatusLabel.from(testL10n, sync).label,
+      testL10n.syncUpgradeVerifying(120, 50),
+    );
+    for (final entry in {
+      'upgrade_paused': testL10n.syncUpgradePaused,
+      'upgrade_unsupported': testL10n.syncUpgradeUnsupported,
+    }.entries) {
+      final status = SyncStatusLabel.from(
+        testL10n,
+        sync.copyWith(isSyncing: false, phase: entry.key),
+      );
+      expect(status.kind, SyncStatusKind.failed);
+      expect(status.semanticsLabel, entry.value);
+    }
+  });
+
   test(
     'Checking uses additional work and still respects failure and Tor priority',
     () {

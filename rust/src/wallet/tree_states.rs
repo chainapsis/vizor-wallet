@@ -53,6 +53,12 @@ pub(crate) fn last_checkpoint_height() -> u64 {
         .map_or(0, checkpoint_height)
 }
 
+/// Most recent installed checkpoint that can anchor header verification.
+pub(crate) fn checkpoint_at_or_before(height: u64) -> Option<u64> {
+    let available = height.min(last_checkpoint_height());
+    Some(START_HEIGHT + (available.checked_sub(START_HEIGHT)? / STEP) * STEP)
+}
+
 fn checkpoint_index(height: u64) -> Option<usize> {
     let offset = height.checked_sub(START_HEIGHT)?;
     if offset % STEP != 0 {

@@ -877,7 +877,10 @@ fn handle_mempool_tx<F>(
     // what the sync loop's enhance path uses; any new-network-era
     // txs that fail parse here would also fail there and surface
     // via the regular scan instead.
-    let tx = match Transaction::read(&raw_tx.data[..], BranchId::Sapling) {
+    let tx = match zcash_client_backend::data_api::read_history_transaction(
+        &raw_tx.data[..],
+        BranchId::Sapling,
+    ) {
         Ok(t) => t,
         Err(e) => {
             stats.record_parse_fail();

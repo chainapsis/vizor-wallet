@@ -83,6 +83,31 @@ class SyncStatusLabel {
         semanticsLabel: l10n.syncFailedSemantics(reason),
       );
     }
+    if (sync.phase == 'verify_upgrade') {
+      final remaining = (sync.phaseTotalUnits - sync.phaseCompletedUnits).clamp(
+        0,
+        sync.phaseTotalUnits,
+      );
+      final text = l10n.syncUpgradeVerifying(
+        sync.phaseCompletedUnits,
+        remaining.toInt(),
+      );
+      return SyncStatusLabel(
+        kind: SyncStatusKind.syncing,
+        label: text,
+        semanticsLabel: text,
+      );
+    }
+    if (sync.phase == 'upgrade_paused' || sync.phase == 'upgrade_unsupported') {
+      final text = sync.phase == 'upgrade_paused'
+          ? l10n.syncUpgradePaused
+          : l10n.syncUpgradeUnsupported;
+      return SyncStatusLabel(
+        kind: SyncStatusKind.failed,
+        label: text,
+        semanticsLabel: text,
+      );
+    }
     if (shortCatchUp && !sync.isChecking) {
       return SyncStatusLabel(
         kind: SyncStatusKind.catchingUp,

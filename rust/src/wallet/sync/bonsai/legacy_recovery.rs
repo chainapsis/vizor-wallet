@@ -39,8 +39,11 @@ pub(super) fn enqueue(
     };
     drop(conn);
     for (txid, raw, height) in records {
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-            .map_err(error)?;
+        let tx = zcash_client_backend::data_api::read_history_transaction(
+            raw.as_slice(),
+            zcash_protocol::consensus::BranchId::Nu8,
+        )
+        .map_err(error)?;
         if tx.txid().as_ref() != txid.as_slice() {
             return Err("PQ history transaction identity mismatch".into());
         }

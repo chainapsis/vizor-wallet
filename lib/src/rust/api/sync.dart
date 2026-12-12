@@ -84,11 +84,13 @@ Stream<ApiSyncProgressEvent> startFullSync({
   required String lightwalletdUrl,
   required String network,
   required int mode,
+  required List<String> upgradePeers,
 }) => RustLib.instance.api.crateApiSyncStartFullSync(
   dbPath: dbPath,
   lightwalletdUrl: lightwalletdUrl,
   network: network,
   mode: mode,
+  upgradePeers: upgradePeers,
 );
 
 /// Blocking sync entrypoint that uses the same API-layer network parsing,
