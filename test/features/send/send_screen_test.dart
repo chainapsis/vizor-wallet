@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'dart:async';
 import 'dart:ui' show CheckedState;
 
@@ -2388,6 +2389,68 @@ void main() {
     expect(rustApi.proposeSendCalls, 1);
   });
 
+  for (final hasShielded in [false, true]) {
+    testWidgets('Ledger shields PQ funds with shielded balance $hasShielded', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? captured;
+      final balance = hasShielded ? BigInt.from(100000000) : BigInt.zero;
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          quantumSafe: true,
+          quantumSafeBalance: BigInt.from(200000000),
+          spendableBalance: balance,
+          ironwoodBalance: balance,
+          transparentBalance: BigInt.from(500000000),
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'ledger-shield',
+            source: 'test',
+            address: _shieldedAddress,
+            amountText: '0.1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, hasShielded ? isNull : 'quantum_safe');
+      final pq = find.byKey(const ValueKey('send_funding_quantum_safe'));
+      expect(pq, findsOneWidget);
+      if (hasShielded) {
+        await tester.tap(pq);
+        await tester.pumpAndSettle();
+      }
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      expect(find.byKey(const ValueKey('send_memo_field')), findsNothing);
+      await tester.enterText(_editableIn('send_amount_field'), '3');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Not enough spendable Quantum-Safe funds.'),
+        findsOneWidget,
+      );
+      rustApi.estimateFeeError = 'This path requires an Ironwood receiver';
+      await tester.enterText(_editableIn('send_amount_field'), '0.2');
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.',
+        ),
+        findsOneWidget,
+      );
+      rustApi.estimateFeeError = null;
+      await tester.tap(find.text('Use Max'));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      expect(rustApi.estimateSendMaxCalls, 1);
+      await tester.enterText(_editableIn('send_amount_field'), '0.1');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, 'quantum_safe');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
   testWidgets('Ledger TEX sends can proceed to proposal', (tester) async {
     await _setDesktopViewport(tester);
 
@@ -2647,6 +2710,7 @@ Widget _sendHarness({
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      bonsaiHardwareEnabledProvider.overrideWithValue(quantumSafe),
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),

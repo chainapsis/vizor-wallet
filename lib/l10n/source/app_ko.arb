@@ -2612,6 +2612,9 @@
   "sendPaymentRequestYourAccount": "내 계정",
   "sendQrScannerOpenFailed": "QR 스캐너를 열지 못했어요. 다시 시도해 주세요.",
   "sendQuantumSafeInsufficient": "Quantum-Safe 또는 공개 잔액이 부족합니다.",
+  "sendQuantumSafeLedgerInsufficient": "사용 가능한 Quantum-Safe 잔액이 부족합니다.",
+  "sendQuantumSafeLedgerUpdate": "Ledger의 Zcash Test 앱을 Ironwood 차폐를 지원하는 버전으로 업데이트하세요.",
+  "sendQuantumSafeIronwoodRequired": "Quantum-Safe 잔액을 보내려면 Ironwood 수신자가 포함된 통합 주소를 선택하세요.",
   "sendQuantumSafeMemoUnsupported": "이 Quantum-Safe 송금은 메시지를 지원하지 않습니다. 메시지를 지우거나 비공개 잔액을 선택하세요.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."

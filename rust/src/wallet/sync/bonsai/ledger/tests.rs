@@ -10,10 +10,17 @@ use super::super::tests::Fixture;
 use super::*;
 use crate::wallet::ledger::{apdu::map_status_word, bonsai::Device};
 
+#[derive(Clone, Copy)]
+enum Failure {
+    Refused,
+    Disconnected,
+    Unsupported,
+}
+
 /// The stand-in device of one test wallet, by its account's device key.
 struct MockLedger {
     seed: Vec<u8>,
-    refuse_review: bool,
+    failure: Option<Failure>,
     /// Each PCZT command the last payment sent, by instruction.
     sent: Vec<(u8, Vec<u8>)>,
 }
@@ -28,7 +35,7 @@ pub(in crate::wallet::sync::bonsai) fn connect(path: &str, uuid: &str, seed: &Se
         key.public_key,
         MockLedger {
             seed: seed.expose_secret().clone(),
-            refuse_review: false,
+            failure: None,
             sent: vec![],
         },
     );
@@ -86,12 +93,13 @@ pub(super) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
+    address: Option<&str>,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
-    let (seed, refuse_review) = {
+    let (seed, failure) = {
         let ledgers = LEDGERS.lock().unwrap();
         let ledger = &ledgers[&account_key.public_key];
-        (ledger.seed.clone(), ledger.refuse_review)
+        (ledger.seed.clone(), ledger.failure)
     };
     // The digests the device computes from the payment it reviews.
     let mut requests = vec![];
@@ -109,13 +117,13 @@ pub(super) fn sign_payment(
     let mut device = SeedDevice {
         seed,
         account: zip32::AccountId::try_from(account_key.account_index).unwrap(),
-        refuse_review,
+        failure,
         keys: keys.to_vec(),
         requests,
         sent: RefCell::default(),
         parts: RefCell::default(),
     };
-    let result = device::sign(&mut device, pczt, funding, keys, progress);
+    let result = device::sign(&mut device, pczt, funding, keys, address, progress);
     LEDGERS
         .lock()
         .unwrap()
@@ -128,7 +136,7 @@ pub(super) fn sign_payment(
 struct SeedDevice {
     seed: Vec<u8>,
     account: zip32::AccountId,
-    refuse_review: bool,
+    failure: Option<Failure>,
     keys: Vec<LedgerBonsaiKey>,
     /// Each PQ input's public key, digest and context.
     requests: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>,
@@ -145,10 +153,16 @@ impl Device for SeedDevice {
         match ins {
             0x52..=0x5b => {
                 self.sent.borrow_mut().push((ins, data));
-                if ins == 0x5a && p2 == 0x01 && self.refuse_review {
+                if ins == 0x56 && matches!(self.failure, Some(Failure::Unsupported)) {
+                    return Err(map_status_word(0x6a80));
+                }
+                if ins == 0x5a && p2 == 0x01 && matches!(self.failure, Some(Failure::Refused)) {
                     return Err(map_status_word(0x6985));
                 }
                 Ok(vec![])
+            }
+            0x5c if matches!(self.failure, Some(Failure::Disconnected)) => {
+                Err("Ledger disconnected".into())
             }
             0x5c => {
                 let (public_key, digest, ctx) = &self.requests[usize::from(p2)];
@@ -198,6 +212,114 @@ fn ledger_keys_provision_and_issue_receivers() {
     assert!(stored > 0);
     assert_eq!(stored, provisioned);
     assert!(is_receiver(&f.address, WalletNetwork::Regtest));
+}
+
+fn shielded_address(f: &Fixture) -> String {
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let address = shielded::fvk(&db, id)
+        .unwrap()
+        .address_at(0u32, orchard::keys::Scope::External);
+    zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+        .unwrap()
+        .to_zcash_address(bonsai_network().network_type())
+        .to_string()
+}
+
+#[test]
+fn ledger_refuses_changed_shielding_details_before_review() {
+    let f = Fixture::ledger();
+    let to = shielded_address(&f);
+    let p = propose(f.path(), &f.uuid, &to, 100_000, "altered").unwrap();
+    let original = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+    for field in ["recipient", "value", "change", "fee", "index"] {
+        let mut r = original.clone();
+        let expected = r.shielding.as_mut().unwrap();
+        match field {
+            "recipient" => {
+                let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+                expected.recipient = shielded::fvk(&db, r.account)
+                    .unwrap()
+                    .address_at(1u32, orchard::keys::Scope::External);
+            }
+            "value" => expected.value = Zatoshis::ZERO,
+            "change" => expected.change = Zatoshis::ZERO,
+            "fee" => expected.fee = Zatoshis::ZERO,
+            _ => r.change_index = None,
+        }
+        let mut pczt = Pczt::parse(&r.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+        assert!(prepare_shielding(&r, &mut pczt).is_err(), "{field}");
+    }
+    assert!(with_ledger(&f, |ledger| ledger.sent.is_empty()));
+}
+
+#[test]
+fn ledger_shielding_caps_max_and_rejects_the_33rd_coin() {
+    let f = Fixture::with_coins(true, 33);
+    let to = shielded_address(&f);
+    let (amount, fee) = quote(f.path(), &f.uuid, &to, None).unwrap();
+    assert_eq!(amount + fee, 32_000_000);
+    let Err(failure) = quote(f.path(), &f.uuid, &to, Some(amount + 1)) else {
+        panic!("A 33-input payment should fail before review");
+    };
+    assert!(matches!(
+        failure.code,
+        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+            needed: 33,
+            ..
+        }))
+    ));
+    assert!(with_ledger(&f, |ledger| ledger.sent.is_empty()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_shields_pq_coins() {
+    for count in [1, 5, 32] {
+        let f = Fixture::with_coins(true, count);
+        let address = if count == 5 {
+            shielded_address(&Fixture::ledger())
+        } else {
+            shielded_address(&f)
+        };
+        let max = quote(f.path(), &f.uuid, &address, None).unwrap().0;
+        let amount = if count == 32 { max } else { max - 100_000 };
+        let p = propose(f.path(), &f.uuid, &address, amount, "shield").unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let result = execute_ledger(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "shield",
+            "test".into(),
+            Box::new(|_| {}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let vk = orchard::circuit::VerifyingKey::build(
+            orchard::circuit::OrchardCircuitVersion::PostNu6_3,
+        );
+        tx.ironwood_bundle().unwrap().verify_proof(&vk).unwrap();
+        assert_eq!(tx.pq_parts().unwrap().inputs().len(), count as usize);
+        assert_eq!(
+            tx.pq_parts().unwrap().outputs().len(),
+            usize::from(count != 32)
+        );
+        let sent = with_ledger(&f, |ledger| ledger.sent.clone());
+        let mut order: Vec<_> = sent.iter().map(|(ins, _)| *ins).collect();
+        order.dedup();
+        assert_eq!(order, [0x52, 0x53, 0x54, 0x56, 0x58, 0x5b, 0x5a]);
+        assert_eq!(sent[3].1, [0]);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -266,9 +388,36 @@ async fn ledger_signs_a_payment_with_pq_change() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn incomplete_shielding_never_broadcasts() {
+    for (failure, message) in [
+        (Failure::Refused, "ledger_status_6985"),
+        (Failure::Disconnected, "Ledger disconnected"),
+        (Failure::Unsupported, "ledger_shielding_unsupported"),
+    ] {
+        let f = Fixture::ledger();
+        with_ledger(&f, |ledger| ledger.failure = Some(failure));
+        let p = propose(f.path(), &f.uuid, &shielded_address(&f), 100_000, "cancel").unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let error = execute_ledger(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "cancel",
+            "test".into(),
+            Box::new(|_| {}),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(error.contains(message), "{error}");
+        assert!(server.peers_for("/SendTransaction").is_empty());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_review_leaves_the_payment_unsigned() {
     let f = Fixture::ledger();
-    with_ledger(&f, |ledger| ledger.refuse_review = true);
+    with_ledger(&f, |ledger| ledger.failure = Some(Failure::Refused));
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "refused").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let error = execute_ledger(

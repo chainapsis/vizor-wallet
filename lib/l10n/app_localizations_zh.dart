@@ -8930,6 +8930,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendQuantumSafeInsufficient => 'Quantum-Safe 或公开资金不足。';
 
   @override
+  String get sendQuantumSafeLedgerInsufficient => '可用的 Quantum-Safe 余额不足。';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      '请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。';
+
+  @override
+  String get sendQuantumSafeIronwoodRequired =>
+      '请使用包含 Ironwood 接收器的统一地址发送 Quantum-Safe 资金。';
+
+  @override
   String get sendQuantumSafeMemoUnsupported =>
       '此 Quantum-Safe 转账不支持消息。请删除消息或选择隐私余额。';
 

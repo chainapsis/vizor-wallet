@@ -73,6 +73,7 @@ pub(super) struct ShieldedAction {
     pub enc_ciphertext: Vec<u8>,
     pub out_ciphertext: Vec<u8>,
     pub recipient: [u8; 43],
+    pub user_address_extension: Vec<u8>,
     pub value: u64,
     pub rseed: [u8; 32],
     pub rcv: [u8; 32],
@@ -472,6 +473,81 @@ fn convert_shielded_bundle(
     }))
 }
 
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn shielding_bundle(
+    bundle: &orchard::pczt::Bundle,
+    global: &Global,
+    account: u32,
+    address: &str,
+) -> Result<IronwoodBundle, String> {
+    // Every spend is padding signed by the IO finalizer. The device still
+    // needs the paired account path to review the recipient.
+    if bundle.actions().iter().any(|a| {
+        a.spend().value().map(|v| v.inner()) != Some(0)
+            || a.spend().spend_auth_sig().is_none()
+            || a.spend().zip32_derivation().is_some()
+    }) {
+        return Err("Expected signed padding spends for Ledger shielding".into());
+    }
+    let path = ShieldedDerivation {
+        signing_path: vec![
+            0x8000_0020,
+            global.coin_type | 0x8000_0000,
+            account | 0x8000_0000,
+        ],
+        seed_fingerprint: [0; 32],
+    };
+    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    let mut review =
+        convert_ironwood_bundle(bundle, branch, Some(&path))?.ok_or("Empty Ironwood bundle")?;
+    for item in &mut review.actions {
+        if item.action.value > 0 {
+            item.action.user_address_extension =
+                user_address_extension(address, item.action.recipient)?;
+        }
+    }
+    Ok(review)
+}
+
+/// The device derives the paid receiver from the note. For revision 0, send
+/// the other receivers in typecode order so it can display the entered address.
+/// Leave its receiver-only warning intact for formats it cannot reconstruct.
+#[cfg(feature = "bonsai-hardware")]
+fn user_address_extension(address: &str, paid: [u8; 43]) -> Result<Vec<u8>, String> {
+    use zcash_address::unified::{Address, Container, Encoding, Receiver, Revision};
+    let (_, revision, ua) = Address::decode(address).map_err(|_| "Invalid shielding address")?;
+    let items = ua.items();
+    if !items.contains(&Receiver::Orchard(paid)) {
+        return Err("Shielding receiver does not match the address".into());
+    }
+    if revision != Revision::R0 {
+        return Ok(vec![]);
+    }
+    let mut extension = vec![0x02, 0];
+    let mut sapling = None;
+    for receiver in items {
+        match receiver {
+            Receiver::P2pkh(hash) => {
+                extension.push(0);
+                extension.extend(hash);
+            }
+            Receiver::P2sh(hash) => {
+                extension.push(1);
+                extension.extend(hash);
+            }
+            Receiver::Sapling(bytes) => sapling = Some(bytes),
+            Receiver::Orchard(_) => (),
+            _ => return Ok(vec![]),
+        }
+    }
+    if let Some(bytes) = sapling {
+        extension.push(2);
+        extension.extend(bytes);
+    }
+    extension[1] = u8::try_from(extension.len() - 2).map_err(|_| "Address is too long")?;
+    Ok(extension)
+}
+
 fn convert_ironwood_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
@@ -521,6 +597,7 @@ fn convert_shielded_action(
     let encrypted_note = output.encrypted_note();
 
     Ok(ShieldedAction {
+        user_address_extension: vec![],
         cv_net: action.cv_net().to_bytes(),
         nullifier: spend.nullifier().to_bytes(),
         rk: spend.rk().into(),
@@ -681,6 +758,32 @@ fn map_orchard_error(pool: &str, error: OrchardError<String>) -> String {
 mod tests {
     use super::*;
     use crate::wallet::ledger::LedgerAppSupport;
+
+    #[cfg(feature = "bonsai-hardware")]
+    #[test]
+    fn ledger_reconstructs_the_entered_address_from_only_the_other_receivers() {
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
+        use zcash_protocol::consensus::NetworkType;
+        let encode = |items| {
+            Address::try_from_items(Revision::R0, items)
+                .unwrap()
+                .encode(&NetworkType::Test)
+        };
+        let paid = [3; 43];
+        let simple = encode(vec![Uitem::Data(Receiver::Orchard(paid))]);
+        assert_eq!(user_address_extension(&simple, paid).unwrap(), [2, 0]);
+        assert!(user_address_extension(&simple, [4; 43]).is_err());
+        let mixed = encode(vec![
+            Uitem::Data(Receiver::P2pkh([1; 20])),
+            Uitem::Data(Receiver::Sapling([2; 43])),
+            Uitem::Data(Receiver::Orchard(paid)),
+        ]);
+        let mut expected = vec![2, 65, 0];
+        expected.extend([1; 20]);
+        expected.push(2);
+        expected.extend([2; 43]);
+        assert_eq!(user_address_extension(&mixed, paid).unwrap(), expected);
+    }
 
     fn memo_pczt(version: BundleVersion, memo: &[u8], value: u64, with_ovk: bool) -> Vec<u8> {
         pczt_with_bundle_type(

@@ -99,6 +99,8 @@ mod tests {
             legacy: Vec::new(),
             pq_keys: Vec::new(),
             change_index,
+            #[cfg(feature = "bonsai-hardware")]
+            shielding: None,
         }
     }
 

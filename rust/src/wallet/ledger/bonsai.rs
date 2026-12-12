@@ -245,10 +245,12 @@ pub(super) fn set_up_key(
 }
 
 /// The v7 PCZT as the device reads it: header, the legacy parts, then the PQ
-/// inputs and outputs. The last PQ output packet runs the review.
+/// inputs and outputs, with shielded bundles before PQ when shielding.
+/// The last PQ output packet runs the review.
 pub(super) fn commands(
     pczt: &Pczt,
     keys: &[LedgerBonsaiKey],
+    address: Option<&str>,
 ) -> Result<Vec<CommandPackets>, String> {
     if !pczt.transparent().inputs().is_empty() {
         return Err(
@@ -256,10 +258,8 @@ pub(super) fn commands(
                 .into(),
         );
     }
-    if pczt.spends_ironwood_notes().map_err(debug)?
-        || !pczt.ironwood_outputs().map_err(debug)?.is_empty()
-    {
-        return Err("Ledger cannot sign a Quantum-Safe payment that moves shielded funds.".into());
+    if pczt.has_sapling_or_orchard() || pczt.spends_ironwood_notes().map_err(debug)? {
+        return Err("Ledger cannot spend shielded funds in a Quantum-Safe payment.".into());
     }
     let pq = pczt.pq_transparent();
     if pq.inputs().is_empty() {
@@ -327,7 +327,7 @@ pub(super) fn commands(
         .map(convert_transparent_output)
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(vec![
+    let mut commands = vec![
         CommandPackets {
             instruction: INS_PCZT_HEADER,
             packets: vec![serialize_header(&global(pczt))],
@@ -343,6 +343,29 @@ pub(super) fn commands(
             packets: serialize_transparent_outputs(&transparent_outputs)?,
             finishes_pczt: false,
         },
+    ];
+    if let Some(bundle) = pczt.ironwood_bundle().map_err(debug)? {
+        let account = keys.first().ok_or("Missing Ledger account")?.account;
+        let ironwood = super::parse::shielding_bundle(
+            &bundle,
+            &global(pczt),
+            account,
+            address.ok_or("Missing shielding address")?,
+        )?;
+        commands.extend([
+            CommandPackets {
+                instruction: 0x56,
+                packets: vec![compact_size(0)?],
+                finishes_pczt: false,
+            },
+            CommandPackets {
+                instruction: 0x58,
+                packets: super::serializer::serialize_ironwood_bundle(Some(&ironwood))?,
+                finishes_pczt: false,
+            },
+        ]);
+    }
+    commands.extend([
         CommandPackets {
             instruction: INS_PCZT_PQ_INPUT,
             packets: pack_entries(&inputs)?,
@@ -353,7 +376,8 @@ pub(super) fn commands(
             packets: pack_entries(&outputs)?,
             finishes_pczt: true,
         },
-    ])
+    ]);
+    Ok(commands)
 }
 
 /// How far a Ledger Bonsai payment has got, for the progress the app shows.
@@ -377,13 +401,14 @@ pub(crate) fn sign(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
+    address: Option<&str>,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     // Common's signer trusts the coins the PCZT claims, so check them against their
     // funding transactions before the device reviews the payment.
     pczt.verify_spent_coins(funding)
         .map_err(|error| format!("Invalid proposal: {error:?}"))?;
-    let commands = commands(pczt, keys)?;
+    let commands = commands(pczt, keys, address)?;
     progress(PaymentProgress::Sending);
     for command in &commands {
         let total = command.packets.len();
@@ -400,7 +425,14 @@ pub(crate) fn sign(
                     packet.clone(),
                 )
                 .map_err(|error| {
-                    if review && ledger_status_word(&error) == Some(0x6985) {
+                    if matches!(command.instruction, 0x56 | 0x58)
+                        && (matches!(ledger_status_word(&error), Some(0x6d00 | 0x6a86 | 0x6b00))
+                            // Older V7 apps expect PQ inputs immediately after transparent
+                            // outputs and refuse the empty Orchard count as incorrect data.
+                            || (command.instruction == 0x56 && ledger_status_word(&error) == Some(0x6a80)))
+                    {
+                        format!("ledger_shielding_unsupported: {error}")
+                    } else if review && ledger_status_word(&error) == Some(0x6985) {
                         REVIEW_REFUSED.to_string()
                     } else {
                         format!(
@@ -503,16 +535,17 @@ pub(crate) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
+    address: Option<&str>,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     // Refuse what the device cannot sign before asking for the review.
-    commands(pczt, keys)?;
+    commands(pczt, keys, address)?;
     let operation = super::lock_operation()?;
     let _cooldown = super::SigningStatusCooldownGuard;
     let mut transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    sign(&mut transport, pczt, funding, keys, progress)
+    sign(&mut transport, pczt, funding, keys, address, progress)
 }
 
 /// Ledger Bonsai runs over desktop USB (or Speculos) only.
@@ -533,6 +566,7 @@ pub(crate) fn sign_payment(
     _pczt: &mut Pczt,
     _funding: &[Transaction],
     _keys: &[LedgerBonsaiKey],
+    _address: Option<&str>,
     _progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     Err(super::unsupported_platform())

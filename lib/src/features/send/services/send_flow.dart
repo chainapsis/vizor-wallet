@@ -685,6 +685,9 @@ String friendlyProposeSendError(
     );
   }
   final raw = error.toString();
+  if (raw.contains('requires an Ironwood receiver')) {
+    return l10n.sendQuantumSafeIronwoodRequired;
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
@@ -726,6 +729,9 @@ String friendlyProposeSendError(
 }
 
 String friendlyBroadcastError(AppLocalizations l10n, String raw) {
+  if (raw.contains('ledger_shielding_unsupported:')) {
+    return l10n.sendQuantumSafeLedgerUpdate;
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   final lower = raw.toLowerCase();

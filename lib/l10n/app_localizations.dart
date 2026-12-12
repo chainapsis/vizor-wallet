@@ -15847,6 +15847,24 @@ abstract class AppLocalizations {
   /// **'Not enough Quantum-Safe or transparent funds.'**
   String get sendQuantumSafeInsufficient;
 
+  /// Ledger cannot add legacy transparent funds to this payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough spendable Quantum-Safe funds.'**
+  String get sendQuantumSafeLedgerInsufficient;
+
+  /// The Ledger app rejected a shielded bundle command on Testnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.'**
+  String get sendQuantumSafeLedgerUpdate;
+
+  /// The selected recipient cannot receive a PQ transparent payment into Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.'**
+  String get sendQuantumSafeIronwoodRequired;
+
   /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
   ///
   /// In en, this message translates to:

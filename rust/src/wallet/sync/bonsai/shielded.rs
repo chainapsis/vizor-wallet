@@ -276,6 +276,8 @@ pub(super) fn register(
             legacy: vec![],
             pq_keys: vec![],
             change_index: None,
+            #[cfg(feature = "bonsai-hardware")]
+            shielding: None,
         },
     );
     draft.committed = true;
