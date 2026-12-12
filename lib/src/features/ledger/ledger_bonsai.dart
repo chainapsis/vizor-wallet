@@ -19,6 +19,7 @@ class LedgerBonsaiPaymentProgress {
   const LedgerBonsaiPaymentProgress({
     required this.sendFlowId,
     required this.step,
+    this.isSyncing = false,
     this.coin = 0,
     this.coins = 0,
     this.coinStartedAt,
@@ -26,6 +27,7 @@ class LedgerBonsaiPaymentProgress {
   });
 
   final String sendFlowId;
+  final bool isSyncing;
   final rust_ledger.LedgerBonsaiPaymentStep step;
 
   /// The coin being signed, counting from 1, while [step] is `signing`.
@@ -81,6 +83,14 @@ class LedgerBonsaiPaymentProgressNotifier
 
   /// Forgets the last payment, so a new one shows no step until its first.
   void clear() => state = null;
+
+  void syncing(String sendFlowId) {
+    state = LedgerBonsaiPaymentProgress(
+      sendFlowId: sendFlowId,
+      step: rust_ledger.LedgerBonsaiPaymentStep.sending,
+      isSyncing: true,
+    );
+  }
 
   /// Records [event] of the payment [sendFlowId], which happened at [now].
   void report(

@@ -8,6 +8,26 @@ import '../../support/test_l10n.dart';
 
 void main() {
   group('friendlyProposeSendError', () {
+    test(
+      'a stale PQ index explains the sync wait before review and signing',
+      () {
+        for (final raw in [
+          'Sync Quantum-Safe funds before sending',
+          'Quantum-Safe node and indexed wallet tips differ',
+          'chain changed during discovery',
+        ]) {
+          expect(
+            friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
+            testL10n.sendErrorSyncFinishing,
+          );
+          expect(
+            friendlyBroadcastError(testL10n, raw),
+            testL10n.sendErrorSyncFinishing,
+          );
+        }
+      },
+    );
+
     test('uses donation copy for an unknown donation proposal failure', () {
       expect(
         friendlyProposeSendError(
