@@ -516,9 +516,10 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    let complete = within_refresh_limit(refresh_inner(path, client, uuid, seed))
-        .await?
-        .is_none();
+    let complete =
+        within_refresh_limit(refresh_inner(path, client, uuid, seed.map(KeySource::Seed)))
+            .await?
+            .is_none();
     if complete {
         rebroadcast_account(path, client, url, uuid).await;
     }

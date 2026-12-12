@@ -88,6 +88,72 @@ fn ironwood_fixture() -> Fixture {
     }
 }
 
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_independent_ironwood_funding() {
+    let f = ironwood_fixture();
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute(
+        "UPDATE accounts SET key_source=?1",
+        [keys::KEY_SOURCE_LEDGER],
+    )
+    .unwrap();
+    ledger::tests::connect(f.path(), &f.uuid, &f.seed);
+    let (height, hash): (u64, [u8; 32]) = conn
+        .query_row(
+            "SELECT height,hash FROM blocks ORDER BY height DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_at_tip(height, hash)
+            .await;
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "shielded").unwrap();
+    let result = execute_ledger(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "shielded",
+        "test".into(),
+        Box::new(|_| {}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_independent_transparent_funding() {
+    let f = Fixture::ledger();
+    f.add_legacy(500_000);
+    let (max, fee) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 500_000);
+    let p = propose_transparent(f.path(), &f.uuid, &f.address, 100_000, "legacy").unwrap();
+    let r = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .cloned()
+        .unwrap();
+    assert!(r.pq_keys.is_empty());
+    let server = serve_legacy_funding(&r).await;
+    let result = execute_ledger(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "legacy",
+        "test".into(),
+        Box::new(|_| {}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+}
+
 #[test]
 fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};

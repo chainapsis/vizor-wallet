@@ -105,6 +105,10 @@ fn ironwood_coins(
         .filter(|n| n.one_time_key_id().is_none())
         .collect::<Vec<_>>();
     selected.sort_by_key(|n| std::cmp::Reverse(n.note().value().inner()));
+    #[cfg(feature = "bonsai-hardware")]
+    if ledger::account_index(db, id)?.is_some() {
+        selected.truncate(crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL);
+    }
     selected.truncate(
         zcash_protocol::consensus::NU8_ORCHARD_PROTOCOL_BLOCK_ACTION_LIMIT
             .min(zcash_protocol::consensus::NU8_GLOBAL_SHIELDED_BUDGET),
@@ -280,6 +284,19 @@ pub(super) fn register(
         committed: false,
     };
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+    #[cfg(feature = "bonsai-hardware")]
+    if source == "ironwood"
+        && ledger::account_index(&db, id)?.is_some()
+        && q.pczt
+            .ironwood_bundle()
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("Missing Ironwood bundle")?
+            .actions()
+            .len()
+            > crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL
+    {
+        return Err("Ledger supports at most 32 Ironwood actions".into());
+    }
     #[cfg(feature = "bonsai-hardware")]
     if source == "ironwood" && keystone::is_keystone(&db, id)? {
         let size = keystone::signing_sizes(&q.pczt).ok_or("Invalid Keystone proposal")?;
