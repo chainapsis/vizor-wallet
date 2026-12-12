@@ -5,6 +5,22 @@ use zcash_primitives::transaction::{
     Authorized, TransactionData,
 };
 
+#[test]
+fn only_external_zip333_paths_select_a_wallet_key() {
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+
+    let coin = bonsai_network().coin_type();
+    let key = |zip, path| external_pq_key(&KeyOrigin::new([1; 32], zip, path, 1, 0));
+    assert_eq!(key(333, vec![coin, 2, 0, 7]), Some((2, 7)));
+    assert_eq!(key(333, vec![coin, 2, 1, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 7, 0]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 1 << 31]), None);
+    assert_eq!(key(333, vec![coin + 1, 2, 0, 7]), None);
+    assert_eq!(key(48, vec![coin, 2, 133273, 0, 7]), None);
+    assert_eq!(key(999, vec![coin, 2, 0, 7]), None);
+}
+
 pub(super) struct Fixture {
     file: tempfile::NamedTempFile,
     pub(super) uuid: String,
@@ -1311,7 +1327,7 @@ async fn completed_discovery_publishes_one_persistent_receive_slot() {
 #[cfg(feature = "bonsai-hardware")]
 fn pq_coins(count: u8) -> Vec<SelectedCoin> {
     use transparent::pq::{single_key, ParameterSet};
-    use zcash_primitives::transaction::pq::pczt::{KeyOrigin, KeyTree};
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
     (0..count)
         .map(|index| {
             let public_key = [index + 7; 40];
@@ -1325,10 +1341,8 @@ fn pq_coins(count: u8) -> Vec<SelectedCoin> {
                 public_key,
                 origin: KeyOrigin::new(
                     [1; 32],
-                    bonsai_network().coin_type(),
-                    2,
-                    KeyTree::SingleKey { scope: 0 },
-                    index.into(),
+                    333,
+                    vec![bonsai_network().coin_type(), 2, 0, index.into()],
                     1,
                     0,
                 ),
