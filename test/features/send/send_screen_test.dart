@@ -2389,6 +2389,65 @@ void main() {
     expect(rustApi.proposeSendCalls, 1);
   });
 
+  testWidgets('Ledger Max excludes legacy funds while PQ receipts confirm', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final sync = _FakeSyncNotifier(
+      spendableBalance: BigInt.from(68937000),
+      displaySpendableBalance: null,
+      ironwoodBalance: BigInt.from(68937000),
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.from(20000000),
+      quantumSafeBalance: BigInt.zero,
+      quantumSafeTotalBalance: BigInt.from(5577000),
+    );
+    rustApi.maxError = 'Not enough Quantum-Safe or transparent funds';
+    await tester.pumpWidget(
+      _sendHarness(
+        bootstrap: _ledgerHardwareBootstrap,
+        quantumSafe: true,
+        syncNotifier: sync,
+        spendableWait: _receivedWaiting,
+        prefill: const SendPrefillArgs(
+          id: 'pending-pq',
+          source: 'test',
+          address: _quantumSafeAddress,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    String displayed() => tester
+        .widget<Text>(find.byKey(const ValueKey('send_max_spendable')))
+        .data!;
+    expect(displayed(), '0 ZEC');
+    expect(
+      find.byKey(const ValueKey('send_spendable_wait_button')),
+      findsNothing,
+    );
+    await tester.tap(find.text(testL10n.sendUseMax));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFundingPool, 'quantum_safe');
+    expect(
+      find.text(testL10n.sendQuantumSafeLedgerInsufficient),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<AppButton>(find.byKey(const ValueKey('send_review_button')))
+          .onPressed,
+      isNull,
+    );
+    rustApi.maxError = null;
+    rustApi.maxAmountZatoshi = BigInt.from(5567000);
+    sync.updatePqBalance(BigInt.from(5577000));
+    await tester.pumpAndSettle();
+    expect(displayed(), '0.05577 ZEC');
+    expect(_fieldText(tester, 'send_amount_field'), '0.05567');
+    expect(rustApi.lastFundingPool, 'quantum_safe');
+    expect(find.text(testL10n.sendQuantumSafeLedgerInsufficient), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('Ledger PQ payment carries the Max quote into review', (
     tester,
   ) async {
@@ -2982,6 +3041,20 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
 );
 
 class _FakeSyncNotifier extends SyncNotifier {
+  void updatePqBalance(BigInt amount) {
+    state = AsyncData(
+      SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        quantumSafeBalance: amount,
+        quantumSafeTotalBalance: amount,
+        spendableBalance: spendableBalance,
+        ironwoodBalance: ironwoodBalance,
+        transparentBalance: transparentBalance,
+      ),
+    );
+  }
+
   BigInt? balanceAfterRelease;
   void restoreSpendable(BigInt balance) {
     state = AsyncData(
@@ -3003,6 +3076,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required this.displaySpendableBalance,
     required this.ironwoodBalance,
     this.quantumSafeBalance,
+    this.quantumSafeTotalBalance,
     this.displayIronwoodBalance,
     required this.displaySpendableFreshness,
     required this.transparentBalance,
@@ -3013,6 +3087,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   final BigInt? displaySpendableBalance;
   final BigInt ironwoodBalance;
   final BigInt? quantumSafeBalance;
+  final BigInt? quantumSafeTotalBalance;
   final BigInt? displayIronwoodBalance;
   final SpendableBalanceFreshness displaySpendableFreshness;
   final BigInt transparentBalance;
@@ -3024,7 +3099,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     accountUuid: 'account-1',
     hasAccountScopedData: true,
     quantumSafeBalance: quantumSafeBalance,
-    quantumSafeTotalBalance: quantumSafeBalance,
+    quantumSafeTotalBalance: quantumSafeTotalBalance ?? quantumSafeBalance,
     hasQuantumSafeBalanceData: quantumSafeBalance != null,
     spendableBalance: spendableBalance,
     displaySpendableBalance: displaySpendableBalance,
@@ -3081,6 +3156,7 @@ class _RustApiFake implements RustLibApi {
   int proposeSendCalls = 0;
   String? lastValidateNetwork;
   int estimateSendMaxCalls = 0;
+  Object? maxError;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
   Object? estimateFeeError;
@@ -3097,6 +3173,7 @@ class _RustApiFake implements RustLibApi {
     lastValidateNetwork = null;
     proposeSendCalls = 0;
     estimateSendMaxCalls = 0;
+    maxError = null;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
     estimateFeeError = null;
@@ -3188,6 +3265,7 @@ class _RustApiFake implements RustLibApi {
     lastEstimateSendMaxToAddress = toAddress;
     lastFundingPool = fundingPool;
     lastEstimateSendMaxMemo = memo;
+    if (maxError case final error?) throw error;
     return SendMaxEstimateResult(
       amountZatoshi: maxAmountZatoshi,
       feeZatoshi: BigInt.from(10000),
