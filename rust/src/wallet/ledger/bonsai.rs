@@ -54,6 +54,9 @@ payment is larger than it can review.";
 /// One APDU round trip with the Zcash app. Status words other than success are
 /// returned as errors in `apdu::map_status_word`'s form.
 pub(crate) trait Device {
+    /// Only a complete signature counts as progress toward finishing a payment.
+    fn signature_received(&mut self) -> Result<(), String>;
+
     /// Sends one command with CLA `0xE0` and returns its response data.
     fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String>;
 }
@@ -370,7 +373,7 @@ pub(crate) enum PaymentProgress {
 /// Sends the payment for review, then signs each PQ input on the device.
 /// Common checks every returned signature against the input's key.
 pub(crate) fn sign(
-    device: &impl Device,
+    device: &mut impl Device,
     pczt: &mut Pczt,
     funding: &[Transaction],
     keys: &[LedgerBonsaiKey],
@@ -427,7 +430,7 @@ pub(crate) fn sign(
 /// Runs one input's signature: the device names a leaf, takes its path and
 /// returns the 7,812-byte signature in parts.
 fn sign_input(
-    device: &impl Device,
+    device: &mut impl Device,
     key: &LedgerBonsaiKey,
     input: usize,
 ) -> Result<Vec<u8>, String> {
@@ -462,6 +465,7 @@ fn sign_input(
             signature.len()
         ));
     }
+    device.signature_received()?;
     Ok(signature)
 }
 
@@ -505,10 +509,10 @@ pub(crate) fn sign_payment(
     commands(pczt, keys)?;
     let operation = super::lock_operation()?;
     let _cooldown = super::SigningStatusCooldownGuard;
-    let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
+    let mut transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    sign(&transport, pczt, funding, keys, progress)
+    sign(&mut transport, pczt, funding, keys, progress)
 }
 
 /// Ledger Bonsai runs over desktop USB (or Speculos) only.
