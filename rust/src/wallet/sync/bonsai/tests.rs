@@ -5,7 +5,23 @@ use zcash_primitives::transaction::{
     Authorized, TransactionData,
 };
 
-struct Fixture {
+#[test]
+fn only_external_zip333_paths_select_a_wallet_key() {
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+
+    let coin = bonsai_network().coin_type();
+    let key = |zip, path| external_pq_key(&KeyOrigin::new([1; 32], zip, path, 1, 0));
+    assert_eq!(key(333, vec![coin, 2, 0, 7]), Some((2, 7)));
+    assert_eq!(key(333, vec![coin, 2, 1, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 7, 0]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 1 << 31]), None);
+    assert_eq!(key(333, vec![coin + 1, 2, 0, 7]), None);
+    assert_eq!(key(48, vec![coin, 2, 133273, 0, 7]), None);
+    assert_eq!(key(999, vec![coin, 2, 0, 7]), None);
+}
+
+pub(super) struct Fixture {
     file: tempfile::NamedTempFile,
     pub(super) uuid: String,
     seed: SecretVec<u8>,

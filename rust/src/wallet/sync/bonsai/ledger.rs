@@ -314,7 +314,8 @@ fn prepare_shielding(r: &Request, pczt: &mut Pczt) -> Result<(), String> {
                 && out
                     .key_origins()
                     .values()
-                    .any(|origin| origin.index() == index) =>
+                    .filter_map(external_pq_key)
+                    .any(|(_, i)| i == index) =>
         {
             ()
         }
@@ -342,11 +343,13 @@ pub(super) fn sign(
     let keys = stored_keys(path, r.account)?;
     // The device serializer checks each change output's commitment against its key.
     if let Some(index) = r.change_index {
-        let pays_change = pczt
-            .pq_transparent()
-            .outputs()
-            .iter()
-            .any(|output| output.key_origins().values().any(|o| o.index() == index));
+        let pays_change = pczt.pq_transparent().outputs().iter().any(|output| {
+            output
+                .key_origins()
+                .values()
+                .filter_map(external_pq_key)
+                .any(|(_, i)| i == index)
+        });
         if !pays_change {
             return Err("Change does not belong to the signing account".into());
         }

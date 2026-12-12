@@ -302,9 +302,11 @@ pub(super) fn commands(
             match output.key_origins().values().next() {
                 None => entry.push(0),
                 Some(origin) => {
+                    let (account, index) = crate::wallet::sync::bonsai::external_pq_key(origin)
+                        .ok_or("Invalid Ledger change origin")?;
                     let key = keys
                         .iter()
-                        .find(|key| key.index == origin.index())
+                        .find(|key| key.account == account && key.index == index)
                         .ok_or("The payment's change goes to a key this Ledger has not set up")?;
                     let commitment =
                         single_key::commitment(ParameterSet::Bonsai, &key.public_key)
