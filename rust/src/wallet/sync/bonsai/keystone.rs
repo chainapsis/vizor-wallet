@@ -439,6 +439,11 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
             })
         })
         .collect::<Result<_, _>>()?;
+    let key_index_for_account = |origin: &zcash_primitives::transaction::pq::pczt::KeyOrigin| {
+        let (key_account, index) = external_pq_key(origin)?;
+        (key_account == u32::from(account) && origin.seed_fingerprint() == &seed.to_bytes())
+            .then_some(index)
+    };
     // The device indexes keys by PQ input, so take them in the envelope's input order.
     let pq_keys = pczt
         .pq_transparent()
@@ -448,7 +453,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
             input
                 .key_origins()
                 .values()
-                .map(|origin| origin.index())
+                .filter_map(key_index_for_account)
                 .find(|index| r.pq_keys.iter().any(|k| k.origin.index.index() == *index))
                 .ok_or("Missing Quantum-Safe input key")
         })
@@ -460,7 +465,12 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
                 .pq_transparent()
                 .outputs()
                 .iter()
-                .position(|o| o.key_origins().values().any(|k| k.index() == key_index))
+                .position(|o| {
+                    o.key_origins()
+                        .values()
+                        .filter_map(key_index_for_account)
+                        .any(|i| i == key_index)
+                })
                 .ok_or("Missing Quantum-Safe change")?;
             Ok::<_, String>(ChangeKey {
                 pq_output: u32::try_from(output).map_err(error)?,
