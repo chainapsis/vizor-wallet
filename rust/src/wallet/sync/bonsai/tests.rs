@@ -1020,6 +1020,124 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
     );
 }
 
+/// Pays `amount` of the fixture's 1,000,000-zatoshi coin to another wallet, or all of it,
+/// then leaves the database as discovery does once block 21 has mined the payment: a
+/// transaction is stored only if it pays one of the wallet's keys, and a spent coin names
+/// its spender. Returns the payment's history row at that tip, and again once its expiry
+/// height has passed.
+async fn mined_payment_rows(
+    amount: Option<u64>,
+) -> (
+    crate::wallet::sync::transactions::TransactionInfo,
+    crate::wallet::sync::transactions::TransactionInfo,
+) {
+    let f = Fixture::new();
+    let account = keys::parse_account_uuid(&f.uuid).unwrap();
+    let recipient = Fixture::new().address;
+    let amount = match amount {
+        Some(amount) => amount,
+        None => quote(f.path(), &f.uuid, &recipient, None).unwrap().0,
+    };
+    let p = propose(f.path(), &f.uuid, &recipient, amount, "pay").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "pay",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    let txid = *tx.txid().as_ref();
+    // The payment is unmined and due for a retry.
+    conn.execute("UPDATE ext_vizor_bonsai_payments SET last_attempt=0", [])
+        .unwrap();
+    assert!(awaiting_rebroadcast(&conn, account, 20.into()).unwrap());
+
+    conn.execute(
+        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(21,?1,1100,X'000000')",
+        [vec![1u8; 32]],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_height=21,scanned_hash=?1",
+        [vec![1u8; 32]],
+    )
+    .unwrap();
+    // The recipient's output comes first. Change, when there is any, pays key 0.
+    if let Some(change) = tx.pq_parts().unwrap().outputs().get(1) {
+        conn.execute(
+            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,21,?2)",
+            params![txid, raw],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+             SELECT ?2,1,id,0,0,?3 FROM accounts WHERE uuid=?1",
+            params![account.expose_uuid(), txid, change.value().into_u64()],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "UPDATE pq_transparent_receipts SET spent_by=?1 WHERE txid<>?1",
+        [txid],
+    )
+    .unwrap();
+    // The wallet stops retrying the payment: it has seen it mined.
+    assert!(!awaiting_rebroadcast(&conn, account, 21.into()).unwrap());
+
+    let row = || {
+        history::rows(f.path(), &f.uuid)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.txid_hex == hex::encode(txid))
+            .unwrap()
+    };
+    let mined = row();
+    let expiry: u32 = conn
+        .query_row(
+            "SELECT expiry_height FROM ext_vizor_bonsai_payments",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    conn.execute(
+        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(?1,?2,1200,X'000000')",
+        params![expiry + 1, vec![3u8; 32]],
+    )
+    .unwrap();
+    (mined, row())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mined_payment_with_change_is_reported_mined() {
+    let (mined, later) = mined_payment_rows(Some(100_000)).await;
+    assert_eq!(mined.mined_height, 21);
+    assert!(!later.expired_unmined);
+}
+
+/// Sending the whole balance leaves no change, so the payment pays none of the wallet's
+/// keys and discovery keeps only its txid, as the spender of the coin.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mined_payment_without_change_is_reported_mined() {
+    let (mined, later) = mined_payment_rows(None).await;
+    assert!(
+        mined.mined_height > 0 && !later.expired_unmined,
+        "mined height {}, expired once its expiry height passes: {}",
+        mined.mined_height,
+        later.expired_unmined
+    );
+}
+
 #[path = "cross_pool_tests.rs"]
 mod cross_pool_tests;
 
