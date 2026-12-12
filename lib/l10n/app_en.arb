@@ -12538,25 +12538,27 @@
       }
     }
   },
+  "sendStatusLedgerAlmostDone": "Almost done",
+  "@sendStatusLedgerAlmostDone": {
+    "description": "Time estimate during the last few seconds of signing."
+  },
+  "sendStatusLedgerKeepConnected": "Keep your Ledger connected",
+  "@sendStatusLedgerKeepConnected": {
+    "description": "Reminder to leave the Ledger connected while signing."
+  },
   "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
   "@sendStatusLedgerReviewAndHold": {
     "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
   },
-  "sendStatusLedgerSigningCoin": "Signing coin {coin} of {coins}",
-  "@sendStatusLedgerSigningCoin": {
-    "description": "Desktop send status panel while a Ledger signs a Quantum-Safe payment. Says which coin (note) it signs and how many the payment spends.",
-    "placeholders": {
-      "coin": {
-        "type": "String",
-        "example": "3"
-      },
-      "coins": {
-        "type": "String",
-        "example": "6"
-      }
-    }
+  "sendStatusLedgerSigning": "Signing",
+  "@sendStatusLedgerSigning": {
+    "description": "Heading while the Ledger signs a payment."
   },
-  "sendStatusLedgerTimeLeft": "About {seconds} s left",
+  "sendStatusLedgerSigningDetail": "Generating post-quantum signatures",
+  "@sendStatusLedgerSigningDetail": {
+    "description": "Subtitle describing the signatures the Ledger is generating."
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} seconds left",
   "@sendStatusLedgerTimeLeft": {
     "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
     "placeholders": {
@@ -12565,6 +12567,10 @@
         "example": "35"
       }
     }
+  },
+  "sendStatusLedgerTitle": "Send in progress",
+  "@sendStatusLedgerTitle": {
+    "description": "Desktop heading during a Ledger payment."
   },
   "sendStatusMobileConfirmSoon": "It will confirm on-chain shortly. Track it in Activity.",
   "@sendStatusMobileConfirmSoon": {

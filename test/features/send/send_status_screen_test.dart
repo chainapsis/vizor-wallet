@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/features/address_book/providers/address_book_pr
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/donation/widgets/donation_views.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -131,8 +132,11 @@ void main() {
       ),
     );
     await _flushBroadcast(tester);
-    expect(find.text('Signing coin 1 of 6'), findsOneWidget);
-    expect(find.text('About 66 s left'), findsOneWidget);
+    expect(find.text('Signing'), findsOneWidget);
+    expect(find.text('Generating post-quantum signatures'), findsOneWidget);
+    expect(find.text('Keep your Ledger connected'), findsOneWidget);
+    expect(find.textContaining('Signing coin'), findsNothing);
+    expect(find.text('About 66 seconds left'), findsOneWidget);
 
     payment.add(
       const LedgerBonsaiPaymentEvent(
@@ -1431,6 +1435,7 @@ Widget _harness(
       accountProvider.overrideWith(_FakeAccountNotifier.new),
       appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
+      ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.macOS),
       ledgerSignedOperationServiceProvider.overrideWithValue(
         ledgerOperationService ?? _FakeLedgerSignedOperationService(),
       ),

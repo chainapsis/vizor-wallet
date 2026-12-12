@@ -9095,17 +9095,27 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get sendStatusLedgerAlmostDone => '即将完成';
+
+  @override
+  String get sendStatusLedgerKeepConnected => '请保持 Ledger 连接';
+
+  @override
   String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
 
   @override
-  String sendStatusLedgerSigningCoin(String coin, String coins) {
-    return '正在签署第 $coin 个币，共 $coins 个';
-  }
+  String get sendStatusLedgerSigning => '正在签名';
+
+  @override
+  String get sendStatusLedgerSigningDetail => '正在生成后量子签名';
 
   @override
   String sendStatusLedgerTimeLeft(String seconds) {
     return '大约还剩 $seconds 秒';
   }
+
+  @override
+  String get sendStatusLedgerTitle => '正在发送';
 
   @override
   String get sendStatusMobileConfirmSoon => '交易即将在链上确认。可在“活动记录”中追踪。';
