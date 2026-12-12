@@ -2,6 +2,8 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart' show ThemeMode;
 
 // ignore: depend_on_referenced_packages
@@ -25,6 +27,7 @@ import '../fakes/fake_sync_notifier.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart' show LedgerDeviceApp;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -381,16 +384,83 @@ void main() {
     lifecycle.resume();
   });
 
-  test('Ledger account is refused before network discovery', () async {
-    (c.read(accountProvider.notifier) as _Accounts).hardware(
-      HardwareSignerKind.ledger,
+  group('Ledger discovery on desktop', () {
+    setUp(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      c.dispose();
+      c = containerFor('test');
+      await c.read(accountProvider.future);
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.ledger,
+      );
+    });
+
+    test(
+      'stored public keys suffice without a connected Ledger or cached version',
+      () async {
+        await c.read(syncProvider.future);
+        final result = await c
+            .read(syncProvider.notifier)
+            .runWithAuthoritativeSpendable(
+              accountUuid: 'a',
+              quantumSafe: true,
+              operation: () async => 'ready',
+            );
+        expect(result, 'ready');
+        expect(api.networks, ['test']);
+        expect(api.deviceReads, 0);
+        expect(api.refills, 0);
+        expect(api.secretCalls, 0);
+      },
     );
-    await expectLater(
-      c.read(quantumSafeDiscoveryProvider).refresh('a'),
-      throwsStateError,
+
+    test(
+      'missing keys require a Ledger and never use a software seed',
+      () async {
+        api.keysMissing = true;
+        await expectLater(
+          c.read(quantumSafeDiscoveryProvider).refresh('a'),
+          throwsStateError,
+        );
+        expect(api.calls, 1);
+        expect(api.deviceReads, 1);
+        expect(api.refills, 0);
+        expect(api.secretCalls, 0);
+        api.connected = true;
+        await c.read(quantumSafeDiscoveryProvider).refresh('a');
+        expect(api.refills, 1);
+        expect(api.secretCalls, 0);
+      },
     );
-    expect(api.calls, 0);
+
+    test('a failed index lookup does not start key provisioning', () async {
+      api.gate = Completer<bool>();
+      final check = expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsException,
+      );
+      await api.started.future;
+      api.gate!.completeError(Exception('network unavailable'));
+      await check;
+      expect(api.deviceReads, 0);
+      expect(api.secretCalls, 0);
+    });
   });
+
+  test(
+    'Ledger account is refused before network discovery on mobile',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.ledger,
+      );
+      await expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsStateError,
+      );
+      expect(api.calls, 0);
+    },
+  );
 
   test('Keystone is refused before network discovery without hardware vault '
       'signing', () async {
@@ -513,6 +583,8 @@ class _Failover extends RpcEndpointFailoverNotifier {
 }
 
 class _Api implements RustLibApi {
+  int deviceReads = 0, refills = 0;
+  bool connected = false;
   int calls = 0, secretCalls = 0, addressCalls = 0;
   final networks = <String>[];
   String? cachedAddress;
@@ -526,6 +598,8 @@ class _Api implements RustLibApi {
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
+    deviceReads = refills = 0;
+    connected = false;
     networks.clear();
     cachedAddress = null;
     cachedReads = 0;
@@ -540,6 +614,27 @@ class _Api implements RustLibApi {
     addressGate = null;
     started = Completer<void>();
     addressStarted = Completer<void>();
+  }
+
+  @override
+  Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async {
+    deviceReads++;
+    if (!connected) throw StateError('No Ledger device');
+    return const LedgerDeviceApp(appName: 'Zcash Test', appVersion: '1.0.0');
+  }
+
+  @override
+  Future<bool> crateApiLedgerLedgerBonsaiRefresh({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required String accountUuid,
+    required String appVersion,
+  }) async {
+    expect(appVersion, '1.0.0');
+    expect(accountUuid, 'a');
+    refills++;
+    return true;
   }
 
   @override

@@ -701,6 +701,16 @@ String quantumSafeSignerLimitMessage(
   ),
 );
 
+String? ledgerPreparationError(AppLocalizations l10n, Object error) {
+  final failure = LedgerRequestFailure.fromError(error);
+  return switch (failure) {
+    LedgerRequestFailure.deviceLocked ||
+    LedgerRequestFailure.transportLost ||
+    LedgerRequestFailure.wrongApp => failure.message(l10n),
+    _ => null,
+  };
+}
+
 bool sendNeedsWalletSync(String raw) {
   final lower = raw.toLowerCase();
   return isQuantumSafeTipRace(raw) ||
@@ -728,6 +738,8 @@ String friendlyProposeSendError(
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
   }
+  final deviceError = ledgerPreparationError(l10n, error);
+  if (deviceError != null) return deviceError;
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
