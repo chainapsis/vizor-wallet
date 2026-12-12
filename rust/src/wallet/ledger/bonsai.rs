@@ -21,7 +21,7 @@ use super::{
 };
 
 /// The most PQ inputs the device reviews in one payment.
-pub(crate) const MAX_PQ_INPUTS: usize = 8;
+pub(crate) const MAX_PQ_INPUTS: usize = 32;
 const MAX_PQ_OUTPUTS: usize = 10;
 
 const INS_PCZT_HEADER: u8 = 0x52;
