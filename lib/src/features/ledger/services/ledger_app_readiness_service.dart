@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/network_config.dart';
@@ -179,6 +181,47 @@ class LedgerAppReadinessService {
   final LedgerDeviceRequests _requests;
   final LedgerAppReadinessDevice _device;
   final void Function(LedgerAppReadinessState state) _onState;
+
+  /// A cached version can outlive the app on the device. Only poll the
+  /// read-only app query, so a late reply can never start a payment.
+  Future<String> waitForOpenApp() async {
+    final check = _requests.capture();
+    var expired = false;
+
+    Future<String> poll() async {
+      while (!expired) {
+        check();
+        try {
+          final snapshot = await _device.queryZcashApp();
+          check();
+          if (snapshot.status == LedgerDeviceAppStatus.open) {
+            return _requireOpenAndSupported(snapshot);
+          }
+        } catch (error) {
+          check();
+          final kind = classifyLedgerError(error);
+          if (kind != LedgerFailureKind.transportLost &&
+              kind != LedgerFailureKind.deviceLocked &&
+              kind != LedgerFailureKind.wrongApp) {
+            rethrow;
+          }
+        }
+        if (!expired) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+      throw TimeoutException('Ledger app readiness');
+    }
+
+    return poll().timeout(
+      const Duration(seconds: 15),
+      onTimeout: () {
+        expired = true;
+        check();
+        throw TimeoutException('Ledger app readiness');
+      },
+    );
+  }
 
   Future<String> ensureReady() async {
     final check = _requests.beginReadiness();
