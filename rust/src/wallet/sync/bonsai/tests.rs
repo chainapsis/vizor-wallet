@@ -81,6 +81,10 @@ impl Fixture {
     }
 
     fn build(ledger: bool) -> Self {
+        Self::with_coins(ledger, 1)
+    }
+
+    pub(super) fn with_coins(ledger: bool, coins: u32) -> Self {
         use crate::wallet::network::{
             configure_bonsai, configure_regtest_nu6_3_activation_height,
             configure_regtest_nu7_activation_height,
@@ -169,11 +173,15 @@ impl Fixture {
             V7Fields::default(),
             Some(PqParts::from_parts(
                 vec![],
-                vec![PqTxOut::new(
-                    Zatoshis::const_from_u64(1_000_000),
-                    transparent::pq::ParameterSet::Bonsai,
-                    *receiver.commitment(),
-                )],
+                (0..coins)
+                    .map(|_| {
+                        PqTxOut::new(
+                            Zatoshis::const_from_u64(1_000_000),
+                            transparent::pq::ParameterSet::Bonsai,
+                            *receiver.commitment(),
+                        )
+                    })
+                    .collect(),
             )),
         )
         .unwrap()
@@ -197,7 +205,9 @@ impl Fixture {
             params![funding.txid().as_ref(), raw],
         )
         .unwrap();
-        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,0,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        for index in 0..coins {
+            conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,?3,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),index]).unwrap();
+        }
         Self {
             file,
             uuid,

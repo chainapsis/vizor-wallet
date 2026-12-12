@@ -196,6 +196,8 @@ struct Request {
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
     pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
     change_index: Option<u32>,
+    #[cfg(feature = "bonsai-hardware")]
+    shielding: Option<ledger::Shielding>,
 }
 static PROCESS: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 static REQUESTS: LazyLock<Mutex<HashMap<u64, Request>>> =
@@ -316,9 +318,7 @@ fn account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, Str
         .ok_or("Account has no software signer".into())
 }
 
-/// Like [`account`], but also refuses hardware accounts. A device's Bonsai review lists
-/// only transparent and Bonsai outputs, so payments that move Ironwood value stay
-/// software-only.
+/// Only software accounts can authorize a payment from a local seed.
 fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::AccountId, String> {
     let index = account(db, id)?;
     let account = db
@@ -1023,26 +1023,15 @@ fn plan(
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
     let device = Device::of(&db, id)?;
-    // A Ledger signs only PQ inputs, paying PQ or transparent recipients.
+    // A Ledger can fund a payment only with PQ transparent inputs.
     #[cfg(feature = "bonsai-hardware")]
     let ledger = matches!(device, Some(Device::Ledger));
     #[cfg(not(feature = "bonsai-hardware"))]
     let ledger = false;
-    if ledger
-        && !matches!(
-            recipient,
-            Destination::Legacy { .. } | Destination::PqTransparent(_)
-        )
-    {
-        return Err(
-            "Ledger signs Quantum-Safe payments to Quantum-Safe or transparent addresses only"
-                .into(),
-        );
-    }
     if ledger && legacy_only {
         return Err("Ledger signs payments from Quantum-Safe coins only".into());
     }
-    if matches!(recipient, Destination::Ironwood { .. }) {
+    if !ledger && matches!(recipient, Destination::Ironwood { .. }) {
         software_account(&db, id)?;
     }
     let rule = FeeRule::non_standard(
@@ -1174,6 +1163,17 @@ fn plan(
         legacy: source.legacy,
         pq_keys: source.pq_keys,
         change_index,
+        #[cfg(feature = "bonsai-hardware")]
+        shielding: match recipient {
+            Destination::Ironwood { address, .. } => Some(ledger::Shielding {
+                address: to.to_owned(),
+                recipient: address,
+                value: quote.recipient_value,
+                change: quote.change_value,
+                fee: quote.fee,
+            }),
+            _ => None,
+        },
     };
     write_conn
         .execute(

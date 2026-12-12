@@ -163,7 +163,9 @@ fn serialize_orchard_bundle(bundle: Option<&ShieldedBundle>) -> Result<Vec<Vec<u
     )
 }
 
-fn serialize_ironwood_bundle(bundle: Option<&IronwoodBundle>) -> Result<Vec<Vec<u8>>, String> {
+pub(super) fn serialize_ironwood_bundle(
+    bundle: Option<&IronwoodBundle>,
+) -> Result<Vec<Vec<u8>>, String> {
     let Some(bundle) = bundle else {
         return Ok(vec![vec![0]]);
     };
@@ -250,6 +252,7 @@ fn serialize_shielded_action(
     if let Some(version) = note_plaintext_version {
         metadata.push(version);
     }
+    metadata.extend_from_slice(&action.user_address_extension);
     packets.push(metadata);
 
     Ok(())
@@ -417,6 +420,7 @@ mod tests {
 
     fn shielded_action() -> ShieldedAction {
         ShieldedAction {
+            user_address_extension: vec![],
             cv_net: [0; 32],
             nullifier: [0; 32],
             rk: [0; 32],

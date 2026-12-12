@@ -1290,6 +1290,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     // than omit a memo the transaction carries.
     final hasMemo = memo != null && memo.isNotEmpty;
     final requestedAmountZatoshi = _reviewArgs.differingRequestedAmountZatoshi;
+    final pool = _reviewArgs.fundingPool;
+    final fundingSource = pool == null
+        ? null
+        : isLedger && pool == 'quantum_safe'
+        ? context.l10n.poolQuantumSafe
+        : fundingPoolLabel(context, pool);
     final backTarget = AppBackResolver.resolve(context);
     final ledgerCoins = isLedger
         ? ledgerBonsaiProposalCoins(ref, _reviewArgs)
@@ -1370,12 +1376,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             : () => unawaited(_handleSend()),
                       )
                     : SendReviewContentView(
-                        fundingSource: _reviewArgs.fundingPool == null
-                            ? null
-                            : fundingPoolLabel(
-                                context,
-                                _reviewArgs.fundingPool!,
-                              ),
+                        fundingSource: fundingSource,
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null

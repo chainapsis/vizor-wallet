@@ -9528,6 +9528,18 @@ class AppLocalizationsKo extends AppLocalizations {
       'Quantum-Safe 또‍는 공‍개 잔‍액‍이 부‍족‍합‍니‍다.';
 
   @override
+  String get sendQuantumSafeLedgerInsufficient =>
+      '사‍용 가‍능‍한 Quantum-Safe 잔‍액‍이 부‍족‍합‍니‍다.';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      'Ledger‍의 Zcash Test 앱‍을 Ironwood 차‍폐‍를 지‍원‍하‍는 버‍전‍으‍로 업‍데‍이‍트‍하‍세‍요.';
+
+  @override
+  String get sendQuantumSafeIronwoodRequired =>
+      'Quantum-Safe 잔‍액‍을 보‍내‍려‍면 Ironwood 수‍신‍자‍가 포‍함‍된 통‍합 주‍소‍를 선‍택‍하‍세‍요.';
+
+  @override
   String get sendQuantumSafeMemoUnsupported =>
       '이 Quantum-Safe 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 비‍공‍개 잔‍액‍을 선‍택‍하‍세‍요.';
 

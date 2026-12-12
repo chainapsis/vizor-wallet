@@ -2612,6 +2612,9 @@
   "sendPaymentRequestYourAccount": "你的账户",
   "sendQrScannerOpenFailed": "无法打开二维码扫描器，请重试。",
   "sendQuantumSafeInsufficient": "Quantum-Safe 或公开资金不足。",
+  "sendQuantumSafeLedgerInsufficient": "可用的 Quantum-Safe 余额不足。",
+  "sendQuantumSafeLedgerUpdate": "请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。",
+  "sendQuantumSafeIronwoodRequired": "请使用包含 Ironwood 接收器的统一地址发送 Quantum-Safe 资金。",
   "sendQuantumSafeMemoUnsupported": "此 Quantum-Safe 转账不支持消息。请删除消息或选择隐私余额。",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."

@@ -12302,6 +12302,18 @@
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
   },
+  "sendQuantumSafeLedgerInsufficient": "Not enough spendable Quantum-Safe funds.",
+  "@sendQuantumSafeLedgerInsufficient": {
+    "description": "Ledger cannot add legacy transparent funds to this payment."
+  },
+  "sendQuantumSafeLedgerUpdate": "Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.",
+  "@sendQuantumSafeLedgerUpdate": {
+    "description": "The Ledger app rejected a shielded bundle command on Testnet."
+  },
+  "sendQuantumSafeIronwoodRequired": "Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.",
+  "@sendQuantumSafeIronwoodRequired": {
+    "description": "The selected recipient cannot receive a PQ transparent payment into Ironwood."
+  },
   "sendQuantumSafeMemoUnsupported": "Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."

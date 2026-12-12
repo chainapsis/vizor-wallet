@@ -9680,6 +9680,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not enough Quantum-Safe or transparent funds.';
 
   @override
+  String get sendQuantumSafeLedgerInsufficient =>
+      'Not enough spendable Quantum-Safe funds.';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.';
+
+  @override
+  String get sendQuantumSafeIronwoodRequired =>
+      'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.';
+
+  @override
   String get sendQuantumSafeMemoUnsupported =>
       'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.';
 

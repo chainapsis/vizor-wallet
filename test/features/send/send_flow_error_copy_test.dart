@@ -94,6 +94,16 @@ void main() {
       );
     });
 
+    test('asks for a Ledger app update when shielding is unsupported', () {
+      expect(
+        friendlyBroadcastError(
+          testL10n,
+          'ledger_shielding_unsupported: unknown instruction',
+        ),
+        testL10n.sendQuantumSafeLedgerUpdate,
+      );
+    });
+
     test('explains the hold right before a network upgrade', () {
       const raw =
           "Propose failed: Transactions can't be sent this close to the "

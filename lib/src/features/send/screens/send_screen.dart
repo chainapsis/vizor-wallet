@@ -777,12 +777,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (account.isKeystone) {
       return _addressType == 'quantum_safe' ? 'quantum_safe' : null;
     }
-    // A Ledger signs only Quantum-Safe coins paid to Quantum-Safe addresses.
     if (account.isLedger) {
-      return _addressType == 'quantum_safe' &&
-              sync!.quantumSafeBalance > BigInt.zero
-          ? _fundingPoolChoice = 'quantum_safe'
-          : null;
+      if (sync!.quantumSafeBalance <= BigInt.zero) return null;
+      if (_addressType == 'quantum_safe') return 'quantum_safe';
+      return _fundingPoolChoice ??
+          (sync.spendableBalance > BigInt.zero ? 'ironwood' : 'quantum_safe');
     }
     if (_addressType == 'unified' &&
         _fundingPoolChoice == null &&
@@ -822,6 +821,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final state = ref.watch(syncProvider).value;
     if (_nativeFundingPool != null &&
         state?.accountUuid == widget.activeAccountUuid) {
+      if (widget.activeHardwareSignerKind == HardwareSignerKind.ledger) {
+        return state!.displayQuantumSafeBalance ?? BigInt.zero;
+      }
       return _nativeFundingPool == 'ironwood'
           ? state!.displayIronwoodBalance
           : (state!.displayQuantumSafeBalance ?? BigInt.zero) +
@@ -839,30 +841,41 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return widget.displaySpendableBalance;
   }
 
-  String get _insufficientBalanceText => _addressType == 'quantum_safe'
+  bool get _ledgerPqFunding =>
+      widget.activeHardwareSignerKind == HardwareSignerKind.ledger &&
+      _nativeFundingPool == 'quantum_safe';
+
+  String get _insufficientBalanceText => _ledgerPqFunding
+      ? context.l10n.sendQuantumSafeLedgerInsufficient
+      : _addressType == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
-  String get _insufficientBalanceToCoverFeeText =>
-      _addressType == 'quantum_safe'
+  String get _insufficientBalanceToCoverFeeText => _ledgerPqFunding
+      ? context.l10n.sendQuantumSafeLedgerInsufficient
+      : _addressType == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
-  String get _insufficientBalanceIncludingFeeText =>
-      _addressType == 'quantum_safe'
+  String get _insufficientBalanceIncludingFeeText => _ledgerPqFunding
+      ? context.l10n.sendQuantumSafeLedgerInsufficient
+      : _addressType == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
-  String _insufficientBalanceWithFeeText(String feeText) =>
-      _addressType == 'quantum_safe'
+  String _insufficientBalanceWithFeeText(String feeText) => _ledgerPqFunding
+      ? context.l10n.sendQuantumSafeLedgerInsufficient
+      : _addressType == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
-  String get _insufficientBalanceSentenceText => _addressType == 'quantum_safe'
+  String get _insufficientBalanceSentenceText => _ledgerPqFunding
+      ? context.l10n.sendQuantumSafeLedgerInsufficient
+      : _addressType == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
@@ -1112,7 +1125,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _isResolvingMax = false;
         _maxQuote = null;
-        if (msg.contains('insufficient')) {
+        if (msg.contains('requires an ironwood receiver')) {
+          _amountError = context.l10n.sendQuantumSafeIronwoodRequired;
+        } else if (msg.contains('insufficient')) {
           _amountError = _insufficientBalanceToCoverFeeText;
         } else {
           _amountError = context.l10n.sendMaxUnavailable;
@@ -1253,7 +1268,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // including fee)", so a case-sensitive match on either literal never
       // fired and this warning could not reach the composer at all.
       final msg = e.toString().toLowerCase();
-      if (msg.contains('insufficientfunds') || msg.contains('insufficient')) {
+      if (msg.contains('requires an ironwood receiver')) {
+        setState(
+          () => _amountError = context.l10n.sendQuantumSafeIronwoodRequired,
+        );
+      } else if (msg.contains('insufficientfunds') ||
+          msg.contains('insufficient')) {
         // The amount fits but its fee does not. How much more it needs is
         // unknown, so no wait is promised for it.
         setState(() => _amountError = _insufficientBalanceIncludingFeeText);
@@ -1751,10 +1771,14 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                 : _singleLineFieldOverlayReserve,
                           ),
                           if (_fundingPool != null &&
-                              widget.activeHardwareSignerKind == null)
+                              (widget.activeHardwareSignerKind == null ||
+                                  (widget.activeHardwareSignerKind ==
+                                          HardwareSignerKind.ledger &&
+                                      _addressType == 'unified')))
                             QuantumSafeFundingControl(
                               value: _fundingPool!,
-                              includesLegacy: true,
+                              includesLegacy:
+                                  widget.activeHardwareSignerKind == null,
                               onChanged: _setFundingPool,
                             ),
                           if (_recipientTarget.canRequireTransparentInputs)

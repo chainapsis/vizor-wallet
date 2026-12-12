@@ -268,6 +268,66 @@ impl PqProvisioningSigner for SetUpKeys {
     }
 }
 
+/// The payment shown in Vizor, kept independently of the encoded request.
+#[derive(Clone)]
+pub(super) struct Shielding {
+    pub address: String,
+    pub recipient: orchard::Address,
+    pub value: Zatoshis,
+    pub change: Zatoshis,
+    pub fee: Zatoshis,
+}
+
+fn prepare_shielding(r: &Request, pczt: &mut Pczt) -> Result<(), String> {
+    let invalid = "Ledger shielding does not match the reviewed payment";
+    let parse_error = |e| format!("Invalid shielding request: {e:?}");
+    let Some(expected) = &r.shielding else {
+        return if pczt.ironwood_bundle().map_err(parse_error)?.is_none() {
+            Ok(())
+        } else {
+            Err(invalid.into())
+        };
+    };
+    let pq = pczt.pq_transparent();
+    if pq.inputs().is_empty()
+        || pq.inputs().len() > device::MAX_PQ_INPUTS
+        || !pczt.transparent().inputs().is_empty()
+        || !pczt.transparent().outputs().is_empty()
+        || pczt.has_sapling_or_orchard()
+        || pczt.spends_ironwood_notes().map_err(parse_error)?
+        || pczt.fee().map_err(parse_error)? != expected.fee
+    {
+        return Err(invalid.into());
+    }
+    let outputs = pczt.ironwood_outputs().map_err(parse_error)?;
+    let [payment] = outputs.as_slice() else {
+        return Err(invalid.into());
+    };
+    if payment.recipient != expected.recipient || payment.value != expected.value {
+        return Err(invalid.into());
+    }
+    match (&pq.outputs()[..], r.change_index) {
+        ([], None) if expected.change == Zatoshis::ZERO => (),
+        ([out], Some(index))
+            if out.txout().value() == expected.change
+                && out.key_origins().len() == 1
+                && out
+                    .key_origins()
+                    .values()
+                    .any(|origin| origin.index() == index) =>
+        {
+            ()
+        }
+        _ => return Err(invalid.into()),
+    }
+    pczt.verify_spent_coins(&r.funding).map_err(parse_error)?;
+    // Finalization signs the padding spends. No funded shielded spend is allowed.
+    pczt.finalize_io().map_err(parse_error)?;
+    pczt.prove(super::super::pczt::ironwood_orchard_proving_key())
+        .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+    Ok(())
+}
+
 /// Signs the payment's PQ inputs on the Ledger, after checking it pays the
 /// change key the proposal reserved. Reports `Broadcasting` once the device is
 /// done, since storing and broadcasting are all that's left.
@@ -278,6 +338,7 @@ pub(super) fn sign(
     app_version: &str,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
+    prepare_shielding(r, pczt)?;
     let keys = stored_keys(path, r.account)?;
     // The device serializer checks each change output's commitment against its key.
     if let Some(index) = r.change_index {
@@ -296,6 +357,7 @@ pub(super) fn sign(
         pczt,
         &r.funding,
         &keys,
+        r.shielding.as_ref().map(|s| s.address.as_str()),
         progress,
     )?;
     progress(PaymentProgress::Broadcasting);
