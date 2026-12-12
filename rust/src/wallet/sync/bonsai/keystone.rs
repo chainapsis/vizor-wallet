@@ -29,11 +29,10 @@ const REPLY_CAPACITY: usize = 64 * 1024;
 const CHANGE_ROOM: usize = 256;
 
 /// Reply bytes Vizor reads per second from the Keystone's animated QR, as measured.
-const SCAN_BYTES_PER_SECOND: usize = 350;
+const SCAN_BYTES_PER_SECOND: usize = 330;
 
-/// Seconds a Keystone takes to sign one Quantum-Safe coin. Provisional until it is
-/// measured on a ForgeBox.
-const SIGN_SECONDS_PER_PQ_COIN: usize = 15;
+/// Seconds a Keystone takes to sign one Quantum-Safe coin, as measured on a ForgeBox.
+const SIGN_SECONDS_PER_PQ_COIN: usize = 4;
 
 #[derive(Serialize)]
 struct LegacyKey {
