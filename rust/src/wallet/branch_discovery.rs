@@ -101,7 +101,10 @@ pub(crate) fn snapshot(
     let compiled = BranchId::for_height(&network, target);
     let branch = if compiled == BranchId::Nu8 {
         let tip = u32::from(target).saturating_sub(1);
-        let db = open_existing_wallet_raw_conn_with_timeout(path, WALLET_DB_BUSY_TIMEOUT)?;
+        let db = super::db::open_readonly_conn_with_timeout(
+            path,
+            Some(super::db::READ_DB_BUSY_TIMEOUT),
+        )?;
         discovery::cached(&db, &installed(network, tip)?, compiled, tip, |h| {
             scanned(&db, h)
         })

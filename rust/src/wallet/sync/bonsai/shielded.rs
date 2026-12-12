@@ -164,6 +164,7 @@ fn quote_payment(
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
     #[cfg(feature = "bonsai-hardware")]
     let keystone = keystone::is_keystone(&db, id)?;
+    let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
     let fee = fee_rule(height);
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -174,7 +175,7 @@ fn quote_payment(
         let mut best: Option<(usize, QuotedPayment)> = None;
         for count in 1..=coins.len() {
             let q = match payment::propose(
-                &bonsai_network(),
+                &payment,
                 height,
                 &coins[..count],
                 &recipient,
@@ -229,12 +230,13 @@ pub(crate) fn propose(
         account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
+        let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
         let recipient = destination(&db, id, to, height)?;
         if !matches!(recipient, Destination::PqTransparent(_)) {
             return Err("Select a Quantum-Safe recipient".into());
         }
         let owned = owned(path, &db, id, &recipient)?;
-        let (durable, q) = db
+        let (durable, q) = crate::wallet::db::payment_db(path, payment)?
             .propose_ironwood_payment(
                 id,
                 &tip(path, id)?,
@@ -342,10 +344,11 @@ pub(crate) fn shield(
         }
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
-        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+        let db = open_wallet_db_for_read(path, bonsai_network())?;
         software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
+        let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
         let address = fvk(&db, id)?.address_at(0u32, Scope::Internal);
         let to = zcash_keys::address::UnifiedAddress::from_receivers(
             Some(address),
@@ -378,7 +381,7 @@ pub(crate) fn shield(
         let mut best = None;
         for count in 1..=selected.len() {
             match payment::propose(
-                &bonsai_network(),
+                &payment,
                 height,
                 &selected[..count],
                 &recipient,
@@ -399,7 +402,7 @@ pub(crate) fn shield(
         }
         let q = best.ok_or("Not enough confirmed Quantum-Safe funds to shield")?;
         let amount = q.recipient_value.into_u64();
-        let durable = db
+        let durable = crate::wallet::db::payment_db(path, payment)?
             .reserve_pq_transparent_payment(id, &q.pczt)
             .map_err(error)?;
         let proposal = register(path, uuid, &to, flow, durable, q, "quantum_safe", true)?;

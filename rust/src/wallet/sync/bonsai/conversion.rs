@@ -2,6 +2,7 @@
 use super::*;
 
 fn legacy_quote(
+    payment: &crate::wallet::branch_discovery::PaymentNetwork,
     source: &mut Inputs,
     recipient: &Destination,
     height: BlockHeight,
@@ -33,7 +34,7 @@ fn legacy_quote(
     let mut best = None;
     for count in 1..=source.selected.len() {
         match payment::propose(
-            &bonsai_network(),
+            payment,
             height,
             &source.selected[..count],
             recipient,
@@ -82,6 +83,7 @@ pub(crate) fn propose(
         software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
+        let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
         // Preflight with an already provisioned key before issuing a receiver.
         // The fixed-size receiver has the same fee as the one issued below.
         let conn = open_readonly_conn(path)?;
@@ -103,7 +105,7 @@ pub(crate) fn propose(
             None
         };
         if let Some(inputs) = legacy.as_mut() {
-            legacy_quote(inputs, &probe_recipient, height)?;
+            legacy_quote(&payment, inputs, &probe_recipient, height)?;
         } else {
             shielded::quote(path, uuid, &probe, None)?;
         }
@@ -115,21 +117,22 @@ pub(crate) fn propose(
         // They must not be rolled back as though they were unexposed change.
         let recipient = shielded::destination(&db, id, &to, height)?;
         let (durable, q) = if let Some(inputs) = legacy.as_mut() {
-            let q = legacy_quote(inputs, &recipient, height)?;
-            let durable = db
+            let q = legacy_quote(&payment, inputs, &recipient, height)?;
+            let durable = crate::wallet::db::payment_db(path, payment)?
                 .reserve_pq_transparent_payment(id, &q.pczt)
                 .map_err(error)?;
             (durable, q)
         } else {
-            db.propose_ironwood_payment(
-                id,
-                &shielded::tip(path, id)?,
-                &recipient,
-                PaymentAmount::Max,
-                crate::wallet::confirmations_policy(),
-                &fee_rule(height),
-            )
-            .map_err(error)?
+            crate::wallet::db::payment_db(path, payment)?
+                .propose_ironwood_payment(
+                    id,
+                    &shielded::tip(path, id)?,
+                    &recipient,
+                    PaymentAmount::Max,
+                    crate::wallet::confirmations_policy(),
+                    &fee_rule(height),
+                )
+                .map_err(error)?
         };
         let amount = q.recipient_value.into_u64();
         let proposal = shielded::register(path, uuid, &to, flow, durable, q, source, true)?;

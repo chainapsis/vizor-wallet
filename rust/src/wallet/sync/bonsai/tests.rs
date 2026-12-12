@@ -1708,6 +1708,7 @@ async fn unknown_upgrade_resumes_and_signs_a_software_payment() {
 
 /// Runs against an isolated NU8-compatible node and indexer whose branch ID was
 /// chosen after building this test. Only loopback addresses are accepted.
+/// For unoptimized builds use RUST_MIN_STACK=67108864 for the test thread.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires the isolated upgrade Regtest stack and its PQ funder"]
 async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
@@ -1821,21 +1822,63 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
     )
     .await
     .unwrap());
-    let proposal = propose(path, &uuid, &address, 100_000, "upgrade").unwrap();
-    let sent = execute(path, URL, proposal.proposal_id, "upgrade", seed)
+    let public = keys::get_transparent_receive_address_from_db(path, NETWORK, Some(&uuid)).unwrap();
+    let ironwood = {
+        let db = open_wallet_db_for_read(path, NETWORK).unwrap();
+        let receiver = shielded::fvk(&db, keys::parse_account_uuid(&uuid).unwrap())
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(receiver), None, None, None, None)
+            .unwrap()
+            .to_zcash_address(NETWORK.network_type())
+            .to_string()
+    };
+    // Move most of the original 10M zatoshis to a legacy receiver. The next
+    // payment can only succeed by spending both kinds of transparent input.
+    for (flow, to, value) in [
+        ("pq", &address, 100_000),
+        ("transparent", &public, 8_000_000),
+        ("mixed", &address, 9_000_000),
+        ("ironwood", &ironwood, 500_000),
+        ("from_ironwood", &address, 250_000),
+    ] {
+        let proposal = if flow == "from_ironwood" {
+            shielded::propose(path, &uuid, to, value, flow).unwrap()
+        } else {
+            propose(path, &uuid, to, value, flow).unwrap()
+        };
+        if flow == "mixed" {
+            let requests = REQUESTS.lock().unwrap();
+            let request = requests.get(&proposal.proposal_id).unwrap();
+            assert!(!request.pq_keys.is_empty() && !request.legacy.is_empty());
+        }
+        let sent = execute(
+            path,
+            URL,
+            proposal.proposal_id,
+            flow,
+            SecretVec::new(seed.expose_secret().to_vec()),
+        )
         .await
         .unwrap();
-    assert_eq!(sent.status, "broadcasted", "{:?}", sent.message);
-    mine().await;
-    scan(path).await;
-    assert!(refresh_at(path, URL, &uuid, None).await.unwrap());
-    let received = history::rows(path, &uuid)
-        .unwrap()
-        .into_iter()
-        .find(|row| row.tx_kind == "sent" && row.display_amount == 100_000)
-        .unwrap();
-    assert!(received.mined_height > u64::from(u32::from(tip)));
-    let mut stored = hex::decode(received.txid_hex).unwrap();
-    stored.reverse();
-    assert_eq!(hex::encode(stored), sent.txids);
+        assert_eq!(sent.status, "broadcasted", "{flow}: {:?}", sent.message);
+        mine().await;
+        scan(path).await;
+        assert!(refresh_at(path, URL, &uuid, None).await.unwrap());
+        let received = history::rows(path, &uuid)
+            .unwrap()
+            .into_iter()
+            .find(|row| {
+                row.display_amount == value && matches!(row.tx_kind.as_str(), "sent" | "shielded")
+            })
+            .unwrap();
+        assert!(received.mined_height > u64::from(u32::from(tip)));
+        let mut stored = hex::decode(received.txid_hex).unwrap();
+        stored.reverse();
+        assert_eq!(hex::encode(stored), sent.txids);
+        eprintln!(
+            "Mined and reconciled {flow} at height {}",
+            received.mined_height
+        );
+    }
 }
