@@ -60,9 +60,11 @@ Bonsai only on desktop, where a Ledger connects over USB.
 
 - Spends Quantum-Safe coins only: no legacy transparent, Sapling, Orchard or
   Ironwood inputs. Recipients are transparent or Quantum-Safe addresses.
-- At most 8 Quantum-Safe inputs and 10 outputs per payment. Max spends the 8
+- At most 32 Quantum-Safe inputs and 10 outputs per payment. Max spends the 32
   largest coins. An amount that needs more is refused before review, with a
   message saying how much the account can send now.
+  Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/33).
+  Older builds also report version `3.13.0` and reject payments above eight inputs.
 - Change goes to a Quantum-Safe key the device set up, which the device checks.
 - When the device can't verify a payment it shows "Transaction cannot be
   verified" and refuses it with status `0x6985`, the same status as a rejected
