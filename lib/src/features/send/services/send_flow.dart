@@ -1229,9 +1229,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
-          final appVersion = await ledgerBonsaiAppVersion(
-            ref.read(ledgerAppReadinessStateProvider).version,
-          );
+          final appVersion = await ref
+              .read(ledgerAppReadinessServiceProvider)
+              .waitForOpenApp();
+          if (await abortRequested() || !ref.context.mounted) {
+            throw const _SendAborted();
+          }
           // Read once: the status screen may be gone before the payment ends.
           final progress = ref.read(
             ledgerBonsaiPaymentProgressProvider.notifier,
