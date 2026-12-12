@@ -59,7 +59,11 @@ Bonsai only on desktop, where a Ledger connects over USB.
 ## Limits
 
 - Spends Quantum-Safe coins only: no legacy transparent, Sapling, Orchard or
-  Ironwood inputs. Recipients are transparent or Quantum-Safe addresses.
+  Ironwood inputs. Recipients can be transparent, Quantum-Safe or a unified
+  address with an Ironwood receiver. For shielding, choose Quantum-Safe as
+  the funding source in Send. Vizor proves the output locally and streams
+  the complete Ironwood bundle for review before requesting PQ signatures.
+  This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Max spends the 32
   largest coins. An amount that needs more is refused before review, with a
   message saying how much the account can send now.

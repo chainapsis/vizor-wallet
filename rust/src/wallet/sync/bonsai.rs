@@ -321,6 +321,8 @@ struct Request {
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
     pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
     change_index: Option<u32>,
+    #[cfg(feature = "bonsai-hardware")]
+    shielding: Option<ledger::Shielding>,
 }
 static PROCESS: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 static REQUESTS: LazyLock<Mutex<HashMap<u64, Request>>> =
@@ -1386,6 +1388,17 @@ fn plan(
         legacy: source.legacy,
         pq_keys: source.pq_keys,
         change_index,
+        #[cfg(feature = "bonsai-hardware")]
+        shielding: match recipient {
+            Destination::Ironwood { address, .. } => Some(ledger::Shielding {
+                address: to.to_owned(),
+                recipient: address,
+                value: quote.recipient_value,
+                change: quote.change_value,
+                fee: quote.fee,
+            }),
+            _ => None,
+        },
     };
     write_conn
         .execute(

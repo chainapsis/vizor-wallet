@@ -215,7 +215,9 @@ impl Fixture {
             params![funding.txid().as_ref(), raw],
         )
         .unwrap();
-        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,0,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        for index in 0..coins {
+            conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,?3,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),index]).unwrap();
+        }
         Self {
             file,
             uuid,
@@ -2211,4 +2213,70 @@ fn keystone_max_requotes_one_large_and_fifty_small_outputs() {
     )
     .unwrap();
     assert_eq!(max.fee, exact.fee);
+}
+
+/// Max and exact payments use the same device limit. The next coin triggers a coded refusal.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn hardware_payments_spend_only_the_coins_the_device_signs() {
+    let f = Fixture::new();
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    for (device, name, limit) in [
+        (Device::Keystone, "Keystone", 8u8),
+        (Device::Ledger, "Ledger", 32),
+    ] {
+        let source = || Inputs {
+            selected: pq_coins(limit + 1),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
+        let device = Some(device);
+        let total = u64::from(limit) * 10_000_000;
+        let mut max_source = source();
+        let max = select_quote(&mut max_source, None, device, quote).unwrap();
+        assert_eq!(max_source.selected.len(), usize::from(limit), "{name}");
+        assert_eq!(max.recipient_value.into_u64() + max.fee.into_u64(), total);
+
+        let mut covered = source();
+        select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
+        assert_eq!(covered.selected.len(), usize::from(limit), "{name}");
+
+        let Err(refused) = select_quote(
+            &mut source(),
+            Some(Zatoshis::from_u64(total).unwrap()),
+            device,
+            quote,
+        ) else {
+            panic!("{name} should refuse a payment above its input limit");
+        };
+        assert_eq!(
+            refused.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: name,
+                coins: u32::from(limit),
+                needed: u32::from(limit) + 1,
+                sendable_zatoshi: max.recipient_value.into_u64(),
+            }))
+        );
+        assert!(refused.message.starts_with(&format!(
+            "Your {name} can sign up to {limit} coins in one payment. This one needs {}. You can send up to ",
+            limit + 1
+        )));
+        if name == "Keystone" {
+            assert!(refused.message.ends_with("0.79578 TAZ now."));
+        }
+    }
+}
+
+/// `plan()` finds a Ledger account's device, so its payments spend only the coins the
+/// Ledger signs.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn a_ledger_account_signs_with_its_device() {
+    let f = Fixture::ledger();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
 }

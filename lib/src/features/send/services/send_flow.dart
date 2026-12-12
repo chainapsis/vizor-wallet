@@ -717,6 +717,9 @@ String friendlyProposeSendError(
     );
   }
   final raw = error.toString();
+  if (raw.contains('requires an Ironwood receiver')) {
+    return l10n.sendQuantumSafeIronwoodRequired;
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {
