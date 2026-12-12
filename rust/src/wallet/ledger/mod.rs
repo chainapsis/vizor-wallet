@@ -167,10 +167,21 @@ pub(super) struct OperationContext {
 
 impl OperationContext {
     pub(super) fn check(&self) -> Result<(), String> {
+        self.check_at(Instant::now())
+    }
+
+    fn check_at(&self, now: Instant) -> Result<(), String> {
         classify_operation_state(
             LEDGER_OPERATION_STATE.is_cancelled(self.generation),
-            Instant::now() >= self.deadline,
+            now >= self.deadline,
         )
+    }
+
+    #[cfg(feature = "bonsai-hardware")]
+    fn refresh_after_signature(&mut self, now: Instant) -> Result<(), String> {
+        self.check_at(now)?;
+        self.deadline = now + LEDGER_OPERATION_TIMEOUT;
+        Ok(())
     }
 
     pub(super) fn remaining(&self) -> Duration {
@@ -1305,6 +1316,24 @@ mod tests {
         state.finish(generation);
     }
 
+    #[cfg(feature = "bonsai-hardware")]
+    #[test]
+    fn completed_signatures_extend_a_live_payment_but_cannot_revive_a_timeout() {
+        let start = Instant::now();
+        let mut operation = OperationContext {
+            generation: u64::MAX,
+            deadline: start + LEDGER_OPERATION_TIMEOUT,
+        };
+        for coin in 1..=32 {
+            let completed = start + Duration::from_secs(11 * coin);
+            operation.refresh_after_signature(completed).unwrap();
+            assert_eq!(operation.deadline, completed + LEDGER_OPERATION_TIMEOUT);
+        }
+        let deadline = operation.deadline;
+        assert!(operation.refresh_after_signature(deadline).is_err());
+        assert_eq!(operation.deadline, deadline);
+    }
+
     #[test]
     fn operation_abort_errors_are_actionable_and_prefer_cancellation() {
         assert_eq!(classify_operation_state(false, false), Ok(()));
@@ -1351,7 +1380,10 @@ mod tests {
         crate::wallet::network::configure_testnet_bonsai(4_726_000).unwrap();
         let hardware = cfg!(feature = "bonsai-hardware");
         assert_eq!(pairs_on_testnet(), hardware);
-        assert_eq!(zcash_app_name(), if hardware { "Zcash Test" } else { "Zcash" });
+        assert_eq!(
+            zcash_app_name(),
+            if hardware { "Zcash Test" } else { "Zcash" }
+        );
     }
 
     #[test]
