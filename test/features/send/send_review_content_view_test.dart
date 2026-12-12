@@ -266,10 +266,10 @@ void main() {
   ) async {
     const eightCoins = rust_sync.ApiKeystoneSigningTime(
       coins: 8,
-      signSeconds: 120,
-      scanSeconds: 183,
+      signSeconds: 32,
+      scanSeconds: 196,
     );
-    expect(keystoneSigningTimeText(testL10n, eightCoins), 'About 5 min');
+    expect(keystoneSigningTimeText(testL10n, eightCoins), 'About 4 min');
     await _pump(
       tester,
       SendReviewContentView(
@@ -280,8 +280,8 @@ void main() {
           testL10n,
           const rust_sync.ApiKeystoneSigningTime(
             coins: 1,
-            signSeconds: 15,
-            scanSeconds: 24,
+            signSeconds: 4,
+            scanSeconds: 26,
           ),
         ),
         onConfirm: () {},
@@ -290,7 +290,7 @@ void main() {
     );
 
     expect(find.text('Signing time'), findsOneWidget);
-    expect(find.text('About 39 s'), findsOneWidget);
+    expect(find.text('About 30 s'), findsOneWidget);
   });
 
   testWidgets('memo expand affordance fires its callback', (tester) async {
