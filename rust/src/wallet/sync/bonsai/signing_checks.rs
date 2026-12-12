@@ -83,7 +83,7 @@ mod tests {
         TxVersion,
         builder::PcztParts,
         pq::pczt::{
-            Bundle as PqBundle, Input as PqPcztInput, KeyOrigin, KeyTree, Output as PqPcztOutput,
+            Bundle as PqBundle, Input as PqPcztInput, KeyOrigin, Output as PqPcztOutput,
         },
     };
     use zcash_protocol::consensus::BranchId;
@@ -162,7 +162,7 @@ mod tests {
 
     /// The origin of external key `index` of `account` under Bonsai's first key slice.
     fn origin(fp: [u8; 32], account: u32, index: u32, scheme: u8, mode: u8) -> KeyOrigin {
-        KeyOrigin::new(fp, 1, account, KeyTree::SingleKey { scope: 0 }, index, scheme, mode)
+        KeyOrigin::new(fp, 333, vec![1, account, 0, index], scheme, mode)
     }
 
     #[test]
@@ -256,10 +256,8 @@ mod tests {
             labelled(origin(fp.to_bytes(), u32::from(account), 2, scheme + 1, mode)),
             labelled(KeyOrigin::new(
                 fp.to_bytes(),
-                1,
-                u32::from(account),
-                KeyTree::SingleKey { scope: 1 },
-                2,
+                333,
+                vec![1, u32::from(account), 1, 2],
                 scheme,
                 mode,
             )),

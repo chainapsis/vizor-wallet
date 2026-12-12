@@ -174,15 +174,34 @@ fn pq_key_origin(
 ) -> zcash_primitives::transaction::pq::pczt::KeyOrigin {
     zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
         seed_fingerprint.to_bytes(),
-        bonsai_network().coin_type(),
-        u32::from(account),
-        zcash_primitives::transaction::pq::pczt::KeyTree::SingleKey {
-            scope: u32::from(key.origin.scope.code()),
-        },
-        key.origin.index.index(),
+        333,
+        vec![
+            bonsai_network().coin_type(),
+            u32::from(account),
+            u32::from(key.origin.scope.code()),
+            key.origin.index.index(),
+        ],
         key.origin.policy.scheme.code(),
         key.origin.policy.profile.code(),
     )
+}
+
+/// Extract the account and key index only for the external ZIP 333 keys Vizor uses.
+/// Another ZIP can assign different meanings to the same path positions.
+pub(crate) fn external_pq_key(
+    origin: &zcash_primitives::transaction::pq::pczt::KeyOrigin,
+) -> Option<(u32, u32)> {
+    let [coin, account, 0, index] = origin.path() else {
+        return None;
+    };
+    let policy = PqKeyPolicy::first_slice();
+    (origin.zip_number() == 333
+        && *coin == bonsai_network().coin_type()
+        && *account < 1 << 31
+        && PqKeyIndex::new(*index).is_some()
+        && origin.scheme() == policy.scheme.code()
+        && origin.mode() == policy.profile.code())
+    .then_some((*account, *index))
 }
 
 #[derive(Clone)]
@@ -1125,13 +1144,12 @@ fn plan(
     let mut change_index = None;
     if quote.change_value.is_positive() && !legacy_only && !source.pq_keys.is_empty() {
         // Verify the same input key the wallet chose for change before signing.
-        change_index = Some(
+        let (_, origin) =
             payment::spent_key_change(bonsai_network().network_type(), &source.selected)
                 .map_err(|e| format!("Invalid PQ transparent input: {e:?}"))?
-                .ok_or("Missing PQ transparent change key")?
-                .1
-                .index(),
-        );
+                .ok_or("Missing PQ transparent change key")?;
+        let (_, index) = external_pq_key(&origin).ok_or("Invalid PQ transparent change origin")?;
+        change_index = Some(index);
     }
     let durable_id = db
         .reserve_pq_transparent_payment(id, &quote.pczt)
