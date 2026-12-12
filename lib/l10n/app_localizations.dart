@@ -16147,23 +16147,47 @@ abstract class AppLocalizations {
   /// **'{amount} to {recipient}'**
   String sendStatusFailureSummary(String amount, String recipient);
 
+  /// Time estimate during the last few seconds of signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost done'**
+  String get sendStatusLedgerAlmostDone;
+
+  /// Reminder to leave the Ledger connected while signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your Ledger connected'**
+  String get sendStatusLedgerKeepConnected;
+
   /// [security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign.
   ///
   /// In en, this message translates to:
   /// **'Review the payment on your Ledger, then hold to sign'**
   String get sendStatusLedgerReviewAndHold;
 
-  /// Desktop send status panel while a Ledger signs a Quantum-Safe payment. Says which coin (note) it signs and how many the payment spends.
+  /// Heading while the Ledger signs a payment.
   ///
   /// In en, this message translates to:
-  /// **'Signing coin {coin} of {coins}'**
-  String sendStatusLedgerSigningCoin(String coin, String coins);
+  /// **'Signing'**
+  String get sendStatusLedgerSigning;
+
+  /// Subtitle describing the signatures the Ledger is generating.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating post-quantum signatures'**
+  String get sendStatusLedgerSigningDetail;
 
   /// Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.
   ///
   /// In en, this message translates to:
-  /// **'About {seconds} s left'**
+  /// **'About {seconds} seconds left'**
   String sendStatusLedgerTimeLeft(String seconds);
+
+  /// Desktop heading during a Ledger payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Send in progress'**
+  String get sendStatusLedgerTitle;
 
   /// Subtitle on the mobile status screen after a successful send.
   ///

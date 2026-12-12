@@ -9869,18 +9869,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendStatusLedgerAlmostDone => 'Almost done';
+
+  @override
+  String get sendStatusLedgerKeepConnected => 'Keep your Ledger connected';
+
+  @override
   String get sendStatusLedgerReviewAndHold =>
       'Review the payment on your Ledger, then hold to sign';
 
   @override
-  String sendStatusLedgerSigningCoin(String coin, String coins) {
-    return 'Signing coin $coin of $coins';
-  }
+  String get sendStatusLedgerSigning => 'Signing';
+
+  @override
+  String get sendStatusLedgerSigningDetail =>
+      'Generating post-quantum signatures';
 
   @override
   String sendStatusLedgerTimeLeft(String seconds) {
-    return 'About $seconds s left';
+    return 'About $seconds seconds left';
   }
+
+  @override
+  String get sendStatusLedgerTitle => 'Send in progress';
 
   @override
   String get sendStatusMobileConfirmSoon =>
