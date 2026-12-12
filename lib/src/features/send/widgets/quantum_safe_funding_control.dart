@@ -4,17 +4,19 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_segmented_control.dart';
 
-/// The two input families are exclusive. Legacy coins can join PQ coins, never notes.
+/// Each segment selects one supported funding route.
 class QuantumSafeFundingControl extends StatelessWidget {
   const QuantumSafeFundingControl({
     required this.value,
     required this.includesLegacy,
+    this.separateTransparent = false,
     required this.onChanged,
     super.key,
   });
 
   final String value;
   final bool includesLegacy;
+  final bool separateTransparent;
   final ValueChanged<String> onChanged;
 
   @override
@@ -40,6 +42,12 @@ class QuantumSafeFundingControl extends StatelessWidget {
                   : context.l10n.poolQuantumSafe,
               key: const ValueKey('send_funding_quantum_safe'),
             ),
+            if (separateTransparent)
+              AppSegment(
+                value: 'transparent',
+                label: context.l10n.poolTransparent,
+                key: const ValueKey('send_funding_transparent'),
+              ),
           ],
           selected: value,
           onChanged: onChanged,

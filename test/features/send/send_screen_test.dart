@@ -2448,6 +2448,48 @@ void main() {
     expect(find.text(testL10n.sendQuantumSafeLedgerInsufficient), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
+  for (final pool in ['transparent', 'ironwood']) {
+    testWidgets('Ledger $pool funding choice reaches fee, Max and proposal', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? captured;
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          transparentBalance: BigInt.from(20000000),
+          quantumSafe: true,
+          quantumSafeBalance: BigInt.from(200000000),
+          ironwoodBalance: BigInt.from(100000000),
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'source-choice',
+            source: 'test',
+            address: _quantumSafeAddress,
+            amountText: '0.1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      await tester.tap(find.byKey(ValueKey('send_funding_$pool')));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, pool);
+      // Editing the source invalidates the preceding quote, then resolves Max for that source.
+      await tester.tap(find.text('Use Max'));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, pool);
+      expect(rustApi.estimateSendMaxCalls, 1);
+      await tester.enterText(_editableIn('send_amount_field'), '0.1');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, pool);
+      expect(rustApi.lastFundingPool, pool);
+      expect(captured?.amountZatoshi, BigInt.from(10000000));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
   testWidgets('Ledger PQ payment carries the Max quote into review', (
     tester,
   ) async {

@@ -67,7 +67,9 @@ pub(super) fn serialize_pczt(
     Ok(commands)
 }
 
-fn serialize_transparent_inputs(inputs: &[TransparentInput]) -> Result<Vec<Vec<u8>>, String> {
+pub(super) fn serialize_transparent_inputs(
+    inputs: &[TransparentInput],
+) -> Result<Vec<Vec<u8>>, String> {
     ensure_count(
         "transparent inputs",
         inputs.len(),

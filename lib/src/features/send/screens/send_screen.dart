@@ -783,8 +783,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return _addressType == 'quantum_safe' ? 'quantum_safe' : null;
     }
     if (account.isLedger) {
-      // A zero balance cannot make legacy inputs eligible for a PQ payment.
-      if (_addressType == 'quantum_safe') return 'quantum_safe';
+      if (_addressType == 'quantum_safe') {
+        return _fundingPoolChoice ?? 'quantum_safe';
+      }
       if (_fundingPoolChoice == 'quantum_safe') return 'quantum_safe';
       if (sync!.quantumSafeBalance <= BigInt.zero) return null;
       return _fundingPoolChoice ??
@@ -807,8 +808,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
   // explicit Ironwood route is only for a Quantum-Safe recipient.
   String? get _nativeFundingPool =>
-      _fundingPool == 'quantum_safe' ||
-          (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
+      _fundingPool == 'quantum_safe' || _addressType == 'quantum_safe'
       ? _fundingPool
       : null;
 
@@ -829,6 +829,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (_ledgerPqFunding) return widget.displayPqBalance ?? BigInt.zero;
     if (_nativeFundingPool != null &&
         state?.accountUuid == widget.activeAccountUuid) {
+      if (_nativeFundingPool == 'transparent') return state!.transparentBalance;
       return _nativeFundingPool == 'ironwood'
           ? state!.displayIronwoodBalance
           : (state!.displayQuantumSafeBalance ?? BigInt.zero) +
@@ -848,41 +849,41 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   bool get _ledgerPqFunding =>
       widget.activeHardwareSignerKind == HardwareSignerKind.ledger &&
-      (_addressType == 'quantum_safe' || _nativeFundingPool == 'quantum_safe');
+      _nativeFundingPool == 'quantum_safe';
 
   String get _insufficientBalanceText => _ledgerPqFunding
       ? context.l10n.sendQuantumSafeLedgerInsufficient
-      : _addressType == 'quantum_safe'
+      : _addressType == 'quantum_safe' && _nativeFundingPool == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
-      : _isTexAddress
+      : _isTexAddress || _nativeFundingPool == 'transparent'
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
   String get _insufficientBalanceToCoverFeeText => _ledgerPqFunding
       ? context.l10n.sendQuantumSafeLedgerInsufficient
-      : _addressType == 'quantum_safe'
+      : _addressType == 'quantum_safe' && _nativeFundingPool == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
-      : _isTexAddress
+      : _isTexAddress || _nativeFundingPool == 'transparent'
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
   String get _insufficientBalanceIncludingFeeText => _ledgerPqFunding
       ? context.l10n.sendQuantumSafeLedgerInsufficient
-      : _addressType == 'quantum_safe'
+      : _addressType == 'quantum_safe' && _nativeFundingPool == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
-      : _isTexAddress
+      : _isTexAddress || _nativeFundingPool == 'transparent'
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
   String _insufficientBalanceWithFeeText(String feeText) => _ledgerPqFunding
       ? context.l10n.sendQuantumSafeLedgerInsufficient
-      : _addressType == 'quantum_safe'
+      : _addressType == 'quantum_safe' && _nativeFundingPool == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
-      : _isTexAddress
+      : _isTexAddress || _nativeFundingPool == 'transparent'
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
   String get _insufficientBalanceSentenceText => _ledgerPqFunding
       ? context.l10n.sendQuantumSafeLedgerInsufficient
-      : _addressType == 'quantum_safe'
+      : _addressType == 'quantum_safe' && _nativeFundingPool == 'quantum_safe'
       ? context.l10n.sendQuantumSafeInsufficient
-      : _isTexAddress
+      : _isTexAddress || _nativeFundingPool == 'transparent'
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
   bool get _showAmountError =>
@@ -1792,11 +1793,14 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                           ),
                           if (_fundingPool != null &&
                               (widget.activeHardwareSignerKind == null ||
-                                  (widget.activeHardwareSignerKind ==
-                                          HardwareSignerKind.ledger &&
-                                      _addressType == 'unified')))
+                                  widget.activeHardwareSignerKind ==
+                                      HardwareSignerKind.ledger))
                             QuantumSafeFundingControl(
                               value: _fundingPool!,
+                              separateTransparent:
+                                  widget.activeHardwareSignerKind ==
+                                      HardwareSignerKind.ledger &&
+                                  _addressType == 'quantum_safe',
                               includesLegacy:
                                   widget.activeHardwareSignerKind == null,
                               onChanged: _setFundingPool,

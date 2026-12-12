@@ -7,7 +7,7 @@
 //! public key like a software key, under the account's synthetic fingerprint.
 use super::*;
 use crate::wallet::ledger::{
-    bonsai::{self as device, LedgerBonsaiKey, PaymentProgress},
+    bonsai::{self as device, Funding, LedgerBonsaiKey, PaymentProgress},
     device_account::DeviceAccountKey,
 };
 use std::ops::Range;
@@ -329,7 +329,91 @@ fn prepare_shielding(r: &Request, pczt: &mut Pczt) -> Result<(), String> {
     Ok(())
 }
 
-/// Signs the payment's PQ inputs on the Ledger, after checking it pays the
+fn independent_funding(
+    path: &str,
+    r: &Request,
+    pczt: &mut Pczt,
+    account: u32,
+) -> Result<Funding, String> {
+    let invalid = "Ledger funding does not match the reviewed payment";
+    let db = open_wallet_db_for_read(path, bonsai_network())?;
+    let (address,value,fee,source):(String,u64,u64,String)=open_readonly_conn(path)?.query_row(
+        "SELECT address,value,fee,source_pool FROM ext_vizor_bonsai_payments WHERE proposal_id=?1 AND account_uuid=?2 AND recipient_pool='quantum_safe'",
+        params![r.durable_id,r.account.expose_uuid()],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).map_err(error)?;
+    let Destination::PqTransparent(receiver) =
+        shielded::destination(&db, r.account, &address, target(&db)?)?
+    else {
+        return Err(invalid.into());
+    };
+    let [output] = &pczt.pq_transparent().outputs()[..] else {
+        return Err(invalid.into());
+    };
+    if r.change_index.is_some()
+        || r.shielding.is_some()
+        || pczt.has_sapling_or_orchard()
+        || !pczt.pq_transparent().inputs().is_empty()
+        || !output.key_origins().is_empty()
+        || output.txout().commitment().as_slice() != receiver.commitment().as_slice()
+        || output.txout().value().into_u64() != value
+        || pczt.fee().map_err(|_| invalid)?.into_u64() != fee
+    {
+        return Err(invalid.into());
+    }
+    pczt.verify_spent_coins(&r.funding).map_err(|_| invalid)?;
+    match source.as_str() {
+        "transparent"
+            if !r.legacy.is_empty() && r.legacy.len() == pczt.transparent().inputs().len() =>
+        {
+            let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
+            let key = viewing
+                .get(&r.account)
+                .and_then(|v| v.p2pkh())
+                .ok_or(invalid)?;
+            let mut keys = vec![];
+            for (&(scope, index), input) in r.legacy.iter().zip(pczt.transparent().inputs()) {
+                let pk = key.derive_address_pubkey(scope, index).map_err(error)?;
+                let script: transparent::address::Script =
+                    transparent::address::TransparentAddress::from_pubkey(&pk)
+                        .script()
+                        .into();
+                if script != input.script_pubkey().clone().into() {
+                    return Err(invalid.into());
+                }
+                let branch = if scope == TransparentKeyScope::EXTERNAL {
+                    0
+                } else if scope == TransparentKeyScope::INTERNAL {
+                    1
+                } else {
+                    return Err(invalid.into());
+                };
+                keys.push((branch, index.index(), pk.serialize()));
+            }
+            Ok(Funding::Legacy { account, keys })
+        }
+        "ironwood"
+            if r.legacy.is_empty() && pczt.spends_ironwood_notes().map_err(|_| invalid)? =>
+        {
+            let change =
+                shielded::fvk(&db, r.account)?.address_at(0u32, orchard::keys::Scope::Internal);
+            if pczt
+                .ironwood_outputs()
+                .map_err(|_| invalid)?
+                .iter()
+                .any(|o| o.recipient != change)
+            {
+                return Err(invalid.into());
+            }
+            pczt.finalize_io()
+                .map_err(|e| format!("Invalid Ironwood spend: {e:?}"))?;
+            pczt.prove(super::super::pczt::ironwood_orchard_proving_key())
+                .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+            Ok(Funding::Ironwood(account))
+        }
+        _ => Err(invalid.into()),
+    }
+}
+
+/// Signs the payment on the Ledger, after checking it pays the
 /// change key the proposal reserved. Reports `Broadcasting` once the device is
 /// done, since storing and broadcasting are all that's left.
 pub(super) fn sign(
@@ -339,8 +423,16 @@ pub(super) fn sign(
     app_version: &str,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
-    prepare_shielding(r, pczt)?;
-    let keys = stored_keys(path, r.account)?;
+    let account = device_account(path, r.account)?;
+    let source = if r.pq_keys.is_empty() {
+        independent_funding(path, r, pczt, account.account_index)?
+    } else {
+        prepare_shielding(r, pczt)?;
+        Funding::Pq(
+            stored_keys(path, r.account)?,
+            r.shielding.as_ref().map(|s| s.address.clone()),
+        )
+    };
     // The device serializer checks each change output's commitment against its key.
     if let Some(index) = r.change_index {
         let pays_change = pczt.pq_transparent().outputs().iter().any(|output| {
@@ -354,15 +446,7 @@ pub(super) fn sign(
             return Err("Change does not belong to the signing account".into());
         }
     }
-    sign_payment(
-        &device_account(path, r.account)?,
-        app_version,
-        pczt,
-        &r.funding,
-        &keys,
-        r.shielding.as_ref().map(|s| s.address.as_str()),
-        progress,
-    )?;
+    sign_payment(&account, app_version, pczt, &r.funding, &source, progress)?;
     progress(PaymentProgress::Broadcasting);
     Ok(())
 }

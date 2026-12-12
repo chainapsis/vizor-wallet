@@ -694,6 +694,44 @@ fn activity_snapshot_rejects_changed_quantum_safe_effects() {
     assert!(page.transactions.is_empty());
 }
 
+async fn serve_legacy_funding(r: &Request) -> crate::wallet::sync_engine::test_lwd::CapturingLwd {
+    let served = r
+        .funding
+        .iter()
+        .map(|tx| {
+            let mut raw = vec![];
+            tx.write(&mut raw).unwrap();
+            (*tx.txid().as_ref(), raw, 10)
+        })
+        .collect();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(20, served)
+            .await;
+    use zcash_client_backend::proto::service::GetAddressUtxosReply;
+    let replies = r
+        .funding
+        .iter()
+        .flat_map(|tx| {
+            tx.transparent_bundle().into_iter().flat_map(move |b| {
+                b.vout
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, out)| GetAddressUtxosReply {
+                        address: String::new(),
+                        txid: tx.txid().as_ref().to_vec(),
+                        index: i as i32,
+                        script: out.script_pubkey().0 .0.clone(),
+                        value_zat: out.value().into_u64() as i64,
+                        height: 10,
+                        pq: None,
+                    })
+            })
+        })
+        .collect();
+    server.set_utxos(replies);
+    server
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
     for (legacy_only, explicit_transparent) in [(false, false), (true, false), (false, true)] {
@@ -728,41 +766,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             r.pq_keys.len(),
             usize::from(!legacy_only && !explicit_transparent)
         );
-        let served = r
-            .funding
-            .iter()
-            .map(|tx| {
-                let mut raw = vec![];
-                tx.write(&mut raw).unwrap();
-                (*tx.txid().as_ref(), raw, 10)
-            })
-            .collect();
-        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(
-            20, served,
-        )
-        .await;
-        use zcash_client_backend::proto::service::GetAddressUtxosReply;
-        let replies = r
-            .funding
-            .iter()
-            .flat_map(|tx| {
-                tx.transparent_bundle().into_iter().flat_map(move |b| {
-                    b.vout
-                        .iter()
-                        .enumerate()
-                        .map(move |(i, out)| GetAddressUtxosReply {
-                            address: String::new(),
-                            txid: tx.txid().as_ref().to_vec(),
-                            index: i as i32,
-                            script: out.script_pubkey().0 .0.clone(),
-                            value_zat: out.value().into_u64() as i64,
-                            height: 10,
-                            pq: None,
-                        })
-                })
-            })
-            .collect();
-        server.set_utxos(replies);
+        let server = serve_legacy_funding(&r).await;
         let result = execute(
             f.path(),
             &server.url,
@@ -1241,14 +1245,10 @@ fn unknown_format_zero_pq_scheme_routes_through_bonsai() {
             .expect("activated Regtest should route unknown PQ scheme"),
     );
 
-    let bonsai_ua = UnifiedAddress::from_pq_transparent_receiver(
-        PqScheme::Bonsai,
-        commitment,
-        None,
-        None,
-    )
-    .to_zcash_address(NetworkType::Regtest)
-    .to_string();
+    let bonsai_ua =
+        UnifiedAddress::from_pq_transparent_receiver(PqScheme::Bonsai, commitment, None, None)
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string();
     assert!(is_receiver(&bonsai_ua, WalletNetwork::Regtest));
     let dest = Destination::from_payment_address(
         &WalletNetwork::Regtest,
@@ -1265,8 +1265,7 @@ fn unknown_format_zero_pq_scheme_routes_through_bonsai() {
         other => panic!("expected PqTransparent destination, got {other:?}"),
     }
 
-    let orchard_addr = orchard::keys::SpendingKey::from_bytes([0x11u8; 32])
-        .unwrap();
+    let orchard_addr = orchard::keys::SpendingKey::from_bytes([0x11u8; 32]).unwrap();
     let fvk = orchard::keys::FullViewingKey::from(&orchard_addr);
     let paired_ua = UnifiedAddress::from_receivers(
         Some(fvk.address_at(0u32, orchard::keys::Scope::External)),

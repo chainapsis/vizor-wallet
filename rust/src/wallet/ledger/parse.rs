@@ -548,6 +548,55 @@ fn user_address_extension(address: &str, paid: [u8; 43]) -> Result<Vec<u8>, Stri
     Ok(extension)
 }
 
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn ironwood_funding(
+    mut bundle: orchard::pczt::Bundle,
+    global: &Global,
+    account: u32,
+) -> Result<IronwoodBundle, String> {
+    let path = ShieldedDerivation {
+        signing_path: vec![
+            0x80000020,
+            global.coin_type | 0x80000000,
+            account | 0x80000000,
+        ],
+        seed_fingerprint: [0; 32],
+    };
+    let count = bundle.actions().len();
+    super::limits::ensure_count(
+        "Ironwood actions",
+        count,
+        super::limits::MAX_SHIELDED_ACTIONS_PER_POOL,
+    )?;
+    // Wallet-generated V7 requests can omit paths. Use the verified paired account
+    // only for this device stream, leaving the original proposal untouched.
+    for action in bundle.actions() {
+        if let Some(d) = action.spend().zip32_derivation() {
+            if convert_shielded_derivation(d).signing_path != path.signing_path {
+                return Err("Unexpected Ironwood account".into());
+            }
+        }
+    }
+    let paths = (0..count)
+        .map(|_| orchard::pczt::Zip32Derivation::parse([0; 32], path.signing_path.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Invalid Ledger account")?;
+    bundle
+        .update_with(|mut u| {
+            for (i, derivation) in paths.into_iter().enumerate() {
+                u.update_action_with(i, |mut a| {
+                    a.set_spend_zip32_derivation(derivation);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+        .map_err(|_| "Cannot set Ironwood signing path")?;
+    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    convert_ironwood_bundle(&bundle, branch, Some(&path))?
+        .ok_or_else(|| "Empty Ironwood bundle".into())
+}
+
 fn convert_ironwood_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
