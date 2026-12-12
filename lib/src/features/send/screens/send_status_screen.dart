@@ -419,7 +419,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
               context,
               title: isDonation
                   ? context.l10n.sendStatusDonationInProgress
-                  : context.l10n.sendStatusTitleInProgress,
+                  : context.l10n.sendStatusLedgerTitle,
               panel: LedgerBonsaiProgressPanel(progress: ledgerProgress!),
             )
           : widget.args.flowKind == SendFlowKind.donation &&

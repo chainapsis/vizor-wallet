@@ -5,12 +5,14 @@ import 'package:flutter/widgets.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/liquid_metal.dart';
+import '../../../core/widgets/svg_shape_image.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
 import '../ledger_bonsai.dart';
 
 /// The send status panel of a Quantum-Safe payment a Ledger signs: the review
-/// prompt, then the coin being signed with the time left, then the broadcast.
+/// prompt, then the estimated signing time left, then the broadcast.
 class LedgerBonsaiProgressPanel extends StatefulWidget {
   const LedgerBonsaiProgressPanel({required this.progress, super.key});
 
@@ -53,7 +55,7 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
         child: progress.isSigning
-            ? _signing(context, progress, textStyle)
+            ? _signing(context, progress)
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -74,26 +76,49 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
     );
   }
 
-  Widget _signing(
-    BuildContext context,
-    LedgerBonsaiPaymentProgress progress,
-    TextStyle textStyle,
-  ) {
+  Widget _signing(BuildContext context, LedgerBonsaiPaymentProgress progress) {
     final colors = context.colors;
     final now = DateTime.now();
     final seconds = (progress.timeLeft(now).inMilliseconds / 1000).ceil();
+    final muted = colors.text.inverse.withValues(alpha: 0.7);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final l10n = context.l10n;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          context.l10n.sendStatusLedgerSigningCoin(
-            '${progress.coin}',
-            '${progress.coins}',
+        ExcludeSemantics(
+          child: SizedBox.square(
+            dimension: 56,
+            child: LiquidMetal(
+              image: const SvgShapeImage(
+                'assets/icons/${AppIcons.shieldKeyhole}.svg',
+              ),
+              colorBack: const Color(0x00000000),
+              softness: 1,
+              scale: 1,
+              speed: reduceMotion ? 0 : 1,
+            ),
           ),
-          textAlign: TextAlign.center,
-          style: textStyle,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.s),
+        Text(
+          l10n.sendStatusLedgerSigning,
+          style: AppTypography.bodyLarge.copyWith(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: colors.text.inverse,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        Text(
+          l10n.sendStatusLedgerSigningDetail,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodyMedium.copyWith(
+            color: muted,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
         Container(
           height: 4,
           clipBehavior: Clip.antiAlias,
@@ -102,22 +127,31 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
             borderRadius: BorderRadius.circular(AppRadii.full),
           ),
           alignment: Alignment.centerLeft,
-          child: FractionallySizedBox(
-            widthFactor: progress.signedFraction(now),
-            heightFactor: 1,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: colors.text.inverse),
+          child: TweenAnimationBuilder<double>(
+            duration: reduceMotion ? Duration.zero : const Duration(seconds: 1),
+            tween: Tween(end: progress.signedFraction(now).clamp(0.0, 0.98)),
+            builder: (context, fraction, child) => FractionallySizedBox(
+              widthFactor: fraction,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: colors.text.inverse),
+              ),
             ),
           ),
         ),
         const SizedBox(height: AppSpacing.s),
         Text(
-          // A coin that runs over its estimate says 1 s, not 0 s.
-          context.l10n.sendStatusLedgerTimeLeft('${seconds < 1 ? 1 : seconds}'),
+          seconds < 10
+              ? l10n.sendStatusLedgerAlmostDone
+              : l10n.sendStatusLedgerTimeLeft('$seconds'),
           textAlign: TextAlign.center,
-          style: AppTypography.bodyMedium.copyWith(
-            color: colors.text.inverse.withValues(alpha: 0.7),
-          ),
+          style: AppTypography.bodyMedium.copyWith(color: colors.text.inverse),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          l10n.sendStatusLedgerKeepConnected,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodySmall.copyWith(color: muted),
         ),
       ],
     );
