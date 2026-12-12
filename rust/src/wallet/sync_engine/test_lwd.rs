@@ -39,7 +39,7 @@ pub(crate) struct CapturingLwd {
     /// The transport `client` uses, for calls that layer services over it.
     pub(crate) channel: Channel,
     pub(crate) url: String,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -280,7 +280,7 @@ impl CapturingLwd {
         let endpoint = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
             loop {
-                let (stream, _) = listener.accept().await.unwrap();
+                let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
@@ -293,7 +293,7 @@ impl CapturingLwd {
                     let service =
                         service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
                             let path = request.uri().path().to_owned();
-                            recorded.lock().unwrap().push(path.clone());
+                            recorded.lock().unwrap().push((path.clone(), peer));
                             on_request(&path);
                             let response_gate = response_gates
                                 .lock()
@@ -448,7 +448,22 @@ impl CapturingLwd {
     }
 
     pub(crate) fn requests(&self) -> Vec<String> {
-        self.requests.lock().unwrap().clone()
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) fn peers_for(&self, rpc: &str) -> Vec<std::net::SocketAddr> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(path, peer)| path.ends_with(rpc).then_some(*peer))
+            .collect()
     }
 
     /// How many recorded requests called `rpc`, such as `"/GetTransaction"`.

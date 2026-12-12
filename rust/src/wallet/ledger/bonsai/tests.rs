@@ -68,6 +68,7 @@ fn a_tree_that_misses_the_root_is_refused() {
 
 /// Answers each command from a queue, recording what the host sent.
 struct ScriptedDevice {
+    completed: usize,
     replies: RefCell<VecDeque<Result<Vec<u8>, String>>>,
     sent: RefCell<Vec<(u8, u8, u8, Vec<u8>)>>,
 }
@@ -75,6 +76,7 @@ struct ScriptedDevice {
 impl ScriptedDevice {
     fn new(replies: impl IntoIterator<Item = Result<Vec<u8>, String>>) -> Self {
         Self {
+            completed: 0,
             replies: RefCell::new(replies.into_iter().collect()),
             sent: RefCell::default(),
         }
@@ -82,6 +84,11 @@ impl ScriptedDevice {
 }
 
 impl Device for ScriptedDevice {
+    fn signature_received(&mut self) -> Result<(), String> {
+        self.completed += 1;
+        Ok(())
+    }
+
     fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
         self.sent.borrow_mut().push((ins, p1, p2, data));
         self.replies
@@ -155,8 +162,9 @@ fn signing_reads_the_signature_until_an_empty_part() {
     let mut replies = vec![Ok(vec![0x01, 0x02]), Ok(vec![]), Ok(vec![])];
     replies.extend(signature.chunks(255).map(|part| Ok(part.to_vec())));
     replies.push(Ok(vec![]));
-    let device = ScriptedDevice::new(replies);
-    assert_eq!(sign_input(&device, &key, 4).unwrap(), signature);
+    let mut device = ScriptedDevice::new(replies);
+    assert_eq!(sign_input(&mut device, &key, 4).unwrap(), signature);
+    assert_eq!(device.completed, 1);
     let sent = device.sent.borrow();
     assert_eq!(sent[0], (INS_PCZT_SIGN_PQ, 0, 4, vec![]));
     assert_eq!(
@@ -171,12 +179,15 @@ fn signing_reads_the_signature_until_an_empty_part() {
     path.extend_from_slice(&sent[2].3);
     assert_eq!(root_from_path(&key, 0x0102, &path), key.public_key[NODE..]);
 
-    let short = ScriptedDevice::new([
+    let mut short = ScriptedDevice::new([
         Ok(vec![0, 0]),
         Ok(vec![]),
         Ok(vec![]),
         Ok(vec![1; 10]),
         Ok(vec![]),
     ]);
-    assert!(sign_input(&short, &key, 0).unwrap_err().contains("7812"));
+    assert!(sign_input(&mut short, &key, 0)
+        .unwrap_err()
+        .contains("7812"));
+    assert_eq!(short.completed, 0);
 }

@@ -106,7 +106,7 @@ pub(super) fn sign_payment(
             Ok::<_, String>(None)
         })
         .unwrap();
-    let device = SeedDevice {
+    let mut device = SeedDevice {
         seed,
         account: zip32::AccountId::try_from(account_key.account_index).unwrap(),
         refuse_review,
@@ -115,7 +115,7 @@ pub(super) fn sign_payment(
         sent: RefCell::default(),
         parts: RefCell::default(),
     };
-    let result = device::sign(&device, pczt, funding, keys, progress);
+    let result = device::sign(&mut device, pczt, funding, keys, progress);
     LEDGERS
         .lock()
         .unwrap()
@@ -137,6 +137,10 @@ struct SeedDevice {
 }
 
 impl Device for SeedDevice {
+    fn signature_received(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     fn exchange(&self, ins: u8, _p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
         match ins {
             0x52..=0x5b => {
@@ -214,6 +218,13 @@ async fn ledger_signs_a_payment_with_pq_change() {
     .await
     .unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    let tips = server.peers_for("/GetLatestBlock");
+    assert!(tips.len() >= 2);
+    assert_ne!(tips.first(), tips.last());
+    assert_eq!(
+        server.peers_for("/SendTransaction"),
+        [*tips.last().unwrap()]
+    );
     assert_eq!(
         *steps.lock().unwrap(),
         [

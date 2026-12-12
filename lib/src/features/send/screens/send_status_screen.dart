@@ -18,6 +18,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/zcash_explorer_provider.dart';
@@ -34,6 +35,23 @@ import '../widgets/send_status_content_view.dart';
 import '../widgets/send_verify_address_overlay.dart';
 
 enum _SendStatusPhase { sending, pendingBroadcast, succeeded, failed }
+
+// The signed transaction is already in local history before submission. Only
+// network observation or a mined height can turn the pending receipt into success.
+final _ledgerPaymentObserved = Provider.autoDispose
+    .family<bool, (String, String)>((ref, payment) {
+      final (account, txid) = payment;
+      final evidence = ref.watch(pendingActivityEvidenceProvider);
+      if (evidence.observedAt.containsKey(payment)) return true;
+      final sync = ref.watch(syncProvider).value;
+      return sync != null &&
+          sync.accountUuid == account &&
+          sync.recentTransactions.any(
+            (tx) =>
+                tx.minedHeight > BigInt.zero &&
+                activityTxidKey(tx.txidHex) == txid,
+          );
+    });
 
 typedef SendStatusBroadcastRunner =
     Future<SendBroadcastOutcome> Function({
@@ -279,6 +297,27 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // A retained signed batch still owns recovery; keep incoming payment
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
+    final txid = outcome.txid;
+    if (outcome.pendingLedgerPayment &&
+        txid != null &&
+        txid.isNotEmpty &&
+        _phase == _SendStatusPhase.pendingBroadcast) {
+      final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
+      ref.listenManual(_ledgerPaymentObserved(payment), (_, observed) {
+        if (!observed ||
+            !mounted ||
+            _phase != _SendStatusPhase.pendingBroadcast) {
+          return;
+        }
+        setState(() {
+          _phase = _SendStatusPhase.succeeded;
+          _statusMessage = null;
+          _completedAt = DateTime.now();
+        });
+        _sendStatusTerminal.markTerminal();
+      }, fireImmediately: true);
+      return;
+    }
     if (_phase == _SendStatusPhase.succeeded ||
         _phase == _SendStatusPhase.failed) {
       if (_phase == _SendStatusPhase.failed) {
