@@ -33,6 +33,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operatio
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
@@ -287,6 +288,56 @@ void main() {
     expect(find.text('Transparent'), findsNothing);
     expect(find.text('Shielded'), findsNothing);
   });
+
+  for (final mined in [false, true]) {
+    testWidgets(
+      'a queued Ledger payment recovers on ${mined ? "mining" : "mempool observation"}',
+      (tester) async {
+        final payment = StreamController<LedgerBonsaiPaymentEvent>();
+        rustApi.ledgerBonsaiPayment = payment;
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+        await tester.pump();
+        await _flushBroadcast(tester);
+        payment.add(
+          LedgerBonsaiPaymentEvent(
+            step: LedgerBonsaiPaymentStep.done,
+            coin: 0,
+            coins: 0,
+            result: _executeResult(status: 'pending_broadcast'),
+          ),
+        );
+        unawaited(payment.close());
+        await _flushBroadcast(tester);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+        final sync = container.read(syncProvider.notifier) as _FakeSyncNotifier;
+        final evidence = container.read(
+          pendingActivityEvidenceProvider.notifier,
+        );
+        evidence.observe(accountUuid: 'another-account', txids: [_txid]);
+        evidence.observe(accountUuid: 'test-account', txids: [_secondTxid]);
+        sync.reportPayment(BigInt.zero);
+        await tester.pump();
+        expect(find.text('In progress'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isFalse);
+        if (mined) {
+          sync.reportPayment(BigInt.from(42));
+        } else {
+          final reversed = [
+            for (var i = 62; i >= 0; i -= 2) _txid.substring(i, i + 2),
+          ].join();
+          evidence.observe(accountUuid: 'test-account', txids: [reversed]);
+        }
+        await _flushBroadcast(tester);
+        expect(find.text('Sent successfully'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isTrue);
+        expect(rustApi.discardCalls, isEmpty);
+      },
+    );
+  }
 
   testWidgets('pending broadcast keeps in-progress visuals with the notice', (
     tester,
@@ -1698,6 +1749,32 @@ class _FakeAccountNotifier extends AccountNotifier {
 }
 
 class _FakeSyncNotifier extends SyncNotifier {
+  void reportPayment(BigInt height) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        recentTransactions: [
+          TransactionInfo(
+            txidHex: _txid,
+            minedHeight: height,
+            expiredUnmined: false,
+            accountBalanceDelta: 0,
+            fee: BigInt.zero,
+            feeState: TransactionFeeState.known,
+            blockTime: BigInt.zero,
+            isTransparent: true,
+            txKind: 'sent',
+            displayAmount: BigInt.one,
+            displayPool: 'transparent',
+            createdTime: BigInt.zero,
+            detailsComplete: true,
+            provisional: false,
+            amountIncludesFee: false,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Future<SyncState> build() async => SyncState(
     accountUuid: 'test-account',

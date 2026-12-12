@@ -1763,16 +1763,23 @@ pub(crate) async fn execute_ledger(
     app_version: String,
     progress: LedgerProgress,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(path, url, handle, flow, move |path, r, db, _, height| {
-        if ledger::account_index(db, r.account)?.is_none() {
-            return Err("This account is not a Ledger account".into());
-        }
-        let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-        signing_checks::inputs(path, r, &pczt)?;
-        ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
-        Ok(pczt.serialize())
-    })
+    authorize(
+        path,
+        url,
+        handle,
+        flow,
+        BroadcastChannel::Reconnect,
+        move |path, r, db, _, height| {
+            if ledger::account_index(db, r.account)?.is_none() {
+                return Err("This account is not a Ledger account".into());
+            }
+            let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            signing_checks::inputs(path, r, &pczt)?;
+            ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
+            Ok(pczt.serialize())
+        },
+    )
     .await
 }
 
@@ -1785,10 +1792,17 @@ pub(crate) fn pq_coins(handle: u64, flow: &str) -> Option<usize> {
     (r.flow == flow).then_some(r.pq_keys.len())
 }
 
+enum BroadcastChannel {
+    Reuse,
+    #[cfg(feature = "bonsai-hardware")]
+    Reconnect,
+}
+
 async fn execute_in_context(
     url: &str,
     handle: u64,
     r: &Request,
+    channel: BroadcastChannel,
     sign: impl FnOnce(
         &str,
         &Request,
@@ -1881,7 +1895,23 @@ async fn execute_in_context(
             return Err(e);
         }
     };
-    if let Err(e) = checked_for_broadcast(path, r.account, r.durable_id, &mut client).await {
+    // Ledger signing can leave the preflight connection idle for several minutes.
+    // A connection failure here must leave the saved payment pending, just like a
+    // failed tip check. Never ask the device to sign again to retry submission.
+    let check = async {
+        match channel {
+            BroadcastChannel::Reuse => {}
+            #[cfg(feature = "bonsai-hardware")]
+            BroadcastChannel::Reconnect => {
+                client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+                    .await
+                    .map_err(error)?;
+            }
+        }
+        checked_for_broadcast(path, r.account, r.durable_id, &mut client).await
+    }
+    .await;
+    if let Err(e) = check {
         let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
         return Ok(send::ExecuteProposalResult {
