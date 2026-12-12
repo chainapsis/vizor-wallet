@@ -10,6 +10,93 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_serv
 import 'package:zcash_wallet/src/rust/api/ledger.dart';
 
 void main() {
+  group('Waiting for the Ledger app before signing', () {
+    final requests = LedgerDeviceRequests();
+    const open = LedgerDeviceAppSnapshot(
+      status: LedgerDeviceAppStatus.open,
+      version: '3.10.0',
+    );
+    LedgerAppReadinessService service(
+      Future<LedgerDeviceAppSnapshot> Function() query,
+    ) => LedgerAppReadinessService(
+      requests: requests,
+      device: _ControlledDevice(
+        query: query,
+        open: () => fail('A payment should never switch apps'),
+      ),
+      onState: (_) {},
+    );
+
+    testWidgets('continues once the user connects and opens the app', (
+      tester,
+    ) async {
+      var calls = 0;
+      final ready = service(
+        () async => switch (++calls) {
+          1 => throw 'No Ledger device found',
+          2 => const LedgerDeviceAppSnapshot(
+            status: LedgerDeviceAppStatus.dashboard,
+          ),
+          _ => open,
+        },
+      ).waitForOpenApp();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(await ready, '3.10.0');
+      expect(calls, 3);
+    });
+
+    testWidgets('times out at 15 seconds and ignores a late USB reply', (
+      tester,
+    ) async {
+      final pending = Completer<LedgerDeviceAppSnapshot>();
+      var calls = 0;
+      Object? failure;
+      final result =
+          service(() {
+            calls++;
+            return pending.future;
+          }).waitForOpenApp().then<void>(
+            (_) => fail('Unexpected success'),
+            onError: (Object error) => failure = error,
+          );
+      await tester.pump(const Duration(seconds: 14));
+      expect(failure, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(failure, isA<TimeoutException>());
+      await result;
+      pending.complete(open);
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, 1);
+      expect(failure, isA<TimeoutException>());
+    });
+
+    testWidgets('cancellation prevents the next device query', (tester) async {
+      var calls = 0;
+      final result = expectLater(
+        service(() async {
+          calls++;
+          return const LedgerDeviceAppSnapshot(
+            status: LedgerDeviceAppStatus.locked,
+          );
+        }).waitForOpenApp(),
+        throwsA(isA<LedgerMobileException>()),
+      );
+      await tester.pump();
+      requests.cancel();
+      await tester.pump(const Duration(milliseconds: 500));
+      await result;
+      expect(calls, 1);
+    });
+
+    test('a rejection fails immediately', () async {
+      await expectLater(
+        service(() async => throw _deviceRejected).waitForOpenApp(),
+        throwsA(_deviceRejected),
+      );
+    });
+  });
+
   for (final phase in ['query', 'open']) {
     for (final fails in [false, true]) {
       test(
