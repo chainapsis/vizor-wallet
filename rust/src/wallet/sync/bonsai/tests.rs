@@ -1705,3 +1705,137 @@ async fn unknown_upgrade_resumes_and_signs_a_software_payment() {
         .unwrap();
     assert!(branch_discovery::snapshot(f.path(), network, 22.into()).is_err());
 }
+
+/// Runs against an isolated NU8-compatible node and indexer whose branch ID was
+/// chosen after building this test. Only loopback addresses are accepted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires the isolated upgrade Regtest stack and its PQ funder"]
+async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
+    use crate::wallet::{
+        branch_discovery,
+        network::{
+            configure_bonsai, configure_regtest_nu6_3_activation_height,
+            configure_regtest_nu7_activation_height,
+        },
+        sync_engine,
+    };
+    use std::{
+        process::Command,
+        sync::{
+            atomic::{AtomicBool, AtomicU8},
+            Arc,
+        },
+    };
+    use zcash_protocol::consensus::BranchId;
+    const URL: &str = "http://127.0.0.1:43294";
+    const RPC: &str = "http://127.0.0.1:43292";
+    const NETWORK: WalletNetwork = WalletNetwork::Regtest;
+    async fn scan(path: &str) {
+        sync_engine::run_sync_inner(
+            path,
+            URL,
+            NETWORK,
+            Arc::new(AtomicBool::new(false)),
+            1,
+            &AtomicU8::new(1),
+            None,
+            false,
+            |_| {},
+        )
+        .await
+        .unwrap();
+    }
+    async fn mine() {
+        let mut client = sync_engine::open_lwd_channel(URL).await.unwrap();
+        let old = sync_engine::get_latest_block(&mut client).await.unwrap();
+        let result = Command::new("curl")
+            .args([
+                "--max-time",
+                "60",
+                "-fsS",
+                "-H",
+                "content-type: text/plain",
+                "--data-binary",
+                r#"{"jsonrpc":"1.0","id":1,"method":"generate","params":[12]}"#,
+                RPC,
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        for _ in 0..120 {
+            if sync_engine::get_latest_block(&mut client)
+                .await
+                .unwrap()
+                .height
+                >= old.height + 12
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        panic!("local indexer did not advance");
+    }
+    let funder = std::env::var_os("BONSAI_FUNDER").unwrap();
+    configure_regtest_nu6_3_activation_height(2).unwrap();
+    configure_regtest_nu7_activation_height(2).unwrap();
+    configure_bonsai(2, 5).unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let phrase = keys::generate_mnemonic();
+    let seed = keys::mnemonic_to_seed(&phrase).unwrap();
+    let (uuid, _) =
+        keys::init_db_and_create_account(path, NETWORK, &seed, None, "Upgrade").unwrap();
+    scan(path).await;
+    let tip = open_wallet_db_for_read(path, NETWORK)
+        .unwrap()
+        .chain_height()
+        .unwrap()
+        .unwrap();
+    let payment = branch_discovery::resolve(path, URL, NETWORK, tip.into(), &[], |_, _| true)
+        .await
+        .unwrap();
+    assert!(matches!(payment.branch(), BranchId::Compatible(_)));
+    assert!(refresh_at(
+        path,
+        URL,
+        &uuid,
+        Some(SecretVec::new(seed.expose_secret().to_vec()))
+    )
+    .await
+    .unwrap());
+    let address = keys::receive_bonsai_address(path, NETWORK, &uuid, None)
+        .unwrap()
+        .unwrap();
+    assert!(Command::new(funder)
+        .args(["--rpc", RPC, "--to", &address])
+        .status()
+        .unwrap()
+        .success());
+    mine().await;
+    scan(path).await;
+    assert!(refresh_at(
+        path,
+        URL,
+        &uuid,
+        Some(SecretVec::new(seed.expose_secret().to_vec()))
+    )
+    .await
+    .unwrap());
+    let proposal = propose(path, &uuid, &address, 100_000, "upgrade").unwrap();
+    let sent = execute(path, URL, proposal.proposal_id, "upgrade", seed)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, "broadcasted", "{:?}", sent.message);
+    mine().await;
+    scan(path).await;
+    assert!(refresh_at(path, URL, &uuid, None).await.unwrap());
+    let received = history::rows(path, &uuid)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.tx_kind == "sent" && row.display_amount == 100_000)
+        .unwrap();
+    assert!(received.mined_height > u64::from(u32::from(tip)));
+    let mut stored = hex::decode(received.txid_hex).unwrap();
+    stored.reverse();
+    assert_eq!(hex::encode(stored), sent.txids);
+}

@@ -7,6 +7,7 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
+zakura-chain = { git = "https://github.com/zakura-core/zakura", rev = "c6d7fa2029705f9002d91e944ec269dc369380c7" }
 zakura-branch-discovery = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "aa3ff1bf88d87e5e8a3291cc5b53d01f21913102" }
 zakura-pq-keys = { version = "0.0.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "aa3ff1bf88d87e5e8a3291cc5b53d01f21913102", optional = true }
 zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "aa3ff1bf88d87e5e8a3291cc5b53d01f21913102", version = "=0.2.0-alpha.1", default-features = false, features = ["http-endpoint"] }
@@ -218,7 +219,6 @@ hidapi = { version = "2.6.1", default-features = false, features = ["linux-stati
 
 [dev-dependencies]
 blake2b_simd = "1"
-zakura-chain = {git="https://github.com/zakura-core/zakura", rev="c6d7fa2029705f9002d91e944ec269dc369380c7"}
 hyper = { version = "1", features = ["server", "http2"] }
 # Deterministic signatures for validator-rotation verification tests.
 ed25519-consensus = "2.1"

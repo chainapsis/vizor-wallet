@@ -57,7 +57,27 @@ fn installed(network: WalletNetwork, tip: u32) -> Result<Anchor, String> {
             (Network::Mainnet, point)
         }
         WalletNetwork::Test => (Network::new_default_testnet(), None),
-        WalletNetwork::Regtest => (Network::new_regtest(Default::default()), None),
+        WalletNetwork::Regtest => {
+            use zakura_chain::parameters::testnet::{
+                ConfiguredActivationHeights, Parameters as TestParameters, RegtestParameters,
+            };
+            let active = |upgrade| network.activation_height(upgrade).map(u32::from);
+            let parameters = TestParameters::new_regtest(RegtestParameters {
+                activation_heights: ConfiguredActivationHeights {
+                    nu5: active(NetworkUpgrade::Nu5),
+                    nu6: active(NetworkUpgrade::Nu6),
+                    nu6_1: active(NetworkUpgrade::Nu6_1),
+                    nu6_2: active(NetworkUpgrade::Nu6_2),
+                    nu6_3: active(NetworkUpgrade::Nu6_3),
+                    nu7: active(NetworkUpgrade::Nu7),
+                    nu8: active(NetworkUpgrade::Nu8),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string())?;
+            (Network::new_configured_testnet(parameters), None)
+        }
     };
     Anchor::installed(chain, tip, checkpoint).map_err(|e| e.to_string())
 }
