@@ -218,6 +218,13 @@ async fn ledger_signs_a_payment_with_pq_change() {
     .await
     .unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    let tips = server.peers_for("/GetLatestBlock");
+    assert!(tips.len() >= 2);
+    assert_ne!(tips.first(), tips.last());
+    assert_eq!(
+        server.peers_for("/SendTransaction"),
+        [*tips.last().unwrap()]
+    );
     assert_eq!(
         *steps.lock().unwrap(),
         [

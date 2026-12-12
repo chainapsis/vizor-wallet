@@ -762,6 +762,7 @@ class SendBroadcastOutcome {
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
+    this.pendingLedgerPayment = false,
   });
 
   final SendBroadcastPhase phase;
@@ -776,6 +777,9 @@ class SendBroadcastOutcome {
   /// The proposal is then not consumed: a caller that leaves without retrying
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
+
+  /// A single signed Ledger PQ payment that sync can submit in the background.
+  final bool pendingLedgerPayment;
   final String? txid;
   final String? statusMessage;
   final String? error;
@@ -1427,6 +1431,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
+      pendingLedgerPayment: ledgerBonsai && !broadcastComplete,
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

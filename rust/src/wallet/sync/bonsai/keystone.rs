@@ -492,13 +492,20 @@ pub(crate) async fn finish(
     flow: &str,
     signed: Vec<u8>,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(path, url, handle, flow, move |path, r, db, _, height| {
-        keystone(db, r.account)?;
-        let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-        signing_checks::inputs(path, r, &pczt)?;
-        Ok(signed)
-    })
+    authorize(
+        path,
+        url,
+        handle,
+        flow,
+        BroadcastChannel::Reuse,
+        move |path, r, db, _, height| {
+            keystone(db, r.account)?;
+            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            signing_checks::inputs(path, r, &pczt)?;
+            Ok(signed)
+        },
+    )
     .await
 }
 
