@@ -42,7 +42,8 @@ class Profile:
     """One chain that scenarios run against. See README "Network profiles"."""
 
     name: str
-    # host:port of the plaintext lightwalletd-protocol gRPC service.
+    # host:port of the plaintext lightwalletd-protocol gRPC service, or "" for a chain
+    # with none, where only chain properties run and nothing waits for an indexer.
     lightwalletd: str
     # Node JSON-RPC URL.
     rpc_url: str
@@ -62,6 +63,8 @@ class Profile:
     max_generate: int
     # Whether the node's genesis must be Regtest's.
     regtest: bool = True
+    # Whether the lightwalletd-protocol service is behind TLS rather than plaintext.
+    lightwalletd_tls: bool = False
 
     @property
     def lightwalletd_url(self) -> str:
@@ -85,7 +88,8 @@ def _profiles() -> Dict[str, Profile]:
             nu7_height=2,
             bonsai_height=2,
             funding="op-true",
-            blocks="generate",
+            # BONSAI_DEVNET_BLOCKS=wait leaves the devnet's mining to its own timer.
+            blocks=env("BONSAI_DEVNET_BLOCKS", "generate"),
             max_generate=12,
         ),
         # scripts/bonsai-regtest: zakurad and ztreamerd on this machine, mirroring the devnet.
@@ -102,18 +106,38 @@ def _profiles() -> Dict[str, Profile]:
             blocks="generate",
             max_generate=200,
         ),
-        # Stub for the future public Bonsai Testnet: real blocks and a funded key. Only
-        # the values here and the funded-key funder need filling in.
-        "testnet": Profile(
-            name="testnet",
-            lightwalletd=env("BONSAI_TESTNET_LIGHTWALLETD", "unset:0"),
-            rpc_url=env("BONSAI_TESTNET_RPC", "http://unset:0"),
+        # The NU8 fork of public Testnet (Zakura's deploy/nu8-fork): Testnet state from its
+        # fork point, NU8 a few blocks later, a block every 25 s from the fork's own timer and
+        # an anyone-can-spend coinbase. Its public RPC has no generate, so tests wait.
+        "nu8fork": Profile(
+            name="nu8fork",
+            lightwalletd=env("BONSAI_NU8FORK_LIGHTWALLETD", "nu8.valargroup.dev:443"),
+            rpc_url=env("BONSAI_NU8FORK_RPC", "http://nu8.valargroup.dev:18232"),
             chain_name="test",
             branch_id=NU8_BRANCH_ID,
-            ironwood_height=int(env("BONSAI_TESTNET_IRONWOOD_HEIGHT", "0")),
-            nu7_height=int(env("BONSAI_TESTNET_NU7_HEIGHT", "0")),
-            bonsai_height=int(env("BONSAI_TESTNET_BONSAI_HEIGHT", "0")),
-            funding="funded-key",
+            ironwood_height=int(env("BONSAI_NU8FORK_IRONWOOD_HEIGHT", "4134000")),
+            nu7_height=int(env("BONSAI_NU8FORK_NU7_HEIGHT", "4465026")),
+            bonsai_height=int(env("BONSAI_NU8FORK_BONSAI_HEIGHT", "4710889")),
+            funding="op-true",
+            blocks="wait",
+            max_generate=0,
+            regtest=False,
+            lightwalletd_tls=True,
+        ),
+        # Public Testnet, where NU8 activated at 4,726,000. Its coinbases pay miners, so
+        # funding spends TAZ someone sent to the anyone-can-spend address. Zakura's fleet
+        # node serves the RPC, and no public lightwalletd follows NU8 yet, so only chain
+        # properties run here.
+        "testnet": Profile(
+            name="testnet",
+            lightwalletd=env("BONSAI_TESTNET_LIGHTWALLETD", ""),
+            rpc_url=env("BONSAI_TESTNET_RPC", "http://167.99.103.111:18232"),
+            chain_name="test",
+            branch_id=NU8_BRANCH_ID,
+            ironwood_height=int(env("BONSAI_TESTNET_IRONWOOD_HEIGHT", "4134000")),
+            nu7_height=int(env("BONSAI_TESTNET_NU7_HEIGHT", "4465026")),
+            bonsai_height=int(env("BONSAI_TESTNET_BONSAI_HEIGHT", "4726000")),
+            funding="op-true",
             blocks="wait",
             max_generate=0,
             regtest=False,
@@ -165,7 +189,14 @@ class Chain:
 
     def lightd_info(self) -> dict:
         output = run_command(
-            ["grpcurl", "-plaintext", "-max-time", "15", self.profile.lightwalletd, LIGHTD_INFO],
+            [
+                "grpcurl",
+                *([] if self.profile.lightwalletd_tls else ["-plaintext"]),
+                "-max-time",
+                "15",
+                self.profile.lightwalletd,
+                LIGHTD_INFO,
+            ],
             timeout=30,
         )
         return json.loads(output)
@@ -176,15 +207,15 @@ class Chain:
         """Fails unless the node and indexer are the chain the profile names."""
         p = self.profile
         problems = []
-        info = self.lightd_info()
-        if info.get("chainName") != p.chain_name:
+        info = self.lightd_info() if p.lightwalletd else {}
+        if p.lightwalletd and info.get("chainName") != p.chain_name:
             problems.append(
                 f"lightwalletd chainName is {info.get('chainName')!r}, expected {p.chain_name!r}"
                 " (some builds report Regtest as 'test'; that needs a server-side fix)"
             )
-        if not info.get("pqTransparentSupport"):
+        if p.lightwalletd and not info.get("pqTransparentSupport"):
             problems.append("lightwalletd does not report pqTransparentSupport")
-        if info.get("consensusBranchId") != p.branch_id:
+        if p.lightwalletd and info.get("consensusBranchId") != p.branch_id:
             problems.append(
                 f"lightwalletd consensusBranchId is {info.get('consensusBranchId')}, "
                 f"expected {p.branch_id}"
@@ -205,7 +236,7 @@ class Chain:
             if genesis != REGTEST_GENESIS:
                 problems.append(f"node genesis is {genesis}, not Regtest's")
         lwd_height = int(info.get("blockHeight", 0))
-        if abs(lwd_height - chain["blocks"]) > 3:
+        if p.lightwalletd and abs(lwd_height - chain["blocks"]) > 3:
             problems.append(
                 f"lightwalletd is at {lwd_height} but the node is at {chain['blocks']}: "
                 "they may not serve the same chain"
@@ -216,12 +247,12 @@ class Chain:
             )
         return {
             "profile": p.name,
-            "chainName": info["chainName"],
-            "consensusBranchId": info["consensusBranchId"],
+            "chainName": info.get("chainName", chain["chain"]),
+            "consensusBranchId": info.get("consensusBranchId", tip_branch),
             "lightwalletdHeight": lwd_height,
             "nodeHeight": chain["blocks"],
-            "lightwalletdVersion": f"{info.get('vendor')} {info.get('version')}",
-            "nodeBuild": info.get("zcashdBuild"),
+            "lightwalletdVersion": f"{info.get('vendor')} {info.get('version')}" if info else None,
+            "nodeBuild": info.get("zcashdBuild") or self.rpc("getinfo")["build"],
         }
 
     def status(self) -> dict:
@@ -240,6 +271,8 @@ class Chain:
         return int(self.rpc("getblockcount"))
 
     def wait_lightwalletd(self, height: int, timeout: float = 120) -> None:
+        if not self.profile.lightwalletd:
+            return
         deadline = time.monotonic() + timeout
         while True:
             lwd = int(self.lightd_info().get("blockHeight", 0))

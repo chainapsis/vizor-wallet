@@ -235,6 +235,9 @@ scripts/e2e/bonsai-props.py run --profile devnet --only W-RECV-01,W-RECV-02
 
 # Merge runs, for example one per profile, into one report.
 scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET --md report.md --html report.html
+
+# Chain properties only, with a tab per network.
+scripts/e2e/bonsai-props.py report OUT_LOCAL OUT_DEVNET OUT_FORK --html chain.html --chain-only
 ```
 
 Each run writes `results.jsonl` (one record per property: ID, status, profile,
@@ -246,10 +249,18 @@ status on each profile: `pass`, `fail`, `flaky` (passed in one merged run and fa
 in another), `skip`, `not run` (has a test, not run here), `pending` (has a test, but
 its network can't run it yet), `unit test` (no chain check, but covered by the Zakura or
 Common tests it names), `untested` (no test yet, with the reason) or `n/a` (not for this
-profile).
+profile). Chain properties with no case to run (`unit test` or `untested`) sit in
+their own Unit-test coverage section at the bottom of each network's tab.
+A chain property may list several cases in `test.cases`; it passes only if every case
+meets its `expect`. A property whose rule a shared network's node doesn't run yet names
+the build that brings it in `needs`, and a fail there reports `awaits redeploy`. Chain
+records carry the node's build, and `BONSAI_NODE_LABEL` describes it, so each network's
+tab names the build it ran.
 `C-CHAIN-01` and `C-CB-02` run only on `local`, since they need a chain nobody else
 mines. Chain properties need a `pqnet-smoke` with `--case` support and PQ output values
-in its output. A chain property's `test.tx` pins the size, PQ input script sizes or PQ
+in its output. The opcode, repeated-input and MAX_MONEY cases need Zakura's
+`adam/pq-opcode-cases`, and `nu8fork` also needs Testnet funding support (Zakura's
+`adam/nu8-testnet-fork`), since cases there build with `--testnet`. A chain property's `test.tx` pins the size, PQ input script sizes or PQ
 output values the case must build, and every accepted spend must be mined byte for byte as
 built.
 
@@ -259,10 +270,11 @@ built.
 | --- | --- | --- | --- |
 | `devnet` (default) | the shared devnet, `68.183.126.12` | anyone-can-spend coinbase | `generate`, at most 12 per request; it also mines every 25 s |
 | `local` | `scripts/bonsai-regtest`, the same parameters on this machine | anyone-can-spend coinbase | `generate` |
-| `testnet` | stub for the public Bonsai Testnet, pending until NU8 activates there | funded key (not built yet) | waits for real blocks |
+| `nu8fork` | the NU8 fork of public Testnet, `nu8.valargroup.dev` | anyone-can-spend coinbase | waits for its 25 s blocks |
+| `testnet` | public Testnet through Zakura's fleet node `167.99.103.111`, chain properties only (no lightwalletd) | TAZ sent to the anyone-can-spend address | waits for real blocks |
 
 The devnet is shared with other teams. Never reset it, and mine only what a test
-needs. `BONSAI_DEVNET_LIGHTWALLETD` and `BONSAI_DEVNET_RPC` override its endpoints
+needs. `BONSAI_DEVNET_BLOCKS=wait` leaves its mining to its own timer. `BONSAI_DEVNET_LIGHTWALLETD` and `BONSAI_DEVNET_RPC` override its endpoints
 after a move. Its lightwalletd is plaintext gRPC and the app accepts `http://`
 endpoints only on localhost, so the driver relays it to a loopback port and
 `GET /profile` reports that URL as `appLightwalletdUrl`.
