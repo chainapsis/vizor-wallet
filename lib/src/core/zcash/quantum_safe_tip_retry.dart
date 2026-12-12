@@ -17,16 +17,30 @@ Future<T> retryAfterQuantumSafeTipRace<T>(
   Future<T> Function() step, {
   required Future<void> Function() catchUp,
   Future<void> Function()? beforeRetry,
+  bool Function()? canRetry,
   int attempts = 3,
 }) async {
   for (var attempt = 1; ; attempt++) {
+    if (attempt > 1) {
+      await beforeRetry?.call();
+      try {
+        // Another block can arrive during discovery. Count that against the
+        // same budget without running the operation on a stale index.
+        await catchUp();
+      } catch (error) {
+        if (attempt >= attempts || !isQuantumSafeTipRace(error)) rethrow;
+        continue;
+      }
+      await beforeRetry?.call();
+    }
     try {
       return await step();
     } catch (error) {
-      if (attempt >= attempts || !isQuantumSafeTipRace(error)) rethrow;
-      await beforeRetry?.call();
-      await catchUp();
-      await beforeRetry?.call();
+      if (attempt >= attempts ||
+          !(canRetry?.call() ?? true) ||
+          !isQuantumSafeTipRace(error)) {
+        rethrow;
+      }
     }
   }
 }

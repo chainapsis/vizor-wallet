@@ -1125,7 +1125,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _isResolvingMax = false;
         _maxQuote = null;
-        if (msg.contains('requires an ironwood receiver')) {
+        if (sendNeedsWalletSync(e.toString())) {
+          _amountError = context.l10n.sendErrorSyncFinishing;
+        } else if (msg.contains('requires an ironwood receiver')) {
           _amountError = context.l10n.sendQuantumSafeIronwoodRequired;
         } else if (msg.contains('insufficient')) {
           _amountError = _insufficientBalanceToCoverFeeText;
@@ -1638,7 +1640,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                         trailing: _isSending
                             ? null
                             : const AppIcon(AppIcons.chevronForward),
-                        child: _isSending
+                        child:
+                            _isSending &&
+                                _ledgerPqFunding &&
+                                (ref.watch(syncProvider).value?.isSyncing ??
+                                    false)
+                            ? Text(context.l10n.syncCatchingUp)
+                            : _isSending
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,

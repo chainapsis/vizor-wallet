@@ -40,7 +40,7 @@ import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart'
-    show KeystoneBonsaiKeysNeeded;
+    show KeystoneBonsaiKeysNeeded, quantumSafeDiscoveryProvider;
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -670,6 +670,14 @@ String quantumSafeSignerLimitMessage(
   ),
 );
 
+bool sendNeedsWalletSync(String raw) {
+  final lower = raw.toLowerCase();
+  return isQuantumSafeTipRace(raw) ||
+      lower.contains('wallet sync is still finishing') ||
+      lower.contains('wallet sync failed before balance refresh') ||
+      lower.contains('wallet must sync');
+}
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
@@ -696,13 +704,8 @@ String friendlyProposeSendError(
   if (isTransparentRecoveryIncompleteError(raw)) {
     return transparentRecoveryIncompleteMessage(l10n);
   }
+  if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   final lower = raw.toLowerCase();
-  if (lower.contains('wallet sync is still finishing') ||
-      lower.contains('wallet sync failed before balance refresh') ||
-      // Rust's own wording when the wallet has no scanned tip yet.
-      lower.contains('wallet must sync')) {
-    return l10n.sendErrorSyncFinishing;
-  }
   if (lower.contains('insufficientfunds') || lower.contains('insufficient')) {
     return l10n.sendErrorInsufficientShielded;
   }
@@ -729,6 +732,7 @@ String friendlyProposeSendError(
 }
 
 String friendlyBroadcastError(AppLocalizations l10n, String raw) {
+  if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   if (raw.contains('ledger_shielding_unsupported:')) {
     return l10n.sendQuantumSafeLedgerUpdate;
   }
@@ -1237,6 +1241,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       }
     } else {
       final guard = secretGuard;
+      var ledgerStarted = false;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
           final appVersion = await ref
@@ -1259,6 +1264,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               sendFlowId: args.sendFlowId,
               appVersion: appVersion,
             )) {
+              // Rust emits Sending before device review. Never replay a
+              // stream once the device or broadcast may have been involved.
+              ledgerStarted = true;
               if (event.result case final done?) {
                 result = done;
               } else {
@@ -1328,12 +1336,33 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       try {
         result = await retryAfterQuantumSafeTipRace(
           executeOnce,
-          catchUp: () =>
-              syncNotifier.catchUpToTip(accountUuid: args.proposalAccountUuid),
+          canRetry: () => !ledgerStarted,
+          catchUp: () async {
+            if (ledgerBonsai) {
+              ref
+                  .read(ledgerBonsaiPaymentProgressProvider.notifier)
+                  .syncing(args.sendFlowId);
+            }
+            await syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            );
+            if (ledgerBonsai) {
+              if (await abortRequested() || !ref.context.mounted) {
+                throw const _SendAborted();
+              }
+              // The block scan can finish before PQ discovery. Refresh the
+              // index before Rust rechecks the same reviewed proposal.
+              await ref
+                  .read(quantumSafeDiscoveryProvider)
+                  .refresh(args.proposalAccountUuid);
+            }
+          },
           // Without this, a send left during the catch-up would still sign and
           // broadcast when the Linux secret guard is off.
           beforeRetry: () async {
-            if (await abortRequested()) throw const _SendAborted();
+            if (await abortRequested() || !ref.context.mounted) {
+              throw const _SendAborted();
+            }
           },
         );
       } on _SendAborted {

@@ -9,6 +9,29 @@ import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_progress_
 import 'package:zcash_wallet/src/rust/api/ledger.dart';
 
 void main() {
+  testWidgets('syncing does not prompt for Ledger approval', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.dark,
+          child: const Center(
+            child: LedgerBonsaiProgressPanel(
+              progress: LedgerBonsaiPaymentProgress(
+                sendFlowId: 'payment',
+                step: LedgerBonsaiPaymentStep.sending,
+                isSyncing: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final strings = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(strings.syncCatchingUp), findsOneWidget);
+    expect(find.text(strings.sendStatusLedgerReviewAndHold), findsNothing);
+  });
+
   for (final locale in appSupportedLocales(preview: true)) {
     testWidgets(
       'Signing stays below completion while waiting for Ledger in $locale',
