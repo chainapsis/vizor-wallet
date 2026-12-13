@@ -78,10 +78,26 @@ enum _SendPhase { compose, failed }
 enum MobileSendAmountInputMode { zec, usd }
 
 final _mobileSendSpendableStateProvider = Provider.autoDispose
-    .family<({BigInt balance, SpendableBalanceFreshness freshness}), String?>((
-      ref,
-      accountUuid,
-    ) {
+    .family<
+      ({
+        BigInt balance,
+        SpendableBalanceFreshness freshness,
+        (BigInt, BigInt, BigInt) pools,
+      }),
+      String?
+    >((ref, accountUuid) {
+      final pools = ref.watch(
+        syncProvider.select((value) {
+          final sync = (value.value ?? SyncState()).scopedToAccount(
+            accountUuid,
+          );
+          return (
+            sync.ironwoodBalance,
+            sync.quantumSafeBalance,
+            sync.transparentBalance,
+          );
+        }),
+      );
       final freshness = ref.watch(
         syncProvider.select(
           (value) => (value.value ?? SyncState())
@@ -94,6 +110,7 @@ final _mobileSendSpendableStateProvider = Provider.autoDispose
           ironwoodMigrationAwareDisplaySpendableProvider(accountUuid),
         ),
         freshness: freshness,
+        pools: pools,
       );
     });
 
@@ -1211,28 +1228,45 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // ── Amount step ────────────────────────────────────────────────────
 
-  String? get _fundingPool {
+  List<String>? get _fundingPools {
     final account = ref.read(accountProvider).value?.activeAccount;
     final sync = ref.read(syncProvider).value;
     if (!ref.read(bonsaiConfiguredProvider) ||
         account == null ||
         account.isHardware ||
-        sync?.accountUuid != _activeAccountUuid ||
+        sync == null ||
+        sync.accountUuid != _activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {
       return null;
     }
-    if (_addressType == 'unified' &&
-        _fundingPoolChoice == null &&
-        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
-      return null;
+    final pqRecipient = _addressType == 'quantum_safe';
+    if (pqRecipient && _fundingPoolChoice == 'transparent') {
+      return const ['transparent'];
     }
-    return _fundingPoolChoice ??=
-        _addressType == 'quantum_safe' &&
-            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
-                    sync.transparentBalance >
-                BigInt.zero
-        ? 'quantum_safe'
-        : 'ironwood';
+    return spendableFundingPools(
+      pqRecipient: pqRecipient,
+      ledger: false,
+      shielded: pqRecipient
+          ? sync.ironwoodBalance
+          : ref
+                .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
+                .balance,
+      cachedIronwood: sync.isUsingCompletedSpendableSnapshot
+          ? sync.displayIronwoodBalance
+          : BigInt.zero,
+      quantumSafe: sync.quantumSafeBalance,
+      transparent: sync.transparentBalance,
+    );
+  }
+
+  String? get _fundingPool {
+    final pools = _fundingPools;
+    if (pools == null) return null;
+    return selectedFundingPool(
+      pools,
+      _fundingPoolChoice,
+      pqRecipient: _addressType == 'quantum_safe',
+    );
   }
 
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
@@ -2985,9 +3019,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           // The actual supporting line is below the scrim. Reserve its space
           // here without mounting a second copy or obscuring it.
           SizedBox(height: supportingSpaceHeight),
-          if (_fundingPool != null)
+          if (_fundingPools case final pools? when pools.length > 1)
             QuantumSafeFundingControl(
               value: _fundingPool!,
+              pools: pools,
               includesLegacy: true,
               onChanged: _setFundingPool,
             ),

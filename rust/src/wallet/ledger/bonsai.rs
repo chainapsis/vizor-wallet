@@ -244,27 +244,80 @@ pub(super) fn set_up_key(
     )
 }
 
-/// The v7 PCZT as the device reads it: header, the legacy parts, then the PQ
-/// inputs and outputs, with shielded bundles before PQ when shielding.
-/// The last PQ output packet runs the review.
-pub(super) fn commands(
-    pczt: &Pczt,
-    keys: &[LedgerBonsaiKey],
-    address: Option<&str>,
-) -> Result<Vec<CommandPackets>, String> {
-    if !pczt.transparent().inputs().is_empty() {
-        return Err(
-            "Ledger signs only Quantum-Safe coins. This payment also spends transparent coins."
-                .into(),
-        );
-    }
-    if pczt.has_sapling_or_orchard() || pczt.spends_ironwood_notes().map_err(debug)? {
-        return Err("Ledger cannot spend shielded funds in a Quantum-Safe payment.".into());
-    }
+pub(crate) enum Funding {
+    Pq(Vec<LedgerBonsaiKey>, Option<String>),
+    Legacy {
+        account: u32,
+        keys: Vec<(u32, u32, [u8; 33])>,
+    },
+    Ironwood(u32),
+}
+
+pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPackets>, String> {
     let pq = pczt.pq_transparent();
-    if pq.inputs().is_empty() {
-        return Err("The payment has no Quantum-Safe coins for Ledger to sign.".into());
+    let legacy = pczt.transparent();
+    let invalid = "Unexpected Ledger funding source";
+    let ironwood = pczt.spends_ironwood_notes().map_err(debug)?;
+    if pczt.has_sapling_or_orchard() {
+        return Err(invalid.into());
     }
+    use zcash_script::script::Evaluable;
+    let mut transparent_inputs = Vec::new();
+    let keys: &[LedgerBonsaiKey] = match source {
+        Funding::Pq(keys, _)
+            if !pq.inputs().is_empty() && legacy.inputs().is_empty() && !ironwood =>
+        {
+            keys
+        }
+        Funding::Ironwood(_)
+            if ironwood
+                && legacy.inputs().is_empty()
+                && legacy.outputs().is_empty()
+                && pq.inputs().is_empty() =>
+        {
+            &[]
+        }
+        Funding::Legacy { account, keys }
+            if !keys.is_empty()
+                && keys.len() == legacy.inputs().len()
+                && legacy.outputs().len() <= 1
+                && pq.inputs().is_empty()
+                && pczt.ironwood_bundle().map_err(debug)?.is_none() =>
+        {
+            super::limits::ensure_count(
+                "transparent inputs",
+                keys.len(),
+                super::limits::MAX_TRANSPARENT_INPUTS,
+            )?;
+            for (input, &(scope, index, pubkey)) in legacy.inputs().iter().zip(keys) {
+                let sighash_type = input.sighash_type().encode();
+                if sighash_type != 1 {
+                    return Err("Ledger requires SIGHASH_ALL".into());
+                }
+                transparent_inputs.push(super::parse::TransparentInput {
+                    prevout_txid: (*input.prevout_txid()).into(),
+                    prevout_index: *input.prevout_index(),
+                    sequence: *input.sequence(),
+                    value: input.value().into_u64(),
+                    script_pubkey: input.script_pubkey().to_bytes(),
+                    sighash_type,
+                    derivation: super::parse::Bip32Derivation {
+                        signing_path: vec![
+                            0x8000002c,
+                            global(pczt).coin_type | 0x80000000,
+                            *account | 0x80000000,
+                            scope,
+                            index,
+                        ],
+                        pubkey,
+                        seed_fingerprint: [0; 32],
+                    },
+                });
+            }
+            &[]
+        }
+        _ => return Err(invalid.into()),
+    };
     if pq.inputs().len() > MAX_PQ_INPUTS {
         return Err(too_many_inputs(pq.inputs().len()));
     }
@@ -322,13 +375,21 @@ pub(super) fn commands(
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    let transparent_outputs = pczt
+    let mut transparent_outputs = pczt
         .transparent()
         .outputs()
         .iter()
         .map(convert_transparent_output)
         .collect::<Result<Vec<_>, _>>()?;
 
+    if let (Some(input), Some(change)) =
+        (transparent_inputs.first(), transparent_outputs.first_mut())
+    {
+        if change.script_pubkey != input.script_pubkey {
+            return Err("Unexpected transparent change".into());
+        }
+        change.derivation = Some(input.derivation.clone());
+    }
     let mut commands = vec![
         CommandPackets {
             instruction: INS_PCZT_HEADER,
@@ -337,7 +398,7 @@ pub(super) fn commands(
         },
         CommandPackets {
             instruction: INS_PCZT_TRANSPARENT_INPUT,
-            packets: vec![compact_size(0)?],
+            packets: super::serializer::serialize_transparent_inputs(&transparent_inputs)?,
             finishes_pczt: false,
         },
         CommandPackets {
@@ -347,13 +408,18 @@ pub(super) fn commands(
         },
     ];
     if let Some(bundle) = pczt.ironwood_bundle().map_err(debug)? {
-        let account = keys.first().ok_or("Missing Ledger account")?.account;
-        let ironwood = super::parse::shielding_bundle(
-            &bundle,
-            &global(pczt),
-            account,
-            address.ok_or("Missing shielding address")?,
-        )?;
+        let ironwood = match source {
+            Funding::Ironwood(account) => {
+                super::parse::ironwood_funding(bundle, &global(pczt), *account)?
+            }
+            Funding::Pq(_, address) => super::parse::shielding_bundle(
+                &bundle,
+                &global(pczt),
+                keys.first().ok_or("Missing Ledger account")?.account,
+                address.as_deref().ok_or("Missing shielding address")?,
+            )?,
+            _ => return Err(invalid.into()),
+        };
         commands.extend([
             CommandPackets {
                 instruction: 0x56,
@@ -367,18 +433,19 @@ pub(super) fn commands(
             },
         ]);
     }
-    commands.extend([
-        CommandPackets {
+    // V7 omits the PQ input command entirely when its count is zero.
+    if !inputs.is_empty() {
+        commands.push(CommandPackets {
             instruction: INS_PCZT_PQ_INPUT,
             packets: pack_entries(&inputs)?,
             finishes_pczt: false,
-        },
-        CommandPackets {
-            instruction: INS_PCZT_PQ_OUTPUT,
-            packets: pack_entries(&outputs)?,
-            finishes_pczt: true,
-        },
-    ]);
+        });
+    }
+    commands.push(CommandPackets {
+        instruction: INS_PCZT_PQ_OUTPUT,
+        packets: pack_entries(&outputs)?,
+        finishes_pczt: true,
+    });
     Ok(commands)
 }
 
@@ -396,21 +463,20 @@ pub(crate) enum PaymentProgress {
     Broadcasting,
 }
 
-/// Sends the payment for review, then signs each PQ input on the device.
+/// Sends the payment for review, then signs the selected inputs on the device.
 /// Common checks every returned signature against the input's key.
 pub(crate) fn sign(
     device: &mut impl Device,
     pczt: &mut Pczt,
     funding: &[Transaction],
-    keys: &[LedgerBonsaiKey],
-    address: Option<&str>,
+    source: &Funding,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     // Common's signer trusts the coins the PCZT claims, so check them against their
     // funding transactions before the device reviews the payment.
     pczt.verify_spent_coins(funding)
         .map_err(|error| format!("Invalid proposal: {error:?}"))?;
-    let commands = commands(pczt, keys, address)?;
+    let commands = commands(pczt, source)?;
     progress(PaymentProgress::Sending);
     for command in &commands {
         let total = command.packets.len();
@@ -447,6 +513,41 @@ pub(crate) fn sign(
                 })?;
         }
     }
+    let keys = match source {
+        Funding::Legacy { keys, .. } => {
+            return pczt
+                .sign_legacy_external(keys.iter().enumerate().map(|(i, k)| (i, k.2)), |i, _| {
+                    let mut reply = device.exchange(0x55, 0, i as u8, vec![])?;
+                    if !(9..=73).contains(&reply.len())
+                        || reply.pop() != Some(1)
+                        || reply[0] & 0xfe != 0x30
+                    {
+                        return Err("Invalid Ledger transparent signature".to_string());
+                    }
+                    reply[0] = 0x30;
+                    Ok(reply)
+                })
+                .map_err(|e| format!("Ledger transparent signing failed: {e:?}"))
+        }
+        Funding::Ironwood(_) => {
+            let bundle = pczt
+                .ironwood_bundle()
+                .map_err(debug)?
+                .ok_or("Missing Ironwood bundle")?;
+            for (i, a) in bundle.actions().iter().enumerate() {
+                if a.spend().spend_auth_sig().is_some() {
+                    continue;
+                }
+                let signature = device
+                    .exchange(0x59, 0, i as u8, vec![])?
+                    .try_into()
+                    .map_err(|_| "Invalid Ledger Ironwood signature")?;
+                pczt.apply_ironwood_signature(i, signature).map_err(debug)?;
+            }
+            return Ok(());
+        }
+        Funding::Pq(keys, _) => keys,
+    };
     let coins = pczt.pq_transparent().inputs().len();
     let mut coin = 0;
     pczt.sign_bonsai(|request| {
@@ -536,18 +637,17 @@ pub(crate) fn sign_payment(
     expected_app_version: &str,
     pczt: &mut Pczt,
     funding: &[Transaction],
-    keys: &[LedgerBonsaiKey],
-    address: Option<&str>,
+    source: &Funding,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     // Refuse what the device cannot sign before asking for the review.
-    commands(pczt, keys, address)?;
+    commands(pczt, source)?;
     let operation = super::lock_operation()?;
     let _cooldown = super::SigningStatusCooldownGuard;
     let mut transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    sign(&mut transport, pczt, funding, keys, address, progress)
+    sign(&mut transport, pczt, funding, source, progress)
 }
 
 /// Ledger Bonsai runs over desktop USB (or Speculos) only.
@@ -567,8 +667,7 @@ pub(crate) fn sign_payment(
     _expected_app_version: &str,
     _pczt: &mut Pczt,
     _funding: &[Transaction],
-    _keys: &[LedgerBonsaiKey],
-    _address: Option<&str>,
+    _source: &Funding,
     _progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     Err(super::unsupported_platform())

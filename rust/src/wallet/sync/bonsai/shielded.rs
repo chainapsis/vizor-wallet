@@ -4,6 +4,15 @@ use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
 use zcash_protocol::ShieldedPool;
 
+fn allow_ironwood_payment(db: &WalletDatabase, id: AccountUuid) -> Result<(), String> {
+    #[cfg(feature = "bonsai-hardware")]
+    if ledger::account_index(db, id)?.is_some() {
+        return Ok(());
+    }
+    software_account(db, id)?;
+    Ok(())
+}
+
 pub(super) fn fvk(db: &WalletDatabase, id: AccountUuid) -> Result<FullViewingKey, String> {
     db.get_account(id)
         .map_err(error)?
@@ -80,17 +89,14 @@ pub(super) fn tip(
 }
 
 /// Read-only note selection and witnesses. No keys, input locks, or change are issued.
-fn ironwood_coins(path: &str, id: AccountUuid) -> Result<(Vec<SelectedCoin>, Change), String> {
-    let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
-        path,
-        bonsai_network(),
-        READ_DB_BUSY_TIMEOUT,
-    )?;
-    software_account(&db, id)?;
-    let height = target(&db)?;
-    require_index(path, id, height)?;
+fn ironwood_coins(
+    db: &mut WalletDatabase,
+    id: AccountUuid,
+    height: BlockHeight,
+) -> Result<(Vec<SelectedCoin>, Change), String> {
+    allow_ironwood_payment(db, id)?;
     let policy = crate::wallet::confirmations_policy();
-    let fvk = fvk(&db, id)?;
+    let fvk = fvk(db, id)?;
     let notes = db
         .select_spendable_notes(
             id,
@@ -112,6 +118,10 @@ fn ironwood_coins(path: &str, id: AccountUuid) -> Result<(Vec<SelectedCoin>, Cha
         .filter(|n| n.one_time_key_id().is_none())
         .collect::<Vec<_>>();
     selected.sort_by_key(|n| std::cmp::Reverse(n.note().value().inner()));
+    #[cfg(feature = "bonsai-hardware")]
+    if ledger::account_index(db, id)?.is_some() {
+        selected.truncate(crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL);
+    }
     selected.truncate(
         zcash_protocol::consensus::NU8_ORCHARD_PROTOCOL_BLOCK_ACTION_LIMIT
             .min(zcash_protocol::consensus::NU8_GLOBAL_SHIELDED_BUDGET),
@@ -148,7 +158,7 @@ pub(crate) fn quote(
     amount: Option<u64>,
 ) -> Result<(u64, u64), String> {
     let id = keys::parse_account_uuid(uuid)?;
-    let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
+    let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
         bonsai_network(),
         READ_DB_BUSY_TIMEOUT,
@@ -158,7 +168,9 @@ pub(crate) fn quote(
     if !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Ironwood funding requires a Quantum-Safe recipient".into());
     }
-    let (coins, change) = ironwood_coins(path, id)?;
+    // A quote spends only Ironwood notes. PQ discovery may still need a device
+    // key, so check its coverage at proposal time, before reserving notes.
+    let (coins, change) = ironwood_coins(&mut db, id, height)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -210,10 +222,13 @@ pub(crate) fn propose(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        software_account(&db, id)?;
+        allow_ironwood_payment(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
+        if !matches!(recipient, Destination::PqTransparent(_)) {
+            return Err("Select a Quantum-Safe recipient".into());
+        }
         let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
         let (durable, q) = db
             .propose_ironwood_payment(
@@ -248,6 +263,19 @@ pub(super) fn register(
         committed: false,
     };
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+    #[cfg(feature = "bonsai-hardware")]
+    if source == "ironwood"
+        && ledger::account_index(&db, id)?.is_some()
+        && q.pczt
+            .ironwood_bundle()
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("Missing Ironwood bundle")?
+            .actions()
+            .len()
+            > crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL
+    {
+        return Err("Ledger supports at most 32 Ironwood actions".into());
+    }
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,
         path,

@@ -92,8 +92,7 @@ pub(super) fn sign_payment(
     _app_version: &str,
     pczt: &mut Pczt,
     funding: &[Transaction],
-    keys: &[LedgerBonsaiKey],
-    address: Option<&str>,
+    source: &Funding,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<(), String> {
     let (seed, failure) = {
@@ -114,16 +113,76 @@ pub(super) fn sign_payment(
             Ok::<_, String>(None)
         })
         .unwrap();
+    let mut signatures = HashMap::new();
+    if !matches!(source, Funding::Pq(..)) {
+        let mut signed =
+            Pczt::parse(&pczt.serialize(), &WalletNetwork::Regtest, 21.into()).unwrap();
+        let usk = UnifiedSpendingKey::from_seed(
+            &WalletNetwork::Regtest,
+            &seed,
+            zip32::AccountId::try_from(account_key.account_index).unwrap(),
+        )
+        .unwrap();
+        match source {
+            Funding::Legacy { keys, .. } => {
+                for (i, &(branch, index, _)) in keys.iter().enumerate() {
+                    let scope = if branch == 0 {
+                        TransparentKeyScope::EXTERNAL
+                    } else {
+                        TransparentKeyScope::INTERNAL
+                    };
+                    let sk = usk
+                        .transparent()
+                        .derive_secret_key(scope, NonHardenedChildIndex::from_index(index).unwrap())
+                        .unwrap();
+                    signed.sign_legacy(i, &sk).unwrap();
+                    signatures.insert(
+                        (0x55, i as u8),
+                        signed.transparent().inputs()[i]
+                            .partial_signatures()
+                            .values()
+                            .next()
+                            .unwrap()
+                            .to_vec(),
+                    );
+                }
+            }
+            Funding::Ironwood(_) => {
+                signed
+                    .sign_ironwood(&orchard::keys::SpendAuthorizingKey::from(usk.orchard()))
+                    .unwrap();
+                for (i, a) in signed
+                    .ironwood_bundle()
+                    .unwrap()
+                    .unwrap()
+                    .actions()
+                    .iter()
+                    .enumerate()
+                {
+                    if a.spend().value().unwrap().inner() > 0 {
+                        let signature: [u8; 64] =
+                            a.spend().spend_auth_sig().as_ref().unwrap().into();
+                        signatures.insert((0x59, i as u8), signature.to_vec());
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
     let mut device = SeedDevice {
+        signatures,
         seed,
         account: zip32::AccountId::try_from(account_key.account_index).unwrap(),
         failure,
-        keys: keys.to_vec(),
+        keys: match source {
+            Funding::Pq(keys, _) => keys.clone(),
+            _ => vec![],
+        },
         requests,
         sent: RefCell::default(),
         parts: RefCell::default(),
     };
-    let result = device::sign(&mut device, pczt, funding, keys, address, progress);
+    let result = device::sign(&mut device, pczt, funding, source, progress);
     LEDGERS
         .lock()
         .unwrap()
@@ -139,6 +198,7 @@ struct SeedDevice {
     failure: Option<Failure>,
     keys: Vec<LedgerBonsaiKey>,
     /// Each PQ input's public key, digest and context.
+    signatures: HashMap<(u8, u8), Vec<u8>>,
     requests: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>,
     sent: RefCell<Vec<(u8, Vec<u8>)>>,
     parts: RefCell<VecDeque<Vec<u8>>>,
@@ -151,7 +211,15 @@ impl Device for SeedDevice {
 
     fn exchange(&self, ins: u8, _p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
         match ins {
+            0x55 | 0x59 => self
+                .signatures
+                .get(&(ins, p2))
+                .cloned()
+                .ok_or("Unexpected signature request".into()),
             0x52..=0x5b => {
+                if ins == 0x5b {
+                    assert_ne!(data, [0], "V7 omits the empty PQ input command");
+                }
                 self.sent.borrow_mut().push((ins, data));
                 if ins == 0x56 && matches!(self.failure, Some(Failure::Unsupported)) {
                     return Err(map_status_word(0x6a80));

@@ -2389,6 +2389,175 @@ void main() {
     expect(rustApi.proposeSendCalls, 1);
   });
 
+  for (final pools in <List<String>>[
+    [],
+    ['ironwood'],
+    ['transparent'],
+    ['quantum_safe'],
+    ['ironwood', 'transparent'],
+    ['ironwood', 'quantum_safe'],
+    ['quantum_safe', 'transparent'],
+    ['ironwood', 'quantum_safe', 'transparent'],
+  ]) {
+    testWidgets('Ledger PQ recipient offers only spendable sources $pools', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      BigInt balance(String pool) =>
+          pools.contains(pool) ? BigInt.from(10000000) : BigInt.zero;
+      final sync = _FakeSyncNotifier(
+        spendableBalance: balance('ironwood'),
+        displaySpendableBalance: null,
+        ironwoodBalance: balance('ironwood'),
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: balance('transparent'),
+        quantumSafeBalance: balance('quantum_safe'),
+        quantumSafeTotalBalance: BigInt.from(20000000),
+      );
+      SendReviewArgs? captured;
+      rustApi.maxAmountZatoshi = BigInt.from(9900000);
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          quantumSafe: true,
+          syncNotifier: sync,
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'ledger-sources',
+            source: 'test',
+            address: _quantumSafeAddress,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(testL10n.sendFundingSource),
+        pools.length > 1 ? findsOneWidget : findsNothing,
+      );
+      for (final source in ['ironwood', 'quantum_safe', 'transparent']) {
+        expect(
+          find.byKey(ValueKey('send_funding_$source')),
+          pools.length > 1 && pools.contains(source)
+              ? findsOneWidget
+              : findsNothing,
+        );
+      }
+      if (pools.isEmpty) {
+        expect(
+          tester
+              .widget<AppButton>(
+                find.byKey(const ValueKey('send_review_button')),
+              )
+              .onPressed,
+          isNull,
+        );
+        return;
+      }
+      final expected = pools.contains('quantum_safe')
+          ? 'quantum_safe'
+          : pools.first;
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, expected);
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, expected);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
+  testWidgets(
+    'Ledger updates Max when the selected source stops being spendable',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final sync = _FakeSyncNotifier(
+        spendableBalance: BigInt.zero,
+        displaySpendableBalance: null,
+        ironwoodBalance: BigInt.zero,
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.from(20000000),
+        quantumSafeBalance: BigInt.from(5577000),
+      );
+      rustApi.maxAmountZatoshi = BigInt.from(5567000);
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          quantumSafe: true,
+          syncNotifier: sync,
+          prefill: const SendPrefillArgs(
+            id: 'refresh',
+            source: 'test',
+            address: _quantumSafeAddress,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      expect(_fieldText(tester, 'send_amount_field'), '0.05567');
+      rustApi.maxAmountZatoshi = BigInt.from(19998000);
+      sync.updatePqBalance(BigInt.zero);
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.sendFundingSource), findsNothing);
+      expect(rustApi.lastFundingPool, 'transparent');
+      expect(_fieldText(tester, 'send_amount_field'), '0.19998');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  for (final pool in ['transparent', 'ironwood']) {
+    testWidgets('Ledger $pool funding choice reaches fee, Max and proposal', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? captured;
+      final sync = _FakeSyncNotifier(
+        spendableBalance: BigInt.from(68935000),
+        displaySpendableBalance: null,
+        ironwoodBalance: BigInt.from(68935000),
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.from(20000000),
+        quantumSafeBalance: BigInt.from(5577000),
+      );
+      rustApi.maxAmountZatoshi = BigInt.from(
+        pool == 'ironwood' ? 68931000 : 19998000,
+      );
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          syncNotifier: sync,
+          quantumSafe: true,
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'source-choice',
+            source: 'test',
+            address: _quantumSafeAddress,
+            amountText: '0.01',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      sync.discoveryRequests.clear();
+      await tester.tap(find.byKey(ValueKey('send_funding_$pool')));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, pool);
+      // Editing the source invalidates the preceding quote, then resolves Max for that source.
+      await tester.tap(find.text('Use Max'));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, pool);
+      expect(rustApi.estimateSendMaxCalls, 1);
+      expect(sync.discoveryRequests, isNotEmpty);
+      expect(sync.discoveryRequests, everyElement(pool != 'ironwood'));
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, pool);
+      expect(rustApi.lastFundingPool, pool);
+      expect(sync.discoveryRequests.last, isTrue);
+      expect(captured?.amountZatoshi, rustApi.maxAmountZatoshi);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
   testWidgets('Ledger PQ payment carries the Max quote into review', (
     tester,
   ) async {
@@ -2447,7 +2616,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, hasShielded ? isNull : 'quantum_safe');
       final pq = find.byKey(const ValueKey('send_funding_quantum_safe'));
-      expect(pq, findsOneWidget);
+      expect(pq, hasShielded ? findsOneWidget : findsNothing);
       if (hasShielded) {
         await tester.tap(pq);
         await tester.pumpAndSettle();
@@ -2982,6 +3151,20 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
 );
 
 class _FakeSyncNotifier extends SyncNotifier {
+  void updatePqBalance(BigInt amount) {
+    state = AsyncData(
+      SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        quantumSafeBalance: amount,
+        quantumSafeTotalBalance: amount,
+        spendableBalance: spendableBalance,
+        ironwoodBalance: ironwoodBalance,
+        transparentBalance: transparentBalance,
+      ),
+    );
+  }
+
   BigInt? balanceAfterRelease;
   void restoreSpendable(BigInt balance) {
     state = AsyncData(
@@ -3003,6 +3186,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required this.displaySpendableBalance,
     required this.ironwoodBalance,
     this.quantumSafeBalance,
+    this.quantumSafeTotalBalance,
     this.displayIronwoodBalance,
     required this.displaySpendableFreshness,
     required this.transparentBalance,
@@ -3013,18 +3197,20 @@ class _FakeSyncNotifier extends SyncNotifier {
   final BigInt? displaySpendableBalance;
   final BigInt ironwoodBalance;
   final BigInt? quantumSafeBalance;
+  final BigInt? quantumSafeTotalBalance;
   final BigInt? displayIronwoodBalance;
   final SpendableBalanceFreshness displaySpendableFreshness;
   final BigInt transparentBalance;
   final Future<void>? authoritativeSpendableReady;
   int authoritativeSpendableWaitCalls = 0;
+  final discoveryRequests = <bool>[];
 
   @override
   Future<SyncState> build() async => SyncState(
     accountUuid: 'account-1',
     hasAccountScopedData: true,
     quantumSafeBalance: quantumSafeBalance,
-    quantumSafeTotalBalance: quantumSafeBalance,
+    quantumSafeTotalBalance: quantumSafeTotalBalance ?? quantumSafeBalance,
     hasQuantumSafeBalanceData: quantumSafeBalance != null,
     spendableBalance: spendableBalance,
     displaySpendableBalance: displaySpendableBalance,
@@ -3041,6 +3227,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required Future<T> Function() operation,
     bool quantumSafe = false,
   }) async {
+    discoveryRequests.add(quantumSafe);
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);
     return operation();
@@ -3081,6 +3268,7 @@ class _RustApiFake implements RustLibApi {
   int proposeSendCalls = 0;
   String? lastValidateNetwork;
   int estimateSendMaxCalls = 0;
+  Object? maxError;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
   Object? estimateFeeError;
@@ -3097,6 +3285,7 @@ class _RustApiFake implements RustLibApi {
     lastValidateNetwork = null;
     proposeSendCalls = 0;
     estimateSendMaxCalls = 0;
+    maxError = null;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
     estimateFeeError = null;
@@ -3188,6 +3377,7 @@ class _RustApiFake implements RustLibApi {
     lastEstimateSendMaxToAddress = toAddress;
     lastFundingPool = fundingPool;
     lastEstimateSendMaxMemo = memo;
+    if (maxError case final error?) throw error;
     return SendMaxEstimateResult(
       amountZatoshi: maxAmountZatoshi,
       feeZatoshi: BigInt.from(10000),

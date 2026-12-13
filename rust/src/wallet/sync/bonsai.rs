@@ -410,14 +410,10 @@ pub(crate) async fn refresh(
     uuid: &str,
     seed: Option<SecretVec<u8>>,
 ) -> Result<bool, String> {
-    let complete = within_refresh_limit(refresh_inner(
-        path,
-        client,
-        uuid,
-        seed.map(KeySource::Seed),
-    ))
-        .await?
-        .is_none();
+    let complete =
+        within_refresh_limit(refresh_inner(path, client, uuid, seed.map(KeySource::Seed)))
+            .await?
+            .is_none();
     if complete {
         rebroadcast_account(path, client, url, uuid).await;
     }
@@ -524,9 +520,7 @@ async fn refresh_inner(
             BonsaiSync::Complete(_) => {
                 // Reconcile only after the SDK has completed receipt discovery.
                 // Later discovery keys never replace the external receiver.
-                if let Err(e) =
-                    keys::receive_bonsai_address(path, bonsai_network(), uuid, None)
-                {
+                if let Err(e) = keys::receive_bonsai_address(path, bonsai_network(), uuid, None) {
                     log::warn!("Quantum-Safe receive address preparation: {e}");
                 }
                 legacy_recovery::enqueue(path, &mut db, id)?;
@@ -776,6 +770,10 @@ impl Device {
             #[cfg(feature = "bonsai-hardware")]
             Self::Ledger => {
                 pczt.pq_transparent().inputs().len() <= crate::wallet::ledger::bonsai::MAX_PQ_INPUTS
+                    && pczt.transparent().inputs().len()
+                        <= crate::wallet::ledger::limits::MAX_TRANSPARENT_INPUTS
+                    && (pczt.transparent().inputs().is_empty()
+                        || pczt.pq_transparent().inputs().is_empty())
             }
         }
     }
@@ -1042,13 +1040,13 @@ fn plan(
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
     let device = Device::of(&db, id)?;
-    // A Ledger can fund a payment only with PQ transparent inputs.
+    // Ledger funding sources are selected independently.
     #[cfg(feature = "bonsai-hardware")]
     let ledger = matches!(device, Some(Device::Ledger));
     #[cfg(not(feature = "bonsai-hardware"))]
     let ledger = false;
-    if ledger && legacy_only {
-        return Err("Ledger signs payments from Quantum-Safe coins only".into());
+    if ledger && legacy_only && !matches!(recipient, Destination::PqTransparent(_)) {
+        return Err("Select a Quantum-Safe recipient for transparent funding".into());
     }
     if !ledger && matches!(recipient, Destination::Ironwood { .. }) {
         software_account(&db, id)?;
@@ -1069,7 +1067,7 @@ fn plan(
             id,
             height,
             !legacy_only,
-            !ledger,
+            !ledger || legacy_only,
             include_coinbase,
         )?;
         if source.selected.is_empty() {
@@ -1377,12 +1375,9 @@ pub(crate) async fn execute(
                 let mut signer =
                     SeedPqSigner::new(&seed, &bonsai_network(), height).map_err(error)?;
                 signing_checks::change(r, &pczt, &mut signer, &seed_fingerprint, index, height)?;
-                let usk = UnifiedSpendingKey::from_seed(
-                    &bonsai_network(),
-                    seed.expose_secret(),
-                    index,
-                )
-                .map_err(error)?;
+                let usk =
+                    UnifiedSpendingKey::from_seed(&bonsai_network(), seed.expose_secret(), index)
+                        .map_err(error)?;
                 pczt.finalize_io()
                     .map_err(|e| format!("Finalize Ironwood inputs: {e:?}"))?;
                 pczt.prove(super::pczt::ironwood_orchard_proving_key())

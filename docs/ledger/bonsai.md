@@ -58,9 +58,13 @@ Bonsai only on desktop, where a Ledger connects over USB.
 
 ## Limits
 
-- Spends Quantum-Safe coins only: no legacy transparent, Sapling, Orchard or
-  Ironwood inputs. Recipients can be transparent, Quantum-Safe or a unified
-  address with an Ironwood receiver. For shielding, choose Quantum-Safe as
+- For a Quantum-Safe recipient, choose one funding source in Send. Quantum-Safe
+  is the default. Shielded spends Ironwood notes and Transparent spends legacy
+  transparent coins. Each choice has its own balance, fee and Max. Vizor
+  generates Ironwood proofs locally and checks each device signature before
+  broadcast. These payments skip the empty PQ input command.
+- Quantum-Safe coins can also pay a transparent or unified address with an
+  Ironwood receiver. For shielding, choose Quantum-Safe as
   the funding source in Send. Vizor proves the output locally and streams
   the complete Ironwood bundle for review before requesting PQ signatures.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
@@ -69,7 +73,7 @@ Bonsai only on desktop, where a Ledger connects over USB.
   message saying how much the account can send now.
   Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/33).
   Older builds also report version `3.13.0` and reject payments above eight inputs.
-- Change goes to a Quantum-Safe key the device set up, which the device checks.
+- Change stays in the selected pool. For Quantum-Safe funding the device checks the change key.
 - When the device can't verify a payment it shows "Transaction cannot be
   verified" and refuses it with status `0x6985`, the same status as a rejected
   review. Vizor reports both as one refusal and leaves the payment unsigned.
