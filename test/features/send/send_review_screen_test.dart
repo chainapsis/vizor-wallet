@@ -958,6 +958,14 @@ void main() {
     expect(rustApi.prepareBatchCalls, 1);
     expect(rustApi.encodeBatchCalls, 1);
     expect(rustApi.encodeFullPcztCalls, 0);
+
+    // A click outside the modal leaves it open; only Cancel closes it.
+    final overlayRect = tester.getRect(find.byType(AppPaneModalOverlay));
+    await tester.tapAt(overlayRect.topLeft + const Offset(8, 8));
+    await _flushRealAsync(tester);
+
+    expect(find.byType(KeystoneSigningModal), findsOneWidget);
+    expect(rustApi.discardCalls, isEmpty);
   });
 
   testWidgets('review and Keystone signing hold the payment-URI busy latch', (
