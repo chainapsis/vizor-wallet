@@ -1,5 +1,4 @@
-//! Software-only Bonsai payments on the configured network. The ordinary Send API dispatches
-//! here for PQ receivers.
+//! Bonsai payments on the configured network, including cross-pool sends.
 //! Quotes have no durable effects; reviewed requests reserve both consensus input namespaces.
 use super::*;
 use crate::wallet::{

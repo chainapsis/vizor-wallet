@@ -2651,15 +2651,16 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
-  for (final shielding in [false, true]) {
-    testWidgets('Keystone moves funds ${shielding ? 'into' : 'out of'} Ironwood', (
-      tester,
-    ) async {
+  for (final (address, pool) in [
+    (_quantumSafeAddress, 'ironwood'),
+    (_shieldedAddress, 'quantum_safe'),
+  ]) {
+    testWidgets('Keystone sends from $pool through Review', (tester) async {
       await _setDesktopViewport(tester);
       SendReviewArgs? captured;
       await tester.pumpWidget(
         _sendHarness(
-          bootstrap: _keystoneHardwareBootstrap,
+          bootstrap: _hardwareBootstrap,
           quantumSafe: true,
           quantumSafeBalance: BigInt.from(200000000),
           spendableBalance: BigInt.from(100000000),
@@ -2668,15 +2669,13 @@ void main() {
           prefill: SendPrefillArgs(
             id: 'keystone-cross-pool',
             source: 'test',
-            address: shielding ? _shieldedAddress : _quantumSafeAddress,
+            address: address,
             amountText: '0.1',
           ),
         ),
       );
       await tester.pumpAndSettle();
-      // A Keystone signs legacy coins too, so its Quantum-Safe source is Public.
       expect(find.text(testL10n.sendFundingPublic), findsOneWidget);
-      final pool = shielding ? 'quantum_safe' : 'ironwood';
       await tester.tap(find.byKey(ValueKey('send_funding_$pool')));
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, pool);
@@ -3170,31 +3169,6 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
         order: 0,
         isHardware: true,
         hardwareSignerKind: HardwareSignerKind.ledger,
-      ),
-    ],
-    activeAccountUuid: 'account-1',
-    activeAddress: 'u1activeaddress',
-  ),
-  initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: kZcashDefaultNetworkName,
-  rpcEndpointConfig: defaultRpcEndpointConfig(kZcashDefaultNetworkName),
-  themeMode: ThemeMode.system,
-  privacyModeEnabled: false,
-  isPasswordConfigured: true,
-  isUnlocked: true,
-  passwordRotationRecoveryFailed: false,
-);
-
-final _keystoneHardwareBootstrap = AppBootstrapState(
-  initialLocation: '/send',
-  initialAccountState: const AccountState(
-    accounts: [
-      AccountInfo(
-        uuid: 'account-1',
-        name: 'Keystone',
-        order: 0,
-        isHardware: true,
-        hardwareSignerKind: HardwareSignerKind.keystone,
       ),
     ],
     activeAccountUuid: 'account-1',

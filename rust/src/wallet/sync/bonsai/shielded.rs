@@ -4,10 +4,6 @@ use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
 use zcash_protocol::ShieldedPool;
 
-/// The refusal for an Ironwood payment whose request exceeds a Keystone's scan budget.
-pub(super) const KEYSTONE_NOTE_LIMIT: &str =
-    "This payment needs more Ironwood notes than a Keystone signs at once";
-
 pub(super) fn fvk(db: &WalletDatabase, id: AccountUuid) -> Result<FullViewingKey, String> {
     db.get_account(id)
         .map_err(error)?
@@ -151,7 +147,18 @@ pub(crate) fn quote(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), WalletFailure> {
+    let (_, q) = quote_payment(path, uuid, to, amount)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+}
+
+/// Returns the number of notes and the best payment they fund, largest notes first.
+fn quote_payment(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+) -> Result<(usize, QuotedPayment), WalletFailure> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
@@ -166,55 +173,53 @@ pub(crate) fn quote(
     // A quote spends only Ironwood notes. PQ discovery may still need a device
     // key, so check its coverage at proposal time, before reserving notes.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
-    let device = Device::of(&db, id)?;
+    #[cfg(feature = "bonsai-hardware")]
+    let keystone = keystone::is_keystone(&db, id)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
         .transpose()
         .map_err(error)?
         .map_or(PaymentAmount::Max, PaymentAmount::Exact);
-    let mut best = None;
-    let mut refused = false;
-    for count in 1..=coins.len() {
-        match payment::propose(
-            &bonsai_network(),
-            height,
-            &coins[..count],
-            &recipient,
-            amount,
-            Some(&change),
-            &fee,
-        ) {
-            // More notes never fit a device that refused fewer. A smaller amount over a
-            // Max's notes adds change, so Max leaves room for it.
-            Ok(q)
-                if device
-                    .is_some_and(|d| !d.signs(&q.pczt, matches!(amount, PaymentAmount::Max))) =>
-            {
-                refused = true;
+    let select = |amount| -> Result<_, WalletFailure> {
+        let mut best: Option<(usize, QuotedPayment)> = None;
+        for count in 1..=coins.len() {
+            let q = match payment::propose(
+                &bonsai_network(),
+                height,
+                &coins[..count],
+                &recipient,
+                amount,
+                Some(&change),
+                &fee,
+            ) {
+                Ok(q) => q,
+                Err(payment::PaymentError::InsufficientFunds) => continue,
+                Err(e) => return Err(format!("Ironwood quote failed: {e:?}").into()),
+            };
+            if matches!(amount, PaymentAmount::Exact(_)) {
+                return Ok((count, q));
+            }
+            #[cfg(feature = "bonsai-hardware")]
+            if keystone && !keystone::signs(&q.pczt, true) {
                 break;
             }
-            Ok(q)
-                if best
-                    .as_ref()
-                    .is_none_or(|p: &QuotedPayment| q.recipient_value > p.recipient_value) =>
+            if best
+                .as_ref()
+                .is_none_or(|(_, prev)| q.recipient_value > prev.recipient_value)
             {
-                best = Some(q);
-                if matches!(amount, PaymentAmount::Exact(_)) {
-                    break;
-                }
+                best = Some((count, q));
             }
-            Ok(_) => {}
-            Err(payment::PaymentError::InsufficientFunds) => {}
-            Err(e) => return Err(format!("Ironwood quote failed: {e:?}")),
         }
+        best.ok_or_else(|| "Not enough spendable Ironwood funds".into())
+    };
+    let (count, q) = select(amount)?;
+    #[cfg(feature = "bonsai-hardware")]
+    if keystone && matches!(amount, PaymentAmount::Exact(_)) && !keystone::signs(&q.pczt, false) {
+        let (limit, max) = select(PaymentAmount::Max)?;
+        return Err(signer_limit(Device::Keystone, limit, count, &max));
     }
-    let q = best.ok_or(if refused {
-        KEYSTONE_NOTE_LIMIT
-    } else {
-        "Not enough spendable Ironwood funds"
-    })?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    Ok((count, q))
 }
 
 pub(crate) fn propose(
@@ -223,7 +228,7 @@ pub(crate) fn propose(
     to: &str,
     amount: u64,
     flow: &str,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.ironwood.propose", || {
         proposal_locks::require_active_session()?;
         if flow.trim().is_empty() {
@@ -239,7 +244,7 @@ pub(crate) fn propose(
         if !matches!(recipient, Destination::PqTransparent(_)) {
             return Err("Select a Quantum-Safe recipient".into());
         }
-        let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
+        let owned = owned(path, &db, id, &recipient)?;
         let (durable, q) = db
             .propose_ironwood_payment(
                 id,
@@ -263,7 +268,7 @@ pub(super) fn register(
     q: QuotedPayment,
     source: &str,
     owned: bool,
-) -> Result<send::ProposalResult, String> {
+) -> Result<send::ProposalResult, WalletFailure> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut draft = DraftReservation {
         path,
@@ -287,8 +292,14 @@ pub(super) fn register(
         return Err("Ledger supports at most 32 Ironwood actions".into());
     }
     #[cfg(feature = "bonsai-hardware")]
-    if source == "ironwood" && keystone::is_keystone(&db, id)? && !keystone::signs(&q.pczt, false) {
-        return Err(KEYSTONE_NOTE_LIMIT.into());
+    if source == "ironwood" && keystone::is_keystone(&db, id)? {
+        let size = keystone::signing_sizes(&q.pczt).ok_or("Invalid Keystone proposal")?;
+        if !size.fits(false) {
+            // Release the SDK's reservation before quoting the same notes again.
+            drop(draft);
+            let (limit, max) = quote_payment(path, uuid, to, None)?;
+            return Err(signer_limit(Device::Keystone, limit, size.coins, &max));
+        }
     }
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,
