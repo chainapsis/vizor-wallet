@@ -89,6 +89,31 @@ fn ironwood_fixture() -> Fixture {
 }
 
 #[cfg(feature = "bonsai-hardware")]
+#[test]
+fn ledger_ironwood_quotes_do_not_require_the_next_pq_key() {
+    let f = ironwood_fixture();
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute(
+        "UPDATE accounts SET key_source=?1",
+        [keys::KEY_SOURCE_LEDGER],
+    )
+    .unwrap();
+    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
+        .unwrap();
+    let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(amount + fee, 1_000_000);
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+        (amount, fee)
+    );
+    let Err(error) = shielded::propose(f.path(), &f.uuid, &f.address, amount, "needs-discovery")
+    else {
+        panic!("Review must still require complete discovery")
+    };
+    assert!(error.contains("Sync Quantum-Safe funds"), "{error}");
+}
+
+#[cfg(feature = "bonsai-hardware")]
 #[tokio::test(flavor = "multi_thread")]
 async fn ledger_independent_ironwood_funding() {
     let f = ironwood_fixture();
