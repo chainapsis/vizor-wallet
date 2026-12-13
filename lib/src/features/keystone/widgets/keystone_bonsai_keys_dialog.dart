@@ -5,15 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../../core/zcash/quantum_safe_tip_retry.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
+import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../send/screens/keystone_send_scan_screen.dart';
-import '../../send/services/send_flow.dart'
-    show retryAfterQuantumSafeTipRace;
 import '../services/keystone_qr_config.dart';
 import 'keystone_pczt_qr_stage.dart';
 
@@ -27,20 +27,22 @@ Future<bool> shareKeystoneBonsaiKeys(
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final first = await _keyRequest(container, accountUuid);
-  if (first == null) return true;
-  if (!context.mounted) return false;
-  final shared = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) =>
-        _KeystoneBonsaiKeysDialog(accountUuid: accountUuid, first: first),
-  );
-  // The dialog closes once discovery has every key, so the stored Quantum-Safe
-  // balance is complete. Show it without waiting for the next block.
-  if (shared == true) {
+  if (first != null) {
+    if (!context.mounted) return false;
+    final shared = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          _KeystoneBonsaiKeysDialog(accountUuid: accountUuid, first: first),
+    );
+    if (shared != true) return false;
+    // The dialog closes once discovery has every key, so the stored
+    // Quantum-Safe balance is complete. Show it without waiting for a block.
     unawaited(container.read(syncProvider.notifier).refreshAfterSend());
   }
-  return shared ?? false;
+  // A Receive screen still open below may hold the missing-keys error.
+  container.invalidate(bonsaiReceiveAddressProvider(accountUuid));
+  return true;
 }
 
 /// The UR parts of the account's next key request, or null when it has every
@@ -61,7 +63,9 @@ Future<List<String>?> _keyRequest(
       lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
       accountUuid: accountUuid,
     ),
-    catchUp: () => container.read(syncProvider.notifier).catchUpToTip(),
+    catchUp: () => container
+        .read(syncProvider.notifier)
+        .catchUpToTip(accountUuid: accountUuid),
   );
   if (request == null) return null;
   return rust_keystone.encodePcztUrParts(
