@@ -198,7 +198,10 @@ class ReceiveQrSurface extends StatelessWidget {
                 emptyText ?? context.l10n.receiveAddressLoadFailed,
                 textAlign: TextAlign.center,
                 style: AppTypography.bodySmall.copyWith(
-                  color: colors.text.secondary,
+                  // The scan surface stays white in dark mode.
+                  color: scanOptimized && isDark
+                      ? colors.text.inverse
+                      : colors.text.secondary,
                 ),
               ),
             ),

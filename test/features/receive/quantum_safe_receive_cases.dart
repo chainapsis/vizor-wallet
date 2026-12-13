@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,6 +114,7 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
     WidgetTester tester, {
     bool hardware = false,
     bool keystoneKeysNeeded = false,
+    Object? addressError,
     bool loading = false,
     bool reducedMotion = false,
     bool transparent = true,
@@ -191,6 +194,8 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
                       KeystoneBonsaiKeysNeeded(),
                       StackTrace.empty,
                     )
+                  : addressError != null
+                  ? AsyncError(addressError, StackTrace.empty)
                   : loading
                   ? const AsyncLoading()
                   : AsyncData('$_quantum$id'),
@@ -408,10 +413,7 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
     testWidgets(
       'A Keystone account without Quantum-Safe keys is sent to the vault',
       (tester) async {
-        final (container, router) = await pump(
-          tester,
-          keystoneKeysNeeded: true,
-        );
+        await pump(tester, keystoneKeysNeeded: true);
         expect(
           find.text('Set up your Quantum vault to get a Quantum-Safe address.'),
           findsOneWidget,
@@ -428,21 +430,52 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
           find.text("Address couldn't be loaded. Try again."),
           findsNothing,
         );
-        final notifier =
-            container.read(bonsaiReceiveAddressProvider('a').notifier)
-                as _Address;
-        final builds = notifier.builds;
         await tester.tap(
           find.byKey(const ValueKey('receive_set_up_quantum_vault')),
         );
         await settle(tester);
         expect(find.byKey(const ValueKey('test_vault')), findsOneWidget);
-        router.pop();
-        await settle(tester);
-        // Back from the vault asks for the address again.
-        container.read(bonsaiReceiveAddressProvider('a'));
-        expect(notifier.builds, greaterThan(builds));
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'A Ledger that cannot be reached is asked to connect and try again',
+      (tester) async {
+        // Ledger Quantum-Safe needs USB, which only desktop platforms have.
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        try {
+          final (container, _) = await pump(
+            tester,
+            hardware: true,
+            addressError: StateError(
+              'ledger_transport: No Ledger device found.',
+            ),
+          );
+          expect(
+            find.text(
+              'Connect and unlock your Ledger with USB, then try again.',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.text("We couldn't load your address. Try again in a moment."),
+            findsNothing,
+          );
+          final notifier =
+              container.read(bonsaiReceiveAddressProvider('a').notifier)
+                  as _Address;
+          final builds = notifier.builds;
+          await tester.tap(
+            find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
+          );
+          await settle(tester);
+          container.read(bonsaiReceiveAddressProvider('a'));
+          expect(notifier.builds, greaterThan(builds));
+          await tester.pumpWidget(const SizedBox.shrink());
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
       },
     );
   }

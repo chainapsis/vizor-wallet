@@ -23,6 +23,8 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
+import '../../ledger/ledger_error_codes.dart';
+import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart'
     show kQuantumSafeStorageRoute;
 import '../../../providers/quantum_safe_discovery_provider.dart'
@@ -132,12 +134,38 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     super.dispose();
   }
 
-  /// Opens the Quantum vault, where a Keystone account shares the keys its
-  /// Quantum-Safe address needs, and loads the address again on return.
-  Future<void> _openQuantumVaultSetup(String account) async {
-    await context.push<void>(kQuantumSafeStorageRoute);
-    if (!mounted) return;
-    ref.invalidate(bonsaiReceiveAddressProvider(account));
+  /// What the Quantum-Safe tab asks of the user when [error] comes from
+  /// missing receiver keys on a hardware account, or null for other failures.
+  _QuantumSafePrompt? _quantumSafePrompt(String account, Object? error) {
+    final l10n = context.l10n;
+    if (error is KeystoneBonsaiKeysNeeded) {
+      // The Quantum vault walks a Keystone through sharing its keys.
+      return _QuantumSafePrompt(
+        message: l10n.receiveQuantumVaultSetupBody,
+        action: l10n.receiveQuantumVaultSetupButton,
+        actionKey: 'receive_set_up_quantum_vault',
+        onPressed: () =>
+            unawaited(context.push<void>(kQuantumSafeStorageRoute)),
+      );
+    }
+    // A Ledger sets up its keys while this address loads, so a device problem
+    // gets the device's own instruction and another try.
+    if (error == null ||
+        ref.read(accountProvider).value?.activeAccount?.isLedger != true) {
+      return null;
+    }
+    final message =
+        ledgerFailureGuidance(l10n, error)?.message ??
+        (classifyLedgerError(error) == LedgerFailureKind.transportLost
+            ? l10n.ledgerConnectionRequiredUsb
+            : null);
+    if (message == null) return null;
+    return _QuantumSafePrompt(
+      message: message,
+      action: l10n.commonTryAgain,
+      actionKey: 'receive_quantum_safe_ledger_retry',
+      onPressed: () => ref.invalidate(bonsaiReceiveAddressProvider(account)),
+    );
   }
 
   @override
@@ -640,18 +668,13 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final isLoadingSelectedAddress = isShielded
         ? _isLoading
         : transparentLoading;
-    // A Keystone account that hasn't shared its Quantum-Safe keys has nothing
-    // to load yet. The Quantum vault walks it through sharing them. The pane
-    // offers this on the Transparent tab only.
-    final setUpQuantumVault =
-        quantumSafe &&
-            account != null &&
-            quantumAddress.error is KeystoneBonsaiKeysNeeded
-        ? () => unawaited(_openQuantumVaultSetup(account))
+    // The pane shows this on the Transparent tab only.
+    final quantumSafePrompt = quantumSafe && account != null
+        ? _quantumSafePrompt(account, quantumAddress.error)
         : null;
     final selectedErrorText = isShielded
         ? _errorText
-        : setUpQuantumVault != null
+        : quantumSafePrompt != null
         ? null
         : quantumSafe
         ? (quantumAddress.hasError
@@ -660,7 +683,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         : _transparentErrorText;
     final selectedErrorDetails = isShielded
         ? _errorDetails
-        : setUpQuantumVault != null
+        : quantumSafePrompt != null
         ? null
         : quantumSafe
         ? quantumAddress.error?.toString()
@@ -710,7 +733,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               address: address,
               errorText: selectedErrorText,
               errorDetails: selectedErrorDetails,
-              onSetUpQuantumVault: setUpQuantumVault,
+              quantumSafePrompt: quantumSafePrompt,
               isLoading: isLoadingSelectedAddress,
               isRenewingShielded: _isRenewingShielded,
               scanOptimizedQr: scanOptimizedQr,
@@ -786,7 +809,7 @@ class _ReceivePane extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
-    this.onSetUpQuantumVault,
+    this.quantumSafePrompt,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -810,7 +833,7 @@ class _ReceivePane extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
-  final VoidCallback? onSetUpQuantumVault;
+  final _QuantumSafePrompt? quantumSafePrompt;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -846,7 +869,7 @@ class _ReceivePane extends StatelessWidget {
             address: address,
             errorText: errorText,
             errorDetails: errorDetails,
-            onSetUpQuantumVault: onSetUpQuantumVault,
+            quantumSafePrompt: quantumSafePrompt,
             isLoading: isLoading,
             isRenewingShielded: isRenewingShielded,
             scanOptimizedQr: scanOptimizedQr,
@@ -877,7 +900,7 @@ class _ReceiveContentLayout extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
-    this.onSetUpQuantumVault,
+    this.quantumSafePrompt,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -923,7 +946,7 @@ class _ReceiveContentLayout extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
-  final VoidCallback? onSetUpQuantumVault;
+  final _QuantumSafePrompt? quantumSafePrompt;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -1004,7 +1027,7 @@ class _ReceiveContentLayout extends StatelessWidget {
                                     onTypeChanged: onTypeChanged,
                                     onShowHelp: onShowHelp,
                                     hideAddress:
-                                        onSetUpQuantumVault != null &&
+                                        quantumSafePrompt != null &&
                                         !_isShielded,
                                   ),
                                 ),
@@ -1019,19 +1042,14 @@ class _ReceiveContentLayout extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (onSetUpQuantumVault != null && !_isShielded)
+                                if (quantumSafePrompt case final prompt?
+                                    when !_isShielded)
                                   AppButton(
-                                    key: const ValueKey(
-                                      'receive_set_up_quantum_vault',
-                                    ),
+                                    key: ValueKey(prompt.actionKey),
                                     height: _actionButtonHeight,
                                     expand: true,
-                                    onPressed: onSetUpQuantumVault,
-                                    child: Text(
-                                      context
-                                          .l10n
-                                          .receiveQuantumVaultSetupButton,
-                                    ),
+                                    onPressed: prompt.onPressed,
+                                    child: Text(prompt.action),
                                   )
                                 else ...[
                                   Row(
@@ -1185,12 +1203,8 @@ class _ReceiveContentLayout extends StatelessWidget {
                                         onRenew: onRenewShielded,
                                         emptyText:
                                             type ==
-                                                    ReceiveAddressType
-                                                        .transparent &&
-                                                onSetUpQuantumVault != null
-                                            ? context
-                                                  .l10n
-                                                  .receiveQuantumVaultSetupBody
+                                                ReceiveAddressType.transparent
+                                            ? quantumSafePrompt?.message
                                             : null,
                                       ),
                                     ),
@@ -1606,4 +1620,20 @@ class _InfoItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the Quantum-Safe tab shows in place of an address it can't load
+/// yet: [message] in the QR card and one [action] where Copy and Share go.
+class _QuantumSafePrompt {
+  const _QuantumSafePrompt({
+    required this.message,
+    required this.action,
+    required this.actionKey,
+    required this.onPressed,
+  });
+
+  final String message;
+  final String action;
+  final String actionKey;
+  final VoidCallback onPressed;
 }
