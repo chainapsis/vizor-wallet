@@ -23,13 +23,14 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
-import '../../ledger/ledger_error_codes.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
+import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart'
     show kQuantumSafeStorageRoute;
 import '../../../providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded;
 import '../../../providers/receive_address_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -156,9 +157,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     }
     final message =
         ledgerFailureGuidance(l10n, error)?.message ??
-        (classifyLedgerError(error) == LedgerFailureKind.transportLost
-            ? l10n.ledgerConnectionRequiredUsb
-            : null);
+        ledgerUsbErrorMessage(
+          l10n,
+          error,
+          appInstruction: ledgerZcashAppOpenErrorInstruction(
+            l10n,
+            ref.read(rpcEndpointProvider).networkName,
+          ),
+        );
     if (message == null) return null;
     return _QuantumSafePrompt(
       message: message,

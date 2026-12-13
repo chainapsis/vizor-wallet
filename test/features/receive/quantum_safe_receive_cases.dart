@@ -439,45 +439,56 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
       },
     );
 
-    testWidgets(
-      'A Ledger that cannot be reached is asked to connect and try again',
-      (tester) async {
-        // Ledger Quantum-Safe needs USB, which only desktop platforms have.
-        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        try {
-          final (container, _) = await pump(
-            tester,
-            hardware: true,
-            addressError: StateError(
-              'ledger_transport: No Ledger device found.',
-            ),
-          );
-          expect(
-            find.text(
-              'Connect and unlock your Ledger with USB, then try again.',
-            ),
-            findsOneWidget,
-          );
-          expect(
-            find.text("We couldn't load your address. Try again in a moment."),
-            findsNothing,
-          );
-          final notifier =
-              container.read(bonsaiReceiveAddressProvider('a').notifier)
-                  as _Address;
-          final builds = notifier.builds;
-          await tester.tap(
-            find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
-          );
-          await settle(tester);
-          container.read(bonsaiReceiveAddressProvider('a'));
-          expect(notifier.builds, greaterThan(builds));
-          await tester.pumpWidget(const SizedBox.shrink());
-        } finally {
-          debugDefaultTargetPlatformOverride = null;
-        }
-      },
-    );
+    // Linux reports a missing Ledger under its USB access prefix.
+    for (final (platform, error) in [
+      (TargetPlatform.macOS, 'ledger_transport: No Ledger device found.'),
+      (
+        TargetPlatform.linux,
+        'ledger_linux_usb_access: No Ledger device found. Connect and unlock '
+            'your Ledger. Check the Ledger udev rules and reconnect the device.',
+      ),
+    ]) {
+      testWidgets(
+        'A Ledger that cannot be reached on ${platform.name} is asked to '
+        'connect and try again',
+        (tester) async {
+          // Ledger Quantum-Safe needs USB, which only desktop platforms have.
+          debugDefaultTargetPlatformOverride = platform;
+          try {
+            final (container, _) = await pump(
+              tester,
+              hardware: true,
+              addressError: StateError(error),
+            );
+            expect(
+              find.text(
+                'Connect and unlock your Ledger. Open the Zcash app on your Ledger.',
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.text(
+                "We couldn't load your address. Try again in a moment.",
+              ),
+              findsNothing,
+            );
+            final notifier =
+                container.read(bonsaiReceiveAddressProvider('a').notifier)
+                    as _Address;
+            final builds = notifier.builds;
+            await tester.tap(
+              find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
+            );
+            await settle(tester);
+            container.read(bonsaiReceiveAddressProvider('a'));
+            expect(notifier.builds, greaterThan(builds));
+            await tester.pumpWidget(const SizedBox.shrink());
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+        },
+      );
+    }
   }
 
   if (!mobile) {
