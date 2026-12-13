@@ -2389,64 +2389,121 @@ void main() {
     expect(rustApi.proposeSendCalls, 1);
   });
 
-  testWidgets('Ledger Max excludes legacy funds while PQ receipts confirm', (
-    tester,
-  ) async {
-    await _setDesktopViewport(tester);
-    final sync = _FakeSyncNotifier(
-      spendableBalance: BigInt.from(68937000),
-      displaySpendableBalance: null,
-      ironwoodBalance: BigInt.from(68937000),
-      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
-      transparentBalance: BigInt.from(20000000),
-      quantumSafeBalance: BigInt.zero,
-      quantumSafeTotalBalance: BigInt.from(5577000),
-    );
-    rustApi.maxError = 'Not enough Quantum-Safe or transparent funds';
-    await tester.pumpWidget(
-      _sendHarness(
-        bootstrap: _ledgerHardwareBootstrap,
-        quantumSafe: true,
-        syncNotifier: sync,
-        spendableWait: _receivedWaiting,
-        prefill: const SendPrefillArgs(
-          id: 'pending-pq',
-          source: 'test',
-          address: _quantumSafeAddress,
+  for (final pools in <List<String>>[
+    [],
+    ['ironwood'],
+    ['transparent'],
+    ['quantum_safe'],
+    ['ironwood', 'transparent'],
+    ['ironwood', 'quantum_safe'],
+    ['quantum_safe', 'transparent'],
+    ['ironwood', 'quantum_safe', 'transparent'],
+  ]) {
+    testWidgets('Ledger PQ recipient offers only spendable sources $pools', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      BigInt balance(String pool) =>
+          pools.contains(pool) ? BigInt.from(10000000) : BigInt.zero;
+      final sync = _FakeSyncNotifier(
+        spendableBalance: balance('ironwood'),
+        displaySpendableBalance: null,
+        ironwoodBalance: balance('ironwood'),
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: balance('transparent'),
+        quantumSafeBalance: balance('quantum_safe'),
+        quantumSafeTotalBalance: BigInt.from(20000000),
+      );
+      SendReviewArgs? captured;
+      rustApi.maxAmountZatoshi = BigInt.from(9900000);
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          quantumSafe: true,
+          syncNotifier: sync,
+          onReviewArgs: (args) => captured = args,
+          prefill: const SendPrefillArgs(
+            id: 'ledger-sources',
+            source: 'test',
+            address: _quantumSafeAddress,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    String displayed() => tester
-        .widget<Text>(find.byKey(const ValueKey('send_max_spendable')))
-        .data!;
-    expect(displayed(), '0 ZEC');
-    expect(
-      find.byKey(const ValueKey('send_spendable_wait_button')),
-      findsNothing,
-    );
-    await tester.tap(find.text(testL10n.sendUseMax));
-    await tester.pumpAndSettle();
-    expect(rustApi.lastFundingPool, 'quantum_safe');
-    expect(
-      find.text(testL10n.sendQuantumSafeLedgerInsufficient),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<AppButton>(find.byKey(const ValueKey('send_review_button')))
-          .onPressed,
-      isNull,
-    );
-    rustApi.maxError = null;
-    rustApi.maxAmountZatoshi = BigInt.from(5567000);
-    sync.updatePqBalance(BigInt.from(5577000));
-    await tester.pumpAndSettle();
-    expect(displayed(), '0.05577 ZEC');
-    expect(_fieldText(tester, 'send_amount_field'), '0.05567');
-    expect(rustApi.lastFundingPool, 'quantum_safe');
-    expect(find.text(testL10n.sendQuantumSafeLedgerInsufficient), findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(testL10n.sendFundingSource),
+        pools.length > 1 ? findsOneWidget : findsNothing,
+      );
+      for (final source in ['ironwood', 'quantum_safe', 'transparent']) {
+        expect(
+          find.byKey(ValueKey('send_funding_$source')),
+          pools.length > 1 && pools.contains(source)
+              ? findsOneWidget
+              : findsNothing,
+        );
+      }
+      if (pools.isEmpty) {
+        expect(
+          tester
+              .widget<AppButton>(
+                find.byKey(const ValueKey('send_review_button')),
+              )
+              .onPressed,
+          isNull,
+        );
+        return;
+      }
+      final expected = pools.contains('quantum_safe')
+          ? 'quantum_safe'
+          : pools.first;
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, expected);
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, expected);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
+  testWidgets(
+    'Ledger updates Max when the selected source stops being spendable',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final sync = _FakeSyncNotifier(
+        spendableBalance: BigInt.zero,
+        displaySpendableBalance: null,
+        ironwoodBalance: BigInt.zero,
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.from(20000000),
+        quantumSafeBalance: BigInt.from(5577000),
+      );
+      rustApi.maxAmountZatoshi = BigInt.from(5567000);
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _ledgerHardwareBootstrap,
+          quantumSafe: true,
+          syncNotifier: sync,
+          prefill: const SendPrefillArgs(
+            id: 'refresh',
+            source: 'test',
+            address: _quantumSafeAddress,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(testL10n.sendUseMax));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, 'quantum_safe');
+      expect(_fieldText(tester, 'send_amount_field'), '0.05567');
+      rustApi.maxAmountZatoshi = BigInt.from(19998000);
+      sync.updatePqBalance(BigInt.zero);
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.sendFundingSource), findsNothing);
+      expect(rustApi.lastFundingPool, 'transparent');
+      expect(_fieldText(tester, 'send_amount_field'), '0.19998');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   for (final pool in ['transparent', 'ironwood']) {
     testWidgets('Ledger $pool funding choice reaches fee, Max and proposal', (
@@ -2559,7 +2616,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, hasShielded ? isNull : 'quantum_safe');
       final pq = find.byKey(const ValueKey('send_funding_quantum_safe'));
-      expect(pq, findsOneWidget);
+      expect(pq, hasShielded ? findsOneWidget : findsNothing);
       if (hasShielded) {
         await tester.tap(pq);
         await tester.pumpAndSettle();
