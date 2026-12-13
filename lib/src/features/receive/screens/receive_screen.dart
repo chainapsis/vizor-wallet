@@ -6,6 +6,7 @@ import 'package:flutter/material.dart'
     show CircularProgressIndicator, Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../main.dart' show log;
@@ -22,7 +23,8 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../providers/account_provider.dart';
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart'
+    show kQuantumSafeStorageRoute;
 import '../../../providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded;
 import '../../../providers/receive_address_provider.dart';
@@ -130,15 +132,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     super.dispose();
   }
 
-  /// Gets the receiver keys a Keystone account's Quantum-Safe address needs
-  /// from the device, then loads the address again. A failed share leaves the
-  /// current error in place.
-  Future<void> _shareKeystoneBonsaiKeys(String account) async {
-    try {
-      if (!await shareKeystoneBonsaiKeys(context, account) || !mounted) return;
-    } catch (_) {
-      return;
-    }
+  /// Opens the Quantum vault, where a Keystone account shares the keys its
+  /// Quantum-Safe address needs, and loads the address again on return.
+  Future<void> _openQuantumVaultSetup(String account) async {
+    await context.push<void>(kQuantumSafeStorageRoute);
+    if (!mounted) return;
     ref.invalidate(bonsaiReceiveAddressProvider(account));
   }
 
@@ -642,8 +640,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final isLoadingSelectedAddress = isShielded
         ? _isLoading
         : transparentLoading;
+    // A Keystone account that hasn't shared its Quantum-Safe keys has nothing
+    // to load yet. The Quantum vault walks it through sharing them.
+    final setUpQuantumVault =
+        quantumSafe &&
+            account != null &&
+            quantumAddress.error is KeystoneBonsaiKeysNeeded
+        ? () => unawaited(_openQuantumVaultSetup(account))
+        : null;
     final selectedErrorText = isShielded
         ? _errorText
+        : setUpQuantumVault != null
+        ? null
         : quantumSafe
         ? (quantumAddress.hasError
               ? context.l10n.receiveAddressLoadFailed
@@ -651,15 +659,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         : _transparentErrorText;
     final selectedErrorDetails = isShielded
         ? _errorDetails
+        : setUpQuantumVault != null
+        ? null
         : quantumSafe
         ? quantumAddress.error?.toString()
         : _transparentErrorDetails;
-    final shareKeystoneKeys =
-        quantumSafe &&
-            account != null &&
-            quantumAddress.error is KeystoneBonsaiKeysNeeded
-        ? () => unawaited(_shareKeystoneBonsaiKeys(account))
-        : null;
     final infoDialogType = _infoDialogType;
     final scanOptimizedQr =
         ref.watch(accountProvider).value?.activeAccount?.isKeystone ?? false;
@@ -705,7 +709,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               address: address,
               errorText: selectedErrorText,
               errorDetails: selectedErrorDetails,
-              onShareKeystoneKeys: shareKeystoneKeys,
+              onSetUpQuantumVault: setUpQuantumVault,
               isLoading: isLoadingSelectedAddress,
               isRenewingShielded: _isRenewingShielded,
               scanOptimizedQr: scanOptimizedQr,
@@ -781,7 +785,7 @@ class _ReceivePane extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
-    this.onShareKeystoneKeys,
+    this.onSetUpQuantumVault,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -805,7 +809,7 @@ class _ReceivePane extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
-  final VoidCallback? onShareKeystoneKeys;
+  final VoidCallback? onSetUpQuantumVault;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -841,7 +845,7 @@ class _ReceivePane extends StatelessWidget {
             address: address,
             errorText: errorText,
             errorDetails: errorDetails,
-            onShareKeystoneKeys: onShareKeystoneKeys,
+            onSetUpQuantumVault: onSetUpQuantumVault,
             isLoading: isLoading,
             isRenewingShielded: isRenewingShielded,
             scanOptimizedQr: scanOptimizedQr,
@@ -872,7 +876,7 @@ class _ReceiveContentLayout extends StatelessWidget {
     required this.address,
     required this.errorText,
     this.errorDetails,
-    this.onShareKeystoneKeys,
+    this.onSetUpQuantumVault,
     required this.isLoading,
     required this.isRenewingShielded,
     required this.scanOptimizedQr,
@@ -918,7 +922,7 @@ class _ReceiveContentLayout extends StatelessWidget {
   final String address;
   final String? errorText;
   final String? errorDetails;
-  final VoidCallback? onShareKeystoneKeys;
+  final VoidCallback? onSetUpQuantumVault;
   final bool isLoading;
   final bool isRenewingShielded;
   final bool scanOptimizedQr;
@@ -1011,48 +1015,50 @@ class _ReceiveContentLayout extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Row(
-                                  children: [
-                                    SizedBox(
-                                      width: _actionButtonWidth,
-                                      height: _actionButtonHeight,
-                                      child: ReceiveCopyAddressButton(
-                                        key: ValueKey(
-                                          _isShielded
-                                              ? 'receive_copy_shielded_address_button'
-                                              : 'receive_copy_transparent_address_button',
-                                        ),
-                                        label: !_isShielded && quantumSafe
-                                            ? context.l10n.commonCopyAddress
-                                            : _isShielded
-                                            ? context
-                                                  .l10n
-                                                  .commonCopyShieldedAddress
-                                            : context
-                                                  .l10n
-                                                  .receiveCopyTransparentAddress,
-                                        type: selectedType,
-                                        enabled:
-                                            address.isNotEmpty && !isLoading,
-                                        onTap: onCopy,
-                                      ),
+                                if (onSetUpQuantumVault != null)
+                                  AppButton(
+                                    key: const ValueKey(
+                                      'receive_set_up_quantum_vault',
                                     ),
-                                    const SizedBox(width: AppSpacing.xs),
-                                    AppTooltip(
-                                      message: !_isShielded && quantumSafe
-                                          ? context
-                                                .l10n
-                                                .receiveShareQuantumSafeAddress
-                                          : _isShielded
-                                          ? context
-                                                .l10n
-                                                .receiveShareShieldedAddress
-                                          : context
-                                                .l10n
-                                                .receiveShareTransparentAddress,
-                                      child: Semantics(
-                                        button: true,
-                                        label: !_isShielded && quantumSafe
+                                    height: _actionButtonHeight,
+                                    expand: true,
+                                    onPressed: onSetUpQuantumVault,
+                                    child: Text(
+                                      context
+                                          .l10n
+                                          .receiveQuantumVaultSetupButton,
+                                    ),
+                                  )
+                                else ...[
+                                  Row(
+                                    children: [
+                                      SizedBox(
+                                        width: _actionButtonWidth,
+                                        height: _actionButtonHeight,
+                                        child: ReceiveCopyAddressButton(
+                                          key: ValueKey(
+                                            _isShielded
+                                                ? 'receive_copy_shielded_address_button'
+                                                : 'receive_copy_transparent_address_button',
+                                          ),
+                                          label: !_isShielded && quantumSafe
+                                              ? context.l10n.commonCopyAddress
+                                              : _isShielded
+                                              ? context
+                                                    .l10n
+                                                    .commonCopyShieldedAddress
+                                              : context
+                                                    .l10n
+                                                    .receiveCopyTransparentAddress,
+                                          type: selectedType,
+                                          enabled:
+                                              address.isNotEmpty && !isLoading,
+                                          onTap: onCopy,
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      AppTooltip(
+                                        message: !_isShielded && quantumSafe
                                             ? context
                                                   .l10n
                                                   .receiveShareQuantumSafeAddress
@@ -1063,48 +1069,64 @@ class _ReceiveContentLayout extends StatelessWidget {
                                             : context
                                                   .l10n
                                                   .receiveShareTransparentAddress,
-                                        child: AppButton(
-                                          key: const ValueKey(
-                                            'receive_share_button',
-                                          ),
-                                          variant: AppButtonVariant.secondary,
-                                          height: _actionButtonHeight,
-                                          minWidth: _shareButtonWidth,
-                                          contentPadding: EdgeInsets.zero,
-                                          onPressed:
-                                              address.isNotEmpty && !isLoading
-                                              ? onShare
-                                              : null,
-                                          child: const ExcludeSemantics(
-                                            child: AppIcon(
-                                              AppIcons.share,
-                                              size: 20,
+                                        child: Semantics(
+                                          button: true,
+                                          label: !_isShielded && quantumSafe
+                                              ? context
+                                                    .l10n
+                                                    .receiveShareQuantumSafeAddress
+                                              : _isShielded
+                                              ? context
+                                                    .l10n
+                                                    .receiveShareShieldedAddress
+                                              : context
+                                                    .l10n
+                                                    .receiveShareTransparentAddress,
+                                          child: AppButton(
+                                            key: const ValueKey(
+                                              'receive_share_button',
+                                            ),
+                                            variant: AppButtonVariant.secondary,
+                                            height: _actionButtonHeight,
+                                            minWidth: _shareButtonWidth,
+                                            contentPadding: EdgeInsets.zero,
+                                            onPressed:
+                                                address.isNotEmpty && !isLoading
+                                                ? onShare
+                                                : null,
+                                            child: const ExcludeSemantics(
+                                              child: AppIcon(
+                                                AppIcons.share,
+                                                size: 20,
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  AppButton(
+                                    key: const ValueKey(
+                                      'receive_request_button',
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                AppButton(
-                                  key: const ValueKey('receive_request_button'),
-                                  variant: AppButtonVariant.ghost,
-                                  pressedBackgroundColor: const Color(
-                                    0x00000000,
+                                    variant: AppButtonVariant.ghost,
+                                    pressedBackgroundColor: const Color(
+                                      0x00000000,
+                                    ),
+                                    disabledBackgroundColor: const Color(
+                                      0x00000000,
+                                    ),
+                                    height: _actionButtonHeight,
+                                    expand: true,
+                                    onPressed: address.isNotEmpty && !isLoading
+                                        ? onRequest
+                                        : null,
+                                    child: Text(
+                                      context.l10n.receiveRequestZecButton,
+                                    ),
                                   ),
-                                  disabledBackgroundColor: const Color(
-                                    0x00000000,
-                                  ),
-                                  height: _actionButtonHeight,
-                                  expand: true,
-                                  onPressed: address.isNotEmpty && !isLoading
-                                      ? onRequest
-                                      : null,
-                                  child: Text(
-                                    context.l10n.receiveRequestZecButton,
-                                  ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -1157,6 +1179,15 @@ class _ReceiveContentLayout extends StatelessWidget {
                                         renewing: isRenewingShielded,
                                         scanOptimizedQr: scanOptimizedQr,
                                         onRenew: onRenewShielded,
+                                        emptyText:
+                                            type ==
+                                                    ReceiveAddressType
+                                                        .transparent &&
+                                                onSetUpQuantumVault != null
+                                            ? context
+                                                  .l10n
+                                                  .receiveQuantumVaultSetupBody
+                                            : null,
                                       ),
                                     ),
                                 ],
@@ -1186,19 +1217,6 @@ class _ReceiveContentLayout extends StatelessWidget {
                                 ),
                               ),
                               ...untranslatedDetailsButton(errorDetails),
-                              if (onShareKeystoneKeys != null)
-                                AppButton(
-                                  key: const ValueKey(
-                                    'receive_share_keystone_bonsai_keys',
-                                  ),
-                                  variant: AppButtonVariant.ghost,
-                                  size: AppButtonSize.small,
-                                  growWithContent: true,
-                                  onPressed: onShareKeystoneKeys,
-                                  child: Text(
-                                    context.l10n.keystoneBonsaiKeysTitle,
-                                  ),
-                                ),
                             ],
                           ),
                         ),
@@ -1301,6 +1319,7 @@ class _ReceiveQrCard extends StatelessWidget {
     required this.renewing,
     required this.scanOptimizedQr,
     required this.onRenew,
+    this.emptyText,
     super.key,
   });
 
@@ -1316,6 +1335,7 @@ class _ReceiveQrCard extends StatelessWidget {
   final bool renewing;
   final bool scanOptimizedQr;
   final VoidCallback? onRenew;
+  final String? emptyText;
 
   @override
   Widget build(BuildContext context) {
@@ -1343,6 +1363,7 @@ class _ReceiveQrCard extends StatelessWidget {
                       paddingY: _qrPaddingY,
                       type: type,
                       scanOptimized: scanOptimizedQr,
+                      emptyText: emptyText,
                     ),
                   ),
                   if (type == ReceiveAddressType.shielded)

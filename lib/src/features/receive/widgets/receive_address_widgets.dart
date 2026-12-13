@@ -125,6 +125,7 @@ class ReceiveQrSurface extends StatelessWidget {
     required this.type,
     this.badgeSize = 48,
     this.scanOptimized = false,
+    this.emptyText,
     super.key,
   });
 
@@ -144,6 +145,9 @@ class ReceiveQrSurface extends StatelessWidget {
   /// decoder rejects the inverted surface and the round finder patterns. When
   /// set, draw black square modules on the theme-invariant QR surface instead.
   final bool scanOptimized;
+
+  /// Shown in place of an empty [address]. Defaults to the load failure.
+  final String? emptyText;
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +195,7 @@ class ReceiveQrSurface extends StatelessWidget {
             )
           : Center(
               child: Text(
-                context.l10n.receiveAddressLoadFailed,
+                emptyText ?? context.l10n.receiveAddressLoadFailed,
                 textAlign: TextAlign.center,
                 style: AppTypography.bodySmall.copyWith(
                   color: colors.text.secondary,

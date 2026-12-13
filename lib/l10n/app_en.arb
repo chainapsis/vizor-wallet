@@ -11494,6 +11494,14 @@
   "@receiveQrUnavailable": {
     "description": "Placeholder shown where a QR code would be when it cannot be drawn."
   },
+  "receiveQuantumVaultSetupBody": "Set up your Quantum vault to get a Quantum-Safe address.",
+  "@receiveQuantumVaultSetupBody": {
+    "description": "Receive screen, Quantum-Safe tab. Shown under the empty QR when a Keystone hardware account hasn't shared its Quantum-Safe keys yet, so there is no address to show. Says the setup happens in the Quantum vault."
+  },
+  "receiveQuantumVaultSetupButton": "Set up Quantum vault",
+  "@receiveQuantumVaultSetupButton": {
+    "description": "Receive screen, Quantum-Safe tab. Full-width button shown in place of Copy and Share when a Keystone account hasn't shared its Quantum-Safe keys. Opens the Quantum vault screen. Keep it short, one line."
+  },
   "receiveRenewAddressError": "We couldn't refresh your shielded address. Try again, or use your current one.",
   "@receiveRenewAddressError": {
     "description": "Toast and inline error on the Receive screen when generating a new shielded address fails."

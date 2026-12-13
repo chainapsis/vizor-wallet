@@ -9024,6 +9024,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveQrUnavailable => 'QR unavailable';
 
   @override
+  String get receiveQuantumVaultSetupBody =>
+      'Set up your Quantum vault to get a Quantum-Safe address.';
+
+  @override
+  String get receiveQuantumVaultSetupButton => 'Set up Quantum vault';
+
+  @override
   String get receiveRenewAddressError =>
       'We couldn\'t refresh your shielded address. Try again, or use your current one.';
 

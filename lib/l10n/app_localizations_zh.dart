@@ -8350,6 +8350,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveQrUnavailable => '二维码不可用';
 
   @override
+  String get receiveQuantumVaultSetupBody => '请先设置量子金库，以获取 Quantum-Safe 地址。';
+
+  @override
+  String get receiveQuantumVaultSetupButton => '设置量子金库';
+
+  @override
   String get receiveRenewAddressError => '无法刷新你的隐私地址。请重试，或继续使用当前地址。';
 
   @override

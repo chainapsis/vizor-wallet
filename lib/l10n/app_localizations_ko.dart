@@ -8893,6 +8893,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveQrUnavailable => 'QR‍을 표‍시‍할 수 없‍어‍요';
 
   @override
+  String get receiveQuantumVaultSetupBody =>
+      'Quantum-Safe 주‍소‍를 받‍으‍려‍면 양‍자 금‍고‍를 설‍정‍해 주‍세‍요.';
+
+  @override
+  String get receiveQuantumVaultSetupButton => '양‍자 금‍고 설‍정‍하‍기';
+
+  @override
   String get receiveRenewAddressError =>
       '비‍공‍개 주‍소‍를 새‍로 만‍들‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 현‍재 주‍소‍를 계‍속 사‍용‍해 주‍세‍요.';
 
