@@ -1390,6 +1390,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
               if (keystonePhase != null)
                 ExternalActionGuardHold(
                   child: AppPaneModalOverlay(
+                    // A stray click beside the QR while the device is
+                    // scanning must not cancel the payment.
+                    barrierDismissible: false,
                     onDismiss: () =>
                         unawaited(_cancelSigningAndRefreshReview()),
                     child: KeystoneSigningModal(
