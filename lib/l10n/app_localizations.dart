@@ -14780,6 +14780,18 @@ abstract class AppLocalizations {
   /// **'QR unavailable'**
   String get receiveQrUnavailable;
 
+  /// Receive screen, Quantum-Safe tab. Shown under the empty QR when a Keystone hardware account hasn't shared its Quantum-Safe keys yet, so there is no address to show. Says the setup happens in the Quantum vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your Quantum vault to get a Quantum-Safe address.'**
+  String get receiveQuantumVaultSetupBody;
+
+  /// Receive screen, Quantum-Safe tab. Full-width button shown in place of Copy and Share when a Keystone account hasn't shared its Quantum-Safe keys. Opens the Quantum vault screen. Keep it short, one line.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up Quantum vault'**
+  String get receiveQuantumVaultSetupButton;
+
   /// Toast and inline error on the Receive screen when generating a new shielded address fails.
   ///
   /// In en, this message translates to:

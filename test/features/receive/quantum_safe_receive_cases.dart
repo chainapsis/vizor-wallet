@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +22,10 @@ import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widget
 import 'package:zcash_wallet/src/features/receive/widgets/request/request_amount_card.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/transparent_receive_selector.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/receive_selection_motion.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -31,15 +36,23 @@ import '../../support/app_test_fonts.dart';
 const _quantum = 'turegtest1qexamplequantumsafereceiver00000000000000000';
 const _legacy = 'tmExampleLegacyReceiver000000000000';
 
-AccountState _accounts(String id, {bool hardware = false}) => AccountState(
+AccountState _accounts(
+  String id, {
+  bool hardware = false,
+  bool keystone = false,
+}) => AccountState(
   accounts: [
     for (final key in ['a', 'b'])
       AccountInfo(
         uuid: key,
         name: 'Account $key',
         order: key == 'a' ? 0 : 1,
-        isHardware: hardware,
-        hardwareSignerKind: hardware ? HardwareSignerKind.ledger : null,
+        isHardware: hardware || keystone,
+        hardwareSignerKind: keystone
+            ? HardwareSignerKind.keystone
+            : hardware
+            ? HardwareSignerKind.ledger
+            : null,
       ),
   ],
   activeAccountUuid: id,
@@ -47,12 +60,14 @@ AccountState _accounts(String id, {bool hardware = false}) => AccountState(
 );
 
 class _Accounts extends AccountNotifier {
-  _Accounts(this.hardware);
+  _Accounts(this.hardware, {this.keystone = false});
   final bool hardware;
+  final bool keystone;
   @override
-  AccountState build() => _accounts('a', hardware: hardware);
+  AccountState build() =>
+      _accounts('a', hardware: hardware, keystone: keystone);
   void activate(String id) =>
-      state = AsyncData(_accounts(id, hardware: hardware));
+      state = AsyncData(_accounts(id, hardware: hardware, keystone: keystone));
 }
 
 class _ReceiveService implements ReceiveAddressService {
@@ -79,8 +94,13 @@ class _ReceiveService implements ReceiveAddressService {
 class _Address extends BonsaiReceiveAddressNotifier {
   _Address(super.accountUuid, this.initial);
   final AsyncValue<String> initial;
+  int builds = 0;
   @override
-  AsyncValue<String> build() => initial;
+  AsyncValue<String> build() {
+    builds++;
+    return initial;
+  }
+
   void publish(String address) => state = AsyncData(address);
 }
 
@@ -93,6 +113,8 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
   Future<(ProviderContainer, GoRouter)> pump(
     WidgetTester tester, {
     bool hardware = false,
+    bool keystoneKeysNeeded = false,
+    Object? addressError,
     bool loading = false,
     bool reducedMotion = false,
     bool transparent = true,
@@ -124,6 +146,10 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
                 ),
         ),
         GoRoute(
+          path: kQuantumSafeStorageRoute,
+          builder: (_, _) => const SizedBox(key: ValueKey('test_vault')),
+        ),
+        GoRoute(
           path: kReceiveRequestPath,
           builder: (_, state) =>
               MobileReceiveRequestScreen(address: state.extra! as String),
@@ -137,7 +163,11 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
           appBootstrapProvider.overrideWithValue(
             AppBootstrapState(
               initialLocation: '/receive',
-              initialAccountState: _accounts('a', hardware: hardware),
+              initialAccountState: _accounts(
+                'a',
+                hardware: hardware,
+                keystone: keystoneKeysNeeded,
+              ),
               initialSyncSnapshot: AppSyncSnapshot.empty,
               network: 'regtest',
               rpcEndpointConfig: defaultRpcEndpointConfig('regtest'),
@@ -148,15 +178,27 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
               passwordRotationRecoveryFailed: false,
             ),
           ),
-          accountProvider.overrideWith(() => _Accounts(hardware)),
+          accountProvider.overrideWith(
+            () => _Accounts(hardware, keystone: keystoneKeysNeeded),
+          ),
           syncProvider.overrideWith(
             () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
           ),
           bonsaiConfiguredProvider.overrideWithValue(true),
+          bonsaiHardwareEnabledProvider.overrideWithValue(true),
           bonsaiReceiveAddressProvider.overrideWith2(
             (id) => _Address(
               id,
-              loading ? const AsyncLoading() : AsyncData('$_quantum$id'),
+              keystoneKeysNeeded
+                  ? const AsyncError(
+                      KeystoneBonsaiKeysNeeded(),
+                      StackTrace.empty,
+                    )
+                  : addressError != null
+                  ? AsyncError(addressError, StackTrace.empty)
+                  : loading
+                  ? const AsyncLoading()
+                  : AsyncData('$_quantum$id'),
             ),
           ),
           receiveAddressServiceProvider.overrideWithValue(
@@ -365,6 +407,103 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
         }
       },
     );
+  }
+
+  if (!mobile) {
+    testWidgets(
+      'A Keystone account without Quantum-Safe keys is sent to the vault',
+      (tester) async {
+        await pump(tester, keystoneKeysNeeded: true);
+        expect(
+          find.text('Set up your Quantum vault to get a Quantum-Safe address.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text("We couldn't load your address. Try again in a moment."),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('receive_copy_transparent_address_button')),
+          findsNothing,
+        );
+        expect(
+          find.text("Address couldn't be loaded. Try again."),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('receive_set_up_quantum_vault')),
+        );
+        await settle(tester);
+        expect(find.byKey(const ValueKey('test_vault')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    // Linux reports a missing Ledger under its USB access prefix.
+    for (final (platform, error) in [
+      (TargetPlatform.macOS, 'ledger_transport: No Ledger device found.'),
+      (
+        TargetPlatform.linux,
+        'ledger_linux_usb_access: No Ledger device found. Connect and unlock '
+            'your Ledger. Check the Ledger udev rules and reconnect the device.',
+      ),
+    ]) {
+      testWidgets(
+        'A Ledger that cannot be reached on ${platform.name} is asked to '
+        'connect and try again',
+        (tester) async {
+          // Ledger Quantum-Safe needs USB, which only desktop platforms have.
+          debugDefaultTargetPlatformOverride = platform;
+          try {
+            final (container, _) = await pump(
+              tester,
+              hardware: true,
+              addressError: StateError(error),
+            );
+            expect(
+              find.text(
+                'Connect and unlock your Ledger. Open the Zcash app on your Ledger.',
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.text(
+                "We couldn't load your address. Try again in a moment.",
+              ),
+              findsNothing,
+            );
+            final notifier =
+                container.read(bonsaiReceiveAddressProvider('a').notifier)
+                    as _Address;
+            final builds = notifier.builds;
+            await tester.tap(
+              find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
+            );
+            await settle(tester);
+            container.read(bonsaiReceiveAddressProvider('a'));
+            expect(notifier.builds, greaterThan(builds));
+            await tester.pumpWidget(const SizedBox.shrink());
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+        },
+      );
+    }
+  }
+
+  if (!mobile) {
+    testWidgets('The vault setup stays off the Shielded tab', (tester) async {
+      await pump(tester, keystoneKeysNeeded: true, transparent: false);
+      expect(
+        find.byKey(const ValueKey('receive_copy_shielded_address_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('receive_set_up_quantum_vault')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets(

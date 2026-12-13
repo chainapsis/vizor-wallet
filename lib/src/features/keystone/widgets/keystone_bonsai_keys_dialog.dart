@@ -8,6 +8,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/zcash/quantum_safe_tip_retry.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
+import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
@@ -26,20 +27,22 @@ Future<bool> shareKeystoneBonsaiKeys(
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final first = await _keyRequest(container, accountUuid);
-  if (first == null) return true;
-  if (!context.mounted) return false;
-  final shared = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) =>
-        _KeystoneBonsaiKeysDialog(accountUuid: accountUuid, first: first),
-  );
-  // The dialog closes once discovery has every key, so the stored Quantum-Safe
-  // balance is complete. Show it without waiting for the next block.
-  if (shared == true) {
+  if (first != null) {
+    if (!context.mounted) return false;
+    final shared = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          _KeystoneBonsaiKeysDialog(accountUuid: accountUuid, first: first),
+    );
+    if (shared != true) return false;
+    // The dialog closes once discovery has every key, so the stored
+    // Quantum-Safe balance is complete. Show it without waiting for a block.
     unawaited(container.read(syncProvider.notifier).refreshAfterSend());
   }
-  return shared ?? false;
+  // A Receive screen still open below may hold the missing-keys error.
+  container.invalidate(bonsaiReceiveAddressProvider(accountUuid));
+  return true;
 }
 
 /// The UR parts of the account's next key request, or null when it has every
