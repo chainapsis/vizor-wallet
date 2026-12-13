@@ -1666,15 +1666,9 @@ pub(crate) async fn shield_transparent_balance(
         u32::try_from(tip.height).map_err(|_| "Shielding chain tip exceeds u32")?
     };
 
-    let payment = crate::wallet::branch_discovery::resolve(
-        db_path,
-        lightwalletd_url,
-        network,
-        live_tip,
-        &[],
-        |_, _| true,
-    )
-    .await?;
+    let payment =
+        crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, live_tip)
+            .await?;
     let (txids, fee_zatoshi, shielded_zatoshi) = with_wallet_db_write_lock(
         "send.shield_transparent_balance.create_transactions",
         move || {
@@ -1711,6 +1705,7 @@ pub(crate) async fn shield_transparent_balance(
                 BlockHeight::from(proposal.min_target_height()),
                 live_tip,
             )?;
+            let payment = payment.for_proposal(proposal.min_target_height().into())?;
             let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                 &mut db,
                 &payment,
@@ -1861,19 +1856,13 @@ async fn execute_stored_proposal(
             .map_err(|e| e.to_string())?;
         let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
         let expiry = send_expiry_height_for_live_tip(&network, min_target_height, tip)?;
-        let payment = crate::wallet::branch_discovery::resolve(
-            db_path,
-            lightwalletd_url,
-            network,
-            tip,
-            &[],
-            |_, _| true,
-        )
-        .await?;
+        let payment =
+            crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, tip)
+                .await?;
         if payment.branch() != stored.reviewed_branch {
             return Err("Network upgrade changed. Review the payment again.".to_string());
         }
-        Ok::<_, String>((expiry, payment))
+        Ok::<_, String>((expiry, payment.for_proposal(min_target_height)?))
     };
     let (live_expiry_height, payment) = match prepare.await {
         Ok(height) => height,

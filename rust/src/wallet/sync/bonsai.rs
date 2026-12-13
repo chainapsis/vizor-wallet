@@ -1361,13 +1361,11 @@ pub(crate) async fn execute(
         handle,
         flow,
         BroadcastChannel::Reuse,
-        move |path, r, db, index, height| {
+        move |path, r, db, index, height, params| {
             let signed = (|| {
                 // Hardware accounts sign on their device; a seed never stands in for one.
                 software_account(db, r.account)?;
                 let seed_fingerprint = verify_seed(db, r.account, &seed)?;
-                let params =
-                    crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
                 let mut pczt = Pczt::parse(&r.envelope, &params, height)
                     .map_err(|e| format!("Invalid proposal: {e:?}"))?;
                 // The signers trust the coins the PCZT claims, so check them against
@@ -1441,7 +1439,7 @@ pub(crate) async fn execute_ledger(
         handle,
         flow,
         BroadcastChannel::Reconnect,
-        move |path, r, db, _, height| {
+        move |path, r, db, _, height, _| {
             if ledger::account_index(db, r.account)?.is_none() {
                 return Err("This account is not a Ledger account".into());
             }
@@ -1485,6 +1483,7 @@ async fn authorize(
         &WalletDatabase,
         zip32::AccountId,
         BlockHeight,
+        crate::wallet::branch_discovery::PaymentNetwork,
     ) -> Result<Vec<u8>, String>,
 ) -> Result<send::ExecuteProposalResult, String> {
     proposal_locks::require_active_session()?;
@@ -1510,13 +1509,11 @@ async fn authorize(
     let live = crate::wallet::sync_engine::get_latest_block(&mut client)
         .await
         .map_err(error)?;
-    let payment = crate::wallet::branch_discovery::resolve(
+    let payment = crate::wallet::branch_discovery::resolve_on(
         path,
-        url,
+        &mut client,
         bonsai_network(),
         u32::try_from(live.height).map_err(error)?,
-        &[],
-        |_, _| true,
     )
     .await?;
     Pczt::parse(
@@ -1538,7 +1535,7 @@ async fn authorize(
             if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
                 return Err("Sync Quantum-Safe funds before sending".into());
             }
-            let pczt = sign(path, r, &db, index, height)?;
+            let pczt = sign(path, r, &db, index, height, payment)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
                 proposal_locks::require_active_session()?;
                 let db = open_wallet_db_for_read(path, bonsai_network())?;

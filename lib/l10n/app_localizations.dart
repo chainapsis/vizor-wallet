@@ -20110,24 +20110,6 @@ abstract class AppLocalizations {
   /// **'Syncing failed. {reason}...'**
   String syncFailed(String reason);
 
-  /// Home sync status while the wallet verifies block headers for a new network upgrade.
-  ///
-  /// In en, this message translates to:
-  /// **'Verifying network upgrade · {verified} verified · {remaining} remaining'**
-  String syncUpgradeVerifying(int verified, int remaining);
-
-  /// Home status when the wallet cannot verify the upgrade through the selected server.
-  ///
-  /// In en, this message translates to:
-  /// **'Sending paused. Check your server in Settings and sync again.'**
-  String get syncUpgradePaused;
-
-  /// Home status when an upgrade needs a newer wallet to send payments.
-  ///
-  /// In en, this message translates to:
-  /// **'Update Vizor to send on this network upgrade.'**
-  String get syncUpgradeUnsupported;
-
   /// Screen-reader sync status after a sync failed.
   ///
   /// In en, this message translates to:

@@ -374,7 +374,6 @@ fn run_full_sync_internal<F>(
     lightwalletd_url: String,
     network: String,
     mode: u8,
-    upgrade_peers: Vec<String>,
     active_account_target: Option<sync_engine::ActiveSyncAccountTarget>,
     on_progress: F,
 ) -> Result<(), String>
@@ -391,8 +390,7 @@ where
         cancel.store(false, Ordering::Relaxed);
 
         rt.block_on(async {
-            sync_engine::run_sync_with_upgrade_peers(
-                &upgrade_peers,
+            sync_engine::run_sync_inner(
                 &db_path,
                 &lightwalletd_url,
                 network,
@@ -422,7 +420,6 @@ pub fn start_full_sync(
     lightwalletd_url: String,
     network: String,
     mode: u8,
-    upgrade_peers: Vec<String>,
     sink: StreamSink<ApiSyncProgressEvent>,
 ) -> Result<(), String> {
     let active_account_target = (mode == 1).then(|| ACTIVE_SYNC_ACCOUNT.clone());
@@ -431,7 +428,6 @@ pub fn start_full_sync(
         lightwalletd_url,
         network,
         mode,
-        upgrade_peers,
         active_account_target,
         |progress| {
             if sink
@@ -490,15 +486,7 @@ pub fn run_full_sync_blocking(
     network: String,
     mode: u8,
 ) -> Result<(), String> {
-    run_full_sync_internal(
-        db_path,
-        lightwalletd_url,
-        network,
-        mode,
-        vec![],
-        None,
-        |_| {},
-    )
+    run_full_sync_internal(db_path, lightwalletd_url, network, mode, None, |_| {})
 }
 
 /// Cancel a running full sync.

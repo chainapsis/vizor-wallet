@@ -12275,19 +12275,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String syncUpgradeVerifying(int verified, int remaining) {
-    return 'Verifying network upgrade · $verified verified · $remaining remaining';
-  }
-
-  @override
-  String get syncUpgradePaused =>
-      'Sending paused. Check your server in Settings and sync again.';
-
-  @override
-  String get syncUpgradeUnsupported =>
-      'Update Vizor to send on this network upgrade.';
-
-  @override
   String syncFailedSemantics(String reason) {
     return 'Syncing failed. $reason';
   }

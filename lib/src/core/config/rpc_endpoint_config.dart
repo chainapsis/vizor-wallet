@@ -654,28 +654,3 @@ String _formatRpcHost(String host) {
   }
   return host;
 }
-
-/// Use only the reviewed automatic pool and one endpoint per operator.
-/// Explicit and private selections never authorize contacts with other servers.
-List<String> upgradeVerificationPeers(
-  RpcEndpointConfig primary,
-  RpcEndpointConfig current,
-) {
-  if (!isAutomaticRpcEndpointConfig(primary) ||
-      isCustomRpcEndpointConfig(current)) {
-    return const [];
-  }
-  final selected = automaticRpcEndpointOperatorForUrl(
-    current.normalizedLightwalletdUrl,
-  );
-  if (selected == null) return const [];
-  final operators = {selected};
-  final peers = <String>[];
-  for (final candidate in automaticRpcEndpointCandidatesFor(primary)) {
-    final url = candidate.normalizedLightwalletdUrl;
-    final operator = automaticRpcEndpointOperatorForUrl(url);
-    if (operator != null && operators.add(operator)) peers.add(url);
-    if (peers.length == 2) break;
-  }
-  return peers;
-}

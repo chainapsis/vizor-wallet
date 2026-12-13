@@ -512,7 +512,7 @@ pub(crate) async fn finish(
         handle,
         flow,
         BroadcastChannel::Reuse,
-        move |path, r, db, _, height| {
+        move |path, r, db, _, height, _| {
             keystone(db, r.account)?;
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;

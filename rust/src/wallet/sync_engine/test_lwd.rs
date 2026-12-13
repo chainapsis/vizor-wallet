@@ -1,7 +1,7 @@
 //! A request-recording lightwalletd for privacy-boundary tests.
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     Arc, Mutex,
 };
 
@@ -28,12 +28,6 @@ type OnRequest = Arc<dyn Fn(&str) + Send + Sync>;
 /// Transactions `GetTransaction` answers, by txid: raw bytes and height.
 type Served = Arc<std::collections::HashMap<[u8; 32], (Vec<u8>, u64)>>;
 
-pub(crate) struct Upgrade {
-    pub branch: u32,
-    pub headers: Vec<zcash_client_backend::proto::service::BlockHeader>,
-    pub proof: zcash_client_backend::proto::service::ConsensusBranchProof,
-}
-
 /// Records every request path. Address history returns `history_tx`, or ends
 /// with no transaction when `history_tx` is empty;
 /// transaction lookups answer "not found" unless the transaction is served,
@@ -41,12 +35,13 @@ pub(crate) struct Upgrade {
 /// `tip_height` (with a zero hash unless started with
 /// [`Self::start_at_tip`]), and UTXO streams are empty.
 pub(crate) struct CapturingLwd {
-    pub upgrade: Arc<Mutex<Option<Arc<Upgrade>>>>,
     pub(crate) client: CompactTxStreamerClient<Channel>,
     /// The transport `client` uses, for calls that layer services over it.
     pub(crate) channel: Channel,
     pub(crate) url: String,
     requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
+    #[allow(dead_code)]
+    pub(crate) branch: Arc<AtomicU32>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -275,9 +270,11 @@ impl CapturingLwd {
         let utxos = Arc::new(Mutex::new(
             zcash_client_backend::proto::service::GetAddressUtxosReplyList::default(),
         ));
-        let upgrade = Arc::new(Mutex::new(None::<Arc<Upgrade>>));
-        let offered = upgrade.clone();
         let served_utxos = utxos.clone();
+        let branch = Arc::new(AtomicU32::new(u32::from(
+            zcash_protocol::consensus::BranchId::Nu8,
+        )));
+        let offered = branch.clone();
         let response_gates = Arc::new(Mutex::new(std::collections::HashMap::<
             &'static str,
             Arc<tokio::sync::Notify>,
@@ -300,10 +297,9 @@ impl CapturingLwd {
                 let served = served.clone();
                 let tip_hash = tip_hash.clone();
                 tokio::spawn(async move {
-                    let service = service_fn(
-                        move |request: hyper::Request<hyper::body::Incoming>| {
-                            let upgrade = offered.lock().unwrap().clone();
-                            let mut request = request;
+                    let service =
+                        service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                            let branch = offered.load(Ordering::Relaxed);
                             let path = request.uri().path().to_owned();
                             recorded.lock().unwrap().push((path.clone(), peer));
                             on_request(&path);
@@ -321,33 +317,6 @@ impl CapturingLwd {
                             async move {
                                 if let Some(gate) = response_gate {
                                     gate.notified().await;
-                                }
-                                if let Some(upgrade) = &upgrade {
-                                    let frames = if path.ends_with("/GetBlockHeaderRange") {
-                                        let bytes =
-                                            request.body_mut().collect().await.unwrap().to_bytes();
-                                        let range = zcash_client_backend::proto::service::BlockRange::decode(&bytes[5..]).unwrap();
-                                        let start = range.start.unwrap().height;
-                                        let end = range.end.unwrap().height;
-                                        let mut frames = vec![];
-                                        for h in start..=end {
-                                            frames.extend_from_slice(&grpc_frame(
-                                                &upgrade.headers[usize::try_from(h).unwrap()],
-                                            ));
-                                        }
-                                        Some(Bytes::from(frames))
-                                    } else if path.ends_with("/GetConsensusBranchProof") {
-                                        Some(grpc_frame(&upgrade.proof))
-                                    } else {
-                                        None
-                                    };
-                                    if let Some(frames) = frames {
-                                        return Ok(hyper::Response::builder()
-                                            .header("content-type", "application/grpc")
-                                            .header("grpc-status", "0")
-                                            .body(Full::new(frames))
-                                            .unwrap());
-                                    }
                                 }
                                 if path.ends_with("/GetTransaction") && !served.is_empty() {
                                     let body = request.into_body().collect().await;
@@ -399,15 +368,7 @@ impl CapturingLwd {
                                                 .to_string(),
                                             pq_transparent_support: pq,
                                             block_height: tip_height,
-                                            consensus_branch_id: format!(
-                                                "{:08x}",
-                                                upgrade.as_ref().map_or(
-                                                    u32::from(
-                                                        zcash_protocol::consensus::BranchId::Nu8
-                                                    ),
-                                                    |u| u.branch
-                                                )
-                                            ),
+                                            consensus_branch_id: format!("{branch:08x}"),
                                             ..Default::default()
                                         },
                                     )))
@@ -462,8 +423,7 @@ impl CapturingLwd {
                                 };
                                 Ok::<_, std::convert::Infallible>(response.unwrap())
                             }
-                        },
-                    );
+                        });
                     let _ = hyper::server::conn::http2::Builder::new(
                         hyper_util::rt::TokioExecutor::new(),
                     )
@@ -484,7 +444,7 @@ impl CapturingLwd {
             channel,
             url,
             requests,
-            upgrade,
+            branch,
             utxos,
             response_gates,
             server,

@@ -1505,104 +1505,47 @@ fn a_ledger_account_signs_with_its_device() {
     assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
 }
 
-/// Choose a branch only after compiling the wallet. The local service supplies
-/// a synthetic commitment and Regtest headers. It does not validate blocks.
+fn unfamiliar_branch() -> u32 {
+    std::iter::repeat_with(rand::random::<u32>)
+        .find(|id| zcash_protocol::consensus::BranchId::try_from(*id).is_err())
+        .unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn unknown_upgrade_resumes_and_signs_a_software_payment() {
-    use crate::wallet::{
-        branch_discovery,
-        sync_engine::test_lwd::{CapturingLwd, Upgrade},
-    };
-    use zakura_chain::{block::genesis::regtest_genesis_block, serialization::ZcashSerialize};
-    use zcash_client_backend::proto::service::{BlockHeader, ConsensusBranchProof};
-    use zcash_protocol::consensus::BranchId;
-
+async fn changed_branch_requires_new_payment_review() {
     let f = Fixture::new();
-    let branch = std::iter::repeat_with(rand::random::<u32>)
-        .find(|id| BranchId::try_from(*id).is_err())
-        .unwrap();
-    fn commitment(branch: u32, height: u32) -> (Vec<u8>, [u8; 32]) {
-        let coinbase_header: Vec<_> = [
-            0x80000007u32,
-            zcash_protocol::constants::V7_VERSION_GROUP_ID,
-            branch,
-            height,
-        ]
-        .into_iter()
-        .flat_map(u32::to_le_bytes)
-        .collect();
-        let digest = blake2b_simd::Params::new()
-            .hash_length(32)
-            .personal(b"ZTxIdHeadersH_v7")
-            .hash(&coinbase_header);
-        let mut domain = *b"ZcashTxHash_0000";
-        domain[12..].copy_from_slice(&branch.to_le_bytes());
-        let mut root = blake2b_simd::Params::new()
-            .hash_length(32)
-            .personal(&domain)
-            .to_state();
-        root.update(digest.as_bytes()).update(&[0; 64]);
-        (
-            coinbase_header,
-            root.finalize().as_bytes().try_into().unwrap(),
-        )
-    }
-    let (coinbase_header, root) = commitment(branch, 20);
-    let mut header = *regtest_genesis_block().header;
-    let mut headers = Vec::new();
-    for height in 0..=20 {
-        if height > 0 {
-            header.previous_block_hash = header.hash();
-            header.time += std::time::Duration::from_secs(75);
-        }
-        if height == 20 {
-            header.merkle_root.0.copy_from_slice(&root);
-        }
-        headers.push(BlockHeader {
-            height,
-            header: header.zcash_serialize_to_vec().unwrap(),
-        });
-    }
-    let tip = header.hash().0;
-    let server = CapturingLwd::start_for_bonsai_at_tip(20, tip).await;
-    let proof = ConsensusBranchProof {
-        block_header: headers.last().unwrap().header.clone(),
-        coinbase_header,
-        txid_component_digests: vec![vec![0; 32]; 2],
-        merkle_siblings: vec![],
-    };
-    *server.upgrade.lock().unwrap() = Some(std::sync::Arc::new(Upgrade {
-        branch,
-        headers,
-        proof,
-    }));
-    let db = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    for sql in [
-        "UPDATE blocks SET hash=? WHERE height=20",
-        "UPDATE pq_transparent_accounts SET target_hash=?",
-        "UPDATE pq_transparent_keys SET scanned_hash=? WHERE scanned_height=20",
-    ] {
-        db.execute(sql, [tip.as_slice()]).unwrap();
-    }
-    drop(db);
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "upgrade").unwrap();
+    server
+        .branch
+        .store(unfamiliar_branch(), std::sync::atomic::Ordering::Relaxed);
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "upgrade",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(server.count("/SendTransaction"), 0);
+}
 
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_upgrade_signs_a_software_payment() {
+    use crate::wallet::{branch_discovery, sync_engine::test_lwd::CapturingLwd};
+    use zcash_protocol::consensus::BranchId;
+    let f = Fixture::new();
+    let mut server = CapturingLwd::start_for_bonsai(20).await;
     let network = WalletNetwork::Regtest;
-    let interrupted =
-        branch_discovery::resolve(f.path(), &server.url, network, 20, &[], |done, _| done < 20)
-            .await;
-    assert_eq!(interrupted.unwrap_err(), "verification interrupted");
-    assert_eq!(server.count("/GetConsensusBranchProof"), 0);
-    assert_eq!(
-        branch_discovery::snapshot(f.path(), network, 21.into())
-            .unwrap()
-            .branch(),
-        BranchId::Nu8
-    );
-    let resumed = branch_discovery::resolve(f.path(), &server.url, network, 20, &[], |_, _| true)
+    let branch = unfamiliar_branch();
+    server
+        .branch
+        .store(branch, std::sync::atomic::Ordering::Relaxed);
+    let selected = branch_discovery::resolve(f.path(), &server.url, network, 20)
         .await
         .unwrap();
-    assert_eq!(u32::from(resumed.branch()), branch);
-    assert_eq!(server.count("/GetBlockHeaderRange"), 3);
+    assert_eq!(u32::from(selected.branch()), branch);
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "upgrade").unwrap();
     let result = execute(
         f.path(),
@@ -1623,87 +1566,17 @@ async fn unknown_upgrade_resumes_and_signs_a_software_payment() {
     let tx = zcash_client_backend::data_api::read_history_transaction(&raw, BranchId::Nu8).unwrap();
     assert_eq!(u32::from(tx.consensus_branch_id()), branch);
     assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
-    assert_eq!(server.count("/GetBlockHeaderRange"), 3);
-    assert_eq!(server.count("/GetConsensusBranchProof"), 1);
+    assert_eq!(server.count("/GetBlockHeaderRange"), 0);
+    assert_eq!(server.count("/GetConsensusBranchProof"), 0);
     assert_eq!(server.count("/SendTransaction"), 1);
-
-    // A subsequent unknown upgrade starts at the accepted tip. The shorter
-    // endpoint cannot replace it. An invalid proof leaves the previous branch intact.
-    let next = std::iter::repeat_with(rand::random::<u32>)
-        .find(|id| *id != branch && BranchId::try_from(*id).is_err())
-        .unwrap();
-    let (coinbase_header, root) = commitment(next, 21);
-    header.previous_block_hash = zakura_chain::block::Hash(tip);
-    header.time += std::time::Duration::from_secs(75);
-    header.merkle_root.0 = root;
-    let next_tip = header.hash().0;
-    let mut headers = server
-        .upgrade
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .headers
-        .clone();
-    let block_header = header.zcash_serialize_to_vec().unwrap();
-    headers.push(BlockHeader {
-        height: 21,
-        header: block_header.clone(),
-    });
-    let proof = ConsensusBranchProof {
-        block_header,
-        coinbase_header,
-        txid_component_digests: vec![vec![0; 32]; 2],
-        merkle_siblings: vec![],
-    };
-    let mut successor = CapturingLwd::start_for_bonsai_at_tip(21, next_tip).await;
-    db.execute(
-        "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(21,?,1200,X'000000')",
-        [next_tip.as_slice()],
-    )
-    .unwrap();
-    let mut invalid = proof.clone();
-    invalid.coinbase_header[8] ^= 1;
-    *successor.upgrade.lock().unwrap() = Some(std::sync::Arc::new(Upgrade {
-        branch: next,
-        headers: headers.clone(),
-        proof: invalid,
-    }));
-    let failed =
-        branch_discovery::resolve(f.path(), &successor.url, network, 21, &[], |_, _| true).await;
-    assert_eq!(failed.unwrap_err(), "invalid coinbase branch proof");
-    assert_eq!(
-        branch_discovery::snapshot(f.path(), network, 22.into())
-            .unwrap()
-            .branch(),
-        resumed.branch()
+    server.branch.store(
+        u32::from(BranchId::Nu8),
+        std::sync::atomic::Ordering::Relaxed,
     );
-    *successor.upgrade.lock().unwrap() = Some(std::sync::Arc::new(Upgrade {
-        branch: next,
-        headers,
-        proof,
-    }));
-    let verified = branch_discovery::resolve(
-        f.path(),
-        &successor.url,
-        network,
-        21,
-        &[server.url.clone()],
-        |_, _| true,
-    )
-    .await
-    .unwrap();
-    assert_eq!(u32::from(verified.branch()), next);
-    assert_eq!(successor.count("/GetBlockHeaderRange"), 3);
-    assert!(
-        branch_discovery::check_broadcast(&mut successor.client, &raw)
-            .await
-            .is_err()
-    );
-    assert_eq!(successor.count("/SendTransaction"), 0);
-    db.execute("UPDATE blocks SET hash=zeroblob(32) WHERE height=21", [])
-        .unwrap();
-    assert!(branch_discovery::snapshot(f.path(), network, 22.into()).is_err());
+    assert!(branch_discovery::check_broadcast(&mut server.client, &raw)
+        .await
+        .is_err());
+    assert_eq!(server.count("/SendTransaction"), 1);
 }
 
 /// Runs against an isolated NU8-compatible node and indexer whose branch ID was
@@ -1786,15 +1659,31 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
     let seed = keys::mnemonic_to_seed(&phrase).unwrap();
     let (uuid, _) =
         keys::init_db_and_create_account(path, NETWORK, &seed, None, "Upgrade").unwrap();
+    let mut client = sync_engine::open_lwd_channel(URL).await.unwrap();
+    let initial = sync_engine::get_latest_block(&mut client).await.unwrap();
+    if initial.height == 1 {
+        scan(path).await;
+        let before = client
+            .get_lightd_info(zcash_client_backend::proto::service::Empty {})
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(
+            before.payment_branch(&NETWORK, 1.into()).unwrap(),
+            BranchId::Nu8
+        );
+        // Cross activation with this wallet still running and mature the funding outputs.
+        for _ in 0..10 {
+            mine().await;
+        }
+    }
     scan(path).await;
     let tip = open_wallet_db_for_read(path, NETWORK)
         .unwrap()
         .chain_height()
         .unwrap()
         .unwrap();
-    let payment = branch_discovery::resolve(path, URL, NETWORK, tip.into(), &[], |_, _| true)
-        .await
-        .unwrap();
+    let payment = branch_discovery::snapshot(path, NETWORK, tip + 1).unwrap();
     assert!(matches!(payment.branch(), BranchId::Compatible(_)));
     assert!(refresh_at(
         path,

@@ -397,7 +397,6 @@ pub fn get_chain_upgrade_status(
             .map_err(|e| format!("get_lightd_info: {e}"))?
             .into_inner();
 
-            crate::wallet::branch_discovery::remember(&lightwalletd_url, &info);
             let expected_network = network_name(network).to_string();
             Ok(ChainUpgradeStatus {
                 network: expected_network.clone(),
