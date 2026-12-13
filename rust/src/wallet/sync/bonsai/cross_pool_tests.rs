@@ -44,13 +44,15 @@ fn ironwood_fixture() -> Fixture {
         st.scan_cached_blocks(h, 1);
     }
     let fvk = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
-    let (height, _, _) = st.generate_next_block(
-        &fvk,
-        AddressType::DefaultExternal,
-        Zatoshis::const_from_u64(1_000_000),
-    );
-    st.scan_cached_blocks(height, 1);
-    let mut tip = height;
+    for _ in 0..notes {
+        let (height, _, _) = st.generate_next_block(
+            &fvk,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(1_000_000),
+        );
+        st.scan_cached_blocks(height, 1);
+    }
+    let mut tip = BlockHeight::from(0);
     for _ in 0..12 {
         let (h, _) = st.generate_empty_block();
         st.scan_cached_blocks(h, 1);
