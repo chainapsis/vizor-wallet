@@ -174,9 +174,10 @@ fn quote_payment(
     let select = |amount| -> Result<_, WalletFailure> {
         let mut best: Option<(usize, QuotedPayment)> = None;
         for count in 1..=coins.len() {
-            let q = match payment::propose(
-                &payment,
+            let q = match payment::propose_on_branch(
+                &bonsai_network(),
                 height,
+                payment.branch(),
                 &coins[..count],
                 &recipient,
                 amount,
@@ -239,9 +240,10 @@ pub(crate) fn propose(
             return Err("Select a Quantum-Safe recipient".into());
         }
         let owned = owned(path, &db, id, &recipient)?;
-        let (durable, q) = crate::wallet::db::payment_db(path, payment)?
-            .propose_ironwood_payment(
+        let (durable, q) = db
+            .propose_ironwood_payment_on_branch(
                 id,
+                payment.branch(),
                 &tip(path, id)?,
                 &recipient,
                 PaymentAmount::Exact(Zatoshis::from_u64(amount).map_err(error)?),
@@ -347,7 +349,7 @@ pub(crate) fn shield(
         }
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
-        let db = open_wallet_db_for_read(path, bonsai_network())?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
         software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
@@ -383,9 +385,10 @@ pub(crate) fn shield(
             .collect::<Result<Vec<_>, String>>()?;
         let mut best = None;
         for count in 1..=selected.len() {
-            match payment::propose(
-                &payment,
+            match payment::propose_on_branch(
+                &bonsai_network(),
                 height,
+                payment.branch(),
                 &selected[..count],
                 &recipient,
                 PaymentAmount::Max,
@@ -405,7 +408,7 @@ pub(crate) fn shield(
         }
         let q = best.ok_or("Not enough confirmed Quantum-Safe funds to shield")?;
         let amount = q.recipient_value.into_u64();
-        let durable = crate::wallet::db::payment_db(path, payment)?
+        let durable = db
             .reserve_pq_transparent_payment(id, &q.pczt)
             .map_err(error)?;
         let proposal = register(path, uuid, &to, flow, durable, q, "quantum_safe", true)?;

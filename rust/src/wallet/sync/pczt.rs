@@ -4129,7 +4129,7 @@ mod tests {
             store.proposals.insert(
                 id,
                 StoredProposal {
-                    reviewed_branch: zcash_protocol::consensus::BranchId::Nu8,
+                    reviewed_branch: zcash_protocol::consensus::BranchId::Nu8.into(),
                     proposal_id: id,
                     proposal,
                     proposed_tx_version: None,

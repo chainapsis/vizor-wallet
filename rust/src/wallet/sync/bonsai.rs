@@ -674,7 +674,7 @@ async fn rebroadcast_pending(
         };
         let branch =
             crate::wallet::branch_discovery::snapshot(path, bonsai_network(), tip + 1)?.branch();
-        let tx = Transaction::read(raw.as_slice(), branch).map_err(error)?;
+        let tx = Transaction::read_for_branch(raw.as_slice(), branch).map_err(error)?;
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
         conn.execute(
             "UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",
@@ -1081,9 +1081,10 @@ fn plan(
             _ => None,
         });
         let quote = select_quote(&mut source, value, device, |selected, amount| {
-            payment::propose(
-                &payment,
+            payment::propose_on_branch(
+                &bonsai_network(),
                 height,
+                payment.branch(),
                 selected,
                 &recipient,
                 amount,
@@ -1147,7 +1148,7 @@ fn plan(
         let (_, index) = external_pq_key(&origin).ok_or("Invalid PQ transparent change origin")?;
         change_index = Some(index);
     }
-    let durable_id = crate::wallet::db::payment_db(path, payment)?
+    let durable_id = db
         .reserve_pq_transparent_payment(id, &quote.pczt)
         .map_err(error)?;
     draft.durable = Some(durable_id);
@@ -1321,8 +1322,8 @@ async fn checked_for_broadcast(
             .ok_or("Invalid broadcast height")?;
         let payment =
             crate::wallet::branch_discovery::snapshot(path, bonsai_network(), target.into())?;
-        let failure = match crate::wallet::db::payment_db(path, payment)?
-            .pq_transparent_payment_for_broadcast(proposal, client)
+        let failure = match open_wallet_db_for_read(path, bonsai_network())?
+            .pq_transparent_payment_for_broadcast_on_branch(proposal, payment.branch(), client)
             .await
         {
             Ok(raw) => return Ok(raw),
@@ -1364,13 +1365,14 @@ pub(crate) async fn execute(
         handle,
         flow,
         BroadcastChannel::Reuse,
-        move |path, r, db, index, height, params| {
+        move |path, r, db, index, height, payment| {
             let signed = (|| {
                 // Hardware accounts sign on their device; a seed never stands in for one.
                 software_account(db, r.account)?;
                 let seed_fingerprint = verify_seed(db, r.account, &seed)?;
-                let mut pczt = Pczt::parse(&r.envelope, &params, height)
-                    .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+                let mut pczt =
+                    Pczt::parse_on_branch(&r.envelope, &bonsai_network(), height, payment.branch())
+                        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
                 // The signers trust the coins the PCZT claims, so check them against
                 // their funding transactions before anything is signed.
                 pczt.verify_spent_coins(&r.funding)
@@ -1486,7 +1488,7 @@ async fn authorize(
         &WalletDatabase,
         zip32::AccountId,
         BlockHeight,
-        crate::wallet::branch_discovery::PaymentNetwork,
+        crate::wallet::branch_discovery::PaymentTarget,
     ) -> Result<Vec<u8>, String>,
 ) -> Result<send::ExecuteProposalResult, String> {
     proposal_locks::require_active_session()?;
@@ -1519,10 +1521,11 @@ async fn authorize(
         u32::try_from(live.height).map_err(error)?,
     )
     .await?;
-    Pczt::parse(
+    Pczt::parse_on_branch(
         &r.envelope,
-        &payment,
-        BlockHeight::from(u32::try_from(live.height).map_err(error)?) + 1,
+        &bonsai_network(),
+        payment.target(),
+        payment.branch(),
     )
     .map_err(|_| "Network upgrade changed. Review the payment again.")?;
     // Keep the chain-parameter context on this thread. Tokio lends its worker
@@ -1541,15 +1544,19 @@ async fn authorize(
             let pczt = sign(path, r, &db, index, height, payment)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
                 proposal_locks::require_active_session()?;
-                let db = open_wallet_db_for_read(path, bonsai_network())?;
+                let mut db = open_wallet_db_for_read(path, bonsai_network())?;
                 account(&db, r.account)?;
                 let lock = super::stored_proposal_lock(handle, flow)?;
                 if !lock.inputs.is_empty() {
                     proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
                 }
-                crate::wallet::db::payment_db(path, payment)?
-                    .store_signed_pq_transparent_payment(r.durable_id, &pczt, &r.funding)
-                    .map_err(error)?;
+                db.store_signed_pq_transparent_payment_on_branch(
+                    r.durable_id,
+                    payment.branch(),
+                    &pczt,
+                    &r.funding,
+                )
+                .map_err(error)?;
                 // Extraction creates a binding signature. Always use the first bytes
                 // committed by the SDK, including on this initial network attempt.
                 let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -1560,7 +1567,8 @@ async fn authorize(
                         |row| row.get(0),
                     )
                     .map_err(error)?;
-                let signed = Transaction::read(raw.as_slice(), payment.branch()).map_err(error)?;
+                let signed = Transaction::read_for_branch(raw.as_slice(), payment.branch())
+                    .map_err(error)?;
                 durable = Some((signed.txid().to_string(), raw.clone()));
                 conn.execute("UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",params![r.durable_id,hex::encode(signed.txid().as_ref())]).map_err(error)?;
                 Ok::<_, String>(raw)
@@ -1604,7 +1612,7 @@ async fn authorize(
     .await;
     if let Err(e) = check {
         REQUESTS.lock().map_err(error)?.remove(&handle);
-        let tx = Transaction::read(raw.as_slice(), payment.branch()).map_err(error)?;
+        let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).map_err(error)?;
         return Ok(send::ExecuteProposalResult {
             txids: tx.txid().to_string(),
             status: "pending_broadcast".into(),
@@ -1632,7 +1640,7 @@ async fn authorize(
     if let Some(message) = &message {
         log::warn!("Quantum-Safe: first broadcast failed: {message}");
     }
-    let tx = Transaction::read(raw.as_slice(), payment.branch()).map_err(error)?;
+    let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).map_err(error)?;
     REQUESTS.lock().map_err(error)?.remove(&handle);
     Ok(send::ExecuteProposalResult {
         txids: tx.txid().to_string(),

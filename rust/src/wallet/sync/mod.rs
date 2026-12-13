@@ -611,7 +611,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub(super) struct StoredProposal {
-    pub reviewed_branch: zcash_protocol::consensus::BranchId,
+    pub reviewed_branch: zcash_primitives::transaction::TransactionBranch,
     pub proposal_id: u64,
     pub proposal: zcash_client_backend::proposal::Proposal<
         send::WalletFeeRule,

@@ -1545,7 +1545,7 @@ async fn unknown_upgrade_signs_a_software_payment() {
     let selected = branch_discovery::resolve(f.path(), &server.url, network, 20)
         .await
         .unwrap();
-    assert_eq!(u32::from(selected.branch()), branch);
+    assert_eq!(selected.branch().raw(), branch);
     assert!(selected.require_device_support().is_err());
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "upgrade").unwrap();
     let result = execute(
@@ -1565,7 +1565,7 @@ async fn unknown_upgrade_signs_a_software_payment() {
         })
         .unwrap();
     let tx = zcash_client_backend::data_api::read_history_transaction(&raw, BranchId::Nu8).unwrap();
-    assert_eq!(u32::from(tx.consensus_branch_id()), branch);
+    assert_eq!(tx.transaction_branch().raw(), branch);
     assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
     assert_eq!(server.count("/GetBlockHeaderRange"), 0);
     assert_eq!(server.count("/GetConsensusBranchProof"), 0);
@@ -1674,7 +1674,7 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
             .into_inner();
         assert_eq!(
             before.payment_branch(&NETWORK, 1.into()).unwrap(),
-            BranchId::Nu8
+            BranchId::Nu8.into()
         );
         // Cross activation with this wallet still running and mature the funding outputs.
         for _ in 0..10 {
@@ -1688,7 +1688,8 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
         .unwrap()
         .unwrap();
     let payment = branch_discovery::snapshot(path, NETWORK, tip + 1).unwrap();
-    assert!(matches!(payment.branch(), BranchId::Compatible(_)));
+    assert!(BranchId::try_from(payment.branch().raw()).is_err());
+    assert_eq!(BranchId::for_height(&NETWORK, tip), BranchId::Nu8);
     assert!(refresh_at(
         path,
         URL,

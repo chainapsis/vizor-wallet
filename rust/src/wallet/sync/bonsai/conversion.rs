@@ -2,7 +2,7 @@
 use super::*;
 
 fn legacy_quote(
-    payment: &crate::wallet::branch_discovery::PaymentNetwork,
+    payment: &crate::wallet::branch_discovery::PaymentTarget,
     source: &mut Inputs,
     recipient: &Destination,
     height: BlockHeight,
@@ -33,9 +33,10 @@ fn legacy_quote(
     }
     let mut best = None;
     for count in 1..=source.selected.len() {
-        match payment::propose(
-            payment,
+        match payment::propose_on_branch(
+            &bonsai_network(),
             height,
+            payment.branch(),
             &source.selected[..count],
             recipient,
             PaymentAmount::Max,
@@ -118,21 +119,21 @@ pub(crate) fn propose(
         let recipient = shielded::destination(&db, id, &to, height)?;
         let (durable, q) = if let Some(inputs) = legacy.as_mut() {
             let q = legacy_quote(&payment, inputs, &recipient, height)?;
-            let durable = crate::wallet::db::payment_db(path, payment)?
+            let durable = db
                 .reserve_pq_transparent_payment(id, &q.pczt)
                 .map_err(error)?;
             (durable, q)
         } else {
-            crate::wallet::db::payment_db(path, payment)?
-                .propose_ironwood_payment(
-                    id,
-                    &shielded::tip(path, id)?,
-                    &recipient,
-                    PaymentAmount::Max,
-                    crate::wallet::confirmations_policy(),
-                    &fee_rule(height),
-                )
-                .map_err(error)?
+            db.propose_ironwood_payment_on_branch(
+                id,
+                payment.branch(),
+                &shielded::tip(path, id)?,
+                &recipient,
+                PaymentAmount::Max,
+                crate::wallet::confirmations_policy(),
+                &fee_rule(height),
+            )
+            .map_err(error)?
         };
         let amount = q.recipient_value.into_u64();
         let proposal = shielded::register(path, uuid, &to, flow, durable, q, source, true)?;

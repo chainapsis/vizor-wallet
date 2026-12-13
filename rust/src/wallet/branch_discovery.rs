@@ -10,34 +10,19 @@ use tonic::transport::Channel;
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, Empty, LightdInfo,
 };
-use zcash_protocol::consensus::{
-    BlockHeight, BranchId, NetworkType, NetworkUpgrade, Parameters, SigningContext,
-};
+use zcash_primitives::transaction::TransactionBranch;
+use zcash_protocol::consensus::{BlockHeight, BranchId};
 
 type Client = CompactTxStreamerClient<Channel>;
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PaymentNetwork {
-    pub network: WalletNetwork,
-    branch: BranchId,
+pub(crate) struct PaymentTarget {
+    network: WalletNetwork,
+    branch: TransactionBranch,
     target: BlockHeight,
 }
 
-impl Parameters for PaymentNetwork {
-    fn network_type(&self) -> NetworkType {
-        self.network.network_type()
-    }
-    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
-        self.network.activation_height(nu)
-    }
-    fn signing_context(&self, height: BlockHeight) -> Option<SigningContext> {
-        match self.branch {
-            BranchId::Compatible(ctx) if height == self.target => Some(ctx),
-            _ => None,
-        }
-    }
-}
-impl PaymentNetwork {
+impl PaymentTarget {
     // Builders use the reviewed minimum height, even if the tip moved since review.
     pub fn for_proposal(self, target: BlockHeight) -> Result<Self, String> {
         if target > self.target
@@ -49,12 +34,15 @@ impl PaymentNetwork {
         Ok(Self { target, ..self })
     }
     pub fn require_device_support(self) -> Result<(), String> {
-        if matches!(self.branch, BranchId::Compatible(_)) {
+        if BranchId::try_from(self.branch.raw()).is_err() {
             return Err("Hardware signing requires a supported network upgrade.".into());
         }
         Ok(())
     }
-    pub fn branch(self) -> BranchId {
+    pub fn target(self) -> BlockHeight {
+        self.target
+    }
+    pub fn branch(self) -> TransactionBranch {
         self.branch
     }
 }
@@ -62,14 +50,14 @@ impl PaymentNetwork {
 // Proposals are synchronous and have no endpoint. Keep only the most recent
 // observation per wallet. Signing always asks the actual route again, including
 // after an endpoint change at the same height.
-static PROPOSALS: LazyLock<Mutex<HashMap<String, PaymentNetwork>>> =
+static PROPOSALS: LazyLock<Mutex<HashMap<String, PaymentTarget>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(crate) fn snapshot(
     path: &str,
     network: WalletNetwork,
     target: BlockHeight,
-) -> Result<PaymentNetwork, String> {
+) -> Result<PaymentTarget, String> {
     let cache = PROPOSALS.lock().map_err(|_| "Branch cache unavailable")?;
     if let Some(payment) = cache
         .get(path)
@@ -77,9 +65,9 @@ pub(crate) fn snapshot(
     {
         return Ok(*payment);
     }
-    Ok(PaymentNetwork {
+    Ok(PaymentTarget {
         network,
-        branch: BranchId::for_height(&network, target),
+        branch: BranchId::for_height(&network, target).into(),
         target,
     })
 }
@@ -97,7 +85,7 @@ pub(crate) async fn resolve(
     url: &str,
     network: WalletNetwork,
     tip: u32,
-) -> Result<PaymentNetwork, String> {
+) -> Result<PaymentTarget, String> {
     if BranchId::for_height(&network, tip.into()) != BranchId::Nu8 {
         return snapshot(
             path,
@@ -116,12 +104,12 @@ pub(crate) async fn resolve_on(
     client: &mut Client,
     network: WalletNetwork,
     tip: u32,
-) -> Result<PaymentNetwork, String> {
+) -> Result<PaymentTarget, String> {
     let target = tip.checked_add(1).ok_or("Invalid network height")?.into();
     if BranchId::for_height(&network, tip.into()) != BranchId::Nu8 {
-        return Ok(PaymentNetwork {
+        return Ok(PaymentTarget {
             network,
-            branch: BranchId::for_height(&network, target),
+            branch: BranchId::for_height(&network, target).into(),
             target,
         });
     }
@@ -129,7 +117,7 @@ pub(crate) async fn resolve_on(
     let branch = info
         .payment_branch(&network, tip.into())
         .map_err(|e| e.to_string())?;
-    let payment = PaymentNetwork {
+    let payment = PaymentTarget {
         network,
         branch,
         target,
@@ -162,7 +150,7 @@ pub(crate) async fn check_broadcast(client: &mut Client, raw: &[u8]) -> Result<(
     let current = info
         .payment_branch(&network, tip.into())
         .map_err(|e| tonic::Status::failed_precondition(e.to_string()))?;
-    if u32::from(current) != signed {
+    if current.raw() != signed {
         return Err(tonic::Status::failed_precondition(
             "Network upgrade changed. Sync and review the payment again.",
         ));

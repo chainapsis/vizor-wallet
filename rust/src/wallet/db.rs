@@ -212,16 +212,7 @@ pub(crate) fn open_wallet_db_readonly_with_timeout(
 /// read under the durable policy, including one applied after the handle
 /// opened.
 fn wallet_db(conn: rusqlite::Connection, db_path: &str, network: WalletNetwork) -> WalletDatabase {
-    configured_wallet(conn, db_path, network, network)
-}
-
-fn configured_wallet<P: zcash_protocol::consensus::Parameters>(
-    conn: rusqlite::Connection,
-    db_path: &str,
-    network: WalletNetwork,
-    params: P,
-) -> WalletDb<rusqlite::Connection, P, SystemClock, OsRng> {
-    WalletDb::from_connection(conn, params, SystemClock, OsRng)
+    WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
         .with_enhance_pir_session(enhance_pir_session(db_path))
         .with_transparent_pir_session(transparent_pir_session(db_path))
@@ -924,16 +915,4 @@ mod tests {
             assert_eq!(wallet_db_write_epoch() % 2, 1);
         });
     }
-}
-
-#[cfg(feature = "bonsai-regtest")]
-pub(crate) fn payment_db(
-    path: &str,
-    params: super::branch_discovery::PaymentNetwork,
-) -> Result<
-    WalletDb<rusqlite::Connection, super::branch_discovery::PaymentNetwork, SystemClock, OsRng>,
-    String,
-> {
-    let conn = open_existing_wallet_raw_conn_with_timeout(path, WALLET_DB_BUSY_TIMEOUT)?;
-    Ok(configured_wallet(conn, path, params.network, params))
 }

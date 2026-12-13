@@ -27,7 +27,7 @@
 //! **Sapling-proofs shortcut**: Orchard-only sends (recipient has an
 //! Orchard receiver) go through [`NoOpSpendProver`] /
 //! [`NoOpOutputProver`] so we don't have to ship the 50MB Sapling
-//! params with the app. `create_proposed_transactions` only touches
+//! params with the app. `create_proposed_transactions_on_branch` only touches
 //! the provers for Sapling spend/output circuits, so for an
 //! Orchard-only proposal these never get called — if they do get
 //! called it's a bug (the proposal contained unexpected Sapling
@@ -51,6 +51,8 @@ use shardtree::{
     store::ShardStore,
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+#[cfg(test)]
+use zcash_client_backend::data_api::wallet::create_proposed_transactions;
 use zcash_client_backend::data_api::wallet::input_selection::{
     GreedyInputSelector, InputSelector, InputSelectorError, LockFilter, LockedInputPolicy,
     NoteSelection, ShieldingSelector, SpendPolicy,
@@ -60,8 +62,8 @@ use zcash_client_backend::{
         error::Error as WalletError,
         transparent_ledger::{TransparentAuthority, TransparentLedgerMode, TransparentLedgerRead},
         wallet::{
-            self, create_proposed_transactions, propose_send_max_transfer, propose_shielding,
-            ConfirmationsPolicy, TargetHeight,
+            self, create_proposed_transactions_on_branch, propose_send_max_transfer,
+            propose_shielding, ConfirmationsPolicy, TargetHeight,
         },
         Account as _, AccountMeta, Balance, CoinbaseFilter, ConsolidationNotes, InputSource,
         MaxSpendMode, NoteFilter, NoteRetention, OutputLockStore, ReceivedNotes, TargetValue,
@@ -210,7 +212,7 @@ pub(super) async fn live_payment(
     lightwalletd_url: &str,
     network: WalletNetwork,
     stored: &StoredProposal,
-) -> Result<(BlockHeight, crate::wallet::branch_discovery::PaymentNetwork), String> {
+) -> Result<(BlockHeight, crate::wallet::branch_discovery::PaymentTarget), String> {
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
     let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
         .await
@@ -1714,17 +1716,19 @@ pub(crate) async fn shield_transparent_balance(
                 live_tip,
             )?;
             let payment = payment.for_proposal(proposal.min_target_height().into())?;
-            let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
-                &mut db,
-                &payment,
-                &spend_prover,
-                &output_prover,
-                &wallet::SpendingKeys::from_unified_spending_key(usk),
-                OvkPolicy::Sender,
-                &proposal,
-                Some(expiry_height),
-            )
-            .map_err(|e| format!("Create shielding TX failed: {e}"))?;
+            let txids =
+                create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
+                    &mut db,
+                    &network,
+                    payment.branch(),
+                    &spend_prover,
+                    &output_prover,
+                    &wallet::SpendingKeys::from_unified_spending_key(usk),
+                    OvkPolicy::Sender,
+                    &proposal,
+                    Some(expiry_height),
+                )
+                .map_err(|e| format!("Create shielding TX failed: {e}"))?;
 
             Ok::<_, String>((txids, fee_zatoshi, shielded_zatoshi))
         },
@@ -1934,9 +1938,10 @@ async fn execute_stored_proposal(
                 (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
                     let prover =
                         LocalTxProver::new(std::path::Path::new(sp), std::path::Path::new(op));
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &payment,
+                        &network,
+                        payment.branch(),
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1949,9 +1954,10 @@ async fn execute_stored_proposal(
                 _ => {
                     let spend_prover = NoOpSpendProver;
                     let output_prover = NoOpOutputProver;
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
-                        &payment,
+                        &network,
+                        payment.branch(),
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -7714,7 +7720,7 @@ fn change_split_policy(is_ledger: bool) -> SplitPolicy {
 
 // ======================== No-op Sapling Provers ========================
 // Used for Orchard-only transactions where Sapling params are not
-// available. `create_proposed_transactions` only invokes the
+// available. `create_proposed_transactions_on_branch` only invokes the
 // Sapling prover methods for proposals that actually contain a
 // Sapling bundle, so for an Orchard-only proposal these methods
 // should never be called. If they are called we log and fail noisily
