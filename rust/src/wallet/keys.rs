@@ -42,7 +42,7 @@ pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
     "This account is already in your wallet.";
 const DUPLICATE_KEYSTONE_ACCOUNT_MESSAGE: &str = "This Keystone account is already in your wallet.";
 const DUPLICATE_LEDGER_ACCOUNT_MESSAGE: &str = "This Ledger account is already in your wallet.";
-const KEY_SOURCE_KEYSTONE: &str = "vizor.hardware.keystone.v1";
+pub(crate) const KEY_SOURCE_KEYSTONE: &str = "vizor.hardware.keystone.v1";
 pub(crate) const KEY_SOURCE_LEDGER: &str = "vizor.hardware.ledger.v1";
 const MIN_MNEMONIC_WORD_COUNT: usize = 12;
 const MAX_MNEMONIC_WORD_COUNT: usize = 24;

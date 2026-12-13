@@ -4,14 +4,9 @@ use orchard::keys::{FullViewingKey, Scope};
 use zcash_client_backend::data_api::{MaxSpendMode, TargetValue};
 use zcash_protocol::ShieldedPool;
 
-fn allow_ironwood_payment(db: &WalletDatabase, id: AccountUuid) -> Result<(), String> {
-    #[cfg(feature = "bonsai-hardware")]
-    if ledger::account_index(db, id)?.is_some() {
-        return Ok(());
-    }
-    software_account(db, id)?;
-    Ok(())
-}
+/// The refusal for an Ironwood payment whose request exceeds a Keystone's scan budget.
+pub(super) const KEYSTONE_NOTE_LIMIT: &str =
+    "This payment needs more Ironwood notes than a Keystone signs at once";
 
 pub(super) fn fvk(db: &WalletDatabase, id: AccountUuid) -> Result<FullViewingKey, String> {
     db.get_account(id)
@@ -94,7 +89,7 @@ fn ironwood_coins(
     id: AccountUuid,
     height: BlockHeight,
 ) -> Result<(Vec<SelectedCoin>, Change), String> {
-    allow_ironwood_payment(db, id)?;
+    account(db, id)?;
     let policy = crate::wallet::confirmations_policy();
     let fvk = fvk(db, id)?;
     let notes = db
@@ -171,6 +166,7 @@ pub(crate) fn quote(
     // A quote spends only Ironwood notes. PQ discovery may still need a device
     // key, so check its coverage at proposal time, before reserving notes.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
+    let device = Device::of(&db, id)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -178,6 +174,7 @@ pub(crate) fn quote(
         .map_err(error)?
         .map_or(PaymentAmount::Max, PaymentAmount::Exact);
     let mut best = None;
+    let mut refused = false;
     for count in 1..=coins.len() {
         match payment::propose(
             &bonsai_network(),
@@ -188,6 +185,15 @@ pub(crate) fn quote(
             Some(&change),
             &fee,
         ) {
+            // More notes never fit a device that refused fewer. A smaller amount over a
+            // Max's notes adds change, so Max leaves room for it.
+            Ok(q)
+                if device
+                    .is_some_and(|d| !d.signs(&q.pczt, matches!(amount, PaymentAmount::Max))) =>
+            {
+                refused = true;
+                break;
+            }
             Ok(q)
                 if best
                     .as_ref()
@@ -203,7 +209,11 @@ pub(crate) fn quote(
             Err(e) => return Err(format!("Ironwood quote failed: {e:?}")),
         }
     }
-    let q = best.ok_or("Not enough spendable Ironwood funds")?;
+    let q = best.ok_or(if refused {
+        KEYSTONE_NOTE_LIMIT
+    } else {
+        "Not enough spendable Ironwood funds"
+    })?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -222,7 +232,7 @@ pub(crate) fn propose(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        allow_ironwood_payment(&db, id)?;
+        account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
         let recipient = destination(&db, id, to, height)?;
@@ -275,6 +285,10 @@ pub(super) fn register(
             > crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL
     {
         return Err("Ledger supports at most 32 Ironwood actions".into());
+    }
+    #[cfg(feature = "bonsai-hardware")]
+    if source == "ironwood" && keystone::is_keystone(&db, id)? && !keystone::signs(&q.pczt, false) {
+        return Err(KEYSTONE_NOTE_LIMIT.into());
     }
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,

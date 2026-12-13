@@ -237,8 +237,9 @@ Dart reads the switch through `bonsaiHardwareEnabledProvider`, which asks Rust's
 `bonsai_hardware_enabled()`. With it on, a Keystone account shares its Bonsai
 receiver keys over QR from Receive and signs Quantum-Safe payments by QR. A Ledger
 account sets up its keys and signs over USB on desktop, and pairs on Regtest and
-a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Move in
-and Move out stay software only, because Rust refuses hardware conversions.
+a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Both
+move funds between Shielded and Quantum-Safe through Send. Vault Move in and
+Move out stay software only, because Rust refuses hardware conversions.
 
 A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
 64 KiB, which fits eight Quantum-Safe coins, and `plan()` checks the firmware's
@@ -247,6 +248,16 @@ A larger amount is refused with a message naming the device, its limit and what
 it can send now. Firmware with the older 32 KiB reply fits about four coins.
 Requests carry ZIP 374 PCZTs and name the network, so the firmware's Bonsai
 signer must read both. Firmware from before its ZIP 374 move refuses them.
+
+A Keystone pays a Quantum-Safe recipient from Shielded funds, and shields
+Quantum-Safe or Public funds to an Ironwood receiver. Vizor finalizes the PCZT
+before the request QR, so the device reviews every Ironwood output and signs
+only real spends. Vizor proves the reply itself, which keeps proofs off both
+QRs. The request must fit the firmware's 32 KiB scan budget, which holds 14
+Ironwood notes. A shielding reply holds seven Quantum-Safe coins, one fewer
+than a plain payment, because it also carries the Ironwood signatures. The
+firmware needs its shielded review and signs only Testnet and Mainnet
+requests, so test a Keystone on a Bonsai Testnet fork, not local Regtest.
 
 ## SHA-2 acceleration
 

@@ -10,6 +10,12 @@ use zcash_protocol::{
 };
 
 fn ironwood_fixture() -> Fixture {
+    ironwood_fixture_with(1)
+}
+
+/// A software account with `notes` Ironwood notes of 1,000,000 zatoshis each, a provisioned
+/// PQ key window and a fresh Quantum-Safe receiver as `address`.
+fn ironwood_fixture_with(notes: usize) -> Fixture {
     use crate::wallet::network::{
         configure_bonsai, configure_regtest_nu6_3_activation_height,
         configure_regtest_nu7_activation_height,
@@ -44,13 +50,15 @@ fn ironwood_fixture() -> Fixture {
         st.scan_cached_blocks(h, 1);
     }
     let fvk = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
-    let (height, _, _) = st.generate_next_block(
-        &fvk,
-        AddressType::DefaultExternal,
-        Zatoshis::const_from_u64(1_000_000),
-    );
-    st.scan_cached_blocks(height, 1);
-    let mut tip = height;
+    for _ in 0..notes {
+        let (height, _, _) = st.generate_next_block(
+            &fvk,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(1_000_000),
+        );
+        st.scan_cached_blocks(height, 1);
+    }
+    let mut tip = BlockHeight::from(0);
     for _ in 0..12 {
         let (h, _) = st.generate_empty_block();
         st.scan_cached_blocks(h, 1);
@@ -523,4 +531,230 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
     assert!(history::detail(f.path(), &f.uuid, &detail.txid_hex)
         .unwrap()
         .is_none());
+}
+
+/// Makes the fixture's account a Keystone account of the same seed.
+#[cfg(feature = "bonsai-hardware")]
+fn keystone_account(path: &str) {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET key_source=?1",
+            [keys::KEY_SOURCE_KEYSTONE],
+        )
+        .unwrap();
+}
+
+/// Signs a Keystone request as the firmware's `app_zcash_bonsai` crate does: it decodes the
+/// request with no bytes left over, then signs the account's Ironwood spends and each PQ
+/// input with the key the request names. The signers refuse an unfinalized PCZT.
+#[cfg(feature = "bonsai-hardware")]
+fn keystone_device(request: &[u8], seed: &SecretVec<u8>) -> Vec<u8> {
+    use serde::Deserialize;
+    use zakura_pq_keys::{PqKeyOrigin, PqKeyScope};
+    #[derive(Deserialize, PartialEq, Debug)]
+    enum Network {
+        Main,
+        Test,
+        Regtest,
+    }
+    #[derive(Deserialize)]
+    struct Request {
+        envelope: Vec<u8>,
+        network: Network,
+        seed_fingerprint: [u8; 32],
+        account: u32,
+        legacy_keys: Vec<(bool, u32)>,
+        pq_keys: Vec<u32>,
+    }
+    assert!(request.len() <= 32 * 1024 - 8);
+    let (r, rest) =
+        postcard::take_from_bytes::<Request>(request.strip_prefix(b"ZBRQ\x01").unwrap()).unwrap();
+    assert!(rest.is_empty());
+    assert_eq!(r.network, Network::Regtest);
+    assert_eq!(
+        Some(r.seed_fingerprint),
+        zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret()).map(|f| f.to_bytes())
+    );
+    assert!(r.legacy_keys.is_empty());
+    let account = zip32::AccountId::try_from(r.account).unwrap();
+    let mut pczt = Pczt::parse_on_device(&r.envelope, NetworkType::Regtest).unwrap();
+    let usk = UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), account)
+        .unwrap();
+    pczt.sign_ironwood(&orchard::keys::SpendAuthorizingKey::from(usk.orchard()))
+        .unwrap();
+    let mut signer = SeedPqSigner::new(seed, &WalletNetwork::Regtest, 21.into()).unwrap();
+    pczt.sign_bonsai(|request| {
+        let origin = PqKeyOrigin {
+            network: NetworkType::Regtest,
+            account,
+            policy: PqKeyPolicy::first_slice(),
+            scope: PqKeyScope::External,
+            index: PqKeyIndex::new(r.pq_keys[request.pq_input()]).unwrap(),
+        };
+        let signature = signer.sign(&[PqSignRequest {
+            origin,
+            message: request.digest().to_vec(),
+            ctx: request.signing_context().into(),
+        }])?;
+        Ok::<_, zakura_pq_keys::PqSignerError>(Some(signature.into_iter().next().unwrap().0))
+    })
+    .unwrap();
+    pczt.serialize()
+}
+
+/// The fixture account's first external Ironwood address.
+#[cfg(feature = "bonsai-hardware")]
+fn own_ironwood_address(f: &Fixture) -> String {
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let address = shielded::fvk(&db, id)
+        .unwrap()
+        .address_at(0u32, orchard::keys::Scope::External);
+    zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+        .unwrap()
+        .to_zcash_address(NetworkType::Regtest)
+        .to_string()
+}
+
+/// The stored payment of the fixture's only proposal.
+#[cfg(feature = "bonsai-hardware")]
+fn stored_payment(path: &str) -> Transaction {
+    let raw: Vec<u8> = open_readonly_conn(path)
+        .unwrap()
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap()
+}
+
+/// A Keystone signs the Ironwood spend that pays a Quantum-Safe recipient. Vizor proves
+/// the reply and broadcasts it.
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn keystone_pays_a_quantum_safe_recipient_from_ironwood() {
+    let f = ironwood_fixture();
+    keystone_account(f.path());
+    let (height, hash): (u64, [u8; 32]) = open_readonly_conn(f.path())
+        .unwrap()
+        .query_row(
+            "SELECT height,hash FROM blocks ORDER BY height DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "keystone-out").unwrap();
+    let request = keystone::sign_request(f.path(), p.proposal_id, "keystone-out")
+        .unwrap()
+        .unwrap();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_at_tip(height, hash)
+            .await;
+    let result = keystone::finish(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "keystone-out",
+        keystone_device(&request, &f.seed),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    let tx = stored_payment(f.path());
+    assert!(tx.ironwood_bundle().is_some());
+    assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+}
+
+/// A Keystone signs the Quantum-Safe coin that pays an Ironwood receiver, with change
+/// back to the coin's key. Vizor proves the reply and broadcasts it.
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn keystone_shields_quantum_safe_coins_into_ironwood() {
+    let f = Fixture::new();
+    keystone_account(f.path());
+    let p = propose(
+        f.path(),
+        &f.uuid,
+        &own_ironwood_address(&f),
+        500_000,
+        "keystone-in",
+    )
+    .unwrap();
+    let request = keystone::sign_request(f.path(), p.proposal_id, "keystone-in")
+        .unwrap()
+        .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let result = keystone::finish(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "keystone-in",
+        keystone_device(&request, &f.seed),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    let tx = stored_payment(f.path());
+    assert!(tx.ironwood_bundle().is_some());
+    assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
+    assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+}
+
+/// A Keystone's reply also carries the Ironwood action's signature, so it shields seven
+/// Quantum-Safe coins at once, one fewer than it pays to a Quantum-Safe recipient.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_shields_seven_quantum_safe_coins_but_not_eight() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let to = shielded::destination(&db, id, &own_ironwood_address(&f), 21.into()).unwrap();
+    let rule = FeeRule::non_standard(
+        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
+            &WalletNetwork::Regtest,
+            21.into(),
+        ))
+        .unwrap(),
+        2,
+        150,
+        34,
+    )
+    .unwrap();
+    let coins = pq_coins(8);
+    let quote = |count: usize| {
+        payment::propose(
+            &WalletNetwork::Regtest,
+            21.into(),
+            &coins[..count],
+            &to,
+            PaymentAmount::Max,
+            None,
+            &rule,
+        )
+        .unwrap()
+        .pczt
+    };
+    assert!(keystone::signs(&quote(7), true));
+    assert!(!keystone::signs(&quote(8), false));
+}
+
+/// A Keystone request fits 14 Ironwood notes in the firmware's 32 KiB scan budget. Max
+/// spends the 14 largest, and an amount that needs more is refused before review.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_spends_fourteen_ironwood_notes_but_not_fifteen() {
+    let f = ironwood_fixture_with(15);
+    keystone_account(f.path());
+    let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(amount + fee, 14_000_000);
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(14_500_000)),
+        Err(shielded::KEYSTONE_NOTE_LIMIT.into())
+    );
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, amount, "keystone-max").unwrap();
+    let request = keystone::sign_request(f.path(), p.proposal_id, "keystone-max")
+        .unwrap()
+        .unwrap();
+    keystone_device(&request, &f.seed);
 }

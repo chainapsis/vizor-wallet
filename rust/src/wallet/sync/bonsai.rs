@@ -1048,9 +1048,6 @@ fn plan(
     if ledger && legacy_only && !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Select a Quantum-Safe recipient for transparent funding".into());
     }
-    if !ledger && matches!(recipient, Destination::Ironwood { .. }) {
-        software_account(&db, id)?;
-    }
     let rule = FeeRule::non_standard(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
             .map_err(error)?,
