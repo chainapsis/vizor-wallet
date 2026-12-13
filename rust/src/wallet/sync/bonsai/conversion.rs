@@ -39,7 +39,7 @@ fn legacy_quote(
             recipient,
             PaymentAmount::Max,
             None,
-            &shielded::rule(height)?,
+            &fee_rule(height),
         ) {
             Ok(q)
                 if best
@@ -127,7 +127,7 @@ pub(crate) fn propose(
                 &recipient,
                 PaymentAmount::Max,
                 crate::wallet::confirmations_policy(),
-                &shielded::rule(height)?,
+                &fee_rule(height),
             )
             .map_err(error)?
         };

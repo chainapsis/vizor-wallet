@@ -366,9 +366,9 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
-    assert!(fee > 2000);
+    assert_eq!(fee, 10_000);
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + max_fee, 1_000_000);
+    assert_eq!((max, max_fee), (990_000, 10_000));
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
@@ -532,7 +532,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
-    let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
+    let rule = fee_rule(21.into());
     let value = Zatoshis::const_from_u64(100_000);
     let quote = select_quote(&mut source, Some(value), None, |coins, amount| {
         payment::propose(
@@ -584,7 +584,7 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_987_000, 13_000));
     propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
@@ -614,7 +614,7 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
     super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
     // Ordinary Send retains the existing mixed-input Max behavior.
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_989_000, 11_000));
 }
 
 #[test]
@@ -1357,17 +1357,7 @@ fn quote_coins(
     coins: &[SelectedCoin],
     amount: PaymentAmount,
 ) -> Result<QuotedPayment, payment::PaymentError> {
-    let rule = FeeRule::non_standard(
-        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(
-            &WalletNetwork::Regtest,
-            21.into(),
-        ))
-        .unwrap(),
-        2,
-        150,
-        34,
-    )
-    .unwrap();
+    let rule = fee_rule(21.into());
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
@@ -1380,6 +1370,27 @@ fn quote_coins(
         None,
         &rule,
     )
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn pq_fees_round_once_for_max_and_change() {
+    let f = Fixture::new();
+    let coins = pq_coins(32);
+    for (count, expected) in [(1, 10_000), (5, 50_000), (32, 317_000)] {
+        for amount in [
+            PaymentAmount::Max,
+            PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+        ] {
+            let q = quote_coins(&f, &coins[..count], amount).unwrap();
+            assert_eq!(q.fee.into_u64(), expected);
+            assert_eq!(q.pczt.fee().unwrap(), q.fee);
+            assert_eq!(
+                q.recipient_value.into_u64() + q.change_value.into_u64() + expected,
+                count as u64 * 10_000_000
+            );
+        }
+    }
 }
 
 /// A Keystone signs eight Quantum-Safe coins in one 64 KiB reply, as the firmware's own
@@ -1471,7 +1482,9 @@ fn hardware_payments_spend_only_the_coins_the_device_signs() {
             limit + 1
         )));
         if name == "Keystone" {
-            assert!(refused.message.ends_with("0.79578 TAZ now."));
+            assert!(refused.message.ends_with("0.7992 TAZ now."));
+        } else {
+            assert!(refused.message.ends_with("3.19683 TAZ now."));
         }
     }
 }
