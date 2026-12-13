@@ -61,17 +61,6 @@ pub(super) fn pool(d: &Destination) -> &'static str {
     }
 }
 
-pub(super) fn rule(height: BlockHeight) -> Result<FeeRule, String> {
-    FeeRule::non_standard(
-        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
-            .map_err(error)?,
-        2,
-        150,
-        34,
-    )
-    .ok_or("Invalid fee rule".into())
-}
-
 pub(super) fn tip(
     path: &str,
     id: AccountUuid,
@@ -175,7 +164,7 @@ fn quote_payment(
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
     #[cfg(feature = "bonsai-hardware")]
     let keystone = keystone::is_keystone(&db, id)?;
-    let fee = rule(height)?;
+    let fee = fee_rule(height);
     let amount = amount
         .map(Zatoshis::from_u64)
         .transpose()
@@ -252,7 +241,7 @@ pub(crate) fn propose(
                 &recipient,
                 PaymentAmount::Exact(Zatoshis::from_u64(amount).map_err(error)?),
                 crate::wallet::confirmations_policy(),
-                &rule(height)?,
+                &fee_rule(height),
             )
             .map_err(error)?;
         register(path, uuid, to, flow, durable, q, "ironwood", owned)
@@ -395,7 +384,7 @@ pub(crate) fn shield(
                 &recipient,
                 PaymentAmount::Max,
                 None,
-                &rule(height)?,
+                &fee_rule(height),
             ) {
                 Ok(q)
                     if best
