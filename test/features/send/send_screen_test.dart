@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -2133,6 +2134,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('0.79578'), findsNothing);
+    // The message runs past one line, so it wraps instead of being cut off.
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const ValueKey('send_amount_error_text')),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
 
     // Showing amounts again redraws the same error with its amount.
     final container = ProviderScope.containerOf(
