@@ -115,6 +115,17 @@ fn reject_discard_ovk_proposal(stored: &StoredProposal) -> Result<(), String> {
     }
 }
 
+async fn hardware_expiry(
+    db_path: &str,
+    url: &str,
+    network: WalletNetwork,
+    stored: &StoredProposal,
+) -> Result<zcash_protocol::consensus::BlockHeight, String> {
+    let (expiry, payment) = super::send::live_payment(db_path, url, network, stored).await?;
+    payment.require_device_support()?;
+    Ok(expiry)
+}
+
 pub struct TexPcztPair {
     pub pczts: Vec<Vec<u8>>,
     pub signer_pczts: Vec<Vec<u8>>,
@@ -505,12 +516,8 @@ pub async fn create_pczt_from_proposal(
             )),
         };
     }
-    let live_expiry_height = match super::send::live_send_expiry_height(
-        lightwalletd_url,
-        network,
-        zcash_protocol::consensus::BlockHeight::from(stored.proposal.min_target_height()),
-    )
-    .await
+    let live_expiry_height = match hardware_expiry(db_path, lightwalletd_url, network, &stored)
+        .await
     {
         Ok(height) => height,
         Err(error) => {
@@ -618,19 +625,14 @@ pub async fn create_tex_pczts_from_proposal(
         let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
         return Err("Proposal belongs to a different wallet database or network".to_string());
     }
-    let live_expiry_height = match super::send::live_send_expiry_height(
-        lightwalletd_url,
-        network,
-        zcash_protocol::consensus::BlockHeight::from(stored.proposal.min_target_height()),
-    )
-    .await
-    {
-        Ok(height) => height,
-        Err(error) => {
-            let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
-            return Err(error);
-        }
-    };
+    let live_expiry_height =
+        match hardware_expiry(db_path, lightwalletd_url, network, &stored).await {
+            Ok(height) => height,
+            Err(error) => {
+                let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
+                return Err(error);
+            }
+        };
 
     let result = with_wallet_db_write_lock("pczt.create_tex_pczts_from_proposal", || {
         let current_lock = stored_proposal_lock(stored.proposal_id, &stored.send_flow_id)?;

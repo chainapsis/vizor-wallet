@@ -1045,6 +1045,9 @@ fn plan(
     let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
     let device = Device::of(&db, id)?;
+    if device.is_some() && reserve.is_some() {
+        payment.require_device_support()?;
+    }
     // Ledger funding sources are selected independently.
     #[cfg(feature = "bonsai-hardware")]
     let ledger = matches!(device, Some(Device::Ledger));

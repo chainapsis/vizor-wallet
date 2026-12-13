@@ -205,16 +205,24 @@ fn send_proposal_is_expired<P: Parameters>(
     current_target_height >= send_proposal_lock_expiry(network, min_target_height)
 }
 
-pub(super) async fn live_send_expiry_height(
+pub(super) async fn live_payment(
+    db_path: &str,
     lightwalletd_url: &str,
     network: WalletNetwork,
-    min_target_height: BlockHeight,
-) -> Result<BlockHeight, String> {
+    stored: &StoredProposal,
+) -> Result<(BlockHeight, crate::wallet::branch_discovery::PaymentNetwork), String> {
+    let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
     let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
     let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
-    send_expiry_height_for_live_tip(&network, min_target_height, tip)
+    let expiry = send_expiry_height_for_live_tip(&network, min_target_height, tip)?;
+    let payment =
+        crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, tip).await?;
+    if payment.branch() != stored.reviewed_branch {
+        return Err("Network upgrade changed. Review the payment again.".to_string());
+    }
+    Ok((expiry, payment.for_proposal(min_target_height)?))
 }
 
 fn send_expiry_height_for_live_tip<P: Parameters>(
@@ -1850,31 +1858,18 @@ async fn execute_stored_proposal(
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let prepare = async {
-        let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-            .await
-            .map_err(|e| e.to_string())?;
-        let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
-        let expiry = send_expiry_height_for_live_tip(&network, min_target_height, tip)?;
-        let payment =
-            crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, tip)
-                .await?;
-        if payment.branch() != stored.reviewed_branch {
-            return Err("Network upgrade changed. Review the payment again.".to_string());
-        }
-        Ok::<_, String>((expiry, payment.for_proposal(min_target_height)?))
-    };
-    let (live_expiry_height, payment) = match prepare.await {
-        Ok(height) => height,
-        Err(error) => {
-            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
-            };
-        }
-    };
+    let (live_expiry_height, payment) =
+        match live_payment(db_path, lightwalletd_url, network, &stored).await {
+            Ok(height) => height,
+            Err(error) => {
+                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                    Ok(()) => Err(error),
+                    Err(cleanup_error) => Err(format!(
+                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                    )),
+                };
+            }
+        };
 
     // Scope DB writes and signing material so they are dropped before network I/O (broadcast).
     let send_flow_id_for_create = send_flow_id.clone();

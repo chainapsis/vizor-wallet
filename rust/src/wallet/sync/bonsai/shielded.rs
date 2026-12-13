@@ -231,6 +231,9 @@ pub(crate) fn propose(
         let height = target(&db)?;
         require_index(path, id, height)?;
         let payment = crate::wallet::branch_discovery::snapshot(path, bonsai_network(), height)?;
+        if Device::of(&db, id)?.is_some() {
+            payment.require_device_support()?;
+        }
         let recipient = destination(&db, id, to, height)?;
         if !matches!(recipient, Destination::PqTransparent(_)) {
             return Err("Select a Quantum-Safe recipient".into());

@@ -1527,7 +1527,7 @@ async fn changed_branch_requires_new_payment_review() {
         SecretVec::new(f.seed.expose_secret().to_vec()),
     )
     .await;
-    assert!(result.is_err());
+    assert!(matches!(result, Err(error) if error.contains("Review the payment again")));
     assert_eq!(server.count("/SendTransaction"), 0);
 }
 
@@ -1546,6 +1546,7 @@ async fn unknown_upgrade_signs_a_software_payment() {
         .await
         .unwrap();
     assert_eq!(u32::from(selected.branch()), branch);
+    assert!(selected.require_device_support().is_err());
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "upgrade").unwrap();
     let result = execute(
         f.path(),
@@ -1573,9 +1574,12 @@ async fn unknown_upgrade_signs_a_software_payment() {
         u32::from(BranchId::Nu8),
         std::sync::atomic::Ordering::Relaxed,
     );
-    assert!(branch_discovery::check_broadcast(&mut server.client, &raw)
-        .await
-        .is_err());
+    let refusal =
+        crate::wallet::sync_engine::send_transaction_with_status(&mut server.client, &raw)
+            .await
+            .unwrap_err();
+    assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);
+    assert!(refusal.message().contains("review the payment again"));
     assert_eq!(server.count("/SendTransaction"), 1);
 }
 

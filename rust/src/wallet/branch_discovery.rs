@@ -48,6 +48,12 @@ impl PaymentNetwork {
         }
         Ok(Self { target, ..self })
     }
+    pub fn require_device_support(self) -> Result<(), String> {
+        if matches!(self.branch, BranchId::Compatible(_)) {
+            return Err("Hardware signing requires a supported network upgrade.".into());
+        }
+        Ok(())
+    }
     pub fn branch(self) -> BranchId {
         self.branch
     }
@@ -148,7 +154,10 @@ pub(crate) async fn check_broadcast(client: &mut Client, raw: &[u8]) -> Result<(
     let info = metadata(client).await.map_err(tonic::Status::unavailable)?;
     let network = WalletNetwork::from_str(&info.chain_name)
         .ok_or_else(|| tonic::Status::failed_precondition("Unknown broadcast network"))?;
-    let tip = u32::try_from(info.block_height)
+    let live = sync_engine::get_latest_block(client)
+        .await
+        .map_err(|e| tonic::Status::unavailable(e.to_string()))?;
+    let tip = u32::try_from(live.height)
         .map_err(|_| tonic::Status::failed_precondition("Invalid broadcast height"))?;
     let current = info
         .payment_branch(&network, tip.into())
