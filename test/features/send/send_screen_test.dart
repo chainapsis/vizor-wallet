@@ -2454,24 +2454,34 @@ void main() {
     ) async {
       await _setDesktopViewport(tester);
       SendReviewArgs? captured;
+      final sync = _FakeSyncNotifier(
+        spendableBalance: BigInt.from(68935000),
+        displaySpendableBalance: null,
+        ironwoodBalance: BigInt.from(68935000),
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.from(20000000),
+        quantumSafeBalance: BigInt.from(5577000),
+      );
+      rustApi.maxAmountZatoshi = BigInt.from(
+        pool == 'ironwood' ? 68931000 : 19998000,
+      );
       await tester.pumpWidget(
         _sendHarness(
           bootstrap: _ledgerHardwareBootstrap,
-          transparentBalance: BigInt.from(20000000),
+          syncNotifier: sync,
           quantumSafe: true,
-          quantumSafeBalance: BigInt.from(200000000),
-          ironwoodBalance: BigInt.from(100000000),
           onReviewArgs: (args) => captured = args,
           prefill: const SendPrefillArgs(
             id: 'source-choice',
             source: 'test',
             address: _quantumSafeAddress,
-            amountText: '0.1',
+            amountText: '0.01',
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, 'quantum_safe');
+      sync.discoveryRequests.clear();
       await tester.tap(find.byKey(ValueKey('send_funding_$pool')));
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, pool);
@@ -2480,13 +2490,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(rustApi.lastFundingPool, pool);
       expect(rustApi.estimateSendMaxCalls, 1);
-      await tester.enterText(_editableIn('send_amount_field'), '0.1');
-      await tester.pumpAndSettle();
+      expect(sync.discoveryRequests, isNotEmpty);
+      expect(sync.discoveryRequests, everyElement(pool != 'ironwood'));
       await tester.tap(find.byKey(const ValueKey('send_review_button')));
       await tester.pumpAndSettle();
       expect(captured?.fundingPool, pool);
       expect(rustApi.lastFundingPool, pool);
-      expect(captured?.amountZatoshi, BigInt.from(10000000));
+      expect(sync.discoveryRequests.last, isTrue);
+      expect(captured?.amountZatoshi, rustApi.maxAmountZatoshi);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
@@ -3135,6 +3146,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   final BigInt transparentBalance;
   final Future<void>? authoritativeSpendableReady;
   int authoritativeSpendableWaitCalls = 0;
+  final discoveryRequests = <bool>[];
 
   @override
   Future<SyncState> build() async => SyncState(
@@ -3158,6 +3170,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required Future<T> Function() operation,
     bool quantumSafe = false,
   }) async {
+    discoveryRequests.add(quantumSafe);
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);
     return operation();

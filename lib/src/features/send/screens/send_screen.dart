@@ -1042,6 +1042,17 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
   }
 
+  // Quoting Ironwood inputs needs no PQ key refill. Review still runs discovery.
+  bool _quoteNeedsPqDiscovery(String accountUuid) =>
+      _nativeFundingPool != 'ironwood' &&
+      ref
+          .read(syncProvider.notifier)
+          .requiresQuantumSafeReadiness(
+            accountUuid: accountUuid,
+            addressType: _addressType,
+            fundingPool: _nativeFundingPool,
+          );
+
   Future<void> _resolveMaxEstimate(int seq) async {
     final accountUuid = widget.activeAccountUuid;
     final address = _transactionAddress;
@@ -1053,13 +1064,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<rust_sync.SendMaxEstimateResult?>(
             accountUuid: accountUuid,
-            quantumSafe: ref
-                .read(syncProvider.notifier)
-                .requiresQuantumSafeReadiness(
-                  accountUuid: accountUuid,
-                  addressType: _addressType,
-                  fundingPool: _nativeFundingPool,
-                ),
+            quantumSafe: _quoteNeedsPqDiscovery(accountUuid),
             operation: () async {
               if (!mounted || !_isMaxMode || seq != _maxSeq) return null;
               final dbPath = await ref.read(sendWalletDbPathProvider).call();
@@ -1222,13 +1227,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable<BigInt?>(
             accountUuid: accountUuid,
-            quantumSafe: ref
-                .read(syncProvider.notifier)
-                .requiresQuantumSafeReadiness(
-                  accountUuid: accountUuid,
-                  addressType: _addressType,
-                  fundingPool: _nativeFundingPool,
-                ),
+            quantumSafe: _quoteNeedsPqDiscovery(accountUuid),
             operation: () async {
               if (!mounted || seq != _validateSeq) return null;
               final dbPath = await ref.read(sendWalletDbPathProvider).call();
