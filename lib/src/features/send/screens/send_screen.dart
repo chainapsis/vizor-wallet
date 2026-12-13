@@ -2579,15 +2579,15 @@ class _SendAmountSubRows extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasError = errorText != null && errorText!.trim().isNotEmpty;
-    return SizedBox(
-      height: _topGap + (hasError ? _rowHeight * 2 : _rowHeight),
+    return Padding(
+      padding: const EdgeInsets.only(top: _topGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: _topGap),
+          // A long error, such as a hardware wallet's coin limit, wraps.
           if (hasError)
-            SizedBox(
-              height: _rowHeight,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _rowHeight),
               child: _SendAmountErrorRow(text: errorText!),
             ),
           SizedBox(
@@ -2620,6 +2620,7 @@ class _SendAmountErrorRow extends StatelessWidget {
         padding: const EdgeInsets.only(top: AppSpacing.xxs),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AppIcon(AppIcons.warning, size: 16, color: colors.text.destructive),
             const SizedBox(width: AppSpacing.xxs),
@@ -2627,8 +2628,6 @@ class _SendAmountErrorRow extends StatelessWidget {
               child: Text(
                 text,
                 key: const ValueKey('send_amount_error_text'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AppTypography.labelMedium.copyWith(
                   color: colors.text.destructive,
                 ),
