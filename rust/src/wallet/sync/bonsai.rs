@@ -350,6 +350,13 @@ fn software_account(db: &WalletDatabase, id: AccountUuid) -> Result<zip32::Accou
     Ok(index)
 }
 
+fn fee_rule(height: BlockHeight) -> FeeRule {
+    // Keep the SDK's height-dependent input weights for both quotes and construction.
+    FeeRule::standard().with_marginal_fee(Zatoshis::const_from_u64(
+        crate::wallet::fees::marginal_fee(&bonsai_network(), height),
+    ))
+}
+
 fn target(db: &WalletDatabase) -> Result<BlockHeight, String> {
     let height = db
         .chain_height()
@@ -1051,14 +1058,7 @@ fn plan(
     if !ledger && matches!(recipient, Destination::Ironwood { .. }) {
         software_account(&db, id)?;
     }
-    let rule = FeeRule::non_standard(
-        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
-            .map_err(error)?,
-        2,
-        150,
-        34,
-    )
-    .ok_or("Invalid fee rule")?;
+    let rule = fee_rule(height);
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
