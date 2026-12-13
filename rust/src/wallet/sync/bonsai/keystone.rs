@@ -1,7 +1,5 @@
-//! Keystone derives Bonsai receiver keys and signs Bonsai payments, including ones that
-//! spend or pay Ironwood notes. Requests and replies travel in `zcash-pczt` URs as a magic
-//! prefix and a postcard body. The structs here mirror the firmware's `app_zcash_bonsai`
-//! crate field for field.
+//! Keystone Bonsai requests use the firmware's `app_zcash_bonsai` postcard format
+//! inside a `zcash-pczt` UR. A signing reply is the signed PCZT itself.
 use super::*;
 use serde::{Deserialize, Serialize};
 use zakura_pq_keys::{
@@ -25,28 +23,11 @@ const KEYS_PER_ROUND: u32 = 2;
 /// time it takes to scan.
 const REPLY_CAPACITY: usize = 64 * 1024;
 
-/// The most CBOR bytes a Keystone scans from one `zcash-pczt` UR. The UR wraps the request
-/// in up to 8 bytes of CBOR, so a request may use the rest.
-const REQUEST_CAPACITY: usize = 32 * 1024 - 8;
+/// A `zcash-pczt` CBOR map at the scan limit uses one byte each for the map
+/// and its key, then three for the byte string header.
+const REQUEST_CAPACITY: usize = 32 * 1024 - 5;
 
-/// Request bytes besides the envelope: the magic prefix, the envelope's length, the
-/// network, the seed fingerprint, the account and the two key lists' lengths, each at
-/// its largest encoding.
-const REQUEST_FIELDS: usize = 5 + 5 + 1 + 32 + 5 + 5 + 5;
-
-/// The largest key list entry: a legacy key's flag and varint index, or a PQ key's index.
-const REQUEST_BYTES_PER_INPUT: usize = 6;
-
-/// What finalization and signing add to an Ironwood action at most. The IO finalizer
-/// signs each padding spend and drops its key, and the device signs each other spend.
-/// Either way a 64-byte spend authorization fills the action's empty slot.
-const IRONWOOD_SIGNATURE_BYTES: usize = 64;
-
-/// The binding key that finalization adds to the Ironwood bundle.
-const IRONWOOD_BSK_BYTES: usize = 32;
-
-/// Reply bytes a Max payment leaves free, so that a smaller amount over the same coins,
-/// which adds a change output, still fits.
+/// Both QRs must still fit if a smaller payment over the same inputs adds change.
 const CHANGE_ROOM: usize = 256;
 
 /// Reply bytes Vizor reads per second from the Keystone's animated QR, as measured.
@@ -61,11 +42,9 @@ struct LegacyKey {
     index: u32,
 }
 
-/// The firmware shows every output, change included, and refuses trailing bytes, so the
-/// request names no change key.
+/// The device displays change as an ordinary output and rejects trailing fields.
 #[derive(Serialize)]
 struct SignRequest {
-    /// The IO-finalized PCZT, so the device finds no padding spend left to sign.
     envelope: Vec<u8>,
     /// The PCZT names only its coin type, which Testnet and Regtest share.
     network: Network,
@@ -127,73 +106,56 @@ fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
     postcard::to_extend(message, magic.to_vec()).map_err(error)
 }
 
-/// The size of `pczt` once IO-finalized and signed by the device, at most: each Ironwood
-/// action gains [`IRONWOOD_SIGNATURE_BYTES`] and the bundle its binding key. `None` if the
-/// Ironwood bundle doesn't parse or the sum overflows.
-fn signed_envelope_bound(pczt: &Pczt) -> Option<usize> {
-    let actions = pczt
-        .ironwood_bundle()
-        .ok()?
-        .map_or(0, |b| b.actions().len());
-    let growth = match actions {
-        0 => 0,
-        n => n
-            .checked_mul(IRONWOOD_SIGNATURE_BYTES)?
-            .checked_add(IRONWOOD_BSK_BYTES)?,
-    };
-    pczt.serialize().len().checked_add(growth)
+/// QR bounds for an unsigned wallet proposal, before IO finalization.
+pub(super) struct SigningSizes {
+    request: usize,
+    pub(super) reply: usize,
+    pub(super) coins: usize,
 }
 
-/// The size of the request for signing `pczt`, at most. The device scans one only up to
-/// [`REQUEST_CAPACITY`].
-fn request_bound(pczt: &Pczt) -> Option<usize> {
-    pczt.transparent()
-        .inputs()
-        .len()
-        .checked_add(pczt.pq_transparent().inputs().len())?
-        .checked_mul(REQUEST_BYTES_PER_INPUT)?
-        .checked_add(REQUEST_FIELDS)?
-        .checked_add(signed_envelope_bound(pczt)?)
+impl SigningSizes {
+    /// Max reserves space for change in both QRs.
+    pub(super) fn fits(&self, change_room: bool) -> bool {
+        let room = if change_room { CHANGE_ROOM } else { 0 };
+        self.request <= REQUEST_CAPACITY - room && self.reply <= REPLY_CAPACITY - room
+    }
 }
 
-/// The reply size the firmware's `Request::review` reserves for signing `pczt`, which it
-/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, what each PQ input
-/// waiting for a signature gains, and the request's envelope with its Ironwood
-/// signatures (see [`signed_envelope_bound`]). `None` if the sum overflows.
-pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
-    let pq_signatures = pczt
-        .pq_transparent()
-        .inputs()
-        .iter()
-        .filter(|input| input.partial_signatures().is_empty() && input.input_script().is_none())
-        .try_fold(0usize, |n, input| {
-            n.checked_add(signature_reply_bytes(input.coin().parameters()))
-        })?;
-    pczt.transparent()
-        .inputs()
-        .len()
-        .checked_mul(112)?
-        .checked_add(pq_signatures)?
-        .checked_add(signed_envelope_bound(pczt)?)
+/// Counts the serialized envelope once, without signing padding spends during quotes.
+pub(super) fn signing_sizes(pczt: &Pczt) -> Option<SigningSizes> {
+    let legacy = pczt.transparent().inputs().len();
+    let pq = pczt.pq_transparent().inputs();
+    let mut envelope = pczt.serialize().len();
+    let mut notes = 0;
+    if let Some(bundle) = pczt.ironwood_bundle().ok()? {
+        // Finalization adds a binding key and replaces each 32-byte dummy key
+        // with a 64-byte signature. Real spends stay unsigned until the reply.
+        let padding = bundle
+            .actions()
+            .iter()
+            .filter(|a| a.spend().dummy_sk().is_some())
+            .count();
+        envelope += 32 + 32 * padding;
+        notes = bundle.actions().len() - padding;
+    }
+    // Postcard uses at most five bytes per index or length, plus one scope byte
+    // per legacy key. The other fields are the magic, network and fingerprint.
+    let request = envelope + SIGN_REQUEST.len() + 1 + 32 + 4 * 5 + 6 * legacy + 5 * pq.len();
+    let mut reply = envelope + 64 * notes + 112 * legacy;
+    for input in pq {
+        let parameters = input.coin().parameters();
+        reply += parameters.public_key_bytes() + parameters.signature_bytes();
+    }
+    Some(SigningSizes {
+        request,
+        reply,
+        coins: notes + legacy + pq.len(),
+    })
 }
 
-/// What a signature under `parameters` adds to its PQ input in the reply, as the firmware
-/// counts it. The input maps each public key to its signature, so a signature adds a
-/// public key and a signature.
-fn signature_reply_bytes(parameters: transparent::pq::ParameterSet) -> usize {
-    parameters.public_key_bytes() + parameters.signature_bytes()
-}
-
-/// Whether a Keystone scans the request for `pczt` and signs it in one reply. With
-/// `change_room`, both must also leave [`CHANGE_ROOM`] bytes free.
+/// Whether the request and signed reply both fit in one QR round.
 pub(super) fn signs(pczt: &Pczt, change_room: bool) -> bool {
-    let room = if change_room { CHANGE_ROOM } else { 0 };
-    let fits = |bound: Option<usize>, capacity| {
-        bound
-            .and_then(|bound| bound.checked_add(room))
-            .is_some_and(|bound| bound <= capacity)
-    };
-    fits(request_bound(pczt), REQUEST_CAPACITY) && fits(reply_bound(pczt), REPLY_CAPACITY)
+    signing_sizes(pczt).is_some_and(|size| size.fits(change_room))
 }
 
 /// How long a Keystone takes over a reviewed payment.
@@ -226,11 +188,11 @@ pub(crate) fn signing_time(
     let pczt = Pczt::parse(&r.envelope, &bonsai_network(), target(&db)?)
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
     let pq = pczt.pq_transparent().inputs().len();
-    let reply = reply_bound(&pczt).ok_or("The Keystone reply is too large")?;
+    let size = signing_sizes(&pczt).ok_or("Invalid Keystone proposal")?;
     Ok(Some(SigningTime {
-        coins: pq + pczt.transparent().inputs().len(),
+        coins: size.coins,
         sign_seconds: pq * SIGN_SECONDS_PER_PQ_COIN,
-        scan_seconds: reply.div_ceil(SCAN_BYTES_PER_SECOND),
+        scan_seconds: size.reply.div_ceil(SCAN_BYTES_PER_SECOND),
     }))
 }
 
@@ -475,10 +437,14 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     let height = target(&db)?;
     let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-    // The device refuses a padding spend it would have to sign. Finalization signs them
-    // and drops their keys, and changes nothing the device or the SDK checks.
-    pczt.finalize_io()
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    // Reserved transparent-only proposals already have fixed inputs and outputs.
+    let envelope = if pczt.has_shielded_activity() {
+        pczt.finalize_io()
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        pczt.serialize()
+    } else {
+        r.envelope
+    };
     let legacy_keys = r
         .legacy
         .iter()
@@ -516,7 +482,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     let request = encode(
         SIGN_REQUEST,
         &SignRequest {
-            envelope: pczt.serialize(),
+            envelope,
             network: network(),
             seed_fingerprint: seed.to_bytes(),
             account: account.into(),
@@ -524,7 +490,6 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
             pq_keys,
         },
     )?;
-    // Proposals already passed `signs`. This guards the bound against an encoding change.
     if request.len() > REQUEST_CAPACITY {
         return Err("This payment is too large for one Keystone request".into());
     }
@@ -552,16 +517,10 @@ pub(crate) async fn finish(
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
-            if pczt
-                .ironwood_bundle()
-                .ok()
-                .flatten()
-                .is_none_or(|b| b.actions().is_empty())
-            {
+            if !pczt.has_shielded_activity() {
                 return Ok(signed);
             }
-            // The device doesn't prove. Its reply keeps every field the prover needs, and
-            // a proof doesn't depend on the signatures, so neither QR carries one.
+            // Prove after signing to keep the proof out of both QRs.
             let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
             signed
@@ -599,7 +558,7 @@ mod tests {
             SIGN_REQUEST,
             &SignRequest {
                 envelope: vec![1, 2],
-                network: Network::Regtest,
+                network: Network::Test,
                 seed_fingerprint: [7; 32],
                 account: 0,
                 legacy_keys: vec![LegacyKey {
@@ -612,7 +571,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             hex::encode(sign),
-            format!("5a4252510102010202{}0001010501c801", "07".repeat(32))
+            format!("5a4252510102010201{}0001010501c801", "07".repeat(32))
         );
         let mut reply = KEY_REPLY.to_vec();
         reply.extend([7; 32]);
