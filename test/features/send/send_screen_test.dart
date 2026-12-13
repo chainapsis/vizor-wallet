@@ -2389,6 +2389,37 @@ void main() {
     expect(rustApi.proposeSendCalls, 1);
   });
 
+  testWidgets('Ledger PQ payment carries the Max quote into review', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    SendReviewArgs? captured;
+    rustApi.maxAmountZatoshi = BigInt.from(5620000);
+    await tester.pumpWidget(
+      _sendHarness(
+        bootstrap: _ledgerHardwareBootstrap,
+        quantumSafe: true,
+        quantumSafeBalance: BigInt.from(5630000),
+        spendableBalance: BigInt.zero,
+        onReviewArgs: (args) => captured = args,
+        prefill: const SendPrefillArgs(
+          id: 'ledger-max',
+          source: 'test',
+          address: _quantumSafeAddress,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(testL10n.sendUseMax));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastEstimateSendMaxToAddress, _quantumSafeAddress);
+    expect(rustApi.lastFundingPool, 'quantum_safe');
+    await tester.tap(find.byKey(const ValueKey('send_review_button')));
+    await tester.pumpAndSettle();
+    expect(captured?.amountZatoshi, rustApi.maxAmountZatoshi);
+    expect(captured?.fundingPool, 'quantum_safe');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   for (final hasShielded in [false, true]) {
     testWidgets('Ledger shields PQ funds with shielded balance $hasShielded', (
       tester,

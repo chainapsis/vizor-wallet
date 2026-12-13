@@ -46,6 +46,7 @@ import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/ledger_bonsai.dart';
+import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_operation_lifecycle.dart';
@@ -670,6 +671,16 @@ String quantumSafeSignerLimitMessage(
   ),
 );
 
+String? ledgerPreparationError(AppLocalizations l10n, Object error) {
+  final failure = LedgerRequestFailure.fromError(error);
+  return switch (failure) {
+    LedgerRequestFailure.deviceLocked ||
+    LedgerRequestFailure.transportLost ||
+    LedgerRequestFailure.wrongApp => failure.message(l10n),
+    _ => null,
+  };
+}
+
 bool sendNeedsWalletSync(String raw) {
   final lower = raw.toLowerCase();
   return isQuantumSafeTipRace(raw) ||
@@ -696,6 +707,8 @@ String friendlyProposeSendError(
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
   }
+  final deviceError = ledgerPreparationError(l10n, error);
+  if (deviceError != null) return deviceError;
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   if (isTransparentLedgerNeedsNewerBuildError(raw)) {

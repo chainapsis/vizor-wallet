@@ -8,6 +8,26 @@ import '../../support/test_l10n.dart';
 
 void main() {
   group('friendlyProposeSendError', () {
+    test('key provisioning explains how to reach the Ledger', () {
+      for (final entry in {
+        'ledger_status_5515: locked': testL10n.ledgerFailureMsgUnlock,
+        'ledger_transport: disconnected':
+            testL10n.ledgerFailureMsgReconnectUnlock,
+        'ledger_status_6e00: wrong app': testL10n.ledgerFailureMsgOpenZcash,
+      }.entries) {
+        expect(ledgerPreparationError(testL10n, entry.key), entry.value);
+        expect(
+          friendlyProposeSendError(
+            testL10n,
+            entry.key,
+            privacyModeEnabled: false,
+          ),
+          entry.value,
+        );
+      }
+      expect(ledgerPreparationError(testL10n, 'grpc connect failed'), isNull);
+    });
+
     test(
       'a stale PQ index explains the sync wait before review and signing',
       () {
