@@ -1,5 +1,4 @@
-//! Software-only Bonsai payments on the configured network. The ordinary Send API dispatches
-//! here for PQ receivers.
+//! Bonsai payments on the configured network, including cross-pool sends.
 //! Quotes have no durable effects; reviewed requests reserve both consensus input namespaces.
 use super::*;
 use crate::wallet::{
@@ -1054,9 +1053,6 @@ fn plan(
     let ledger = false;
     if ledger && legacy_only && !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Select a Quantum-Safe recipient for transparent funding".into());
-    }
-    if !ledger && matches!(recipient, Destination::Ironwood { .. }) {
-        software_account(&db, id)?;
     }
     let rule = fee_rule(height);
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;

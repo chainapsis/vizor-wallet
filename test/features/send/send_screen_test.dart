@@ -2651,6 +2651,40 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
+  for (final (address, pool) in [
+    (_quantumSafeAddress, 'ironwood'),
+    (_shieldedAddress, 'quantum_safe'),
+  ]) {
+    testWidgets('Keystone sends from $pool through Review', (tester) async {
+      await _setDesktopViewport(tester);
+      SendReviewArgs? captured;
+      await tester.pumpWidget(
+        _sendHarness(
+          bootstrap: _hardwareBootstrap,
+          quantumSafe: true,
+          quantumSafeBalance: BigInt.from(200000000),
+          spendableBalance: BigInt.from(100000000),
+          ironwoodBalance: BigInt.from(100000000),
+          onReviewArgs: (args) => captured = args,
+          prefill: SendPrefillArgs(
+            id: 'keystone-cross-pool',
+            source: 'test',
+            address: address,
+            amountText: '0.1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.sendFundingPublic), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('send_funding_$pool')));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFundingPool, pool);
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(captured?.fundingPool, pool);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
   testWidgets('Ledger TEX sends can proceed to proposal', (tester) async {
     await _setDesktopViewport(tester);
 

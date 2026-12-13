@@ -29,7 +29,7 @@ VIZOR_BONSAI_REGTEST=1 fvm flutter run -d macos \
 
 `ZCASH_E2E_LIGHTWALLETD_URL` applies only to debug builds. A release build needs the fork's endpoint set as a custom server in Settings. The fork's ztreamer must report `pqTransparentSupport` and Testnet's genesis as block one's parent. Use a fresh Testnet wallet for each fork generation, because a reset fork rewrites the history after its fork point.
 
-After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts cannot issue Bonsai addresses, including from previously provisioned public keys. Ledger and Keystone Bonsai signing remain blocked until their physical firmware, derivation and transport are qualified. A test build with [hardware vault signing](#hardware-vault-signing) lifts both limits for a Keystone, and for a Ledger over USB.
+After sync reaches height 103, open **Receive → Transparent → Quantum-Safe** from a software account (for `pqnet`, use its height-2 schedule below). The QR and copy action use the same single-receiver `turegtest` address. The software signer provisions ten public keys at a time. Subsequent addresses can be issued from that window without loading the seed again. The wallet library also supports restoring the window from the seed. Hardware accounts require a test build with [hardware vault signing](#hardware-vault-signing) to issue addresses and sign. Use a Ledger over USB on Regtest. Keystone requires a Bonsai Testnet fork for testing.
 
 The wallet-library Regtest test exercises legacy funding, spending with change returned to a PQ transparent input key, a mixed-input payment, restart and seed recovery. Its Keystone adapter runs the firmware signing code on the host. Physical QR signing requires firmware and transport qualification.
 
@@ -233,20 +233,26 @@ Rust tests:
 cd rust && cargo test --features bonsai-hardware --lib -- bonsai
 ```
 
-Dart reads the switch through `bonsaiHardwareEnabledProvider`, which asks Rust's
-`bonsai_hardware_enabled()`. With it on, a Keystone account shares its Bonsai
-receiver keys over QR from Receive and signs Quantum-Safe payments by QR. A Ledger
-account sets up its keys and signs over USB on desktop, and pairs on Regtest and
-a Bonsai Testnet fork (see [Ledger Bonsai signing](ledger/bonsai.md)). Move in
-and Move out stay software only, because Rust refuses hardware conversions.
+Dart reads the switch through `bonsaiHardwareEnabledProvider`. On desktop,
+Keystone and [Ledger](ledger/bonsai.md) accounts can use **Send** to pay a
+Quantum-Safe receiver from Shielded (Ironwood) funds or an Ironwood receiver
+from Quantum-Safe funds. Vault **Move in** and **Move out** stay software only.
 
-A Keystone signs a Quantum-Safe payment in one QR round. Its signed reply holds
-64 KiB, which fits eight Quantum-Safe coins, and `plan()` checks the firmware's
-reply bound before the request QR shows. Max spends the largest coins that fit.
-A larger amount is refused with a message naming the device, its limit and what
-it can send now. Firmware with the older 32 KiB reply fits about four coins.
-Requests carry ZIP 374 PCZTs and name the network, so the firmware's Bonsai
-signer must read both. Firmware from before its ZIP 374 move refuses them.
+Ledger uses USB on Regtest or a Bonsai Testnet fork. For Keystone, use a
+[Bonsai Testnet fork](#private-testnet-fork) and firmware with ZIP 374 shielded
+review. The device accepts Testnet and Mainnet requests and refuses Regtest.
+Share receiver keys by QR from **Receive**. Keystone's **Quantum-Safe / Transparent**
+source can combine both kinds of coins. Sending to Ironwood requires at least
+one Quantum-Safe input.
+
+When a payment has Ironwood actions, Vizor finalizes the PCZT before showing
+the request QR. Keystone reviews all outputs, including change, and signs the
+remaining spends. Vizor generates the
+Ironwood proof after scanning the reply. With the current encoding, the 32 KiB
+request fits 14 Ironwood notes. The 64 KiB reply fits eight Quantum-Safe inputs
+for a plain payment or seven when it also carries the Ironwood bundle. **Max**
+stays within both limits, and a larger amount is refused with a message naming
+the device's limit and what it can send now.
 
 ## SHA-2 acceleration
 

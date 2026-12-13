@@ -788,7 +788,6 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return null;
     }
     final pqRecipient = _addressType == 'quantum_safe';
-    if (account.isKeystone) return pqRecipient ? const ['quantum_safe'] : null;
     return spendableFundingPools(
       pqRecipient: pqRecipient,
       ledger: account.isLedger,
@@ -1802,7 +1801,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                               value: _fundingPool!,
                               pools: pools,
                               includesLegacy:
-                                  widget.activeHardwareSignerKind == null,
+                                  widget.activeHardwareSignerKind !=
+                                  HardwareSignerKind.ledger,
                               onChanged: _setFundingPool,
                             ),
                           if (_recipientTarget.canRequireTransparentInputs)

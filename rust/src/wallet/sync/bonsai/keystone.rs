@@ -1,6 +1,5 @@
-//! Keystone derives Bonsai receiver keys and signs Bonsai payments. Requests and
-//! replies travel in `zcash-pczt` URs as a magic prefix and a postcard body. The structs
-//! here mirror the firmware's `keystone-bonsai-regtest-signer` crate field for field.
+//! Keystone Bonsai requests use the firmware's `app_zcash_bonsai` postcard format
+//! inside a `zcash-pczt` UR. A signing reply is the signed PCZT itself.
 use super::*;
 use serde::{Deserialize, Serialize};
 use zakura_pq_keys::{
@@ -24,8 +23,11 @@ const KEYS_PER_ROUND: u32 = 2;
 /// time it takes to scan.
 const REPLY_CAPACITY: usize = 64 * 1024;
 
-/// Reply bytes a Max payment leaves free, so that a smaller amount over the same coins,
-/// which adds a change output, still fits.
+/// A `zcash-pczt` CBOR map at the scan limit uses one byte each for the map
+/// and its key, then three for the byte string header.
+const REQUEST_CAPACITY: usize = 32 * 1024 - 5;
+
+/// Both QRs must still fit if a smaller payment over the same inputs adds change.
 const CHANGE_ROOM: usize = 256;
 
 /// Reply bytes Vizor reads per second from the Keystone's animated QR, as measured.
@@ -40,12 +42,7 @@ struct LegacyKey {
     index: u32,
 }
 
-#[derive(Serialize)]
-struct ChangeKey {
-    pq_output: u32,
-    key_index: u32,
-}
-
+/// The device displays change as an ordinary output and rejects trailing fields.
 #[derive(Serialize)]
 struct SignRequest {
     envelope: Vec<u8>,
@@ -55,7 +52,6 @@ struct SignRequest {
     account: u32,
     legacy_keys: Vec<LegacyKey>,
     pq_keys: Vec<u32>,
-    change: Option<ChangeKey>,
 }
 
 /// The network a request is for.
@@ -110,39 +106,56 @@ fn encode(magic: &[u8], message: &impl Serialize) -> Result<Vec<u8>, String> {
     postcard::to_extend(message, magic.to_vec()).map_err(error)
 }
 
-/// The reply size the firmware's `Request::review` reserves for signing `pczt`, which it
-/// refuses above [`REPLY_CAPACITY`]: 112 bytes per legacy input, what each PQ input
-/// waiting for a signature gains, and the request's envelope. `None` if the sum overflows.
-pub(super) fn reply_bound(pczt: &Pczt) -> Option<usize> {
-    let pq_signatures = pczt
-        .pq_transparent()
-        .inputs()
-        .iter()
-        .filter(|input| input.partial_signatures().is_empty() && input.input_script().is_none())
-        .try_fold(0usize, |n, input| {
-            n.checked_add(signature_reply_bytes(input.coin().parameters()))
-        })?;
-    pczt.transparent()
-        .inputs()
-        .len()
-        .checked_mul(112)?
-        .checked_add(pq_signatures)?
-        .checked_add(pczt.serialize().len())
+/// QR bounds for an unsigned wallet proposal, before IO finalization.
+pub(super) struct SigningSizes {
+    request: usize,
+    pub(super) reply: usize,
+    pub(super) coins: usize,
 }
 
-/// What a signature under `parameters` adds to its PQ input in the reply, as the firmware
-/// counts it. The input maps each public key to its signature, so a signature adds a
-/// public key and a signature.
-fn signature_reply_bytes(parameters: transparent::pq::ParameterSet) -> usize {
-    parameters.public_key_bytes() + parameters.signature_bytes()
+impl SigningSizes {
+    /// Max reserves space for change in both QRs.
+    pub(super) fn fits(&self, change_room: bool) -> bool {
+        let room = if change_room { CHANGE_ROOM } else { 0 };
+        self.request <= REQUEST_CAPACITY - room && self.reply <= REPLY_CAPACITY - room
+    }
 }
 
-/// Whether a Keystone signs `pczt` in one reply. With `change_room`, the reply must also
-/// leave [`CHANGE_ROOM`] bytes free.
+/// Counts the serialized envelope once, without signing padding spends during quotes.
+pub(super) fn signing_sizes(pczt: &Pczt) -> Option<SigningSizes> {
+    let legacy = pczt.transparent().inputs().len();
+    let pq = pczt.pq_transparent().inputs();
+    let mut envelope = pczt.serialize().len();
+    let mut notes = 0;
+    if let Some(bundle) = pczt.ironwood_bundle().ok()? {
+        // Finalization adds a binding key and replaces each 32-byte dummy key
+        // with a 64-byte signature. Real spends stay unsigned until the reply.
+        let padding = bundle
+            .actions()
+            .iter()
+            .filter(|a| a.spend().dummy_sk().is_some())
+            .count();
+        envelope += 32 + 32 * padding;
+        notes = bundle.actions().len() - padding;
+    }
+    // Postcard uses at most five bytes per index or length, plus one scope byte
+    // per legacy key. The other fields are the magic, network and fingerprint.
+    let request = envelope + SIGN_REQUEST.len() + 1 + 32 + 4 * 5 + 6 * legacy + 5 * pq.len();
+    let mut reply = envelope + 64 * notes + 112 * legacy;
+    for input in pq {
+        let parameters = input.coin().parameters();
+        reply += parameters.public_key_bytes() + parameters.signature_bytes();
+    }
+    Some(SigningSizes {
+        request,
+        reply,
+        coins: notes + legacy + pq.len(),
+    })
+}
+
+/// Whether the request and signed reply both fit in one QR round.
 pub(super) fn signs(pczt: &Pczt, change_room: bool) -> bool {
-    reply_bound(pczt)
-        .and_then(|bound| bound.checked_add(if change_room { CHANGE_ROOM } else { 0 }))
-        .is_some_and(|bound| bound <= REPLY_CAPACITY)
+    signing_sizes(pczt).is_some_and(|size| size.fits(change_room))
 }
 
 /// How long a Keystone takes over a reviewed payment.
@@ -175,11 +188,11 @@ pub(crate) fn signing_time(
     let pczt = Pczt::parse(&r.envelope, &bonsai_network(), target(&db)?)
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
     let pq = pczt.pq_transparent().inputs().len();
-    let reply = reply_bound(&pczt).ok_or("The Keystone reply is too large")?;
+    let size = signing_sizes(&pczt).ok_or("Invalid Keystone proposal")?;
     Ok(Some(SigningTime {
-        coins: pq + pczt.transparent().inputs().len(),
+        coins: size.coins,
         sign_seconds: pq * SIGN_SECONDS_PER_PQ_COIN,
-        scan_seconds: reply.div_ceil(SCAN_BYTES_PER_SECOND),
+        scan_seconds: size.reply.div_ceil(SCAN_BYTES_PER_SECOND),
     }))
 }
 
@@ -422,8 +435,16 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     let db = open_wallet_db_for_read(path, bonsai_network())?;
     let (seed, account) = keystone(&db, r.account)?;
     let height = target(&db)?;
-    let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+    let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    // Reserved transparent-only proposals already have fixed inputs and outputs.
+    let envelope = if pczt.has_shielded_activity() {
+        pczt.finalize_io()
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        pczt.serialize()
+    } else {
+        r.envelope
+    };
     let legacy_keys = r
         .legacy
         .iter()
@@ -458,43 +479,26 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
                 .ok_or("Missing Quantum-Safe input key")
         })
         .collect::<Result<_, _>>()?;
-    let change = r
-        .change_index
-        .map(|key_index| {
-            let output = pczt
-                .pq_transparent()
-                .outputs()
-                .iter()
-                .position(|o| {
-                    o.key_origins()
-                        .values()
-                        .filter_map(key_index_for_account)
-                        .any(|i| i == key_index)
-                })
-                .ok_or("Missing Quantum-Safe change")?;
-            Ok::<_, String>(ChangeKey {
-                pq_output: u32::try_from(output).map_err(error)?,
-                key_index,
-            })
-        })
-        .transpose()?;
-    encode(
+    let request = encode(
         SIGN_REQUEST,
         &SignRequest {
-            envelope: r.envelope,
+            envelope,
             network: network(),
             seed_fingerprint: seed.to_bytes(),
             account: account.into(),
             legacy_keys,
             pq_keys,
-            change,
         },
-    )
-    .map(Some)
+    )?;
+    if request.len() > REQUEST_CAPACITY {
+        return Err("This payment is too large for one Keystone request".into());
+    }
+    Ok(Some(request))
 }
 
-/// Stores and broadcasts a payment from the signed PCZT Keystone returned for
-/// [`sign_request`].
+/// Proves the Ironwood actions of the signed PCZT Keystone returned for [`sign_request`],
+/// then stores and broadcasts the payment. The SDK checks the signed payment against the
+/// reviewed one before storing it.
 pub(crate) async fn finish(
     path: &str,
     url: &str,
@@ -513,7 +517,16 @@ pub(crate) async fn finish(
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
-            Ok(signed)
+            if !pczt.has_shielded_activity() {
+                return Ok(signed);
+            }
+            // Prove after signing to keep the proof out of both QRs.
+            let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
+                .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
+            signed
+                .prove(super::super::pczt::ironwood_orchard_proving_key())
+                .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+            Ok(signed.serialize())
         },
     )
     .await
@@ -545,7 +558,7 @@ mod tests {
             SIGN_REQUEST,
             &SignRequest {
                 envelope: vec![1, 2],
-                network: Network::Regtest,
+                network: Network::Test,
                 seed_fingerprint: [7; 32],
                 account: 0,
                 legacy_keys: vec![LegacyKey {
@@ -553,16 +566,12 @@ mod tests {
                     index: 5,
                 }],
                 pq_keys: vec![200],
-                change: Some(ChangeKey {
-                    pq_output: 1,
-                    key_index: 4,
-                }),
             },
         )
         .unwrap();
         assert_eq!(
             hex::encode(sign),
-            format!("5a4252510102010202{}0001010501c801010104", "07".repeat(32))
+            format!("5a4252510102010201{}0001010501c801", "07".repeat(32))
         );
         let mut reply = KEY_REPLY.to_vec();
         reply.extend([7; 32]);

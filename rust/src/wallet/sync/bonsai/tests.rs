@@ -31,6 +31,19 @@ impl Fixture {
     pub(super) fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
+    /// Encodes the account's first external Ironwood receiver.
+    fn ironwood_address(&self) -> String {
+        let id = keys::parse_account_uuid(&self.uuid).unwrap();
+        let db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
+        let address = shielded::fvk(&db, id)
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+            .unwrap()
+            .to_zcash_address(bonsai_network().network_type())
+            .to_string()
+    }
+
     fn add_legacy(&self, value: u64) {
         self.add_legacy_spending(value, OutPoint::new([9; 32], 0));
     }
@@ -571,17 +584,7 @@ fn a_payment_to_a_quantum_safe_address_leaves_out_coinbase_coins() {
 fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     let f = Fixture::new();
     f.add_legacy_spending(2_000_000, OutPoint::NULL);
-    let ironwood = {
-        let id = keys::parse_account_uuid(&f.uuid).unwrap();
-        let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
-        let address = shielded::fvk(&db, id)
-            .unwrap()
-            .address_at(0u32, orchard::keys::Scope::External);
-        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
-            .unwrap()
-            .to_zcash_address(bonsai_network().network_type())
-            .to_string()
-    };
+    let ironwood = f.ironwood_address();
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
     assert_eq!((max, fee), (2_987_000, 13_000));
@@ -1409,7 +1412,7 @@ fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
     // Each coin reserves its 40-byte public key and 7,812-byte signature.
     let max = quote(8, PaymentAmount::Max).pczt;
     assert_eq!(
-        keystone::reply_bound(&max),
+        keystone::signing_sizes(&max).map(|size| size.reply),
         Some(8 * 7_852 + max.serialize().len())
     );
     assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
