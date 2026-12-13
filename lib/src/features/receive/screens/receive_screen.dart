@@ -641,7 +641,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         ? _isLoading
         : transparentLoading;
     // A Keystone account that hasn't shared its Quantum-Safe keys has nothing
-    // to load yet. The Quantum vault walks it through sharing them.
+    // to load yet. The Quantum vault walks it through sharing them. The pane
+    // offers this on the Transparent tab only.
     final setUpQuantumVault =
         quantumSafe &&
             account != null &&
@@ -1002,6 +1003,9 @@ class _ReceiveContentLayout extends StatelessWidget {
                                     qrPageController: qrPageController,
                                     onTypeChanged: onTypeChanged,
                                     onShowHelp: onShowHelp,
+                                    hideAddress:
+                                        onSetUpQuantumVault != null &&
+                                        !_isShielded,
                                   ),
                                 ),
                               ],
@@ -1015,7 +1019,7 @@ class _ReceiveContentLayout extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (onSetUpQuantumVault != null)
+                                if (onSetUpQuantumVault != null && !_isShielded)
                                   AppButton(
                                     key: const ValueKey(
                                       'receive_set_up_quantum_vault',
@@ -1241,6 +1245,7 @@ class _ReceiveQrBlock extends StatelessWidget {
     required this.qrPageController,
     required this.onTypeChanged,
     required this.onShowHelp,
+    this.hideAddress = false,
   });
 
   static const _width = 262.0;
@@ -1257,6 +1262,10 @@ class _ReceiveQrBlock extends StatelessWidget {
   final PageController qrPageController;
   final ValueChanged<ReceiveAddressType> onTypeChanged;
   final VoidCallback onShowHelp;
+
+  /// Leaves the address line empty while the QR explains why there's no
+  /// address yet.
+  final bool hideAddress;
 
   @override
   Widget build(BuildContext context) {
@@ -1296,7 +1305,7 @@ class _ReceiveQrBlock extends StatelessWidget {
           const SizedBox(height: _addressGap),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 160),
-            child: isLoading
+            child: isLoading || hideAddress
                 ? const SizedBox(key: ValueKey('loading'), height: 24)
                 : ReceiveAddressLine(
                     key: ValueKey(type),

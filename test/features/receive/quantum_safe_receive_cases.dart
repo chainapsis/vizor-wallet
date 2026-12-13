@@ -424,6 +424,10 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
           find.byKey(const ValueKey('receive_copy_transparent_address_button')),
           findsNothing,
         );
+        expect(
+          find.text("Address couldn't be loaded. Try again."),
+          findsNothing,
+        );
         final notifier =
             container.read(bonsaiReceiveAddressProvider('a').notifier)
                 as _Address;
@@ -441,6 +445,21 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+  }
+
+  if (!mobile) {
+    testWidgets('The vault setup stays off the Shielded tab', (tester) async {
+      await pump(tester, keystoneKeysNeeded: true, transparent: false);
+      expect(
+        find.byKey(const ValueKey('receive_copy_shielded_address_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('receive_set_up_quantum_vault')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets(
