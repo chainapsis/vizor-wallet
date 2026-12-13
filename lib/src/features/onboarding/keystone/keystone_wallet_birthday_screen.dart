@@ -283,6 +283,7 @@ class _KeystoneWalletBirthdayScreenState
         ufvk: account.ufvk,
         seedFingerprint: account.seedFingerprint.toList(),
         zip32Index: account.index,
+        bonsaiKeys: account.bonsaiKeys,
         birthdayHeight: birthdayHeight,
       );
       context.go(

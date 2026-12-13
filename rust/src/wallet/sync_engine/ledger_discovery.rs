@@ -878,6 +878,7 @@ mod tests {
             7,
             Some(2_500_000),
             HardwareSignerKind::Ledger,
+            None,
         )
         .unwrap();
         let mut db = crate::wallet::db::open_wallet_db_with_timeout(

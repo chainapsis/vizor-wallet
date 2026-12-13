@@ -241,7 +241,10 @@ from Quantum-Safe funds. Vault **Move in** and **Move out** stay software only.
 Ledger uses USB on Regtest or a Bonsai Testnet fork. For Keystone, use a
 [Bonsai Testnet fork](#private-testnet-fork) and firmware with ZIP 374 shielded
 review. The device accepts Testnet and Mainnet requests and refuses Regtest.
-Share receiver keys by QR from **Receive**. Keystone's **Quantum-Safe / Transparent**
+Share receiver keys by QR from **Receive**. A Bonsai firmware connect QR already
+carries the account's first two receiver keys. Import checks and stores them, so
+discovery needs no key request until a payment to the first key settles.
+Keystone's **Quantum-Safe / Transparent**
 source can combine both kinds of coins. Sending to Ironwood requires at least
 one Quantum-Safe input.
 

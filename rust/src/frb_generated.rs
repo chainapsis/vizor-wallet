@@ -5956,6 +5956,7 @@ fn wire__crate__api__wallet__import_hardware_account_impl(
             let api_zip32_index = <u32>::sse_decode(&mut deserializer);
             let api_birthday_height = <Option<u64>>::sse_decode(&mut deserializer);
             let api_hardware_signer_kind = <String>::sse_decode(&mut deserializer);
+            let api_bonsai_keys = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -5968,6 +5969,7 @@ fn wire__crate__api__wallet__import_hardware_account_impl(
                         api_zip32_index,
                         api_birthday_height,
                         api_hardware_signer_kind,
+                        api_bonsai_keys,
                     )?;
                     Ok(output_ok)
                 })())
@@ -13957,11 +13959,13 @@ impl SseDecode for crate::wallet::keystone::KeystoneAccountInfo {
         let mut var_ufvk = <String>::sse_decode(deserializer);
         let mut var_index = <u32>::sse_decode(deserializer);
         let mut var_seedFingerprint = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_bonsaiKeys = <Option<Vec<u8>>>::sse_decode(deserializer);
         return crate::wallet::keystone::KeystoneAccountInfo {
             name: var_name,
             ufvk: var_ufvk,
             index: var_index,
             seed_fingerprint: var_seedFingerprint,
+            bonsai_keys: var_bonsaiKeys,
         };
     }
 }
@@ -20631,6 +20635,7 @@ impl flutter_rust_bridge::IntoDart for crate::wallet::keystone::KeystoneAccountI
             self.ufvk.into_into_dart().into_dart(),
             self.index.into_into_dart().into_dart(),
             self.seed_fingerprint.into_into_dart().into_dart(),
+            self.bonsai_keys.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -25296,6 +25301,7 @@ impl SseEncode for crate::wallet::keystone::KeystoneAccountInfo {
         <String>::sse_encode(self.ufvk, serializer);
         <u32>::sse_encode(self.index, serializer);
         <Vec<u8>>::sse_encode(self.seed_fingerprint, serializer);
+        <Option<Vec<u8>>>::sse_encode(self.bonsai_keys, serializer);
     }
 }
 

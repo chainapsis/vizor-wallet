@@ -1348,6 +1348,8 @@ pub(crate) async fn preview_transparent_balance_for_addresses(
 }
 
 /// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// `bonsai_keys` is the Quantum-Safe key reply a Keystone connect QR carried for the
+/// account, as `KeystoneAccountInfo::bonsai_keys` gives it.
 pub fn import_hardware_account(
     db_path: String,
     network: String,
@@ -1357,6 +1359,7 @@ pub fn import_hardware_account(
     zip32_index: u32,
     birthday_height: Option<u64>,
     hardware_signer_kind: String,
+    bonsai_keys: Option<Vec<u8>>,
 ) -> Result<AccountCreationResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
@@ -1371,6 +1374,7 @@ pub fn import_hardware_account(
             zip32_index,
             birthday_height,
             hardware_signer_kind,
+            bonsai_keys.as_deref(),
         )?;
         Ok(AccountCreationResult {
             account_uuid,
@@ -1905,6 +1909,7 @@ mod tests {
             0,
             Some(2_345_678),
             "keystone".into(),
+            None,
         )
         .unwrap();
         assert_eq!(

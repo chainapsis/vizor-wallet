@@ -1197,6 +1197,7 @@ class _NoAccounts extends AccountNotifier {
     required int zip32Index,
     required int birthdayHeight,
     String? profilePictureId,
+    List<int>? bonsaiKeys,
   }) => importAccounts(name, profilePictureId);
 
   GiftClaimAccountCreatedException? creationError;

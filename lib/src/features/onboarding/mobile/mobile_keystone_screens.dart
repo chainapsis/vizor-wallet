@@ -545,6 +545,7 @@ class MobileKeystoneBirthdayScreen extends ConsumerWidget {
       ufvk: account.ufvk,
       seedFingerprint: account.seedFingerprint.toList(),
       zip32Index: account.index,
+      bonsaiKeys: account.bonsaiKeys,
       birthdayHeight: height,
     );
     context.pushOnboarding(

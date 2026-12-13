@@ -987,6 +987,7 @@ fn three_accounts_share_one_filter_download() {
         0,
         Some(u64::from(activation())),
         crate::wallet::keys::HardwareSignerKind::Keystone,
+        None,
     )
     .unwrap();
     world.sync(0, false);

@@ -235,6 +235,7 @@ mod tests {
                 0,
                 Some(100),
                 keys::HardwareSignerKind::Keystone,
+                None,
             )
             .unwrap()
             .0,

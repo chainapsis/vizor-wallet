@@ -954,6 +954,7 @@ abstract class RustLibApi extends BaseApi {
     required int zip32Index,
     BigInt? birthdayHeight,
     required String hardwareSignerKind,
+    Uint8List? bonsaiKeys,
   });
 
   Future<SoftwareWalletImportAccount>
@@ -7706,6 +7707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required int zip32Index,
     BigInt? birthdayHeight,
     required String hardwareSignerKind,
+    Uint8List? bonsaiKeys,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -7719,6 +7721,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(zip32Index, serializer);
           sse_encode_opt_box_autoadd_u_64(birthdayHeight, serializer);
           sse_encode_String(hardwareSignerKind, serializer);
+          sse_encode_opt_list_prim_u_8_strict(bonsaiKeys, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7740,6 +7743,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           zip32Index,
           birthdayHeight,
           hardwareSignerKind,
+          bonsaiKeys,
         ],
         apiImpl: this,
       ),
@@ -7758,6 +7762,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "zip32Index",
           "birthdayHeight",
           "hardwareSignerKind",
+          "bonsaiKeys",
         ],
       );
 
@@ -15773,13 +15778,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   KeystoneAccountInfo dco_decode_keystone_account_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return KeystoneAccountInfo(
       name: dco_decode_String(arr[0]),
       ufvk: dco_decode_String(arr[1]),
       index: dco_decode_u_32(arr[2]),
       seedFingerprint: dco_decode_list_prim_u_8_strict(arr[3]),
+      bonsaiKeys: dco_decode_opt_list_prim_u_8_strict(arr[4]),
     );
   }
 
@@ -20740,11 +20746,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_ufvk = sse_decode_String(deserializer);
     var var_index = sse_decode_u_32(deserializer);
     var var_seedFingerprint = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_bonsaiKeys = sse_decode_opt_list_prim_u_8_strict(deserializer);
     return KeystoneAccountInfo(
       name: var_name,
       ufvk: var_ufvk,
       index: var_index,
       seedFingerprint: var_seedFingerprint,
+      bonsaiKeys: var_bonsaiKeys,
     );
   }
 
@@ -26606,6 +26614,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.ufvk, serializer);
     sse_encode_u_32(self.index, serializer);
     sse_encode_list_prim_u_8_strict(self.seedFingerprint, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.bonsaiKeys, serializer);
   }
 
   @protected

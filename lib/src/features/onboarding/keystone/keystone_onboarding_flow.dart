@@ -131,6 +131,7 @@ class KeystoneOnboardingNotifier extends Notifier<KeystoneOnboardingState> {
       ufvk: account.ufvk,
       index: account.index,
       seedFingerprint: account.seedFingerprint,
+      bonsaiKeys: account.bonsaiKeys,
     );
   }
 }

@@ -618,6 +618,10 @@ pub fn add_account_at_index(
 /// account exists yet, this can leave the wallet DB containing only `Imported`
 /// accounts. Callers accept the future seed-requiring migration recovery
 /// tradeoff for Keystone-first onboarding.
+///
+/// `bonsai_keys` is the Quantum-Safe key reply a Keystone put in its connect QR for
+/// this account. The import fails if it isn't this account's, and otherwise stores
+/// it for discovery. Builds without `bonsai-hardware` ignore it.
 pub fn import_hardware_account(
     db_path: &str,
     network: WalletNetwork,
@@ -627,6 +631,7 @@ pub fn import_hardware_account(
     zip32_index: u32,
     birthday_height: Option<u64>,
     hardware_signer_kind: HardwareSignerKind,
+    bonsai_keys: Option<&[u8]>,
 ) -> Result<(String, String), String> {
     let birthday = make_birthday(network, birthday_height)?;
 
@@ -645,6 +650,20 @@ pub fn import_hardware_account(
     let account_index =
         zip32::AccountId::try_from(zip32_index).map_err(|_| "Invalid zip32 account index")?;
 
+    #[cfg(feature = "bonsai-hardware")]
+    let bonsai_keys = bonsai_keys
+        .map(|reply| {
+            crate::wallet::sync::bonsai::keystone::ConnectKeys::check(
+                reply,
+                network.network_type(),
+                &seed_fp,
+                account_index,
+            )
+        })
+        .transpose()?;
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let _ = bonsai_keys;
+
     let derivation = Zip32Derivation::new(seed_fp, account_index);
     let purpose = AccountPurpose::Spending {
         derivation: Some(derivation),
@@ -654,6 +673,12 @@ pub fn import_hardware_account(
 
     let account_id = with_wallet_db_write_lock("keys.import_hardware_account", || {
         addresses::ensure_receive_table(db_path)?;
+        #[cfg(feature = "bonsai-hardware")]
+        if bonsai_keys.is_some() {
+            crate::wallet::sync::bonsai::keystone::create_device_keys(
+                &open_wallet_raw_conn_with_timeout(db_path, WALLET_DB_BUSY_TIMEOUT)?,
+            )?;
+        }
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
 
         db.transactionally_with_extension(|db, ext| {
@@ -665,6 +690,10 @@ pub fn import_hardware_account(
                 Some(hardware_signer_kind.key_source()),
             )?;
             addresses::record_current_receive(ext, account.id(), &addr_str)?;
+            #[cfg(feature = "bonsai-hardware")]
+            if let Some(keys) = &bonsai_keys {
+                keys.store(ext, account.id())?;
+            }
             Ok::<_, SqliteClientError>(account.id())
         })
         .map_err(|e| {
@@ -1937,6 +1966,7 @@ mod tests {
             u32::from(account_index),
             None,
             HardwareSignerKind::Keystone,
+            None,
         )
         .unwrap();
 
@@ -2317,6 +2347,7 @@ mod tests {
             u32::from(account_index),
             None,
             HardwareSignerKind::Keystone,
+            None,
         )
         .unwrap();
         let listed_account = list_accounts(db_path_str, WalletNetwork::Main)
@@ -2411,6 +2442,7 @@ mod tests {
             u32::from(account_index),
             Some(birthday_height),
             HardwareSignerKind::Ledger,
+            None,
         )
         .unwrap();
 
@@ -2468,6 +2500,7 @@ mod tests {
             u32::from(keystone_index),
             Some(2_400_000),
             HardwareSignerKind::Keystone,
+            None,
         )
         .unwrap();
         let (ledger_uuid, _) = import_hardware_account(
@@ -2479,6 +2512,7 @@ mod tests {
             u32::from(ledger_index),
             Some(2_500_000),
             HardwareSignerKind::Ledger,
+            None,
         )
         .unwrap();
         let full_ufvk = UnifiedSpendingKey::from_seed(
@@ -2499,6 +2533,7 @@ mod tests {
             u32::from(invalid_index),
             Some(2_600_000),
             HardwareSignerKind::Ledger,
+            None,
         )
         .unwrap();
 
@@ -2644,6 +2679,7 @@ mod tests {
             u32::from(account_index),
             None,
             signer,
+            None,
         )
         .unwrap();
 
@@ -2656,6 +2692,7 @@ mod tests {
             u32::from(account_index),
             None,
             signer,
+            None,
         )
         .expect_err("duplicate hardware UFVK import should fail");
 
@@ -2754,6 +2791,7 @@ mod tests {
             u32::from(account_index),
             None,
             HardwareSignerKind::Ledger,
+            None,
         )
         .unwrap();
 

@@ -22,6 +22,38 @@ pub struct KeystoneAccountInfo {
     pub ufvk: String,
     pub index: u32,
     pub seed_fingerprint: Vec<u8>,
+    /// The device's Quantum-Safe key reply (`ZBKR`) for this account, when its connect
+    /// QR carried one. Import checks it and stores the keys.
+    pub bonsai_keys: Option<Vec<u8>>,
+}
+
+/// Lists an export's accounts, each with the Quantum-Safe key reply the device sent for
+/// it. Builds without `bonsai-hardware` drop the replies.
+pub(crate) fn account_infos(accounts: &ZcashAccounts) -> Result<Vec<KeystoneAccountInfo>, String> {
+    let seed_fp = accounts.get_seed_fingerprint();
+    #[allow(unused_mut)]
+    let mut infos: Vec<KeystoneAccountInfo> = accounts
+        .get_accounts()
+        .iter()
+        .map(|a| KeystoneAccountInfo {
+            name: a
+                .get_name()
+                .unwrap_or_else(|| format!("Keystone {}", a.get_index())),
+            ufvk: a.get_ufvk(),
+            index: a.get_index(),
+            seed_fingerprint: seed_fp.clone(),
+            bonsai_keys: None,
+        })
+        .collect();
+    #[cfg(feature = "bonsai-hardware")]
+    for reply in accounts.get_bonsai_keys() {
+        let info = crate::wallet::sync::bonsai::keystone::reply_account(&reply)
+            .and_then(|account| infos.iter_mut().find(|info| info.index == account))
+            .filter(|info| info.bonsai_keys.is_none())
+            .ok_or("The Keystone QR has Quantum-Safe keys for another account")?;
+        info.bonsai_keys = Some(reply);
+    }
+    Ok(infos)
 }
 
 #[derive(Debug, Clone)]
@@ -227,22 +259,7 @@ pub fn decode_accounts_ur(ur_string: &str) -> Result<(Vec<u8>, Vec<KeystoneAccou
     let accounts: ZcashAccounts = cbor
         .try_into()
         .map_err(|e: ur_registry::error::URError| format!("CBOR decode failed: {e:?}"))?;
-
-    let seed_fp = accounts.get_seed_fingerprint();
-    let infos: Vec<KeystoneAccountInfo> = accounts
-        .get_accounts()
-        .iter()
-        .map(|a| KeystoneAccountInfo {
-            name: a
-                .get_name()
-                .unwrap_or_else(|| format!("Keystone {}", a.get_index())),
-            ufvk: a.get_ufvk(),
-            index: a.get_index(),
-            seed_fingerprint: seed_fp.clone(),
-        })
-        .collect();
-
-    Ok((seed_fp, infos))
+    Ok((accounts.get_seed_fingerprint(), account_infos(&accounts)?))
 }
 
 /// Return the shielded input nullifiers used by a PCZT.

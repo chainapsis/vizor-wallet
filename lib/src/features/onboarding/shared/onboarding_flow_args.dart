@@ -88,6 +88,7 @@ class SetPasswordScreenArgs {
     this.keystoneUfvk,
     this.keystoneSeedFingerprint,
     this.keystoneZip32Index,
+    this.keystoneBonsaiKeys,
     this.walletLinkNetwork,
     this.walletLinkAccounts = const [],
     this.walletLinkContacts = const [],
@@ -125,6 +126,7 @@ class SetPasswordScreenArgs {
     required List<int> seedFingerprint,
     required int zip32Index,
     required int birthdayHeight,
+    List<int>? bonsaiKeys,
   }) : this._(
          flow: SetPasswordFlow.importKeystone,
          birthdayHeight: birthdayHeight,
@@ -132,6 +134,7 @@ class SetPasswordScreenArgs {
          keystoneUfvk: ufvk,
          keystoneSeedFingerprint: seedFingerprint,
          keystoneZip32Index: zip32Index,
+         keystoneBonsaiKeys: bonsaiKeys,
        );
 
   /// Shared personalised Ledger setup for desktop and mobile.
@@ -177,6 +180,7 @@ class SetPasswordScreenArgs {
         keystoneUfvk: keystoneUfvk,
         keystoneSeedFingerprint: keystoneSeedFingerprint,
         keystoneZip32Index: keystoneZip32Index,
+        keystoneBonsaiKeys: keystoneBonsaiKeys,
         walletLinkNetwork: walletLinkNetwork,
         walletLinkAccounts: walletLinkAccounts,
         walletLinkContacts: walletLinkContacts,
@@ -210,6 +214,10 @@ class SetPasswordScreenArgs {
   final String? keystoneUfvk;
   final List<int>? keystoneSeedFingerprint;
   final int? keystoneZip32Index;
+
+  /// The Quantum-Safe key reply the Keystone's connect QR carried for this account,
+  /// if any. See `KeystoneAccountInfo.bonsaiKeys`.
+  final List<int>? keystoneBonsaiKeys;
   final String? walletLinkNetwork;
   final List<LinkedWalletAccountImport> walletLinkAccounts;
   final List<AddressBookContact> walletLinkContacts;

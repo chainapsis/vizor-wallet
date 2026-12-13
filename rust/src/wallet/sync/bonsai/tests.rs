@@ -144,6 +144,7 @@ impl Fixture {
                 0,
                 Some(2),
                 keys::HardwareSignerKind::Ledger,
+                None,
             )
             .unwrap()
         } else {

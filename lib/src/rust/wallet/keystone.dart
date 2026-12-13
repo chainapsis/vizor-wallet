@@ -12,16 +12,25 @@ class KeystoneAccountInfo {
   final int index;
   final Uint8List seedFingerprint;
 
+  /// The device's Quantum-Safe key reply (`ZBKR`) for this account, when its connect
+  /// QR carried one. Import checks it and stores the keys.
+  final Uint8List? bonsaiKeys;
+
   const KeystoneAccountInfo({
     required this.name,
     required this.ufvk,
     required this.index,
     required this.seedFingerprint,
+    this.bonsaiKeys,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ ufvk.hashCode ^ index.hashCode ^ seedFingerprint.hashCode;
+      name.hashCode ^
+      ufvk.hashCode ^
+      index.hashCode ^
+      seedFingerprint.hashCode ^
+      bonsaiKeys.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -31,7 +40,8 @@ class KeystoneAccountInfo {
           name == other.name &&
           ufvk == other.ufvk &&
           index == other.index &&
-          seedFingerprint == other.seedFingerprint;
+          seedFingerprint == other.seedFingerprint &&
+          bonsaiKeys == other.bonsaiKeys;
 }
 
 class UrDecodeResult {

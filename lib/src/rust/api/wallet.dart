@@ -349,6 +349,8 @@ Future<bool> isSoftwareWalletLinkAccountImported({
 );
 
 /// Import a hardware wallet account using a UFVK (no mnemonic/seed needed).
+/// `bonsai_keys` is the Quantum-Safe key reply a Keystone connect QR carried for the
+/// account, as `KeystoneAccountInfo::bonsai_keys` gives it.
 Future<AccountCreationResult> importHardwareAccount({
   required String dbPath,
   required String network,
@@ -358,6 +360,7 @@ Future<AccountCreationResult> importHardwareAccount({
   required int zip32Index,
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
+  Uint8List? bonsaiKeys,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -367,6 +370,7 @@ Future<AccountCreationResult> importHardwareAccount({
   zip32Index: zip32Index,
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
+  bonsaiKeys: bonsaiKeys,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer

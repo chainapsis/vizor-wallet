@@ -329,19 +329,7 @@ pub fn decode_accounts_from_cbor(cbor: Vec<u8>) -> Result<Vec<KeystoneAccountInf
     let accounts: ur_registry::zcash::zcash_accounts::ZcashAccounts = cbor
         .try_into()
         .map_err(|e: ur_registry::error::URError| format!("CBOR decode: {e:?}"))?;
-    let seed_fp = accounts.get_seed_fingerprint();
-    Ok(accounts
-        .get_accounts()
-        .iter()
-        .map(|a| KeystoneAccountInfo {
-            name: a
-                .get_name()
-                .unwrap_or_else(|| format!("Keystone {}", a.get_index())),
-            ufvk: a.get_ufvk(),
-            index: a.get_index(),
-            seed_fingerprint: seed_fp.clone(),
-        })
-        .collect())
+    keystone::account_infos(&accounts)
 }
 
 /// Decode raw PCZT bytes from a ZcashPczt CBOR envelope (from animated QR scan result).

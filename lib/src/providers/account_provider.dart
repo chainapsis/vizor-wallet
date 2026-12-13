@@ -2521,6 +2521,10 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   /// account exists yet, this can create a wallet DB containing only `Imported`
   /// accounts. That future seed-requiring migration risk is a product tradeoff
   /// we accept for Keystone-first onboarding.
+  ///
+  /// [bonsaiKeys] is the Quantum-Safe key reply the connect QR carried for this
+  /// account. Rust refuses the import if it belongs to another account, and
+  /// otherwise stores the keys so discovery needs no key request.
   Future<void> importKeystoneAccount({
     required String name,
     required String ufvk,
@@ -2528,6 +2532,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
+    List<int>? bonsaiKeys,
   }) => ref
       .read(linuxKeyringCoordinatorProvider)
       .runMutation(
@@ -2538,6 +2543,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           zip32Index: zip32Index,
           birthdayHeight: birthdayHeight,
           profilePictureId: profilePictureId,
+          bonsaiKeys: bonsaiKeys,
         ),
       );
 
@@ -2548,6 +2554,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
+    List<int>? bonsaiKeys,
   }) async {
     String? firstWalletDbPath;
     String? firstWalletNetwork;
@@ -2591,6 +2598,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         zip32Index: zip32Index,
         birthdayHeight: BigInt.from(birthdayHeight),
         hardwareSignerKind: HardwareSignerKind.keystone.name,
+        bonsaiKeys: bonsaiKeys == null ? null : Uint8List.fromList(bonsaiKeys),
       );
       final accountUuid = result.accountUuid;
       final address = result.unifiedAddress;

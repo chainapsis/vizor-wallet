@@ -642,6 +642,7 @@ pub(super) fn import_main_ledger(path: &str) -> String {
         0,
         Some(u64::from(BIRTHDAY)),
         HardwareSignerKind::Ledger,
+        None,
     )
     .unwrap()
     .0

@@ -4,7 +4,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use zakura_pq_keys::{
     PqKeyOrigin, PqKeyScope, PqProvisioningSigner, PqPublicKeyRecord, PqSignature,
-    PqSignerCapabilities,
+    PqSignerCapabilities, PQ_PUBLIC_KEY_BYTES,
 };
 use zcash_protocol::consensus::NetworkType;
 
@@ -72,6 +72,7 @@ struct KeyRequest {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct KeyReply {
     seed_fingerprint: [u8; 32],
     network: Network,
@@ -80,17 +81,81 @@ struct KeyReply {
     public_keys: Vec<Vec<u8>>,
 }
 
-/// The wire name of the network this build's Bonsai payments use.
-fn network() -> Network {
-    match bonsai_network().network_type() {
+/// The wire name of `network`.
+fn wire_network(network: NetworkType) -> Network {
+    match network {
         NetworkType::Main => Network::Main,
         NetworkType::Test => Network::Test,
         NetworkType::Regtest => Network::Regtest,
     }
 }
 
+/// The wire name of the network this build's Bonsai payments use.
+fn network() -> Network {
+    wire_network(bonsai_network().network_type())
+}
+
+/// Reads a Keystone key reply, refusing trailing bytes.
+fn decode_reply(bytes: &[u8]) -> Option<KeyReply> {
+    let (reply, rest) =
+        postcard::take_from_bytes::<KeyReply>(bytes.strip_prefix(KEY_REPLY)?).ok()?;
+    rest.is_empty().then_some(reply)
+}
+
+/// Returns the account a Keystone key reply is for, or `None` when it is unreadable.
+pub(crate) fn reply_account(reply: &[u8]) -> Option<u32> {
+    decode_reply(reply).map(|reply| reply.account)
+}
+
+/// The receiver keys a Keystone puts in its connect QR (see
+/// `KeystoneAccountInfo::bonsai_keys`), by key index. Import stores them with the spare
+/// keys of [`provision`], so discovery takes them without a key request.
+pub(crate) struct ConnectKeys(Vec<(u32, Vec<u8>)>);
+
+impl ConnectKeys {
+    /// Reads `reply`, refusing it unless it holds account `account`'s receiver keys on
+    /// `network` for wallet `seed`, starting at index 0.
+    pub(crate) fn check(
+        reply: &[u8],
+        network: NetworkType,
+        seed: &zip32::fingerprint::SeedFingerprint,
+        account: zip32::AccountId,
+    ) -> Result<Self, String> {
+        let reply = decode_reply(reply).ok_or("Unreadable Quantum-Safe keys in the Keystone QR")?;
+        if reply.seed_fingerprint != seed.to_bytes()
+            || reply.network != wire_network(network)
+            || reply.account != u32::from(account)
+            || reply.start != 0
+            || reply.public_keys.is_empty()
+            || reply
+                .public_keys
+                .iter()
+                .any(|key| key.len() != PQ_PUBLIC_KEY_BYTES)
+        {
+            return Err("The Keystone QR has Quantum-Safe keys for another account".into());
+        }
+        Ok(Self((0..).zip(reply.public_keys).collect()))
+    }
+
+    /// Stores the keys for account `id` in its import's transaction, which can't create
+    /// tables: call [`create_device_keys`] first.
+    pub(crate) fn store(
+        &self,
+        ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+        id: AccountUuid,
+    ) -> rusqlite::Result<()> {
+        self.0.iter().try_for_each(|(index, key)| {
+            ext.execute(
+                "INSERT INTO ext_vizor_bonsai_device_keys VALUES (?1,?2,?3)",
+                params![id.expose_uuid(), index, key],
+            )
+            .map(|_| ())
+        })
+    }
+}
+
 /// Creates the table that keeps each round's spare receiver keys (see [`KEYS_PER_ROUND`]).
-pub(super) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), String> {
+pub(crate) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
             account_uuid BLOB NOT NULL REFERENCES accounts(uuid) ON DELETE CASCADE,
@@ -334,13 +399,9 @@ pub(crate) fn provision(path: &str, uuid: &str, reply: &[u8]) -> Result<(), Stri
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
     let (seed, account) = keystone(&db, id)?;
-    let (reply, rest) = reply
-        .strip_prefix(KEY_REPLY)
-        .and_then(|body| postcard::take_from_bytes::<KeyReply>(body).ok())
-        .ok_or("Scan the Keystone's Bonsai keys QR")?;
+    let reply = decode_reply(reply).ok_or("Scan the Keystone's Bonsai keys QR")?;
     // A stored key reaches the SDK's seed check only when the SDK takes it.
-    if !rest.is_empty()
-        || reply.seed_fingerprint != seed.to_bytes()
+    if reply.seed_fingerprint != seed.to_bytes()
         || reply.network != network()
         || reply.account != u32::from(account)
         || reply.public_keys.is_empty()
@@ -584,6 +645,158 @@ mod tests {
         );
     }
 
+    /// A connect QR's keys spare the account's first key request, and keys that aren't
+    /// the account's refuse its import.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connect_qr_keys_spare_the_first_key_request() {
+        use crate::wallet::network::{
+            configure_bonsai, configure_regtest_nu6_3_activation_height,
+            configure_regtest_nu7_activation_height,
+        };
+        use zcash_client_backend::data_api::WalletWrite;
+
+        configure_regtest_nu6_3_activation_height(2).unwrap();
+        configure_regtest_nu7_activation_height(2).unwrap();
+        configure_bonsai(2, 5).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let network = WalletNetwork::Regtest;
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        let fingerprint = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+            .unwrap()
+            .to_bytes();
+        let ufvk =
+            UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+                .unwrap()
+                .to_unified_full_viewing_key()
+                .encode(&network)
+                .unwrap();
+        let device = SeedPqSigner::new(&seed, &network, 21.into())
+            .unwrap()
+            .keygen_public(
+                zip32::AccountId::ZERO,
+                PqKeyPolicy::first_slice(),
+                PqKeyIndex::ZERO..PqKeyIndex::new(2).unwrap(),
+            )
+            .unwrap();
+        let reply = |change: fn(&mut KeyReply)| {
+            let mut reply = KeyReply {
+                seed_fingerprint: fingerprint,
+                network: Network::Regtest,
+                account: 0,
+                start: 0,
+                public_keys: device.iter().map(|k| k.public_key.to_vec()).collect(),
+            };
+            change(&mut reply);
+            encode(KEY_REPLY, &reply).unwrap()
+        };
+        let import = |reply: &[u8]| {
+            keys::import_hardware_account(
+                path,
+                network,
+                "Keystone",
+                &ufvk,
+                &fingerprint,
+                0,
+                None,
+                keys::HardwareSignerKind::Keystone,
+                Some(reply),
+            )
+        };
+        for bad in [
+            reply(|r| r.seed_fingerprint = [7; 32]),
+            reply(|r| r.network = Network::Test),
+            reply(|r| r.account = 1),
+            reply(|r| r.start = 1),
+            reply(|r| r.public_keys.clear()),
+            reply(|r| {
+                r.public_keys[1].pop();
+            }),
+            [reply(|_| ()), vec![0]].concat(),
+        ] {
+            assert!(import(&bad).is_err());
+        }
+        // Nothing of the refused imports remains, or this would be a duplicate.
+        let (uuid, _) = import(&reply(|_| ())).unwrap();
+
+        open_wallet_db_for_read(path, network)
+            .unwrap()
+            .update_chain_tip(20.into())
+            .unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+        conn.execute(
+            "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(20,?1,1000,X'000000')",
+            [vec![0u8; 32]],
+        )
+        .unwrap();
+        let keys_in = |table: &str| {
+            conn.prepare(&format!(
+                "SELECT public_key FROM {table} ORDER BY key_index"
+            ))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<Vec<u8>>, _>>()
+            .unwrap()
+        };
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+
+        assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
+        assert_eq!(
+            keys_in("pq_transparent_keys"),
+            [device[0].public_key.to_vec()]
+        );
+        assert_eq!(
+            keys_in("ext_vizor_bonsai_device_keys"),
+            [device[1].public_key.to_vec()]
+        );
+    }
+
+    /// Decoding a connect QR gives each key reply to the account it names, and refuses
+    /// one for an account the QR doesn't export.
+    #[test]
+    fn connect_qr_key_replies_go_to_their_accounts() {
+        use ur_registry::zcash::{
+            zcash_accounts::ZcashAccounts,
+            zcash_unified_full_viewing_key::ZcashUnifiedFullViewingKey,
+        };
+
+        let reply = |account| {
+            let reply = KeyReply {
+                seed_fingerprint: [7; 32],
+                network: Network::Main,
+                account,
+                start: 0,
+                public_keys: vec![vec![9; PQ_PUBLIC_KEY_BYTES]; 2],
+            };
+            encode(KEY_REPLY, &reply).unwrap()
+        };
+        let decode = |replies: Vec<Vec<u8>>| {
+            let mut accounts = ZcashAccounts::new(
+                vec![7; 32],
+                (0..2)
+                    .map(|index| {
+                        ZcashUnifiedFullViewingKey::new(format!("uview{index}"), index, None)
+                    })
+                    .collect(),
+            );
+            accounts.set_bonsai_keys(replies);
+            let cbor: Vec<u8> = accounts.try_into().unwrap();
+            crate::api::keystone::decode_accounts_from_cbor(cbor)
+        };
+
+        let infos = decode(vec![reply(1)]).unwrap();
+        assert_eq!(infos[0].bonsai_keys, None);
+        assert_eq!(infos[1].bonsai_keys, Some(reply(1)));
+        assert!(decode(vec![])
+            .unwrap()
+            .iter()
+            .all(|info| info.bonsai_keys.is_none()));
+        assert!(decode(vec![reply(2)]).is_err());
+        assert!(decode(vec![reply(1), reply(1)]).is_err());
+        assert!(decode(vec![vec![1, 2]]).is_err());
+    }
+
     /// One round's spare key finishes discovery once a payment to the first key settles.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_spare_key_saves_the_next_round() {
@@ -592,15 +805,6 @@ mod tests {
             configure_regtest_nu7_activation_height,
         };
         use zcash_client_backend::data_api::WalletWrite;
-
-        #[derive(Serialize)]
-        struct Reply {
-            seed_fingerprint: [u8; 32],
-            network: Network,
-            account: u32,
-            start: u32,
-            public_keys: Vec<Vec<u8>>,
-        }
 
         configure_regtest_nu6_3_activation_height(2).unwrap();
         configure_regtest_nu7_activation_height(2).unwrap();
@@ -627,6 +831,7 @@ mod tests {
             0,
             None,
             keys::HardwareSignerKind::Keystone,
+            None,
         )
         .unwrap();
         open_wallet_db_for_read(path, network)
@@ -670,7 +875,7 @@ mod tests {
             .unwrap();
         let reply = |seed_fingerprint| {
             let public_keys = device.iter().map(|k| k.public_key.to_vec()).collect();
-            let reply = Reply {
+            let reply = KeyReply {
                 seed_fingerprint,
                 network: Network::Regtest,
                 account: 0,

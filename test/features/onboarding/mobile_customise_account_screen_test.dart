@@ -989,6 +989,7 @@ void main() {
       seedFingerprint: [1, 2, 3, 4],
       zip32Index: 7,
       birthdayHeight: 2500000,
+      bonsaiKeys: [5, 6],
     );
     final router = GoRouter(
       routes: [
@@ -1033,6 +1034,7 @@ void main() {
     expect(accountNotifier.keystoneProfilePictureId, 'pfp-03');
     expect(accountNotifier.keystoneUfvk, 'uview-test');
     expect(accountNotifier.keystoneZip32Index, 7);
+    expect(accountNotifier.keystoneBonsaiKeys, [5, 6]);
     expect(find.text('home route'), findsOneWidget);
   });
 }
@@ -1112,6 +1114,7 @@ class _RecordingAccountNotifier extends AccountNotifier {
   String? keystoneProfilePictureId;
   String? keystoneUfvk;
   int? keystoneZip32Index;
+  List<int>? keystoneBonsaiKeys;
 
   @override
   FutureOr<AccountState> build() => const AccountState();
@@ -1141,11 +1144,13 @@ class _RecordingAccountNotifier extends AccountNotifier {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = 'pfp-01',
+    List<int>? bonsaiKeys,
   }) async {
     keystoneName = name;
     keystoneProfilePictureId = profilePictureId;
     keystoneUfvk = ufvk;
     keystoneZip32Index = zip32Index;
+    keystoneBonsaiKeys = bonsaiKeys;
   }
 }
 

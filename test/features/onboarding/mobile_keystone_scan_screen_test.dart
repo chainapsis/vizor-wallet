@@ -144,12 +144,13 @@ Widget _stackedRouteApp({MobileScannerController? controller}) {
   );
 }
 
-KeystoneAccountInfo _account(int index, {String? name}) {
+KeystoneAccountInfo _account(int index, {String? name, Uint8List? bonsaiKeys}) {
   return KeystoneAccountInfo(
     name: name ?? 'Account $index',
     ufvk: 'u1testaccount$index ... 3123llasdasd',
     index: index,
     seedFingerprint: Uint8List.fromList([index, 0, 0, 0]),
+    bonsaiKeys: bonsaiKeys,
   );
 }
 
@@ -482,12 +483,13 @@ void main() {
     addTearDown(container.dispose);
 
     container.read(keystoneOnboardingProvider.notifier).setAccounts([
-      _account(0, name: '   '),
+      _account(0, name: '   ', bonsaiKeys: Uint8List.fromList([5, 6])),
     ]);
 
     final state = container.read(keystoneOnboardingProvider);
     expect(state.accounts.single.name, 'Account 1');
     expect(state.selectedAccount?.name, 'Account 1');
+    expect(state.selectedAccount?.bonsaiKeys, [5, 6]);
   });
 }
 

@@ -1295,6 +1295,7 @@ fn import_ledger(wallet: &Wallet) -> AccountUuid {
         0,
         Some(100),
         HardwareSignerKind::Ledger,
+        None,
     )
     .unwrap();
     scan(&wallet.path, wallet.birthday, wallet.birthday, TIP, 0);

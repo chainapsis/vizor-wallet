@@ -4542,6 +4542,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
         7,
         Some(2_500_000),
         HardwareSignerKind::Ledger,
+        None,
     )
     .unwrap();
     let id = parse_account_uuid(&uuid).unwrap();
@@ -4736,6 +4737,7 @@ fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
         7,
         Some(2_500_000),
         HardwareSignerKind::Ledger,
+        None,
     )
     .unwrap();
     let id = parse_account_uuid(&uuid).unwrap();

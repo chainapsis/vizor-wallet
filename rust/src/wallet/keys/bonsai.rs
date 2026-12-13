@@ -219,6 +219,7 @@ mod tests {
                 index as u32,
                 Some(2),
                 kind,
+                None,
             )
             .unwrap();
             let account = parse_account_uuid(&uuid).unwrap();
