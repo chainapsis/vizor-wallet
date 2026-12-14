@@ -1,4 +1,7 @@
 import 'dart:ui' as ui;
+import 'package:zcash_wallet/src/core/config/network_config.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import '../../fakes/fake_sync_notifier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/features/pay/widgets/pay_wizard_stepper.dart';
@@ -458,7 +461,7 @@ void postQuantumControlTests() {
     expect(pool(QuantumVaultSource.transparent), 'transparent');
   });
 
-  testWidgets('Deposit offers only Shielded and Transparent sources', (
+  testWidgets('Deposit balances refresh and preserve the selected source', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(
@@ -469,9 +472,23 @@ void postQuantumControlTests() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     QuantumVaultSource? result;
     final privacy = _PickerPrivacy();
+    SyncState balances(
+      int shielded,
+      int transparent, {
+      String account = 'active',
+    }) => SyncState(
+      accountUuid: account,
+      hasBalanceData: true,
+      displayIronwoodBalance: BigInt.from(shielded * 100000000),
+      transparentBalance: BigInt.from(transparent * 100000000),
+    );
+    final sync = FakeSyncNotifier(balances(1, 2));
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [privacyModeProvider.overrideWith(() => privacy)],
+        overrides: [
+          privacyModeProvider.overrideWith(() => privacy),
+          syncProvider.overrideWith(() => sync),
+        ],
         child: MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: appSupportedLocales(),
@@ -484,8 +501,7 @@ void postQuantumControlTests() {
                   result = await choosePostQuantumSource(
                     context,
                     selected: QuantumVaultSource.transparent,
-                    shielded: '1 ZEC',
-                    transparent: '2 ZEC',
+                    watchBalances: watchDepositBalances('active'),
                   );
                 },
                 child: const Text('Open picker'),
@@ -499,8 +515,14 @@ void postQuantumControlTests() {
     await tester.pumpAndSettle();
     expect(find.byType(MobileRadioCard), findsNWidgets(2));
     expect(find.textContaining('Entire balance'), findsNothing);
-    expect(find.text('Shielded: 1 ZEC'), findsOneWidget);
-    expect(find.text('Transparent: 2 ZEC'), findsOneWidget);
+    expect(
+      find.text('Shielded: 1.00 $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Transparent: 2.00 $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
     expectVaultDialogText(
       tester,
       find.byType(
@@ -509,13 +531,35 @@ void postQuantumControlTests() {
             : AppModalCard,
       ),
     );
-    privacy.hide();
-    await tester.pump();
-    expect(find.textContaining('1 ZEC'), findsNothing);
-    expect(find.textContaining('2 ZEC'), findsNothing);
-    expect(find.textContaining('••••••'), findsNWidgets(2));
     await tester.tap(find.textContaining('Shielded:'));
+    await tester.pumpAndSettle();
+    sync.emit(balances(4, 5));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Shielded: 4.00 $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Transparent: 5.00 $kZcashDefaultCurrencyTicker'),
+      findsOneWidget,
+    );
+    sync.emit(balances(6, 7, account: 'other'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('— $kZcashDefaultCurrencyTicker'),
+      findsNWidgets(2),
+    );
+    privacy.hide();
+    sync.emit(balances(8, 9));
     await tester.pump();
+    for (final value in ['8.00', '9.00']) {
+      expect(
+        find.textContaining('$value $kZcashDefaultCurrencyTicker'),
+        findsNothing,
+      );
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(value))), findsNothing);
+    }
+    expect(find.textContaining('••••••'), findsNWidgets(2));
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
     expect(result, QuantumVaultSource.shielded);

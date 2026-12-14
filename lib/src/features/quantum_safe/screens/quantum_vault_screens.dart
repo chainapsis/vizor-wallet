@@ -245,6 +245,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
     this.controller,
     this.focusNode,
     this.onSourceChanged,
+    this.watchBalances,
     this.onMax,
     this.onContinue,
     this.status,
@@ -256,6 +257,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final ValueChanged<QuantumVaultSource>? onSourceChanged;
+  final WatchDepositBalances? watchBalances;
   final VoidCallback? onMax;
   final VoidCallback? onContinue;
 
@@ -318,8 +320,12 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
         final source = await choosePostQuantumSource(
           context,
           selected: widget.source,
-          shielded: '${widget.shieldedText} $_ticker',
-          transparent: '${widget.transparentText} $_ticker',
+          watchBalances:
+              widget.watchBalances ??
+              (_) => (
+                shielded: widget.shieldedText,
+                transparent: widget.transparentText,
+              ),
         );
         if (mounted && source != null) widget.onSourceChanged?.call(source);
       },
@@ -784,9 +790,7 @@ class _MoveReview extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox(
-          height: _mobile ? (withdrawing ? 40 : 48) : AppSpacing.md,
-        ),
+        SizedBox(height: _mobile ? (withdrawing ? 40 : 48) : AppSpacing.md),
         MobileSurfaceCard(
           cornerRadius: AppRadii.large,
           shadows: appSurfaceShadow(c),

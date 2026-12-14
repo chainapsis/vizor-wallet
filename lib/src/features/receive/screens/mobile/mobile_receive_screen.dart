@@ -282,6 +282,8 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     final quantumAddress = supportsQuantumSafe && account != null
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
+    final showQuantumError =
+        !_isShielded && _usesQuantumSafe && quantumAddress.hasError;
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
     return Scaffold(
       backgroundColor: context.colors.background.window,
@@ -321,11 +323,14 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                       : null,
                   renewing: _renewing,
                   onRenew: () => unawaited(_renewShieldedAddress()),
-                  errorText: _usesQuantumSafe && _quantumAddress.hasError
-                      ? context.l10n.receiveAddressLoadFailed
+                  // The QR placeholder already shows the address load error.
+                  errorDetails: showQuantumError
+                      ? quantumAddress.error?.toString()
                       : null,
-                  errorDetails: _usesQuantumSafe
-                      ? _quantumAddress.error?.toString()
+                  onRetry: showQuantumError && account != null
+                      ? () => ref.invalidate(
+                          bonsaiReceiveAddressProvider(account),
+                        )
                       : null,
                   onCopy: () => unawaited(_copyAddress()),
                   onRequest: _openRequest,

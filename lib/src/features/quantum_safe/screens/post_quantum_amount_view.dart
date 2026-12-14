@@ -391,16 +391,17 @@ class _MoveAmountInput extends StatelessWidget {
   }
 }
 
+typedef WatchDepositBalances =
+    ({String shielded, String transparent}) Function(WidgetRef ref);
+
 Future<QuantumVaultSource?> choosePostQuantumSource(
   BuildContext context, {
   required QuantumVaultSource selected,
-  required String shielded,
-  required String transparent,
+  required WatchDepositBalances watchBalances,
 }) {
   final picker = _SourcePicker(
     selected: selected,
-    shielded: shielded,
-    transparent: transparent,
+    watchBalances: watchBalances,
   );
   if (_mobile) {
     return showAppMobileSheet<QuantumVaultSource>(
@@ -419,13 +420,9 @@ Future<QuantumVaultSource?> choosePostQuantumSource(
 }
 
 class _SourcePicker extends ConsumerStatefulWidget {
-  const _SourcePicker({
-    required this.selected,
-    required this.shielded,
-    required this.transparent,
-  });
+  const _SourcePicker({required this.selected, required this.watchBalances});
   final QuantumVaultSource selected;
-  final String shielded, transparent;
+  final WatchDepositBalances watchBalances;
   @override
   ConsumerState<_SourcePicker> createState() => _PickerState();
 }
@@ -439,8 +436,9 @@ class _PickerState extends ConsumerState<_SourcePicker> {
     void confirm() => Navigator.of(context).pop(_value);
     // A mobile flip can hide holdings while this modal is already open.
     final hidden = ref.watch(privacyModeProvider);
+    final balances = widget.watchBalances(ref);
     String balance(String value) =>
-        hidden ? '${fixedPrivacyMask()} $kZcashDefaultCurrencyTicker' : value;
+        '${hidden ? fixedPrivacyMask() : value} $kZcashDefaultCurrencyTicker';
     final options = Column(
       mainAxisSize: MainAxisSize.min,
       spacing: AppSpacing.xs,
@@ -450,9 +448,9 @@ class _PickerState extends ConsumerState<_SourcePicker> {
             compact: !_mobile,
             title: switch (source) {
               QuantumVaultSource.shielded =>
-                '${l.poolShielded}: ${balance(widget.shielded)}',
+                '${l.poolShielded}: ${balance(balances.shielded)}',
               QuantumVaultSource.transparent =>
-                '${l.poolTransparent}: ${balance(widget.transparent)}',
+                '${l.poolTransparent}: ${balance(balances.transparent)}',
             },
             iconName: switch (source) {
               QuantumVaultSource.shielded => AppIcons.shieldKeyhole,
