@@ -3106,9 +3106,12 @@ class PaymentLinkSpendEvidence {
           verifiedHeight == other.verifiedHeight;
 }
 
-/// Shielded funds one transaction gave the account that are short of
+/// Funds one transaction gave the account that are short of
 /// confirmations: its change, or what it received.
 class PendingSpendableEntry {
+  /// sapling, orchard, ironwood or quantum_safe.
+  final String pool;
+
   /// As [`TransactionInfo::txid_hex`].
   final String txidHex;
 
@@ -3124,6 +3127,7 @@ class PendingSpendableEntry {
   final int confirmations;
 
   const PendingSpendableEntry({
+    required this.pool,
     required this.txidHex,
     required this.isChange,
     required this.value,
@@ -3133,6 +3137,7 @@ class PendingSpendableEntry {
 
   @override
   int get hashCode =>
+      pool.hashCode ^
       txidHex.hashCode ^
       isChange.hashCode ^
       value.hashCode ^
@@ -3144,6 +3149,7 @@ class PendingSpendableEntry {
       identical(this, other) ||
       other is PendingSpendableEntry &&
           runtimeType == other.runtimeType &&
+          pool == other.pool &&
           txidHex == other.txidHex &&
           isChange == other.isChange &&
           value == other.value &&
@@ -4043,7 +4049,7 @@ class WalletBalance {
   /// Sum of spendable + locked + pending balances across all pools.
   final BigInt total;
 
-  /// The shielded pending value that waits only on confirmations, by
+  /// The pending value that waits only on confirmations, by pool and
   /// transaction, read in the same snapshot as the amounts above. Empty
   /// while the wallet still has older blocks to scan; pending value it does
   /// not list has no known wait.

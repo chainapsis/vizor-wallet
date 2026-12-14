@@ -16922,14 +16922,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PendingSpendableEntry dco_decode_pending_spendable_entry(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return PendingSpendableEntry(
-      txidHex: dco_decode_String(arr[0]),
-      isChange: dco_decode_bool(arr[1]),
-      value: dco_decode_u_64(arr[2]),
-      blocksUntilSpendable: dco_decode_u_32(arr[3]),
-      confirmations: dco_decode_u_32(arr[4]),
+      pool: dco_decode_String(arr[0]),
+      txidHex: dco_decode_String(arr[1]),
+      isChange: dco_decode_bool(arr[2]),
+      value: dco_decode_u_64(arr[3]),
+      blocksUntilSpendable: dco_decode_u_32(arr[4]),
+      confirmations: dco_decode_u_32(arr[5]),
     );
   }
 
@@ -22574,12 +22575,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pool = sse_decode_String(deserializer);
     var var_txidHex = sse_decode_String(deserializer);
     var var_isChange = sse_decode_bool(deserializer);
     var var_value = sse_decode_u_64(deserializer);
     var var_blocksUntilSpendable = sse_decode_u_32(deserializer);
     var var_confirmations = sse_decode_u_32(deserializer);
     return PendingSpendableEntry(
+      pool: var_pool,
       txidHex: var_txidHex,
       isChange: var_isChange,
       value: var_value,
@@ -27891,6 +27894,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.pool, serializer);
     sse_encode_String(self.txidHex, serializer);
     sse_encode_bool(self.isChange, serializer);
     sse_encode_u_64(self.value, serializer);

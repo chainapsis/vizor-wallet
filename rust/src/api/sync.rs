@@ -942,7 +942,7 @@ pub struct WalletBalance {
     pub locked: u64,
     /// Sum of spendable + locked + pending balances across all pools.
     pub total: u64,
-    /// The shielded pending value that waits only on confirmations, by
+    /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
     /// while the wallet still has older blocks to scan; pending value it does
     /// not list has no known wait.
@@ -952,9 +952,11 @@ pub struct WalletBalance {
     pub pending_spendable_tip_height: u32,
 }
 
-/// Shielded funds one transaction gave the account that are short of
+/// Funds one transaction gave the account that are short of
 /// confirmations: its change, or what it received.
 pub struct PendingSpendableEntry {
+    /// sapling, orchard, ironwood or quantum_safe.
+    pub pool: String,
     /// As [`TransactionInfo::txid_hex`].
     pub txid_hex: String,
     /// Change from the account's own transaction, not funds received.
@@ -1191,7 +1193,8 @@ pub fn get_balance(
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
         let _pq_network = crate::wallet::network::enter_pq_network(network);
-        let (b, pending_spendable) =
+        #[allow(unused_mut)]
+        let (b, mut pending_spendable) =
             wallet_sync::get_wallet_balance_with_pending(&db_path, network, &account_uuid)?;
         let availability = match b.availability {
             wallet_sync::WalletBalanceAvailability::Available => {
@@ -1238,7 +1241,11 @@ pub fn get_balance(
         let mut quantum = None;
         #[cfg(feature = "bonsai-regtest")]
         if crate::wallet::network::bonsai_activation(network).is_some() {
-            quantum = wallet_sync::bonsai::balance(&db_path, &account_uuid)?;
+            quantum = wallet_sync::bonsai::balance_with_pending(
+                &db_path,
+                &account_uuid,
+                &mut pending_spendable,
+            )?;
         }
         Ok(WalletBalance {
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
@@ -1271,6 +1278,7 @@ pub fn get_balance(
                 .entries
                 .into_iter()
                 .map(|entry| PendingSpendableEntry {
+                    pool: entry.pool.into(),
                     txid_hex: hex::encode(&entry.txid),
                     is_change: entry.is_change,
                     value: entry.value,

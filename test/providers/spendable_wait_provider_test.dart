@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
@@ -54,6 +55,7 @@ void main() {
           entries ??
           [
             rust_sync.PendingSpendableEntry(
+              pool: 'ironwood',
               txidHex: 'received',
               isChange: false,
               value: _zec,
@@ -152,6 +154,55 @@ void main() {
 
     expect(sub.read(), isNull);
     expect(receipts.read(), isEmpty);
+  });
+
+  test('waits and available balances stay on their funding source', () async {
+    final entries = [
+      for (final pool in ['orchard', 'ironwood', 'quantum_safe'])
+        rust_sync.PendingSpendableEntry(
+          pool: pool,
+          txidHex: pool,
+          isChange: false,
+          value: _zec,
+          blocksUntilSpendable: 5,
+          confirmations: 1,
+        ),
+      rust_sync.PendingSpendableEntry(
+        pool: 'quantum_safe',
+        txidHex: 'change',
+        isChange: true,
+        value: _zec,
+        blocksUntilSpendable: 2,
+        confirmations: 4,
+      ),
+    ];
+    final c = container(
+      state(entries: entries).copyWith(
+        ironwoodBalance: BigInt.zero,
+        hasQuantumSafeBalanceData: true,
+        quantumSafeBalance: _zec * BigInt.two,
+      ),
+    );
+    await c.read(syncProvider.future);
+    SpendableWait read(SendFunding f) => c.read(waitForFunding(_account, f))!;
+    expect(read(SendFunding.shielded).waiting, _zec * BigInt.two);
+    expect(read(SendFunding.ironwood).availableNow, BigInt.zero);
+    expect(read(SendFunding.ironwood).waiting, _zec);
+    expect(read(SendFunding.vault).availableNow, _zec * BigInt.two);
+    expect(read(SendFunding.vault).receivedWaiting, _zec);
+    expect(read(SendFunding.vault).changeWaiting, _zec);
+    expect(
+      c.read(receivedSpendableWaitsProvider(_account)).keys,
+      unorderedEquals(['orchard', 'ironwood', 'quantum_safe']),
+    );
+    expect(c.read(waitForFunding('other', SendFunding.vault)), isNull);
+    final stale = container(state(entries: entries));
+    await stale.read(syncProvider.future);
+    expect(stale.read(waitForFunding(_account, SendFunding.vault)), isNull);
+    expect(
+      stale.read(receivedSpendableWaitsProvider(_account)),
+      isNot(contains('quantum_safe')),
+    );
   });
 
   test('another account reads no wait from this balance', () async {

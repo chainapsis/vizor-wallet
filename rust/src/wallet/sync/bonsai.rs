@@ -104,7 +104,20 @@ fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
         [id.expose_uuid()],|r|r.get(0)).map_err(error)
 }
 
-pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
+#[cfg(test)]
+fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
+    balance_with_pending(
+        path,
+        uuid,
+        &mut transactions::PendingSpendableRead::default(),
+    )
+}
+
+pub(crate) fn balance_with_pending(
+    path: &str,
+    uuid: &str,
+    pending: &mut transactions::PendingSpendableRead,
+) -> Result<Option<(u64, u64)>, String> {
     use zcash_client_sqlite::wallet::pq_transparent::PqTransparentBalanceStatus;
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
@@ -125,10 +138,85 @@ pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, Stri
     else {
         return Ok(None);
     };
+    // Only attach hints to the matching balance snapshot. Never let a
+    // missing hint invalidate an otherwise usable balance.
+    let expected = confirmed.value_pending_spendability.into_u64();
+    if expected > 0 && confirmed.tip.height == u64::from(pending.tip_height) {
+        if let Ok(entries) =
+            waiting_receipts(path, id, pending.tip_height, &confirmed.tip.hash, expected)
+        {
+            pending.entries.extend(entries);
+        }
+    }
     Ok(Some((
         confirmed.total().into_u64(),
         confirmed.spendable_value.into_u64(),
     )))
+}
+
+/// Only recently mined receipts can be waiting on depth. The SDK validates
+/// their funding and supplies the exact pending bucket, excluding reservations.
+/// Fail closed on a changed tip, mismatched total or any immature coinbase.
+fn waiting_receipts(
+    path: &str,
+    account: AccountUuid,
+    tip: u32,
+    hash: &[u8],
+    expected: u64,
+) -> Result<Vec<transactions::PendingSpendable>, String> {
+    let depth = u32::from(crate::wallet::confirmations_policy().untrusted());
+    let conn = open_readonly_conn(path)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT r.txid, t.mined_height, t.raw, SUM(r.value_zat),
+                EXISTS (SELECT 1 FROM pq_transparent_receipts input
+                        WHERE input.account_id=r.account_id AND input.spent_by=r.txid)
+         FROM pq_transparent_receipts r
+         JOIN accounts a ON a.id=r.account_id
+         JOIN pq_transparent_transactions t ON t.txid=r.txid
+         WHERE a.uuid=?1 AND r.spent_by IS NULL AND r.scope=0
+           AND t.mined_height BETWEEN ?2 AND ?3
+           AND EXISTS (SELECT 1 FROM blocks WHERE height=?3 AND hash=?4)
+           AND NOT EXISTS (SELECT 1 FROM transparent_outpoint_reservations x
+                           WHERE x.txid=r.txid AND x.output_index=r.output_index)
+         GROUP BY r.txid",
+        )
+        .map_err(error)?;
+    let mut rows = stmt
+        .query(params![
+            account.expose_uuid(),
+            (i64::from(tip) + 2) - i64::from(depth),
+            tip,
+            hash
+        ])
+        .map_err(error)?;
+    let mut entries = Vec::new();
+    let mut total = 0u64;
+    while let Some(row) = rows.next().map_err(error)? {
+        let txid: Vec<u8> = row.get(0).map_err(error)?;
+        let raw: Vec<u8> = row.get(2).map_err(error)?;
+        let tx =
+            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
+        if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
+            return Ok(Vec::new());
+        }
+        let confirmations = tip - row.get::<_, u32>(1).map_err(error)? + 1;
+        let value = row.get(3).map_err(error)?;
+        total = total.checked_add(value).ok_or("PQ receipt overflow")?;
+        entries.push(transactions::PendingSpendable {
+            pool: "quantum_safe",
+            txid,
+            value,
+            is_change: row.get(4).map_err(error)?,
+            confirmations,
+            blocks_until_spendable: depth - confirmations,
+        });
+    }
+    Ok(if total == expected {
+        entries
+    } else {
+        Vec::new()
+    })
 }
 
 // Use the SDK's verified coin reader and shared reservation namespace.

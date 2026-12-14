@@ -277,6 +277,35 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
 }
 
 #[test]
+fn vault_receipts_wait_only_until_the_sixth_confirmation() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    for (height, remaining) in [(20, 5), (16, 1), (15, 0)] {
+        conn.execute(
+            "UPDATE pq_transparent_transactions SET mined_height=?1",
+            [height],
+        )
+        .unwrap();
+        let b = crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap();
+        assert_eq!(b.quantum_safe_total, Some(1_000_000));
+        if remaining == 0 {
+            assert!(b.pending_spendable.is_empty());
+            assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
+        } else {
+            assert_eq!(b.quantum_safe_spendable, Some(0));
+            assert_eq!(b.pending_spendable.len(), 1);
+            let entry = &b.pending_spendable[0];
+            assert_eq!(entry.pool, "quantum_safe");
+            assert!(!entry.is_change);
+            assert_eq!(entry.value, 1_000_000);
+            assert_eq!(entry.blocks_until_spendable, remaining);
+            assert_eq!(entry.confirmations, 6 - remaining);
+        }
+    }
+}
+
+#[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
     let b =
