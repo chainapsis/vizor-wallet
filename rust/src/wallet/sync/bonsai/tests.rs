@@ -1617,7 +1617,7 @@ async fn unknown_upgrade_signs_a_software_payment() {
             .await
             .unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);
-    assert!(refusal.message().contains("review the payment again"));
+    assert!(refusal.message().contains("Review the payment again"));
     assert_eq!(server.count("/SendTransaction"), 1);
 }
 

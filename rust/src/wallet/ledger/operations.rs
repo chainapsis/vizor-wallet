@@ -1017,12 +1017,22 @@ mod tests {
         prevout: OutPoint,
         value: u64,
     ) -> (Vec<u8>, Vec<u8>, u32) {
+        signed_pczt_on_network(TestNetwork, target_height, sk, prevout, value)
+    }
+
+    fn signed_pczt_on_network(
+        network: impl Parameters + Clone,
+        target_height: u32,
+        sk: secp256k1::SecretKey,
+        prevout: OutPoint,
+        value: u64,
+    ) -> (Vec<u8>, Vec<u8>, u32) {
         let pubkey = sk.public_key();
         let pubkey_bytes = pubkey.serialize();
         let address = TransparentAddress::from_pubkey(&pubkey);
 
         let mut builder = Builder::new(
-            TestNetwork,
+            network,
             target_height.into(),
             BuildConfig::Standard {
                 sapling_anchor: None,
@@ -1835,8 +1845,13 @@ mod tests {
         .derive_external_secret_key(NonHardenedChildIndex::from_index(0).unwrap())
         .unwrap();
         let address = TransparentAddress::from_pubkey(&sk.public_key());
-        let (proof, signature, _) =
-            signed_pczt_with_input(200, sk, OutPoint::new([1; 32], 0), 1_000_000);
+        let (proof, signature, _) = signed_pczt_on_network(
+            WalletNetwork::Regtest,
+            200,
+            sk,
+            OutPoint::new([1; 32], 0),
+            1_000_000,
+        );
         let mut db =
             open_wallet_db_with_timeout(&path, WalletNetwork::Regtest, WALLET_DB_BUSY_TIMEOUT)
                 .unwrap();
@@ -1868,7 +1883,14 @@ mod tests {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch("CREATE TRIGGER interrupt_outbox BEFORE UPDATE ON vizor_ledger_signed_operations WHEN NEW.state = 'result_pending_ack' BEGIN SELECT RAISE(ABORT, 'interrupted outcome write'); END").unwrap();
         let server =
-            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast(200).await;
+            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(200).await;
+        server.branch.store(
+            u32::from(zcash_protocol::consensus::BranchId::for_height(
+                &WalletNetwork::Regtest,
+                200.into(),
+            )),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         assert!(broadcast(
             &path,
             &server.url,
