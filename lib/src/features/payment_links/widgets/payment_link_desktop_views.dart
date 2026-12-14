@@ -354,6 +354,7 @@ class PaymentLinkAmountDesktopView extends StatelessWidget {
     this.subtitle,
     this.createLabel,
     this.emptyActionLabel,
+    this.waitDetails,
     super.key,
   });
 
@@ -370,6 +371,7 @@ class PaymentLinkAmountDesktopView extends StatelessWidget {
   final String? subtitle;
   final String? createLabel;
   final String? emptyActionLabel;
+  final Widget? waitDetails;
 
   bool get _hasAmount => switch (state) {
     PaymentLinkAmountVisualState.amount ||
@@ -411,6 +413,7 @@ class PaymentLinkAmountDesktopView extends StatelessWidget {
           card,
           const SizedBox(height: AppSpacing.lg),
           cardSelector,
+          ?waitDetails,
           if (supportingText case final message?) ...[
             const SizedBox(height: AppSpacing.s),
             Text(

@@ -215,6 +215,7 @@ class PayReviewAction extends StatelessWidget {
     required this.expired,
     required this.starting,
     required this.startBlockedReason,
+    this.waitLabel,
     required this.onConfirm,
     required this.onReviewAgain,
     this.wrapBlockedReason = false,
@@ -224,6 +225,7 @@ class PayReviewAction extends StatelessWidget {
   final bool expired;
   final bool starting;
   final String? startBlockedReason;
+  final String? waitLabel;
   final VoidCallback onConfirm;
   final VoidCallback onReviewAgain;
 
@@ -260,7 +262,7 @@ class PayReviewAction extends StatelessWidget {
               ? null
               : expired
               ? onReviewAgain
-              : startBlockedReason != null
+              : (startBlockedReason != null || waitLabel != null)
               ? null
               : onConfirm,
           leading: expired
@@ -271,8 +273,8 @@ class PayReviewAction extends StatelessWidget {
           child: Text(
             expired
                 ? context.l10n.payReviewRefreshTheQuote
-                : startBlockedReason != null
-                ? context.l10n.commonNotEnoughZec
+                : (startBlockedReason != null || waitLabel != null)
+                ? waitLabel ?? context.l10n.commonNotEnoughZec
                 : starting
                 ? context.l10n.commonPayingButton
                 : context.l10n.payReviewConfirmPay,

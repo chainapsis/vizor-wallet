@@ -459,6 +459,7 @@ class SwapReviewPageActions extends StatelessWidget {
     required this.expired,
     required this.starting,
     this.startBlockedReason,
+    this.waitLabel,
     required this.sendsZec,
     required this.onCancelReview,
     required this.onReviewAgain,
@@ -471,6 +472,7 @@ class SwapReviewPageActions extends StatelessWidget {
   final bool expired;
   final bool starting;
   final String? startBlockedReason;
+  final String? waitLabel;
   final bool sendsZec;
   final VoidCallback onCancelReview;
   final VoidCallback onReviewAgain;
@@ -487,15 +489,18 @@ class SwapReviewPageActions extends StatelessWidget {
         : context.l10n.swapReviewStartingLockingQuote;
     final primaryLabel = expired
         ? context.l10n.swapReviewReviewAgain
-        : startBlockedReason != null
-        ? context.l10n.commonNotEnoughZec
+        : (startBlockedReason != null || waitLabel != null)
+        ? waitLabel ?? context.l10n.commonNotEnoughZec
         : starting
         ? startingLabel
         : payMode
         ? _payReviewActionLabel(context.l10n, receiveAmountText)
         : context.l10n.swapReviewConfirmSwap;
     final showPrimaryArrow =
-        !expired && !starting && startBlockedReason == null;
+        !expired &&
+        !starting &&
+        startBlockedReason == null &&
+        waitLabel == null;
     return SizedBox(
       key: const ValueKey('swap_review_actions'),
       child: Column(
@@ -506,7 +511,7 @@ class SwapReviewPageActions extends StatelessWidget {
             key: expired
                 ? const ValueKey('swap_review_again_button')
                 : const ValueKey('swap_start_button'),
-            onPressed: startBlockedReason != null
+            onPressed: (startBlockedReason != null || waitLabel != null)
                 ? null
                 : expired
                 ? onReviewAgain

@@ -30,6 +30,8 @@ class MobileDonationComposeView extends StatelessWidget {
     required this.onToggleMode,
     required this.onPresetSelected,
     required this.onContinue,
+    this.waitLabel,
+    this.waitDetails,
     this.errorText,
     super.key,
   });
@@ -43,6 +45,8 @@ class MobileDonationComposeView extends StatelessWidget {
   final VoidCallback? onToggleMode;
   final ValueChanged<String> onPresetSelected;
   final VoidCallback? onContinue;
+  final String? waitLabel;
+  final Widget? waitDetails;
   final String? errorText;
 
   @override
@@ -205,6 +209,7 @@ class MobileDonationComposeView extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (waitDetails != null) Center(child: waitDetails!),
                 if (errorText != null) ...[
                   const SizedBox(height: AppSpacing.s),
                   Text(
@@ -232,7 +237,7 @@ class MobileDonationComposeView extends StatelessWidget {
             expand: true,
             constrainContent: true,
             onPressed: onContinue,
-            child: Text(context.l10n.commonContinue),
+            child: Text(waitLabel ?? context.l10n.commonContinue),
           ),
         ),
       ],

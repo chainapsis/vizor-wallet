@@ -242,6 +242,7 @@ class MobilePayReviewActions extends StatelessWidget {
     required this.starting,
     this.inactive = false,
     required this.startBlockedReason,
+    this.waitLabel,
     required this.onConfirm,
     required this.onRefreshQuote,
     required this.onCancel,
@@ -252,19 +253,20 @@ class MobilePayReviewActions extends StatelessWidget {
   final bool starting;
   final bool inactive;
   final String? startBlockedReason;
+  final String? waitLabel;
   final VoidCallback onConfirm;
   final VoidCallback onRefreshQuote;
   final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final blocked = startBlockedReason != null;
+    final blocked = (startBlockedReason != null || waitLabel != null);
     final primaryLabel = inactive
         ? context.l10n.payReviewReturnToPay
         : expired
         ? context.l10n.payReviewRefreshQuote
         : blocked
-        ? context.l10n.commonNotEnoughZec
+        ? waitLabel ?? context.l10n.commonNotEnoughZec
         : starting
         ? context.l10n.commonPayingButton
         : context.l10n.payReviewConfirmPay;
