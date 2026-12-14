@@ -2034,6 +2034,7 @@ mod tests {
         let api = zcash_voting::wire::SignedDelegationPayloadView::try_from(
             zcash_voting::delegate::SignedDelegationBundle {
                 submission: zcash_voting::delegate::DelegationSubmission {
+                    proof_key_fingerprint: None,
                     proof: vec![4],
                     rk: [5; 32],
                     nf_signed: [8; 32],

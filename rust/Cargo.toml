@@ -7,14 +7,14 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-zakura-pq-keys = { version = "=0.2.0-rc.1", optional = true }
-zakura-pir-protocol = { version = "=0.2.0-rc.1", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { version = "=0.2.0-rc.1" }
+zakura-pq-keys = { version = "=0.2.0-rc.2", optional = true }
+zakura-pir-protocol = { version = "=0.2.0-rc.2", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { version = "=0.2.0-rc.2" }
 zakura-service-config = { version = "=0.1.0" }
-zakura-pir-client = { version = "=0.2.0-rc.1", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
-zakura-one-time-ivk = { version = "=0.2.0-rc.1" }
-zakura-near-intents = { version = "=0.2.0-rc.1" }
-zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.0-rc.1" }
+zakura-pir-client = { version = "=0.2.0-rc.2", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-one-time-ivk = { version = "=0.2.0-rc.2" }
+zakura-near-intents = { version = "=0.2.0-rc.2" }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.0" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
 flutter_rust_bridge = { version = "=2.11.1", default-features = false, features = [
@@ -26,17 +26,17 @@ flutter_rust_bridge = { version = "=2.11.1", default-features = false, features 
     "wasm-start",
 ] }
 
-# Common 5 uses the Zakura script fork; keep the upstream lib name.
-zcash_script = { package = "zakura-zcash-script", version = "=0.0.4-rc.1" }
-voting-crypto-deps = "=0.5.0"
-sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.0-rc.1", default-features = false, features = ["circuit"] }
+# Common uses the Zakura script fork; keep the upstream lib name.
+zcash_script = { package = "zakura-zcash-script", version = "=0.0.4" }
+voting-crypto-deps = "=0.6.0"
+sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.0", default-features = false, features = ["circuit"] }
 uuid = "1.1"
 zip32 = "0.2"
-pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.0-rc.1" }
+pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.0" }
 ff = "0.14"
 # Required by no-op Sapling prover trait impls
-jubjub = { package = "zakura-jubjub", version = "=7.0.0-rc.1" }
-bls12_381 = { package = "zakura-bls12-381", version = "=7.0.0-rc.1" }
+jubjub = { package = "zakura-jubjub", version = "=7.0.0" }
+bls12_381 = { package = "zakura-bls12-381", version = "=7.0.0" }
 rand_core = "0.6"
 secp256k1 = "0.33"
 
@@ -119,29 +119,29 @@ tendermint-light-client-verifier = "0.40.4"
 # `use orchard` / `use zcash_client_backend` keep working.
 [dependencies.zcash_primitives]
 package = "zakura-primitives"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 features = ["non-standard-fees"]
 
 [dependencies.zcash_address]
 package = "zakura-address"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 
 [dependencies.zcash_keys]
 package = "zakura-keys"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 features = ["orchard"]
 
 [dependencies.zcash_protocol]
 package = "zakura-protocol"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 
 [dependencies.transparent]
 package = "zakura-transparent"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = [
     "orchard",
     "transparent-inputs",
@@ -154,26 +154,26 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.4.1"
+version = "=5.5.0"
 
 [dependencies.orchard]
 package = "zakura-orchard"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 # Cargo unifies this feature with wallet-library Orchard and Ironwood tree hashing.
 features = ["weighted-merkle"]
 
 [dependencies.zcash_proofs]
 package = "zakura-proofs"
-version = "=7.0.0-rc.1"
+version = "=7.0.0"
 features = ["local-prover"]
 
 [dependencies.pczt]
 package = "zakura-pczt"
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = [
     "orchard",
     "io-finalizer",
@@ -231,39 +231,39 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.4.1"
+version = "=5.5.0"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
 # display publication the loop-4 tests serve, and a real shard service in
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
-version = "=0.2.0-rc.1"
+version = "=0.2.0-rc.2"
 features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]
 version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
-version = "=0.9.0"
+version = "=0.10.0"
 default-features = false
 features = ["zakura"]
 
@@ -298,16 +298,8 @@ opt-level = 3
 opt-level = 3
 
 [features]
-bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "zcash_voting/bonsai-regtest"]
+bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 # Quantum vault signing with a Keystone or Ledger. Off by default, so release builds
 # leave it out; app builds turn it on with VIZOR_BONSAI_HARDWARE=1. See
 # docs/bonsai-regtest.md.
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
-
-[patch.crates-io]
-voting-crypto-deps = { path = "vendor/voting-crypto-deps" }
-zcash_voting = { path = "vendor/voting/zcash_voting" }
-vote-commitment-tree = { path = "vendor/voting/vote-commitment-tree" }
-
-[patch."https://github.com/valargroup/voting-circuits.git"]
-voting-crypto-deps = { path = "vendor/voting-crypto-deps" }
