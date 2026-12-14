@@ -79,6 +79,14 @@ void postQuantumControlTests() {
         if (!about) {
           final cta = find.widgetWithText(AppButton, 'Get Started');
           expect(tester.getSize(cta).width, mobile ? 361 : 160);
+          if (mobile) {
+            tester.view.padding = FakeViewPadding(
+              bottom: 34 * tester.view.devicePixelRatio,
+            );
+            addTearDown(tester.view.resetPadding);
+            await tester.pump();
+            expect(tester.getTopLeft(cta).dy, 692);
+          }
           expect(
             tester.widget<AppButton>(cta).trailing,
             mobile ? isA<AppIcon>() : isNull,

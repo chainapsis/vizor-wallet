@@ -240,6 +240,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
     required this.transparentText,
     required this.amountText,
     required this.fiatText,
+    this.priceLoading = false,
     required this.vaultAddress,
     this.vaultBalance = '',
     this.controller,
@@ -271,6 +272,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
   /// The typed amount shown in the input.
   final String amountText;
   final String fiatText;
+  final bool priceLoading;
   final String vaultAddress;
   final String vaultBalance;
 
@@ -310,6 +312,7 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
       controller: _controller,
       focusNode: widget.focusNode,
       fiatText: widget.fiatText,
+      priceLoading: widget.priceLoading,
       availableText: '$available $_ticker',
       destinationLabel: l.quantumSafeStorageTitle,
       destinationIcon: AppIcons.postQuantum,

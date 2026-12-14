@@ -13,6 +13,7 @@ import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/address_line_text.dart';
+import '../../../core/widgets/amount_price_loading_bar.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
@@ -36,6 +37,7 @@ class PostQuantumAmountView extends StatelessWidget {
     required this.sourceIcon,
     required this.controller,
     required this.fiatText,
+    this.priceLoading = false,
     required this.availableText,
     required this.destinationLabel,
     required this.destinationIcon,
@@ -60,6 +62,7 @@ class PostQuantumAmountView extends StatelessWidget {
       destinationBalance;
   final TextEditingController controller;
   final FocusNode? focusNode;
+  final bool priceLoading;
   final VoidCallback? onChooseSource, onMax, onContinue;
   final String? status;
   final bool busy;
@@ -116,9 +119,14 @@ class PostQuantumAmountView extends StatelessWidget {
       children: [
         AppIcon(AppIcons.doubleArrowVertical, size: 20, color: c.icon.muted),
         const SizedBox(width: AppSpacing.xxs),
-        Flexible(
-          child: Text(fiatText.isEmpty ? '—' : fiatText, style: secondary),
-        ),
+        if (_mobile && priceLoading && fiatText.isEmpty) ...[
+          Text(r'$', style: secondary),
+          const SizedBox(width: AppSpacing.xxs),
+          const AmountPriceLoadingBar(animated: true),
+        ] else
+          Flexible(
+            child: Text(fiatText.isEmpty ? '—' : fiatText, style: secondary),
+          ),
       ],
     );
     final amount = _MoveAmountInput(

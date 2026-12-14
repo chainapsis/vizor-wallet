@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/widgets/amount_price_loading_bar.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_address_verify_sheet.dart';
 import 'package:zcash_wallet/src/features/send/widgets/verify_address_modal.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
@@ -23,6 +24,17 @@ import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
 import 'vault_dialog_checks.dart';
+
+class _Prices extends ZecHomeMarketDataNotifier {
+  @override
+  ZecHomeMarketDataState build() => const ZecHomeMarketDataState();
+  void updatePrice({required bool loading, double? price}) {
+    state = ZecHomeMarketDataState(
+      isLoading: loading,
+      displayData: price == null ? null : ZecMarketData(usdPrice: price),
+    );
+  }
+}
 
 class _Accounts extends AccountNotifier {
   @override
@@ -78,6 +90,7 @@ void withdrawTests() {
   Future<({GoRouter router, ProviderContainer container})> mount(
     WidgetTester tester, {
     required _Cleanup cleanup,
+    _Prices? prices,
     Future<BigInt> Function(WidgetRef, String, String)? max,
     Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)? propose,
   }) async {
@@ -122,7 +135,10 @@ void withdrawTests() {
             ),
           ),
           postQuantumActiveProvider.overrideWithValue(true),
-          zecHomeUsdUnitPriceProvider.overrideWithValue(70),
+          if (prices == null)
+            zecHomeUsdUnitPriceProvider.overrideWithValue(70)
+          else
+            zecHomeMarketDataStateProvider.overrideWith(() => prices),
           accountProvider.overrideWith(_Accounts.new),
           privacyModeProvider.overrideWith(_Privacy.new),
           syncProvider.overrideWith(
@@ -172,6 +188,27 @@ void withdrawTests() {
 
   PostQuantumAmountView amountView(WidgetTester tester) =>
       tester.widget(find.byType(PostQuantumAmountView));
+
+  if (kAppFormFactor == AppFormFactor.mobile) {
+    testWidgets('price skeleton only appears during an uncached lookup', (
+      tester,
+    ) async {
+      final prices = _Prices();
+      await mount(tester, cleanup: _Cleanup(), prices: prices);
+      amountView(tester).controller.text = '0.3';
+      prices.updatePrice(loading: true);
+      await tester.pump();
+      expect(find.byType(AmountPriceLoadingBar), findsOneWidget);
+      prices.updatePrice(loading: true, price: 70);
+      await tester.pump();
+      expect(find.byType(AmountPriceLoadingBar), findsNothing);
+      expect(find.text(r'$21.00'), findsOneWidget);
+      prices.updatePrice(loading: false);
+      await tester.pump();
+      expect(find.byType(AmountPriceLoadingBar), findsNothing);
+      expect(find.text('—'), findsOneWidget);
+    });
+  }
 
   testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
     tester,

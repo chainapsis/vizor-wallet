@@ -11533,6 +11533,10 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
+  "receiveSharePostQuantumAddress": "Share Post-quantum address",
+  "@receiveSharePostQuantumAddress": {
+    "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
+  },
   "receiveShareShieldedAddress": "Share shielded address",
   "@receiveShareShieldedAddress": {
     "description": "Tooltip and accessibility label of the button that shares the shielded address."

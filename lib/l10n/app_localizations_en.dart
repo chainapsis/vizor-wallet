@@ -9045,6 +9045,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t share this address. Copy it instead.';
 
   @override
+  String get receiveSharePostQuantumAddress => 'Share Post-quantum address';
+
+  @override
   String get receiveShareShieldedAddress => 'Share shielded address';
 
   @override

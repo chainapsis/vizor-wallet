@@ -2443,6 +2443,7 @@
   "receiveRequestShareFailed": "이 요청을 공유하지 못했어요. 대신 링크를 복사해 주세요.",
   "receiveRequestZecButton": "ZEC 요청하기",
   "receiveShareFailed": "이 주소를 공유하지 못했어요. 대신 복사해 주세요.",
+  "receiveSharePostQuantumAddress": "포스트퀀텀 주소 공유",
   "receiveShareShieldedAddress": "비공개 주소 공유",
   "receiveShareTransparentAddress": "공개 주소 공유",
   "receiveShieldedAddressLoadFailed": "비공개 주소를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",

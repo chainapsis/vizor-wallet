@@ -13,7 +13,7 @@ class MobileActionCard extends StatelessWidget {
   const MobileActionCard({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.onTap,
     super.key,
   });
@@ -21,7 +21,7 @@ class MobileActionCard extends StatelessWidget {
   /// An [AppIcons] name, drawn in the badge.
   final String icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback onTap;
 
   static const _badgeSize = 36.0;
@@ -34,7 +34,7 @@ class MobileActionCard extends StatelessWidget {
       // One item for screen readers: the title, then the description.
       container: true,
       button: true,
-      label: '$title\n$subtitle',
+      label: subtitle == null ? title : '$title\n$subtitle',
       onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
@@ -73,13 +73,15 @@ class MobileActionCard extends StatelessWidget {
                         color: colors.text.accent,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      subtitle,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: colors.text.secondary,
+                    if (subtitle case final description?) ...[
+                      const SizedBox(height: AppSpacing.xxs),
+                      Text(
+                        description,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: colors.text.secondary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

@@ -42,6 +42,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
     this.onSecondaryAction,
     this.bodyMaxWidth = 223,
     this.titleStyle,
+    this.badgeCenterFraction,
     this.titleKey,
     this.bodyKey,
     this.statusBadgeKey,
@@ -66,6 +67,10 @@ class MobileTransactionProgressScreen extends StatelessWidget {
   final VoidCallback? onSecondaryAction;
   final double? bodyMaxWidth;
   final TextStyle? titleStyle;
+
+  /// A stable badge center within the area below the nav slot. When absent,
+  /// center the complete message and buttons as a group.
+  final double? badgeCenterFraction;
   final Key? titleKey;
   final Key? bodyKey;
   final Key? statusBadgeKey;
@@ -116,6 +121,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
                     const SizedBox(height: kMobileTopNavHeight),
                     Expanded(
                       child: _ProgressContentViewport(
+                        badgeCenterFraction: badgeCenterFraction,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: kMobilePageMargin,
@@ -245,16 +251,33 @@ class MobileTransactionProgressScreen extends StatelessWidget {
 /// Keeps the normal centered composition while allowing long status copy and
 /// accessibility text to scroll on short viewports.
 class _ProgressContentViewport extends StatelessWidget {
-  const _ProgressContentViewport({required this.child});
+  const _ProgressContentViewport({
+    required this.child,
+    this.badgeCenterFraction,
+  });
+  final double? badgeCenterFraction;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-        child: child,
-      ),
+      child: switch (badgeCenterFraction) {
+        final fraction? => Padding(
+          padding: EdgeInsets.only(
+            top: math.max(
+              0,
+              constraints.maxHeight * fraction -
+                  _statusCircleSize / 2 -
+                  AppSpacing.s,
+            ),
+          ),
+          child: child,
+        ),
+        null => ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: child,
+        ),
+      },
     ),
   );
 }

@@ -1,5 +1,3 @@
-import '../../../quantum_safe/quantum_safe_navigation.dart';
-import '../../widgets/post_quantum_receive_content.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart' show Scaffold;
@@ -7,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../../main.dart' show log;
 import '../../../../core/feedback/app_haptics.dart';
@@ -19,10 +18,14 @@ import '../../../../core/widgets/app_toast.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
+import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
+import '../../widgets/post_quantum_receive_content.dart';
 import '../../widgets/receive_address_widgets.dart';
-import '../../widgets/transparent_receive_selector.dart';
+import '../../widgets/receive_qr_card.dart';
 import '../../widgets/receive_selection_motion.dart';
+import '../../widgets/transparent_receive_selector.dart';
 import 'mobile_receive_request_screen.dart';
 
 bool _shouldRefreshTransparentAddressAfterSyncUpdate(
@@ -248,12 +251,51 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     showAppToast(context, context.l10n.commonAddressCopied);
   }
 
-  void _openRequest() {
-    // Snapshotted here: renewing the shielded address or swiping to the other
-    // pool behind the page must not repoint a link being handed out.
+  Future<void> _openOptions(BuildContext anchor) async {
     final address = _selectedAddress;
     if (address.isEmpty) return;
-    unawaited(openReceiveRequest(context, address: address));
+    final account = _activeAccountUuid;
+    final type = _selectedType;
+    final pq = !_isShielded && _usesQuantumSafe;
+    final action = await showReceiveAddressActions(
+      context,
+      type: type,
+      quantumSafe: pq,
+    );
+    if (!mounted ||
+        action == null ||
+        account != _activeAccountUuid ||
+        type != _selectedType ||
+        address != _selectedAddress) {
+      return;
+    }
+    switch (action) {
+      case ReceiveAddressAction.share:
+        if (!anchor.mounted) return;
+        final box = anchor.findRenderObject() as RenderBox;
+        try {
+          await SharePlus.instance.share(
+            ShareParams(
+              text: address,
+              sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+            ),
+          );
+        } catch (_) {
+          if (mounted) showAppToast(context, context.l10n.receiveShareFailed);
+        }
+      case ReceiveAddressAction.request:
+        await openReceiveRequest(context, address: address);
+      case ReceiveAddressAction.about:
+        _showAbout();
+    }
+  }
+
+  void _showAbout() {
+    if (!_isShielded && _usesQuantumSafe) {
+      unawaited(context.push(kQuantumSafeHowItWorksRoute));
+    } else {
+      unawaited(showReceiveAddressInfoSheet(context, _selectedType));
+    }
   }
 
   @override
@@ -289,63 +331,67 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       backgroundColor: context.colors.background.window,
       body: AppToastHost(
         child: SafeArea(
-          child: Column(
-            children: [
-              MobileTopNav.back(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Let short landscape windows scroll the nav away to expose the
+              // full QR and its background, including on foldable panes.
+              final scrollNav =
+                  box.maxHeight <
+                  kMobileTopNavHeight +
+                      ReceiveQrCard.stageHeight(context, supportsQuantumSafe);
+              final nav = MobileTopNav.back(
                 title: context.l10n.receiveTitle(kZcashDefaultCurrencyTicker),
                 onBack: () => context.pop(),
-              ),
-              Expanded(
-                child: PostQuantumReceiveContent(
-                  type: _selectedType,
-                  controller: _pageController,
-                  onTypeChanged: _selectType,
-                  onPageChanged: _handlePageChanged,
-                  shieldedAddress: _shieldedAddress ?? '',
-                  transparentAddress: _transparentReceiver,
-                  legacyTransparentAddress: _transparentAddress ?? '',
-                  postQuantumAddress: quantumAddress.value ?? '',
-                  loadingShielded: _shieldedAddress == null,
-                  loadingTransparent: _usesQuantumSafe
-                      ? _quantumLoading
-                      : _transparentAddress == null,
-                  accountName: activeAccount?.name ?? '',
-                  pictureId: activeAccount?.profilePictureId,
-                  scanOptimized: activeAccount?.isKeystone ?? false,
-                  quantumSafe: _usesQuantumSafe,
-                  transparentSelector: supportsQuantumSafe
-                      ? TransparentReceiveSelector(
-                          width: 280,
-                          selected: _transparentKind,
-                          onChanged: (kind) =>
-                              setState(() => _transparentKind = kind),
-                        )
-                      : null,
-                  renewing: _renewing,
-                  onRenew: () => unawaited(_renewShieldedAddress()),
-                  // The QR placeholder already shows the address load error.
-                  errorDetails: showQuantumError
-                      ? quantumAddress.error?.toString()
-                      : null,
-                  onRetry: showQuantumError && account != null
-                      ? () => ref.invalidate(
-                          bonsaiReceiveAddressProvider(account),
-                        )
-                      : null,
-                  onCopy: () => unawaited(_copyAddress()),
-                  onRequest: _openRequest,
-                  onAbout: () => _usesQuantumSafe
-                      ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
-                      : unawaited(
-                          showReceiveAddressInfoSheet(
-                            context,
-                            _selectedType,
-                            quantumSafe: !_isShielded && _usesQuantumSafe,
-                          ),
-                        ),
-                ),
-              ),
-            ],
+              );
+              return Column(
+                children: [
+                  if (!scrollNav) nav,
+                  Expanded(
+                    child: PostQuantumReceiveContent(
+                      scrollingHeader: scrollNav ? nav : null,
+                      type: _selectedType,
+                      controller: _pageController,
+                      onTypeChanged: _selectType,
+                      onPageChanged: _handlePageChanged,
+                      shieldedAddress: _shieldedAddress ?? '',
+                      transparentAddress: _transparentReceiver,
+                      legacyTransparentAddress: _transparentAddress ?? '',
+                      postQuantumAddress: quantumAddress.value ?? '',
+                      loadingShielded: _shieldedAddress == null,
+                      loadingTransparent: _usesQuantumSafe
+                          ? _quantumLoading
+                          : _transparentAddress == null,
+                      accountName: activeAccount?.name ?? '',
+                      pictureId: activeAccount?.profilePictureId,
+                      scanOptimized: activeAccount?.isKeystone ?? false,
+                      quantumSafe: _usesQuantumSafe,
+                      transparentSelector: supportsQuantumSafe
+                          ? TransparentReceiveSelector(
+                              width: 280,
+                              selected: _transparentKind,
+                              onChanged: (kind) =>
+                                  setState(() => _transparentKind = kind),
+                            )
+                          : null,
+                      renewing: _renewing,
+                      onRenew: () => unawaited(_renewShieldedAddress()),
+                      // The QR placeholder already shows the address load error.
+                      errorDetails: showQuantumError
+                          ? quantumAddress.error?.toString()
+                          : null,
+                      onRetry: showQuantumError && account != null
+                          ? () => ref.invalidate(
+                              bonsaiReceiveAddressProvider(account),
+                            )
+                          : null,
+                      onCopy: () => unawaited(_copyAddress()),
+                      onMobileOptions: _openOptions,
+                      onAbout: _showAbout,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
