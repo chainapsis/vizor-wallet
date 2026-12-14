@@ -89,6 +89,60 @@ fn ironwood_fixture() -> Fixture {
 }
 
 #[test]
+fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
+    use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
+    use zcash_keys::address::Address;
+
+    let f = ironwood_fixture();
+    f.add_legacy(2_000_000);
+    let to = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
+        [7; 20],
+    ))
+    .to_zcash_address(&WalletNetwork::Regtest)
+    .to_string();
+    let policy = || Some("shielded_only".to_string());
+    let max = estimate_send_max(
+        f.path().into(),
+        "regtest".into(),
+        f.uuid.clone(),
+        to.clone(),
+        None,
+        policy(),
+    )
+    .unwrap();
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 1_000_000);
+
+    let fee = estimate_fee(
+        f.path().into(),
+        "regtest".into(),
+        f.uuid.clone(),
+        to.clone(),
+        100_000,
+        None,
+        policy(),
+    )
+    .unwrap();
+    let propose = || {
+        propose_send(
+            f.path().into(),
+            "regtest".into(),
+            f.uuid.clone(),
+            "service".into(),
+            to.clone(),
+            100_000,
+            None,
+            policy(),
+        )
+    };
+    let first = propose().unwrap();
+    assert_eq!(first.fee_zatoshi, fee);
+    // The reviewed note is locked. The remaining public funds cannot replace it.
+    let error = propose().err().expect("reserved note must not be replaced");
+    assert!(error.contains("Insufficient balance"), "{error}");
+    super::super::super::pczt::discard_proposal(first.proposal_id, "service").unwrap();
+}
+
+#[test]
 fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
     let f = ironwood_fixture();
     let conn = open_readonly_conn(f.path()).unwrap();

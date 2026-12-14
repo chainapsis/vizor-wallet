@@ -26,6 +26,7 @@ import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
@@ -489,13 +490,17 @@ Future<SendReviewArgs> proposeSendTransferWith({
     texAddress: texAddress,
     requiresTransparentInputs: requiresTransparentInputs,
   );
+  // Donation also comes through here when a hardware review is retried.
+  final nativeFundingPool = flowKind == SendFlowKind.donation
+      ? kShieldedOnlyFundingPool
+      : fundingPool;
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
     quantumSafe: syncNotifier.requiresQuantumSafeReadiness(
       accountUuid: accountUuid,
       addressType: addressType,
-      fundingPool: fundingPool,
+      fundingPool: nativeFundingPool,
     ),
     operation: () async {
       final dbPath = await loadDbPath();
@@ -506,7 +511,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         accountUuid: accountUuid,
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
-        fundingPool: fundingPool,
+        fundingPool: nativeFundingPool,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );

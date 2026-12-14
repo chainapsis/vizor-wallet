@@ -94,6 +94,8 @@ int _estimateSendMaxCalls = 0;
 String? _lastEstimateSendMaxToAddress;
 String? _lastEstimateSendMaxMemo;
 String? _lastProposeToAddress;
+String? _lastFeePool;
+String? _lastProposalPool;
 String? _lastProposeAccountUuid;
 String? _lastProposeMemo;
 _SendMaxEstimateBuilder? _sendMaxEstimateBuilder;
@@ -177,6 +179,7 @@ class _RustApiFake implements RustLibApi {
     String? memo,
     String? fundingPool,
   }) async {
+    _lastFeePool = fundingPool;
     // Real fee estimation crosses the FFI boundary and takes real time;
     // the timer keeps an in-flight validation window open so tests can
     // assert Continue stays blocked until the estimate lands.
@@ -220,6 +223,7 @@ class _RustApiFake implements RustLibApi {
   }) async {
     _proposeCalls++;
     _lastProposeToAddress = toAddress;
+    _lastProposalPool = fundingPool;
     _lastProposeAccountUuid = accountUuid;
     _lastProposeMemo = memo;
     final completer = _proposeSendCompleter;
@@ -528,6 +532,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  bool refreshReviewFeeOnInit = false,
   bool? postQuantumActive,
   bool initialReview = false,
   bool useRouteSteps = false,
@@ -573,6 +578,7 @@ Widget _app({
           initialAmount: initialAmount,
           initialAmountReady: initialAmountReady,
           initialReview: initialReview,
+          refreshReviewFeeOnInit: refreshReviewFeeOnInit,
           useRouteSteps: useRouteSteps,
           flowKind: flowKind,
           initialFeeZatoshi: initialFeeZatoshi,
@@ -1015,6 +1021,8 @@ void main() {
     _lastEstimateSendMaxToAddress = null;
     _lastEstimateSendMaxMemo = null;
     _lastProposeToAddress = null;
+    _lastFeePool = null;
+    _lastProposalPool = null;
     _lastProposeAccountUuid = null;
     _lastProposeMemo = null;
     _sendMaxEstimateBuilder = null;
@@ -1420,7 +1428,7 @@ void main() {
           initialRecipient: _shieldedAddress,
           initialAmount: '0.02',
           initialAmountReady: true,
-          initialFeeZatoshi: BigInt.from(10000),
+          refreshReviewFeeOnInit: true,
           initialMemo: 'must not be sent',
           onStatusRoute: (args) => submitted = args,
         ),
@@ -1433,6 +1441,8 @@ void main() {
       expect(find.byKey(const ValueKey('mobile_send_memo_row')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
       await tester.pumpAndSettle();
+      expect(_lastFeePool, 'shielded_only');
+      expect(_lastProposalPool, 'shielded_only');
       expect(_lastProposeToAddress, kVizorDonationAddress);
       expect(_lastProposeMemo, isNull);
       expect(submitted?.flowKind, SendFlowKind.donation);

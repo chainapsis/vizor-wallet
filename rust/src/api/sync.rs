@@ -1755,7 +1755,19 @@ fn api_proposal_result(result: wallet_sync::ProposalResult) -> ProposalResult {
     }
 }
 
-/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
+// Service payments must use ordinary shielded notes even when a recipient or
+// a balance change would cause Send to switch to public inputs. This policy
+// works before NU8 and does not require the Bonsai feature.
+const SHIELDED_ONLY: &str = "shielded_only";
+
+fn api_send_max_result(r: wallet_sync::SendMaxEstimateResult) -> SendMaxEstimateResult {
+    SendMaxEstimateResult {
+        amount_zatoshi: r.amount_zatoshi,
+        fee_zatoshi: r.fee_zatoshi,
+        needs_sapling_params: r.needs_sapling_params,
+    }
+}
+
 fn require_bonsai_funding(
     network: WalletNetwork,
     pool: &str,
@@ -1867,6 +1879,19 @@ pub fn propose_send(
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
         let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::propose_send_for_purpose(
+                &db_path,
+                network,
+                &account_uuid,
+                &send_flow_id,
+                &to_address,
+                amount_zatoshi,
+                memo.as_deref(),
+                wallet_sync::SendPurpose::Ordinary,
+            )
+            .map(api_proposal_result);
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -1960,6 +1985,16 @@ pub fn estimate_fee(
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
         let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::estimate_shielded_fee(
+                &db_path,
+                network,
+                &account_uuid,
+                &to_address,
+                amount_zatoshi,
+                memo.as_deref(),
+            );
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -2022,6 +2057,17 @@ pub fn estimate_send_max(
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
         let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::estimate_send_max_for_purpose(
+                &db_path,
+                network,
+                &account_uuid,
+                &to_address,
+                memo.as_deref(),
+                wallet_sync::SendPurpose::Ordinary,
+            )
+            .map(api_send_max_result);
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -2061,11 +2107,7 @@ pub fn estimate_send_max(
             &to_address,
             memo.as_deref(),
         )?;
-        Ok(SendMaxEstimateResult {
-            amount_zatoshi: r.amount_zatoshi,
-            fee_zatoshi: r.fee_zatoshi,
-            needs_sapling_params: r.needs_sapling_params,
-        })
+        Ok(api_send_max_result(r))
     })
 }
 
@@ -2113,11 +2155,7 @@ pub fn estimate_payment_link_claim_max(
             None,
             wallet_sync::SendPurpose::PaymentLinkClaim,
         )?;
-        Ok(SendMaxEstimateResult {
-            amount_zatoshi: r.amount_zatoshi,
-            fee_zatoshi: r.fee_zatoshi,
-            needs_sapling_params: r.needs_sapling_params,
-        })
+        Ok(api_send_max_result(r))
     })
 }
 

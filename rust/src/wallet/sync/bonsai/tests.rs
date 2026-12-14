@@ -585,6 +585,100 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
 }
 
 #[test]
+fn shielded_only_never_falls_back_to_public_inputs() {
+    use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
+    use zcash_client_backend::data_api::WalletCommitmentTrees;
+    use zcash_keys::address::Address;
+
+    let f = Fixture::new();
+    let network = WalletNetwork::Regtest;
+    // Anchor an empty set of shielded notes, as after spending the last note
+    // between a service quote and submission.
+    let mut db = open_wallet_db_for_read(f.path(), network).unwrap();
+    let anchor = BlockHeight::from_u32(15);
+    db.with_sapling_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    db.with_orchard_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    db.with_ironwood_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    drop(db);
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute_batch(
+            "DELETE FROM scan_queue;
+             INSERT INTO scan_queue(block_range_start,block_range_end,priority) VALUES(1,21,10);",
+        )
+        .unwrap();
+
+    let legacy = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
+        [7; 20],
+    ))
+    .to_zcash_address(&network)
+    .to_string();
+    for to in [&legacy, &f.address] {
+        if to == &f.address {
+            f.add_legacy(2_000_000);
+        }
+        let fee = |pool| {
+            estimate_fee(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                to.clone(),
+                100_000,
+                None,
+                pool,
+            )
+        };
+        let max = |pool| {
+            estimate_send_max(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                to.clone(),
+                None,
+                pool,
+            )
+        };
+        let propose = |pool| {
+            propose_send(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                "service".into(),
+                to.clone(),
+                100_000,
+                None,
+                pool,
+            )
+        };
+
+        // Ordinary Send can pay both recipients from these exact same coins.
+        fee(None).unwrap();
+        assert!(max(None).unwrap().amount_zatoshi >= 100_000);
+        let proposal = propose(None).unwrap();
+        discard(proposal.proposal_id, "service").unwrap();
+
+        let policy = || Some("shielded_only".to_string());
+        let error = fee(policy()).unwrap_err();
+        let proposal_error = propose(policy()).err().expect("public inputs forbidden");
+        let max_error = max(policy()).err().expect("public Max forbidden");
+        if to == &legacy {
+            assert!(
+                max_error.contains("Insufficient shielded balance"),
+                "{max_error}"
+            );
+            assert!(error.contains("Insufficient balance"), "{error}");
+            assert!(
+                proposal_error.contains("Insufficient balance"),
+                "{proposal_error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn explicit_pq_funding_never_borrows_legacy_inputs() {
     let f = Fixture::new();
     f.add_legacy(2_000_000);

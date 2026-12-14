@@ -1,3 +1,4 @@
+import '../../../../core/zcash/send_funding.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/quantum_safe_funding_control.dart';
 import '../../../../core/formatting/address_display.dart';
@@ -1225,6 +1226,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   // ── Amount step ────────────────────────────────────────────────────
 
   SendFunding get _funding {
+    if (_isDonation) return (pool: null, canChoose: false);
     if (widget.initialFundingPool == 'quantum_safe_only') {
       return (
         pool: _fundingPoolChoice == 'ironwood'
@@ -1266,13 +1268,15 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
   // explicit Ironwood route is only for a Quantum-Safe recipient.
-  String? get _nativeFundingPool =>
-      _fundingPool == 'quantum_safe_only' ||
-          _fundingPool == 'quantum_safe' ||
-          (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
-          (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
-      ? _fundingPool
-      : null;
+  String? get _nativeFundingPool {
+    if (_isDonation) return kShieldedOnlyFundingPool;
+    return _fundingPool == 'quantum_safe_only' ||
+            _fundingPool == 'quantum_safe' ||
+            (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
+            (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
+        ? _fundingPool
+        : null;
+  }
 
   void _setFundingPool(String value) {
     if (_isConfirmingSend) return;
@@ -1326,6 +1330,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   BigInt get _spendable {
     final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
     final sync = ref.read(syncProvider).value;
+    if (_isDonation) {
+      return ref.read(_mobileSendSpendableStateProvider(accountUuid)).balance;
+    }
     if (_nativeFundingPool != null && sync?.accountUuid == _activeAccountUuid) {
       if (_nativeFundingPool == 'quantum_safe_only') {
         return sync!.displayQuantumSafeBalance ?? BigInt.zero;
