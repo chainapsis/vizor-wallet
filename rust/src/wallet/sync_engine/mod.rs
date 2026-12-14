@@ -99,6 +99,7 @@ use lwd::{
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
     resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
+    PendingUpgrade, ResolvedSendNetwork,
 };
 #[cfg(test)]
 pub(crate) use tip_cache::record_latest_block;

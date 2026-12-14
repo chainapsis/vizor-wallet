@@ -331,6 +331,45 @@ fn live_tip_extends_expiry_without_reviving_expired_proposal() {
 }
 
 #[test]
+fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() {
+    let network = WalletNetwork::Main;
+    let tip = 3_676_059;
+    // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
+    let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
+    let resolved = sync_engine::ResolvedSendNetwork {
+        network: crate::wallet::network::RuntimeNetwork::from_base(network),
+        tip_height: tip,
+        skipped_pending: Some(pending),
+    };
+    for target in [tip - 1, tip + 1] {
+        assert!(send_precedes_upgrade(network, target.into(), pending));
+        assert_eq!(
+            checked_shielding_expiry(resolved, target.into()).unwrap(),
+            (tip + 121).into()
+        );
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    crate::wallet::keys::ensure_db_initialized(path, network).unwrap();
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip);
+    assert!(shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip + 1);
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+
+    // A wallet one block ahead cannot extend the shortcut into the upgrade.
+    assert!(!send_precedes_upgrade(network, (tip + 2).into(), pending));
+    assert_eq!(
+        checked_shielding_expiry(resolved, (tip + 2).into()).unwrap_err(),
+        network_upgrade::SEND_HOLD_MESSAGE
+    );
+    // A stale proposal must use the live target for its expiry.
+    let closer = sync_engine::PendingUpgrade::for_test(network, tip, tip + 121);
+    assert!(!send_precedes_upgrade(network, (tip - 1).into(), closer));
+}
+
+#[test]
 fn nu7_triples_the_default_expiry_delta() {
     let network = ExpiryTestNetwork { nu7: Some(1_000) };
     assert_eq!(

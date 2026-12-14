@@ -14,7 +14,10 @@
 //!   `Zcash Labs`, and built-in community presets) require agreement from at
 //!   least two distinct reviewed operators (with tips within
 //!   [`MAX_QUORUM_TIP_DRIFT_BLOCKS`]) before accepting an advertised active or
-//!   pending upgrade. When the selected server advertises no allowlisted
+//!   pending upgrade. A transaction confined to the current branch and
+//!   expiring strictly before a pending activation can use the base schedule
+//!   without accepting the announcement or contacting other operators.
+//!   When the selected server advertises no allowlisted
 //!   upgrade, no peer probes are issued (a lagging server is handled by normal
 //!   endpoint failover / manual switching).
 //! - **Custom / Testnet / Regtest:** Non-catalog URLs (including alternate
@@ -64,6 +67,39 @@ const ZCASH_LABS_PROBE_URLS: &[&str] = &["https://rpc.fastz.cash:443", "https://
 pub(crate) struct ResolvedSendNetwork {
     pub network: RuntimeNetwork,
     pub tip_height: u32,
+    // Shielding builds its proposal after resolution and must recheck its actual expiry.
+    pub skipped_pending: Option<PendingUpgrade>,
+}
+
+/// Only constructed when the selected server agrees with the compiled branch at the tip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PendingUpgrade {
+    network: WalletNetwork,
+    pub tip_height: u32,
+    activation_height: u32,
+}
+
+impl PendingUpgrade {
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        network: WalletNetwork,
+        tip_height: u32,
+        activation_height: u32,
+    ) -> Self {
+        Self {
+            network,
+            tip_height,
+            activation_height,
+        }
+    }
+
+    pub(crate) fn allows(self, branch: BranchId, expiry: BlockHeight) -> bool {
+        // Zero means no expiry. The next block must also be on this branch.
+        u32::from(expiry) > self.tip_height
+            && u32::from(expiry) < self.activation_height
+            && branch == BranchId::for_height(&self.network, self.tip_height.into())
+            && branch == BranchId::for_height(&self.network, expiry)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +153,7 @@ impl fmt::Display for UpgradeClaim {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ParsedObservation {
+    branch: Option<BranchId>,
     tip_height: u32,
     claim: UpgradeClaim,
 }
@@ -127,12 +164,14 @@ fn base_resolved(network: WalletNetwork, height: u64) -> Result<ResolvedSendNetw
     Ok(ResolvedSendNetwork {
         network: RuntimeNetwork::from_base(network),
         tip_height,
+        skipped_pending: None,
     })
 }
 
 pub(crate) async fn resolve_send_network(
     lightwalletd_url: &str,
     network: WalletNetwork,
+    before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
     if eligible.is_empty() {
@@ -148,6 +187,7 @@ pub(crate) async fn resolve_send_network(
         network,
         scope,
         &eligible,
+        before_upgrade,
         None,
     )
     .await
@@ -158,6 +198,7 @@ pub(crate) async fn resolve_send_network_with_client(
     lightwalletd_url: &str,
     network: WalletNetwork,
     scope: TipRequestScope,
+    before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
     if eligible.is_empty() {
@@ -166,7 +207,16 @@ pub(crate) async fn resolve_send_network_with_client(
                 .await?;
         return base_resolved(network, tip.height);
     }
-    resolve_with_policy(client, lightwalletd_url, network, scope, &eligible, None).await
+    resolve_with_policy(
+        client,
+        lightwalletd_url,
+        network,
+        scope,
+        &eligible,
+        before_upgrade,
+        None,
+    )
+    .await
 }
 
 pub(crate) async fn resolve_fresh_send_network_with_client(
@@ -174,6 +224,7 @@ pub(crate) async fn resolve_fresh_send_network_with_client(
     lightwalletd_url: &str,
     network: WalletNetwork,
     scope: TipRequestScope,
+    before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
     if eligible.is_empty() {
@@ -181,7 +232,16 @@ pub(crate) async fn resolve_fresh_send_network_with_client(
             get_latest_block_recorded(client, lightwalletd_url, network, scope, || false).await?;
         return base_resolved(network, tip.height);
     }
-    resolve_with_policy(client, lightwalletd_url, network, scope, &eligible, None).await
+    resolve_with_policy(
+        client,
+        lightwalletd_url,
+        network,
+        scope,
+        &eligible,
+        before_upgrade,
+        None,
+    )
+    .await
 }
 
 async fn resolve_with_policy(
@@ -190,6 +250,7 @@ async fn resolve_with_policy(
     network: WalletNetwork,
     scope: TipRequestScope,
     eligible: &[NetworkUpgrade],
+    before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
     peer_override: Option<(EndpointTrust, Vec<Vec<String>>)>,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     scope.ensure_current(|| false)?;
@@ -198,10 +259,7 @@ async fn resolve_with_policy(
 
     let selected = parse_observation(network, eligible, &info)?;
     if matches!(selected.claim, UpgradeClaim::None) {
-        return Ok(ResolvedSendNetwork {
-            network: RuntimeNetwork::from_base(network),
-            tip_height: selected.tip_height,
-        });
+        return base_resolved(network, info.block_height);
     }
 
     let (trust, peer_groups) = peer_override.unwrap_or_else(|| {
@@ -210,6 +268,27 @@ async fn resolve_with_policy(
     });
 
     if !matches!(trust, EndpointTrust::PinnedSingleServer) {
+        if let UpgradeClaim::Pending {
+            activation_height, ..
+        } = selected.claim
+        {
+            let tip_height = selected.tip_height;
+            let pending = PendingUpgrade {
+                network,
+                tip_height,
+                activation_height,
+            };
+            if selected.branch == Some(BranchId::for_height(&network, tip_height.into()))
+                && before_upgrade(pending)
+            {
+                scope.ensure_current(|| false)?;
+                return Ok(ResolvedSendNetwork {
+                    network: RuntimeNetwork::from_base(network),
+                    tip_height,
+                    skipped_pending: Some(pending),
+                });
+            }
+        }
         let initial_votes = usize::from(matches!(trust, EndpointTrust::ReviewedPublic(_)));
         verify_public_quorum(
             network,
@@ -225,6 +304,7 @@ async fn resolve_with_policy(
     Ok(ResolvedSendNetwork {
         network: apply_claim(network, selected.claim)?,
         tip_height: selected.tip_height,
+        skipped_pending: None,
     })
 }
 
@@ -386,7 +466,8 @@ fn parse_observation(
         return Err(SyncError::parse("GetLightdInfo returned blockHeight 0"));
     }
 
-    if let Some(upgrade) = parse_branch_id_upgrade(&info.consensus_branch_id)? {
+    let branch = parse_branch_id(&info.consensus_branch_id)?;
+    if let Some(upgrade) = branch.and_then(|id| id.network_upgrade()) {
         if eligible.contains(&upgrade) {
             let floor = require_floor(network, upgrade)?;
             if tip_height <= floor {
@@ -395,6 +476,7 @@ fn parse_observation(
                 )));
             }
             return Ok(ParsedObservation {
+                branch,
                 tip_height,
                 claim: UpgradeClaim::Active(upgrade),
             });
@@ -411,6 +493,7 @@ fn parse_observation(
                     )));
                 }
                 return Ok(ParsedObservation {
+                    branch,
                     tip_height,
                     claim: UpgradeClaim::Pending {
                         upgrade,
@@ -422,6 +505,7 @@ fn parse_observation(
     }
 
     Ok(ParsedObservation {
+        branch,
         tip_height,
         claim: UpgradeClaim::None,
     })
@@ -432,7 +516,7 @@ fn require_floor(network: WalletNetwork, upgrade: NetworkUpgrade) -> Result<u32,
         .ok_or_else(|| SyncError::parse(format!("no preceding upgrade height for {upgrade}")))
 }
 
-fn parse_branch_id_upgrade(raw: &str) -> Result<Option<NetworkUpgrade>, SyncError> {
+fn parse_branch_id(raw: &str) -> Result<Option<BranchId>, SyncError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -443,9 +527,7 @@ fn parse_branch_id_upgrade(raw: &str) -> Result<Option<NetworkUpgrade>, SyncErro
         .unwrap_or(trimmed);
     let branch_u32 = u32::from_str_radix(hex, 16)
         .map_err(|_| SyncError::parse(format!("invalid consensusBranchId {raw:?}")))?;
-    Ok(BranchId::try_from(branch_u32)
-        .ok()
-        .and_then(|branch| branch.network_upgrade()))
+    Ok(BranchId::try_from(branch_u32).ok())
 }
 
 fn normalize_upgrade_name(name: &str) -> String {
@@ -695,6 +777,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pending_quorum_depends_on_transaction_lifetime_and_current_branch() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        // Model the old unscheduled NU8 path. Use a different height from the
+        // compiled schedule so an accidental override is observable.
+        let tip = 3_676_059;
+        let activation = 3_684_999u32;
+        let announced = info(tip, BranchId::Nu7, "NU8", activation.into());
+        let mut selected = MockInfoServer::start(announced.clone()).await;
+        let silent = MockInfoServer::start(info(tip, BranchId::Nu7, "", 0)).await;
+        let public = |peer: &MockInfoServer| {
+            Some((
+                EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                vec![vec![peer.url.clone()]],
+            ))
+        };
+        let network = WalletNetwork::Main;
+        for expiry in [3_676_180, activation - 1, activation, activation + 1, 0] {
+            let result = resolve_with_policy(
+                &mut selected.client,
+                &selected.url,
+                network,
+                TipRequestScope::capture(),
+                &[NetworkUpgrade::Nu8],
+                |pending| pending.allows(BranchId::Nu7, expiry.into()),
+                public(&silent),
+            )
+            .await;
+            if expiry > 0 && expiry < activation {
+                let resolved = result.unwrap();
+                assert_eq!(resolved.network, RuntimeNetwork::from_base(network));
+                assert!(resolved.skipped_pending.is_some());
+                assert_eq!(silent.calls.load(Ordering::SeqCst), 0);
+            } else {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Could not confirm"));
+            }
+        }
+        assert_eq!(silent.calls.load(Ordering::SeqCst), 3);
+
+        // The original quorum can still install a schedule that affects this send.
+        let agreeing = MockInfoServer::start(announced.clone()).await;
+        let resolved = resolve_with_policy(
+            &mut selected.client,
+            &selected.url,
+            network,
+            TipRequestScope::capture(),
+            &[NetworkUpgrade::Nu8],
+            |pending| pending.allows(BranchId::Nu7, activation.into()),
+            public(&agreeing),
+        )
+        .await
+        .unwrap();
+        assert!(resolved.skipped_pending.is_none());
+        assert_eq!(
+            resolved.network.activation_height(NetworkUpgrade::Nu8),
+            Some(activation.into())
+        );
+
+        for branch in [
+            String::new(),
+            "deadbeef".into(),
+            format!("{:08x}", u32::from(BranchId::Nu6_3)),
+        ] {
+            let mut mismatched = MockInfoServer::start(LightdInfo {
+                consensus_branch_id: branch,
+                ..announced.clone()
+            })
+            .await;
+            assert!(resolve_with_policy(
+                &mut mismatched.client,
+                &mismatched.url,
+                network,
+                TipRequestScope::capture(),
+                &[NetworkUpgrade::Nu8],
+                |_| panic!("no shortcut without a matching current branch"),
+                public(&silent),
+            )
+            .await
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn pending_upgrade_requires_a_finite_current_branch_window() {
+        let pending = PendingUpgrade::for_test(WalletNetwork::Main, 3_676_059, 3_685_100);
+        assert!(!pending.allows(BranchId::Nu7, 0.into()));
+        assert!(!pending.allows(BranchId::Nu7, 3_676_059.into()));
+        assert!(!pending.allows(BranchId::Nu8, 3_676_180.into()));
+        assert!(!pending.allows(BranchId::Nu7, 3_685_000.into()));
+        let imminent = PendingUpgrade::for_test(WalletNetwork::Main, 3_676_059, 3_676_060);
+        assert!(!imminent.allows(BranchId::Nu7, 3_676_060.into()));
+    }
+
+    #[tokio::test]
     async fn quorum_enforces_two_operators_and_pinned_custom_skips_peers() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
         let tip = 3_500_000u32;
@@ -709,6 +887,7 @@ mod tests {
             WalletNetwork::Main,
             TipRequestScope::capture(),
             &[NetworkUpgrade::Nu7],
+            |_| panic!("active upgrades require the existing trust policy"),
             Some((
                 EndpointTrust::PinnedSingleServer,
                 vec![vec![disagreeing.url.clone()]],
@@ -729,6 +908,7 @@ mod tests {
             WalletNetwork::Main,
             TipRequestScope::capture(),
             &[NetworkUpgrade::Nu7],
+            |_| panic!("active upgrades require the existing trust policy"),
             Some((
                 EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
                 vec![vec![agreeing.url.clone()], vec![disagreeing.url.clone()]],
@@ -744,6 +924,7 @@ mod tests {
             WalletNetwork::Main,
             TipRequestScope::capture(),
             &[NetworkUpgrade::Nu7],
+            |_| panic!("active upgrades require the existing trust policy"),
             Some((
                 EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
                 vec![vec![disagreeing.url.clone()], vec![disagreeing.url.clone()],],
@@ -767,6 +948,7 @@ mod tests {
             WalletNetwork::Main,
             TipRequestScope::capture(),
             &[NetworkUpgrade::Nu7],
+            |_| panic!("active upgrades require the existing trust policy"),
             Some((
                 EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
                 vec![
@@ -783,6 +965,7 @@ mod tests {
             WalletNetwork::Main,
             TipRequestScope::capture(),
             &[NetworkUpgrade::Nu7],
+            |_| panic!("active upgrades require the existing trust policy"),
             Some((
                 EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
                 vec![
