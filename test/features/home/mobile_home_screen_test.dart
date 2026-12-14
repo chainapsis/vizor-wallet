@@ -3356,6 +3356,40 @@ void main() {
     expect(stripFinder, findsNothing);
   });
 
+  for (final isLight in [true, false]) {
+    testWidgets(
+      'Home secondary action fills in ${isLight ? 'light' : 'dark'} mode',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _syncedState(orchardBalance: BigInt.from(14312000000)),
+            theme: isLight ? AppThemeData.light : AppThemeData.dark,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final colors = AppThemeData.dark.colors;
+        final expected = isLight
+            ? colors.text.homeCard.withValues(alpha: 0.08)
+            : colors.button.secondary.bg;
+        for (final action in ['receive', 'pay']) {
+          final pill = tester.widget<AnimatedContainer>(
+            find.descendant(
+              of: find.byKey(ValueKey('mobile_home_$action')),
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+          expect(
+            (pill.decoration! as ShapeDecoration).color,
+            expected,
+            reason: action,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('matches the Figma balance card controls and action labels', (
     tester,
   ) async {
