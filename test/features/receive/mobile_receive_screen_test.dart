@@ -121,6 +121,13 @@ class _FakeReceiveAddressService implements ReceiveAddressService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _RetryAddress extends BonsaiReceiveAddressNotifier {
+  _RetryAddress(this.load) : super('account-1');
+  final AsyncValue<String> Function() load;
+  @override
+  AsyncValue<String> build() => load();
+}
+
 class _PendingReceiveAddressService extends _FakeReceiveAddressService {
   final shielded = Completer<String>();
   final transparent = Completer<String>();
@@ -364,6 +371,63 @@ void main() {
       _transparent,
     );
   });
+  testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider('account-1').overrideWith(
+          () => _RetryAddress(
+            () => ++attempts == 1
+                ? AsyncError(StateError('offline'), StackTrace.current)
+                : const AsyncData('turegtest1recovered'),
+          ),
+        ),
+      ],
+    );
+    final error = find.text(testL10n.receiveAddressLoadFailed);
+    final retry = find.text(testL10n.commonRetry);
+    expect(find.bySemanticsLabel('Copy shielded address'), findsOneWidget);
+    expect(error, findsNothing);
+    expect(retry, findsNothing);
+    await tester.tap(find.text('Transparent'));
+    await _settle(tester);
+    expect(error, findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+    );
+    await _settle(tester);
+    expect(error, findsNothing);
+    expect(retry, findsNothing);
+    expect(
+      tester
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+          .address,
+      _transparent,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('receive_transparent_kind_quantum_safe')),
+    );
+    await _settle(tester);
+    expect(error, findsOneWidget);
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await _settle(tester);
+    expect(attempts, 2);
+    expect(error, findsNothing);
+    expect(retry, findsNothing);
+    expect(
+      tester
+          .widget<ReceiveAddressLine>(find.byType(ReceiveAddressLine))
+          .address,
+      'turegtest1recovered',
+    );
+  });
+
   testWidgets('shows Shielded by default with copy and the address options', (
     tester,
   ) async {

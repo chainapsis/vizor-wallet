@@ -39,6 +39,7 @@ import '../../swap/models/swap_fiat_value_formatting.dart';
 import '../activity_row_mapper.dart' show transactionShowsZeroAmount;
 import '../gift_card_activity_index.dart';
 import '../transaction_completeness.dart';
+import '../vault_activity.dart';
 import '../widgets/gift_card_activity_detail_view.dart';
 import '../widgets/received_receipt_view.dart';
 import '../widgets/shielded_receipt_view.dart';
@@ -443,6 +444,7 @@ class _ActivityTransactionStatusScreenState
     return _ReceiptContentColumn(
       child: ShieldedReceiptView(
         status: _shieldedStatusFor(tx),
+        vault: VaultActivity.forTransaction(tx),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
         txIdText: _truncatedDisplayTxid(tx.txidHex),
@@ -799,7 +801,8 @@ class _ActivityTransactionStatusScreenState
         addressBookContacts,
         privacyModeEnabled: privacyModeEnabled,
       );
-    } else if (tx != null && tx.txKind == 'shielded') {
+    } else if (tx != null &&
+        (tx.txKind == 'shielded' || VaultActivity.forTransaction(tx) != null)) {
       redesignedContent = _shieldedContent(
         tx,
         detail,

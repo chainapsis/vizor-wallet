@@ -4198,15 +4198,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: accountUuid,
         );
-        if (ref.read(bonsaiConfiguredProvider) &&
-            ref.read(postQuantumActiveProvider) &&
-            event.isComplete &&
+        if (event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&
             !_requiresUnlock &&
+            epoch == _sensitiveStateEpoch &&
             _getActiveAccountUuid() == accountUuid &&
             ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+                false &&
+            _canDiscoverQuantumSafeAt(
+              math.max(event.chainTipHeight, event.scannedHeight),
+            )) {
           try {
             await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
@@ -4215,11 +4217,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 _getActiveAccountUuid() != accountUuid) {
               return;
             }
-            balance = await readWalletBalance(
+            final refreshed = await readWalletBalance(
               dbPath: dbPath,
               network: network,
               accountUuid: accountUuid,
             );
+            // A temporary failure of the optional second read must not
+            // discard an available summary from this same completion.
+            if (refreshed.availability ==
+                rust_sync.WalletBalanceAvailability.available) {
+              balance = refreshed;
+            }
           } catch (e) {
             log('SyncNotifier: Quantum-Safe discovery pending: $e');
           }
@@ -4686,6 +4694,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return refresh;
   }
 
+  bool _canDiscoverQuantumSafeAt(int height) {
+    try {
+      return ref.read(bonsaiConfiguredProvider) &&
+          ref.read(postQuantumActiveAtHeightProvider)(height);
+    } catch (e) {
+      // The ordinary balance and history refresh can still proceed.
+      log('SyncNotifier: Post-quantum activation unavailable: $e');
+      return false;
+    }
+  }
+
   // An account switch can overlap the last block write. Without a retry the
   // newly selected account can stay unknown until another block arrives.
   Future<void> _discoverWithLockRetry(String accountUuid) async {
@@ -4713,12 +4732,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
-    if (!ref.read(bonsaiConfiguredProvider) ||
-        !ref.read(postQuantumActiveProvider) ||
-        account == null ||
-        account.isHardware) {
+    if (account == null || account.isHardware || _requiresUnlock) {
       return;
     }
+    final current = state.value;
+    final tip = math.max(
+      current?.chainTipHeight ?? 0,
+      current?.scannedHeight ?? 0,
+    );
+    if (!_canDiscoverQuantumSafeAt(tip)) return;
     final accountUuid = account.uuid;
     unawaited(() async {
       try {

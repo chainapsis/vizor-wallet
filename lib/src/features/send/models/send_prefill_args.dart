@@ -17,6 +17,7 @@ class SendPrefillArgs {
     required this.id,
     required this.source,
     required this.address,
+    this.vaultRequest = false,
     this.amountText,
     this.memoText,
     this.preserveMemoText = false,
@@ -27,6 +28,10 @@ class SendPrefillArgs {
 
   final String id;
   final String source;
+
+  /// Set locally by the composer, never by a payment URI.
+  final bool vaultRequest;
+  bool get fromVault => source == 'post-quantum-vault' || vaultRequest;
   final String address;
   final String? amountText;
   final String? memoText;
@@ -35,8 +40,12 @@ class SendPrefillArgs {
   final String? message;
   final PaymentRequestSource requestSource;
 
-  SendPrefillArgs withRequestSource(PaymentRequestSource value) =>
-      value == requestSource
+  SendPrefillArgs withRequestSource(
+    PaymentRequestSource value, {
+    bool? fromVault,
+  }) =>
+      value == requestSource &&
+          (fromVault == null || fromVault == this.fromVault)
       ? this
       : SendPrefillArgs(
           id: id,
@@ -48,10 +57,11 @@ class SendPrefillArgs {
           label: label,
           message: message,
           requestSource: value,
+          vaultRequest: fromVault ?? this.fromVault,
         );
 
   String get fingerprint =>
-      '$id|$address|${amountText ?? ''}|${memoText ?? ''}|$preserveMemoText';
+      '$id|$fromVault|$address|${amountText ?? ''}|${memoText ?? ''}|$preserveMemoText';
 
   /// The memo bytes a send built from this prefill will actually pay, or null
   /// when it will pay none.

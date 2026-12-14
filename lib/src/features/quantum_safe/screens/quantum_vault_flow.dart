@@ -83,12 +83,13 @@ class QuantumVaultMoveDraft {
   final String address;
   final BigInt amountZatoshi;
 
-  String? get fundingPool => switch (source) {
-    QuantumVaultSource.shielded => 'ironwood',
-    QuantumVaultSource.transparent => 'transparent',
-    QuantumVaultSource.entireBalance => 'entire_balance',
-  };
+  String get fundingPool => _depositFundingPool(source);
 }
+
+String _depositFundingPool(QuantumVaultSource source) => switch (source) {
+  QuantumVaultSource.shielded => 'ironwood',
+  QuantumVaultSource.transparent => 'transparent',
+};
 
 final quantumVaultProposeMoveProvider =
     Provider<Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)>(
@@ -287,6 +288,37 @@ class QuantumVaultMoveInRoute extends ConsumerStatefulWidget {
       _QuantumVaultMoveInRouteState();
 }
 
+// The amount page and the modal subscribe independently. Max and the
+// proposal still check spendability against the latest wallet state.
+({BigInt? shielded, BigInt? transparent}) _depositBalances(
+  WidgetRef ref,
+  String? account,
+) {
+  return ref.watch(
+    syncProvider.select((state) {
+      final sync = state.value;
+      if (account == null ||
+          sync == null ||
+          sync.accountUuid != account ||
+          !sync.hasDisplayBalance) {
+        return (shielded: null, transparent: null);
+      }
+      return (
+        shielded: sync.displayIronwoodBalance,
+        transparent: sync.transparentBalance,
+      );
+    }),
+  );
+}
+
+WatchDepositBalances watchDepositBalances(String? account) => (ref) {
+  final (:shielded, :transparent) = _depositBalances(ref, account);
+  return (
+    shielded: _amount(shielded, false),
+    transparent: _amount(transparent, false),
+  );
+};
+
 class _QuantumVaultMoveInRouteState
     extends ConsumerState<QuantumVaultMoveInRoute> {
   final _controller = TextEditingController();
@@ -391,11 +423,7 @@ class _QuantumVaultMoveInRouteState
               network: ref.read(rpcEndpointProvider).networkName,
               accountUuid: account,
               toAddress: address,
-              fundingPool: switch (source) {
-                QuantumVaultSource.shielded => 'ironwood',
-                QuantumVaultSource.transparent => 'transparent',
-                QuantumVaultSource.entireBalance => 'entire_balance',
-              },
+              fundingPool: _depositFundingPool(source),
             ),
           );
       if (mounted &&
@@ -435,33 +463,20 @@ class _QuantumVaultMoveInRouteState
     final l10n = context.l10n;
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeMoveInScreen();
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    final sync = ref.watch(syncProvider).value;
     final hidden = ref.watch(privacyModeProvider);
-    // The last balances read for this account show at once; a catch-up sync
-    // need not finish first. Max and the proposal re-check spendability.
-    final known =
-        account != null &&
-        sync != null &&
-        sync.accountUuid == account &&
-        sync.hasDisplayBalance;
-    final shielded = known ? sync.displayIronwoodBalance : null;
-    final transparent = known ? sync.transparentBalance : null;
+    final (:shielded, :transparent) = _depositBalances(ref, account);
+    final known = shielded != null && transparent != null;
     final source =
         _source ??
         (shielded != null && shielded > BigInt.zero
             ? QuantumVaultSource.shielded
             : QuantumVaultSource.transparent);
-    final entire = shielded == null || transparent == null
-        ? null
-        : shielded + transparent;
     final available = switch (source) {
       QuantumVaultSource.shielded => shielded,
       QuantumVaultSource.transparent => transparent,
-      QuantumVaultSource.entireBalance => entire,
     };
     final amount = parseZecAmount(_controller.text);
     final valid =
-        source != QuantumVaultSource.entireBalance &&
         amount != null &&
         amount > BigInt.zero &&
         available != null &&
@@ -472,12 +487,12 @@ class _QuantumVaultMoveInRouteState
       _ => null,
     };
     return QuantumVaultMoveInView(
+      watchBalances: watchDepositBalances(account),
       source: source,
       controller: _controller,
       focusNode: _focusNode,
       shieldedText: _amount(shielded, hidden),
       transparentText: _amount(transparent, hidden),
-      totalText: _amount(entire, hidden),
       amountText: '',
       fiatText: _fiat(ref, amount, false),
       priceLoading: _waitingForPrice(ref),

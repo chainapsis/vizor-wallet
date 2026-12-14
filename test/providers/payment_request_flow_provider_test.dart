@@ -71,7 +71,7 @@ class _FakeSendApi {
 
   PaymentRequestPrecheck get precheck => PaymentRequestPrecheck(
     spendableIsAuthoritativeNow: () => spendableIsAuthoritative,
-    spendableBalanceNow: () {
+    spendableBalanceNow: (funding) {
       final read = container;
       if (read == null) return BigInt.zero;
       final spendable = paymentRequestSpendableOf(
@@ -79,6 +79,7 @@ class _FakeSendApi {
           read.read(accountProvider).value?.activeAccountUuid,
         ),
         gatedByMigration: read.read(migrationSendGateProvider),
+        funding: funding,
       );
       afterSpendableRead?.call();
       return spendable;
@@ -106,6 +107,7 @@ class _FakeSendApi {
           bool isPaymentRequest = false,
           String? requestedBy,
           BigInt? requestedAmountZatoshi,
+          required String fundingPool,
         }) async {
           proposeAttempts++;
           final pending = gate;
@@ -117,6 +119,7 @@ class _FakeSendApi {
           events.add('propose $id');
           return SendReviewArgs(
             proposalId: id,
+            fundingPool: fundingPool,
             sendFlowId: sendFlowId,
             proposalAccountUuid: accountUuid,
             address: address,
@@ -279,6 +282,60 @@ ProviderContainer makeContainer(_FakeSendApi api, {SyncState? sync}) {
 }
 
 void main() {
+  test(
+    'an unread vault balance leaves the decision to the native proposal',
+    () async {
+      final api = _FakeSendApi();
+      final container = makeContainer(
+        api,
+        sync: syncedState(spendable: BigInt.zero),
+      );
+      await pumpEventQueue();
+      await container
+          .read(paymentRequestFlowProvider.notifier)
+          .present(
+            request('u1a'),
+            source: PaymentRequestSource.qrCode,
+            fromVault: true,
+          );
+      await pumpEventQueue();
+      expect(
+        flowState(container)!.reviewArgs?.fundingPool,
+        'quantum_safe_only',
+      );
+      expect(api.proposeAttempts, 1);
+    },
+  );
+
+  test('a vault QR shortfall rechecks only when PQ funds arrive', () async {
+    final api = _FakeSendApi();
+    SyncState balances(int shielded, int vault) =>
+        syncedState(spendable: BigInt.from(shielded)).copyWith(
+          hasQuantumSafeBalanceData: true,
+          quantumSafeBalance: BigInt.from(vault),
+        );
+    final container = makeContainer(api, sync: balances(100000000, 0));
+    final notifier = container.read(paymentRequestFlowProvider.notifier);
+    await pumpEventQueue();
+    await notifier.present(
+      request('u1a'),
+      source: PaymentRequestSource.qrCode,
+      fromVault: true,
+    );
+    await pumpEventQueue();
+    expect(
+      flowState(container)!.view.status,
+      PaymentRequestStatus.insufficientFunds,
+    );
+    syncNotifier(container).emit(balances(200000000, 0));
+    await pumpEventQueue();
+    expect(api.proposeAttempts, 0);
+    syncNotifier(container).emit(balances(0, 100000000));
+    await pumpEventQueue();
+    expect(flowState(container)!.reviewArgs?.fundingPool, 'quantum_safe_only');
+    expect(api.proposeAttempts, 1);
+  });
+
   test('present starts in checking and lands on ready', () async {
     final api = _FakeSendApi()..gate = Completer<void>();
     final container = makeContainer(api);

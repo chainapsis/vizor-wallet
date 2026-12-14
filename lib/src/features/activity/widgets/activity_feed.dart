@@ -1256,7 +1256,7 @@ class _ActivityRowTitle extends StatelessWidget {
       children: [
         Text(
           row.title,
-          maxLines: 1,
+          maxLines: row.labelMaxLines,
           overflow: TextOverflow.ellipsis,
           style:
               (compact || homeStyle
@@ -1270,6 +1270,7 @@ class _ActivityRowTitle extends StatelessWidget {
             const SizedBox(height: _activityRowInnerLineGap),
           _ActivityRowSubtitle(
             text: row.subtitle!,
+            maxLines: row.labelMaxLines,
             iconName: row.subtitleIconName,
             iconSemanticLabel: row.subtitleIconSemanticLabel,
             homeStyle: homeStyle,
@@ -1283,12 +1284,14 @@ class _ActivityRowTitle extends StatelessWidget {
 class _ActivityRowSubtitle extends StatelessWidget {
   const _ActivityRowSubtitle({
     required this.text,
+    required this.maxLines,
     this.iconName,
     this.iconSemanticLabel,
     this.homeStyle = false,
   });
 
   final String text;
+  final int maxLines;
   final String? iconName;
   final String? iconSemanticLabel;
   final bool homeStyle;
@@ -1317,7 +1320,7 @@ class _ActivityRowSubtitle extends StatelessWidget {
         Flexible(
           child: Text(
             text,
-            maxLines: 1,
+            maxLines: maxLines,
             overflow: TextOverflow.ellipsis,
             style:
                 (homeStyle

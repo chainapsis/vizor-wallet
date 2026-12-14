@@ -1,11 +1,12 @@
-import '../../../../core/l10n/l10n.dart';
-import '../../../../core/theme/app_theme.dart';
-import '../../../../core/navigation/mobile_sidebar_exit.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../../core/l10n/l10n.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/navigation/mobile_sidebar_exit.dart';
 import '../../../../providers/spendable_wait_provider.dart';
 import '../../../../providers/sync_provider.dart';
 
@@ -242,6 +243,10 @@ class _MobileSendStatusScreenState
     }
     if (context.canPop()) {
       context.pop();
+      return;
+    }
+    if (widget.args.fromVault) {
+      returnToQuantumSafeStorage(context);
       return;
     }
     context.go('/home');

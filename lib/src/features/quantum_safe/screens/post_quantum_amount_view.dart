@@ -399,18 +399,17 @@ class _MoveAmountInput extends StatelessWidget {
   }
 }
 
+typedef WatchDepositBalances =
+    ({String shielded, String transparent}) Function(WidgetRef ref);
+
 Future<QuantumVaultSource?> choosePostQuantumSource(
   BuildContext context, {
   required QuantumVaultSource selected,
-  required String shielded,
-  required String transparent,
-  required String entire,
+  required WatchDepositBalances watchBalances,
 }) {
   final picker = _SourcePicker(
     selected: selected,
-    shielded: shielded,
-    transparent: transparent,
-    entire: entire,
+    watchBalances: watchBalances,
   );
   if (_mobile) {
     return showAppMobileSheet<QuantumVaultSource>(
@@ -429,14 +428,9 @@ Future<QuantumVaultSource?> choosePostQuantumSource(
 }
 
 class _SourcePicker extends ConsumerStatefulWidget {
-  const _SourcePicker({
-    required this.selected,
-    required this.shielded,
-    required this.transparent,
-    required this.entire,
-  });
+  const _SourcePicker({required this.selected, required this.watchBalances});
   final QuantumVaultSource selected;
-  final String shielded, transparent, entire;
+  final WatchDepositBalances watchBalances;
   @override
   ConsumerState<_SourcePicker> createState() => _PickerState();
 }
@@ -447,42 +441,31 @@ class _PickerState extends ConsumerState<_SourcePicker> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     void cancel() => Navigator.of(context).pop();
-    final confirm = _value == QuantumVaultSource.entireBalance
-        ? null
-        : () => Navigator.of(context).pop(_value);
+    void confirm() => Navigator.of(context).pop(_value);
     // A mobile flip can hide holdings while this modal is already open.
     final hidden = ref.watch(privacyModeProvider);
+    final balances = widget.watchBalances(ref);
     String balance(String value) =>
-        hidden ? '${fixedPrivacyMask()} $kZcashDefaultCurrencyTicker' : value;
+        '${hidden ? fixedPrivacyMask() : value} $kZcashDefaultCurrencyTicker';
     final options = Column(
       mainAxisSize: MainAxisSize.min,
       spacing: AppSpacing.xs,
       children: [
-        for (final source in const [
-          QuantumVaultSource.shielded,
-          QuantumVaultSource.transparent,
-          if (!_mobile) QuantumVaultSource.entireBalance,
-        ])
+        for (final source in QuantumVaultSource.values)
           MobileRadioCard(
             compact: !_mobile,
             title: switch (source) {
               QuantumVaultSource.shielded =>
-                '${l.poolShielded}: ${balance(widget.shielded)}',
+                '${l.poolShielded}: ${balance(balances.shielded)}',
               QuantumVaultSource.transparent =>
-                '${l.poolTransparent}: ${balance(widget.transparent)}',
-              QuantumVaultSource.entireBalance =>
-                '${l.postQuantumEntireBalance}: ${balance(widget.entire)}',
+                '${l.poolTransparent}: ${balance(balances.transparent)}',
             },
             iconName: switch (source) {
               QuantumVaultSource.shielded => AppIcons.shieldKeyhole,
               QuantumVaultSource.transparent => AppIcons.transparentBalance,
-              QuantumVaultSource.entireBalance => AppIcons.wallet,
             },
-            enabled: source != QuantumVaultSource.entireBalance,
             selected: _value == source,
-            onTap: source == QuantumVaultSource.entireBalance
-                ? null
-                : () => setState(() => _value = source),
+            onTap: () => setState(() => _value = source),
           ),
       ],
     );

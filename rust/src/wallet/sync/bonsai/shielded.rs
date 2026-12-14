@@ -62,14 +62,10 @@ pub(super) fn pool(d: &Destination) -> &'static str {
 }
 
 pub(super) fn rule(height: BlockHeight) -> Result<FeeRule, String> {
-    FeeRule::non_standard(
+    Ok(FeeRule::standard().with_marginal_fee(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
             .map_err(error)?,
-        2,
-        150,
-        34,
-    )
-    .ok_or("Invalid fee rule".into())
+    ))
 }
 
 pub(super) fn tip(
@@ -341,7 +337,8 @@ pub(crate) fn shield(
                 &recipient,
                 PaymentAmount::Max,
                 None,
-                &rule(height)?,
+                &transparent_fee_rule(height, &selected[..count], &recipient)
+                    .map_err(|e| format!("Quantum-Safe shielding: {e:?}"))?,
             ) {
                 Ok(q)
                     if best

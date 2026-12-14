@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -217,6 +218,7 @@ class RustPaymentLinkHardwareSigningService
       accountUuid: sourceAccountUuid,
       links: [link],
       propose: (dbPath, sendFlowId) => rust_sync.proposeSend(
+        fundingPool: kShieldedOnlyFundingPool,
         dbPath: dbPath,
         network: _ref.read(rpcEndpointFailoverProvider).current.networkName,
         accountUuid: sourceAccountUuid,

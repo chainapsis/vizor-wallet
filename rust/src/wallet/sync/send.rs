@@ -88,7 +88,7 @@ use zcash_primitives::transaction::{
     fees::{
         transparent::InputSize as TransparentInputSize,
         zip317::{
-            FeeRule as PrimitiveZip317FeeRule, GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE,
+            FeeRule as PrimitiveZip317FeeRule, P2PKH_STANDARD_INPUT_SIZE,
             P2PKH_STANDARD_OUTPUT_SIZE,
         },
         FeeRule,
@@ -809,13 +809,8 @@ impl ConservativeZip317FeeRule {
     }
 
     fn primitive(self) -> PrimitiveZip317FeeRule {
-        PrimitiveZip317FeeRule::non_standard(
-            Zatoshis::const_from_u64(self.marginal_fee),
-            GRACE_ACTIONS,
-            P2PKH_STANDARD_INPUT_SIZE,
-            P2PKH_STANDARD_OUTPUT_SIZE,
-        )
-        .expect("ZIP-317 standard input and output sizes are nonzero")
+        PrimitiveZip317FeeRule::standard()
+            .with_marginal_fee(Zatoshis::const_from_u64(self.marginal_fee))
     }
 }
 
@@ -1218,6 +1213,25 @@ pub fn estimate_fee(
             .map(|(_, fee)| fee)
             .map_err(Into::into);
     }
+    estimate_shielded_fee(
+        db_path,
+        network,
+        account_uuid,
+        to_address,
+        amount_zatoshi,
+        memo_str,
+    )
+}
+
+/// Single-payment fee using the same shielded inputs as propose_send_for_purpose.
+pub(crate) fn estimate_shielded_fee(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    to_address: &str,
+    amount_zatoshi: u64,
+    memo_str: Option<&str>,
+) -> Result<u64, String> {
     estimate_fee_with_request(
         db_path,
         network,

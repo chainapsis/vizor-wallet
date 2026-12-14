@@ -158,7 +158,8 @@ fn exact_and_max_withdraw_mine_into_own_ironwood_and_activity() {
             .find(|r| r.txid_hex == history_txid)
             .expect("withdrawal appears in Activity");
         assert!(row.mined_height > 0);
-        assert_eq!(row.tx_kind, "shielded");
+        assert_eq!(row.tx_kind, "vault_withdrawal");
+        assert_eq!(row.activity_pool.as_deref(), Some("ironwood"));
         assert_eq!(row.display_amount, amount);
         assert_eq!(row.fee, proposal.fee_zatoshi);
         assert_eq!(row.account_balance_delta, -(proposal.fee_zatoshi as i64));
