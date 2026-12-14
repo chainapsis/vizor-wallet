@@ -83,12 +83,13 @@ class QuantumVaultMoveDraft {
   final String address;
   final BigInt amountZatoshi;
 
-  String? get fundingPool => switch (source) {
-    QuantumVaultSource.shielded => 'ironwood',
-    QuantumVaultSource.transparent => 'transparent',
-    QuantumVaultSource.entireBalance => 'entire_balance',
-  };
+  String get fundingPool => _depositFundingPool(source);
 }
+
+String _depositFundingPool(QuantumVaultSource source) => switch (source) {
+  QuantumVaultSource.shielded => 'ironwood',
+  QuantumVaultSource.transparent => 'transparent',
+};
 
 final quantumVaultProposeMoveProvider =
     Provider<Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)>(
@@ -308,10 +309,6 @@ WatchDepositBalances watchDepositBalances(String? account) => (ref) {
   return (
     shielded: _amount(shielded, false),
     transparent: _amount(transparent, false),
-    entire: _amount(
-      shielded == null || transparent == null ? null : shielded + transparent,
-      false,
-    ),
   );
 };
 
@@ -419,11 +416,7 @@ class _QuantumVaultMoveInRouteState
               network: ref.read(rpcEndpointProvider).networkName,
               accountUuid: account,
               toAddress: address,
-              fundingPool: switch (source) {
-                QuantumVaultSource.shielded => 'ironwood',
-                QuantumVaultSource.transparent => 'transparent',
-                QuantumVaultSource.entireBalance => 'entire_balance',
-              },
+              fundingPool: _depositFundingPool(source),
             ),
           );
       if (mounted &&
@@ -471,17 +464,12 @@ class _QuantumVaultMoveInRouteState
         (shielded != null && shielded > BigInt.zero
             ? QuantumVaultSource.shielded
             : QuantumVaultSource.transparent);
-    final entire = shielded == null || transparent == null
-        ? null
-        : shielded + transparent;
     final available = switch (source) {
       QuantumVaultSource.shielded => shielded,
       QuantumVaultSource.transparent => transparent,
-      QuantumVaultSource.entireBalance => entire,
     };
     final amount = parseZecAmount(_controller.text);
     final valid =
-        source != QuantumVaultSource.entireBalance &&
         amount != null &&
         amount > BigInt.zero &&
         available != null &&
@@ -498,7 +486,6 @@ class _QuantumVaultMoveInRouteState
       focusNode: _focusNode,
       shieldedText: _amount(shielded, hidden),
       transparentText: _amount(transparent, hidden),
-      totalText: _amount(entire, hidden),
       amountText: '',
       fiatText: _fiat(ref, amount, false),
       vaultAddress:

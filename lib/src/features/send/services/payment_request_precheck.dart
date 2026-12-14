@@ -19,6 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/post_quantum_activation_provider.dart';
+import '../models/send_funding.dart';
 import '../../../providers/migration_send_gate_provider.dart'
     show migrationSendGateProvider;
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -54,6 +56,7 @@ typedef PaymentRequestProposeTransfer =
       required String sendFlowId,
       required String address,
       required String addressType,
+      required String fundingPool,
       required BigInt amountZatoshi,
       String? memo,
       bool isPaymentRequest,
@@ -77,7 +80,8 @@ typedef PaymentRequestSpendableIsAuthoritativeNow = bool Function();
 /// balance the check was handed is older than every await it has taken since,
 /// and the propose path in particular blocks until the wallet has an
 /// authoritative spendable, which is exactly when the number moves.
-typedef PaymentRequestSpendableBalanceNow = BigInt Function();
+typedef PaymentRequestSpendableBalanceNow =
+    BigInt Function(SendFunding funding);
 
 /// Releases a proposal. Matches [discardSendProposal].
 /// Returns whether release and the owning account's balance refresh completed.
@@ -177,6 +181,7 @@ final class PaymentRequestPrecheckInsufficientFunds
   const PaymentRequestPrecheckInsufficientFunds({
     this.spendableText,
     this.spendable,
+    this.funding = SendFunding.shielded,
   });
 
   /// Preformatted spendable balance (`0.21 ZEC`) for the card's message.
@@ -185,6 +190,7 @@ final class PaymentRequestPrecheckInsufficientFunds
   /// The spendable balance this verdict was decided on, in zatoshi, so the
   /// card can tell when the wallet has moved past it.
   final BigInt? spendable;
+  final SendFunding funding;
 }
 
 /// Balances are not trustworthy yet, so "not enough" would be a lie.
@@ -212,6 +218,7 @@ class PaymentRequestPrecheck {
     required this.spendableIsAuthoritativeNow,
     this.spendableBalanceNow,
     this.isLedgerAccount,
+    this.postQuantumAvailable,
   });
 
   final PaymentRequestValidateAddress validateAddress;
@@ -236,10 +243,10 @@ class PaymentRequestPrecheck {
   /// production wiring always passes a live reader).
   final PaymentRequestSpendableBalanceNow? spendableBalanceNow;
 
-  BigInt _spendableNow(BigInt fallback) {
-    final read = spendableBalanceNow;
-    return read == null ? fallback : read();
-  }
+  final bool Function(String)? postQuantumAvailable;
+
+  BigInt _spendableNow(BigInt fallback, SendFunding funding) =>
+      spendableBalanceNow?.call(funding) ?? fallback;
 
   /// [spendableIsAuthoritative] says whether [spendableBalance] is a settled
   /// post-sync figure. It has no default on purpose: getting it wrong is the
@@ -257,6 +264,7 @@ class PaymentRequestPrecheck {
     }
 
     final String addressType;
+    final SendFunding funding;
     try {
       final validation = await validateAddress(
         address: address,
@@ -273,6 +281,21 @@ class PaymentRequestPrecheck {
         );
       }
       addressType = validation.addressType;
+      funding = SendFunding.resolve(
+        fromVault: prefill.fromVault,
+        addressType: addressType,
+      );
+      final issue = funding.recipientIssue(
+        addressType: addressType,
+        vaultUnsupported: validation.vaultUnsupported,
+        available:
+            funding == SendFunding.shielded ||
+            (accountUuid != null &&
+                (postQuantumAvailable?.call(accountUuid) ?? true)),
+      );
+      if (issue != null) {
+        return PaymentRequestPrecheckInvalidAddress(issue: issue);
+      }
     } catch (e) {
       log('PaymentRequest: address validation error: $e');
       return const PaymentRequestPrecheckInvalidAddress();
@@ -299,6 +322,11 @@ class PaymentRequestPrecheck {
     // second, silent one here would only ever describe a request the parser
     // already refused.
     final memo = prefill.outgoingMemoText;
+    if (funding != SendFunding.shielded && memo != null) {
+      return const PaymentRequestPrecheckFailed(
+        PaymentRequestCheckIssue.unsupportedMemo,
+      );
+    }
 
     final amountText = prefill.amountText?.trim();
     if (amountText == null || amountText.isEmpty) {
@@ -330,6 +358,9 @@ class PaymentRequestPrecheck {
     // not an answer. Only a settled balance may end the check here; otherwise
     // the proposal decides, and it waits for the authoritative spendable
     // before Rust reports back through `_mapProposalError`.
+    if (funding != SendFunding.shielded) {
+      spendableBalance = _spendableNow(spendableBalance, funding);
+    }
     if (spendableIsAuthoritative && amountZatoshi > spendableBalance) {
       // Both values were read before the address validation above was
       // awaited, so they say the balance was settled, not that it still is.
@@ -343,11 +374,12 @@ class PaymentRequestPrecheck {
       // Settled, but not necessarily the same figure: quote what the wallet
       // holds now, and if a scan landed the funds while this check was in
       // flight there is nothing to refuse — let the proposal decide.
-      final spendableNow = _spendableNow(spendableBalance);
+      final spendableNow = _spendableNow(spendableBalance, funding);
       if (amountZatoshi > spendableNow) {
         return PaymentRequestPrecheckInsufficientFunds(
           spendableText: _formatZec(spendableNow),
           spendable: spendableNow,
+          funding: funding,
         );
       }
     }
@@ -358,6 +390,7 @@ class PaymentRequestPrecheck {
         sendFlowId: sendFlowId,
         address: address,
         addressType: addressType,
+        fundingPool: funding.pool,
         amountZatoshi: amountZatoshi,
         memo: memo,
         isPaymentRequest: true,
@@ -372,7 +405,7 @@ class PaymentRequestPrecheck {
       );
     } catch (e) {
       log('PaymentRequest: proposal failed: $e');
-      return _mapProposalError(e.toString(), spendableBalance);
+      return _mapProposalError(e.toString(), spendableBalance, funding);
     }
   }
 
@@ -384,6 +417,7 @@ class PaymentRequestPrecheck {
   PaymentRequestPrecheckResult _mapProposalError(
     String raw,
     BigInt spendableBalance,
+    SendFunding funding,
   ) {
     final lower = raw.toLowerCase();
     if (lower.contains('wallet sync is still finishing') ||
@@ -396,9 +430,7 @@ class PaymentRequestPrecheck {
         lower.contains('scan_required')) {
       return const PaymentRequestPrecheckSyncing();
     }
-    if (lower.contains('insufficientfunds') ||
-        lower.contains('insufficient_funds') ||
-        lower.contains('insufficient')) {
+    if (isSendShortfall(lower)) {
       // VZR-42, on the far side of the proposal: a shortfall computed while
       // the wallet is still short of the tip is not an answer, wherever it
       // was computed. The propose path waits for a settled spendable before
@@ -411,10 +443,11 @@ class PaymentRequestPrecheck {
       // from is a wait for an authoritative spendable, so the balance the
       // check started with is the one number guaranteed to predate whatever
       // the wallet settled on.
-      final spendableNow = _spendableNow(spendableBalance);
+      final spendableNow = _spendableNow(spendableBalance, funding);
       return PaymentRequestPrecheckInsufficientFunds(
         spendableText: _formatZec(spendableNow),
         spendable: spendableNow,
+        funding: funding,
       );
     }
     // Wrong-network addresses are refused up front by the validation above;
@@ -440,9 +473,15 @@ class PaymentRequestPrecheck {
 BigInt paymentRequestSpendableOf(
   SyncState scoped, {
   required bool gatedByMigration,
-}) => gatedByMigration
-    ? scoped.displayIronwoodBalance
-    : scoped.displaySpendableBalance;
+  SendFunding funding = SendFunding.shielded,
+}) => switch (funding) {
+  SendFunding.vault => scoped.displayQuantumSafeBalance ?? BigInt.zero,
+  SendFunding.ironwood => scoped.displayIronwoodBalance,
+  SendFunding.shielded =>
+    gatedByMigration
+        ? scoped.displayIronwoodBalance
+        : scoped.displaySpendableBalance,
+};
 
 /// The live pre-check, wired to Rust and the send pipeline.
 final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
@@ -473,7 +512,10 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
     spendableIsAuthoritativeNow: () => activeAccountSpendableIsSettled(ref),
     // Scoped and gated the same way the card's first read is, so the two can
     // only ever disagree about the moment, never about which balance.
-    spendableBalanceNow: () {
+    postQuantumAvailable: (uuid) =>
+        ref.read(postQuantumActiveProvider) &&
+        !ref.read(accountProvider.notifier).isHardwareAccount(uuid),
+    spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;
       if (sync == null) return BigInt.zero;
       return paymentRequestSpendableOf(
@@ -481,6 +523,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           ref.read(accountProvider).value?.activeAccountUuid,
         ),
         gatedByMigration: ref.read(migrationSendGateProvider),
+        funding: funding,
       );
     },
     proposeTransfer:
@@ -489,6 +532,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           required String sendFlowId,
           required String address,
           required String addressType,
+          required String fundingPool,
           required BigInt amountZatoshi,
           String? memo,
           bool isPaymentRequest = false,
@@ -501,6 +545,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           sendFlowId: sendFlowId,
           address: address,
           addressType: addressType,
+          fundingPool: fundingPool,
           amountZatoshi: amountZatoshi,
           memo: memo,
           isPaymentRequest: isPaymentRequest,

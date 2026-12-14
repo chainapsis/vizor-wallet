@@ -44,14 +44,22 @@ final postQuantumRuntimeActiveProvider = FutureProvider.autoDispose<bool>((
       status.lightwalletdUpgradeHeight > BigInt.zero &&
       status.tipHeight >= status.lightwalletdUpgradeHeight;
 });
-final postQuantumActiveProvider = Provider<bool>((ref) {
+
+/// Keep the activation rule independent of sync. A completion event may
+/// already be at NU8 while the last published wallet state is still at NU7.
+final postQuantumActiveAtHeightProvider = Provider<bool Function(int)>((ref) {
   final activation = ref.watch(postQuantumScheduleProvider);
+  if (activation != null) return (height) => height >= activation;
+  final active = ref.watch(postQuantumRuntimeActiveProvider).value ?? false;
+  return (_) => active;
+});
+
+final postQuantumActiveProvider = Provider<bool>((ref) {
   final tip = ref.watch(
     syncProvider.select(
       (s) =>
           math.max(s.value?.chainTipHeight ?? 0, s.value?.scannedHeight ?? 0),
     ),
   );
-  if (activation != null) return tip >= activation;
-  return ref.watch(postQuantumRuntimeActiveProvider).value ?? false;
+  return ref.watch(postQuantumActiveAtHeightProvider)(tip);
 });

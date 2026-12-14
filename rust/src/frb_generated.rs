@@ -12228,11 +12228,13 @@ impl SseDecode for crate::api::sync::AddressValidationResult {
         let mut var_addressType = <String>::sse_decode(deserializer);
         let mut var_wrongNetwork = <bool>::sse_decode(deserializer);
         let mut var_texAddress = <Option<String>>::sse_decode(deserializer);
+        let mut var_vaultUnsupported = <bool>::sse_decode(deserializer);
         return crate::api::sync::AddressValidationResult {
             is_valid: var_isValid,
             address_type: var_addressType,
             wrong_network: var_wrongNetwork,
             tex_address: var_texAddress,
+            vault_unsupported: var_vaultUnsupported,
         };
     }
 }
@@ -18283,6 +18285,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::AddressValidationResult
             self.address_type.into_into_dart().into_dart(),
             self.wrong_network.into_into_dart().into_dart(),
             self.tex_address.into_into_dart().into_dart(),
+            self.vault_unsupported.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -23682,6 +23685,7 @@ impl SseEncode for crate::api::sync::AddressValidationResult {
         <String>::sse_encode(self.address_type, serializer);
         <bool>::sse_encode(self.wrong_network, serializer);
         <Option<String>>::sse_encode(self.tex_address, serializer);
+        <bool>::sse_encode(self.vault_unsupported, serializer);
     }
 }
 

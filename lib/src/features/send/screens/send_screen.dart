@@ -1,5 +1,3 @@
-import '../../../providers/post_quantum_activation_provider.dart';
-import '../widgets/quantum_safe_funding_control.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -8,6 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../providers/post_quantum_activation_provider.dart';
+import '../models/send_funding.dart';
+import '../models/payment_request_check_issue.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../main.dart' show log;
 import '../../../core/config/network_config.dart';
 import '../../../core/formatting/zec_amount.dart';
@@ -124,6 +126,9 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       activeHardwareSignerKind: activeHardwareSignerKind,
       spendableBalance: spendableBalance,
       displaySpendableBalance: displaySpendableBalance,
+      poolBalances: ref.watch(postQuantumActiveProvider)
+          ? (sync.displayIronwoodBalance, sync.displayQuantumSafeBalance)
+          : null,
       hasDisplayBalance: sync.hasDisplayBalance,
       isUsingCompletedSpendableSnapshot: isUsingCompletedSpendableSnapshot,
       prefill: prefill,
@@ -139,6 +144,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     required this.activeHardwareSignerKind,
     required this.spendableBalance,
     required this.displaySpendableBalance,
+    required this.poolBalances,
     required this.hasDisplayBalance,
     required this.isUsingCompletedSpendableSnapshot,
     this.prefill,
@@ -149,6 +155,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
   final HardwareSignerKind? activeHardwareSignerKind;
   final BigInt spendableBalance;
   final BigInt displaySpendableBalance;
+  final (BigInt, BigInt?)? poolBalances;
 
   /// Whether a balance has been read; an unread one is not shown as zero.
   final bool hasDisplayBalance;
@@ -243,7 +250,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   String _addressType = '';
   String? _texAddress;
   bool _requiresTransparentInputs = false;
-  String? _fundingPoolChoice;
+  bool _vaultUnsupported = false;
 
   /// True when the last validation refused the address only because it belongs
   /// to another Zcash network. `_addressType` stays `'invalid'` in that case so
@@ -409,7 +416,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     // being prepared is not an edit, and the proposal already checked the
     // balance, so leave it alone, as the mobile screen does.
     if (!_isSending &&
-        (oldWidget.spendableBalance != widget.spendableBalance ||
+        (oldWidget.poolBalances != widget.poolBalances ||
+            oldWidget.spendableBalance != widget.spendableBalance ||
             oldWidget.displaySpendableBalance !=
                 widget.displaySpendableBalance ||
             oldWidget.isUsingCompletedSpendableSnapshot !=
@@ -449,6 +457,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _addressType = nextAddressType;
         _texAddress = result.isValid ? result.texAddress : null;
+        _vaultUnsupported = result.vaultUnsupported;
         _addressWrongNetwork = result.wrongNetwork;
         if (_isTransparentLikeType(nextAddressType)) {
           _messageExpanded = false;
@@ -484,7 +493,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// A `zcash:` link in the field opens at once, however it got there:
   /// nobody types one by hand, so it arrived by paste.
   void _handleAddressEdited(String text) {
-    _fundingPoolChoice = null;
+    _vaultUnsupported = false;
     if (_takePaymentLink(text)) return;
     _handleAddressChanged();
   }
@@ -558,7 +567,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     _addressFocusNode.unfocus();
     ref
         .read(paymentRequestFlowProvider.notifier)
-        .present(prefill, source: PaymentRequestSource.pastedLink);
+        .present(
+          prefill,
+          fromVault: _fromVault,
+          source: PaymentRequestSource.pastedLink,
+        );
   }
 
   void _handleAmountChanged() {
@@ -703,7 +716,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _addressController.text.trim().isNotEmpty &&
       _addressType.isNotEmpty &&
       _addressType != 'invalid' &&
-      _addressType != 'error';
+      _addressType != 'error' &&
+      _recipientIssue == null;
 
   bool get _isShieldedAddress =>
       _addressType == 'unified' || _addressType == 'sapling';
@@ -711,7 +725,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   SendRecipientTarget get _recipientTarget => SendRecipientTarget(
     address: _addressController.text.trim(),
     addressType: _addressType,
-    texAddress: _texAddress,
+    texAddress: _fromVault ? null : _texAddress,
     requiresTransparentInputs: _requiresTransparentInputs,
   );
 
@@ -742,106 +756,65 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _preserveMemoWhitespace ? memo : memo.trim();
   }
 
-  String? get _fundingPool {
-    if (widget.prefill?.source == 'post-quantum-vault') {
-      return _fundingPoolChoice == 'ironwood'
-          ? 'ironwood'
-          : 'quantum_safe_only';
-    }
-    final account = ref.read(accountProvider).value?.activeAccount;
-    final sync = ref.read(syncProvider).value;
-    if (!ref.read(postQuantumActiveProvider) ||
-        account == null ||
-        account.isHardware ||
-        sync?.accountUuid != widget.activeAccountUuid ||
-        (_addressType != 'quantum_safe' && _addressType != 'unified')) {
+  bool get _fromVault => widget.prefill?.fromVault == true;
+  SendFunding get _funding =>
+      SendFunding.resolve(fromVault: _fromVault, addressType: _addressType);
+  String get _fundingPool => _funding.pool;
+
+  PaymentRequestCheckIssue? get _recipientIssue {
+    if (_addressType.isEmpty ||
+        _addressType == 'invalid' ||
+        _addressType == 'error') {
       return null;
     }
-    if (_addressType == 'unified' &&
-        _fundingPoolChoice == null &&
-        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
-      return null;
+    // Edit must not turn a blocked ZIP-321 request into a memo-less payment.
+    if (_addressType == 'quantum_safe' &&
+        _activePaymentRequest(
+              _addressController.text.trim(),
+            )?.outgoingMemoText !=
+            null) {
+      return PaymentRequestCheckIssue.unsupportedMemo;
     }
-    return _fundingPoolChoice ??=
-        _addressType == 'quantum_safe' &&
-            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
-                    sync.transparentBalance >
-                BigInt.zero
-        ? 'quantum_safe'
-        : 'ironwood';
+    return _funding.recipientIssue(
+      addressType: _addressType,
+      vaultUnsupported: _vaultUnsupported,
+      available:
+          _funding == SendFunding.shielded ||
+          (widget.activeHardwareSignerKind == null &&
+              ref.read(postQuantumActiveProvider)),
+    );
   }
 
-  // A Shielded recipient uses the ordinary multi-pool wallet builder. The
-  // explicit Ironwood route is only for a Quantum-Safe recipient.
-  String? get _nativeFundingPool =>
-      _fundingPool == 'quantum_safe_only' ||
-          _fundingPool == 'quantum_safe' ||
-          (_fundingPool == 'transparent' && _addressType == 'quantum_safe') ||
-          (_fundingPool == 'ironwood' && _addressType == 'quantum_safe')
-      ? _fundingPool
-      : null;
+  BigInt get _availableBalanceForCurrentAddress => switch (_funding) {
+    SendFunding.shielded => widget.displaySpendableBalance,
+    SendFunding.ironwood => widget.poolBalances?.$1 ?? BigInt.zero,
+    SendFunding.vault => widget.poolBalances?.$2 ?? BigInt.zero,
+  };
 
-  void _setFundingPool(String value) {
-    if (_isSending) return;
-    setState(() {
-      _fundingPoolChoice = value;
-      _validateSeq++;
-      _maxSeq++;
-      _maxQuote = null;
-      _amountError = null;
-    });
-    _handleAddressValidationSettled();
-  }
-
-  BigInt get _availableBalanceForCurrentAddress {
-    final state = ref.watch(syncProvider).value;
-    if (_nativeFundingPool != null &&
-        state?.accountUuid == widget.activeAccountUuid) {
-      if (_nativeFundingPool == 'quantum_safe_only') {
-        return state!.displayQuantumSafeBalance ?? BigInt.zero;
-      }
-      if (_nativeFundingPool == 'transparent') return state!.transparentBalance;
-      return _nativeFundingPool == 'ironwood'
-          ? state!.displayIronwoodBalance
-          : (state!.displayQuantumSafeBalance ?? BigInt.zero) +
-                state.transparentBalance;
-    }
-    if (state?.accountUuid == widget.activeAccountUuid &&
-        (_addressType == 'quantum_safe' ||
-            (_addressType == 'transparent' &&
-                state!.spendableBalance == BigInt.zero &&
-                (state.displayQuantumSafeBalance ?? BigInt.zero) >
-                    BigInt.zero))) {
-      return (state!.displayQuantumSafeBalance ?? BigInt.zero) +
-          state.transparentBalance;
-    }
-    return widget.displaySpendableBalance;
-  }
-
-  String get _insufficientBalanceText => _addressType == 'quantum_safe'
+  String get _insufficientBalanceText =>
+      _fromVault && widget.poolBalances?.$2 == null
+      ? context.l10n.sendFinishingSync
+      : _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceTex
       : context.l10n.sendInsufficientBalanceShielded;
-  String get _insufficientBalanceToCoverFeeText =>
-      _addressType == 'quantum_safe'
+  String get _insufficientBalanceToCoverFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceToCoverFeeTex
       : context.l10n.sendInsufficientBalanceToCoverFeeShielded;
-  String get _insufficientBalanceIncludingFeeText =>
-      _addressType == 'quantum_safe'
+  String get _insufficientBalanceIncludingFeeText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceIncludingFeeTex
       : context.l10n.sendInsufficientBalanceIncludingFeeShielded;
-  String _insufficientBalanceWithFeeText(String feeText) =>
-      _addressType == 'quantum_safe'
+  String _insufficientBalanceWithFeeText(String feeText) => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceWithFeeTex(feeText)
       : context.l10n.sendInsufficientBalanceWithFeeShielded(feeText);
-  String get _insufficientBalanceSentenceText => _addressType == 'quantum_safe'
+  String get _insufficientBalanceSentenceText => _fromVault
       ? context.l10n.sendQuantumSafeInsufficient
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
@@ -864,7 +837,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
 
   String? get _memoError {
     final memo = _effectiveMemo;
-    if (_nativeFundingPool != null && memo.isNotEmpty) {
+    if (_funding != SendFunding.shielded && memo.isNotEmpty) {
       return context.l10n.sendQuantumSafeMemoUnsupported;
     }
     if (utf8.encode(memo).length > 512) {
@@ -889,8 +862,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// within reach of funds still confirming; null when it fit or cannot.
   BigInt? _amountWaitTarget;
 
-  SpendableWait? get _spendableWait =>
-      ref.read(spendableWaitProvider(widget.activeAccountUuid));
+  SpendableWait? get _spendableWait => _funding != SendFunding.shielded
+      ? null
+      : ref.read(spendableWaitProvider(widget.activeAccountUuid));
 
   /// Marks [needed] as more than the account can spend: a silent wait when
   /// funds still confirming will cover it, otherwise [error].
@@ -1005,7 +979,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 .requiresQuantumSafeReadiness(
                   accountUuid: accountUuid,
                   addressType: _addressType,
-                  fundingPool: _nativeFundingPool,
+                  fundingPool: _fundingPool,
                 ),
             operation: () async {
               if (!mounted || !_isMaxMode || seq != _maxSeq) return null;
@@ -1016,7 +990,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
-                fundingPool: _nativeFundingPool,
+                fundingPool: _fundingPool,
                 toAddress: address,
                 memo: memo.isNotEmpty ? memo : null,
               );
@@ -1078,7 +1052,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _isResolvingMax = false;
         _maxQuote = null;
-        if (msg.contains('insufficient')) {
+        if (isSendShortfall(msg)) {
           _amountError = _insufficientBalanceToCoverFeeText;
         } else {
           _amountError = context.l10n.sendMaxUnavailable;
@@ -1124,10 +1098,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
 
     final address = _transactionAddress;
-    if (address.isEmpty ||
-        _addressType == 'invalid' ||
-        _addressType == 'error' ||
-        _addressType.isEmpty) {
+    if (!_hasValidAddress) {
       setState(() => _amountError = null);
       return;
     }
@@ -1165,7 +1136,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 .requiresQuantumSafeReadiness(
                   accountUuid: accountUuid,
                   addressType: _addressType,
-                  fundingPool: _nativeFundingPool,
+                  fundingPool: _fundingPool,
                 ),
             operation: () async {
               if (!mounted || seq != _validateSeq) return null;
@@ -1176,7 +1147,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,
-                fundingPool: _nativeFundingPool,
+                fundingPool: _fundingPool,
                 toAddress: address,
                 amountZatoshi: zatoshi,
                 memo: memo.isNotEmpty ? memo : null,
@@ -1207,7 +1178,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // including fee)", so a case-sensitive match on either literal never
       // fired and this warning could not reach the composer at all.
       final msg = e.toString().toLowerCase();
-      if (msg.contains('insufficientfunds') || msg.contains('insufficient')) {
+      if (isSendShortfall(msg)) {
         // The amount fits but its fee does not. How much more it needs is
         // unknown, so no wait is promised for it.
         setState(() => _amountError = _insufficientBalanceIncludingFeeText);
@@ -1311,7 +1282,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         ref: ref,
         loadDbPath: ref.read(sendWalletDbPathProvider),
         accountUuid: accountUuid,
-        fundingPool: _nativeFundingPool,
+        fundingPool: _fundingPool,
         sendFlowId: _sendFlowId,
         address: address,
         addressType: _addressType,
@@ -1347,7 +1318,11 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       setState(() {
-        _error = friendlyProposeSendError(context.l10n, e.toString());
+        _error = friendlyProposeSendError(
+          context.l10n,
+          e.toString(),
+          fromVault: _fromVault,
+        );
         _isSending = false;
       });
     } finally {
@@ -1457,6 +1432,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     _addressController.edgeHighlightColor = null;
 
     final addressTone = switch (_addressType) {
+      _ when _recipientIssue != null => AppTextFieldTone.destructive,
       'invalid' || 'error' => AppTextFieldTone.destructive,
       _ => AppTextFieldTone.neutral,
     };
@@ -1476,29 +1452,31 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         matchedRecipientName = recipient.name;
       }
     }
-    final addressMessage = switch (_addressType) {
-      // A wrong-network address is well-formed, so "Invalid address" would
-      // send the user hunting for a typo that is not there.
-      'invalid' =>
-        _addressWrongNetwork
-            ? context.l10n.sendRecipientWrongNetwork
-            : isZcashPaymentLink(_addressController.text)
-            ? context.l10n.sendRecipientUnreadableRequestLink
-            : context.l10n.sendInvalidAddress,
-      'error' => context.l10n.sendAddressValidationFailed,
-      _ =>
-        matchedRecipientName ??
-            (_addressType == 'quantum_safe'
-                ? context.l10n.poolQuantumSafe
-                : null),
-    };
+    final addressMessage =
+        _recipientIssue?.text(context.l10n) ??
+        switch (_addressType) {
+          // A wrong-network address is well-formed, so "Invalid address" would
+          // send the user hunting for a typo that is not there.
+          'invalid' =>
+            _addressWrongNetwork
+                ? context.l10n.sendRecipientWrongNetwork
+                : isZcashPaymentLink(_addressController.text)
+                ? context.l10n.sendRecipientUnreadableRequestLink
+                : context.l10n.sendInvalidAddress,
+          'error' => context.l10n.sendAddressValidationFailed,
+          _ =>
+            matchedRecipientName ??
+                (_addressType == 'quantum_safe'
+                    ? context.l10n.poolQuantumSafe
+                    : null),
+        };
     final hasAddressMessage = addressMessage?.trim().isNotEmpty ?? false;
     final addressMessageIcon = switch (_addressType) {
-      'invalid' || 'error' => AppIcon(
-        AppIcons.warning,
-        size: 16,
-        color: colors.text.destructive,
-      ),
+      _
+          when _recipientIssue != null ||
+              _addressType == 'invalid' ||
+              _addressType == 'error' =>
+        AppIcon(AppIcons.warning, size: 16, color: colors.text.destructive),
       _ =>
         matchedRecipientName == null
             ? null
@@ -1518,7 +1496,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     };
     final hideMemoControls =
         _isTransparentLikeAddress ||
-        (_nativeFundingPool != null && _memoController.text.isEmpty);
+        (_funding != SendFunding.shielded && _memoController.text.isEmpty);
     final showMemoPrompt =
         !hideMemoControls && !_messageExpanded && _memoController.text.isEmpty;
     final VoidCallback? memoPromptOnTap = _isShieldedAddress
@@ -1540,11 +1518,16 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AppPaneToolbar(
-                  leading: AppRouteBackLink(
-                    key: ValueKey('send_pane_back_button'),
-                    minWidth: 60,
-                  ),
+                AppPaneToolbar(
+                  leading: _fromVault
+                      ? AppBackLink(
+                          label: context.l10n.commonBack,
+                          onTap: () => returnToQuantumSafeStorage(context),
+                        )
+                      : const AppRouteBackLink(
+                          key: ValueKey('send_pane_back_button'),
+                          minWidth: 60,
+                        ),
                 ),
                 Expanded(
                   child: widget.walletAsync.when(
@@ -1700,16 +1683,6 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                           : 0)
                                 : _singleLineFieldOverlayReserve,
                           ),
-                          if (_fundingPool != null)
-                            QuantumSafeFundingControl(
-                              value: _fundingPool == 'quantum_safe_only'
-                                  ? 'quantum_safe'
-                                  : _fundingPool!,
-                              includesLegacy:
-                                  widget.prefill?.source !=
-                                  'post-quantum-vault',
-                              onChanged: _setFundingPool,
-                            ),
                           if (_recipientTarget.canRequireTransparentInputs)
                             Padding(
                               padding: const EdgeInsets.only(
@@ -1755,16 +1728,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                             inlineSuffixStyle: amountAffixStyle,
                             rightSlot: _SendMaxBalanceControl(
                               spendableText: spendableText,
-                              showSpendable: widget.hasDisplayBalance,
+                              showSpendable: _fromVault
+                                  ? widget.poolBalances?.$2 != null
+                                  : widget.hasDisplayBalance,
                               spendableWaitAccountUuid:
-                                  (ref
-                                          .watch(
-                                            spendableWaitProvider(
-                                              widget.activeAccountUuid,
-                                            ),
-                                          )
-                                          ?.hasWait ??
-                                      false)
+                                  _funding == SendFunding.shielded &&
+                                      (ref
+                                              .watch(
+                                                spendableWaitProvider(
+                                                  widget.activeAccountUuid,
+                                                ),
+                                              )
+                                              ?.hasWait ??
+                                          false)
                                   ? widget.activeAccountUuid
                                   : null,
                               onMaxPressed: _isResolvingMax

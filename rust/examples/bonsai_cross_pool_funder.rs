@@ -225,9 +225,10 @@ mod local {
         let fee = quote.fee.into_u64();
         let mut signed = quote.pczt;
         signed
-            .sign_legacy(0, &key, std::slice::from_ref(&funding))
+            .verify_spent_coins(std::slice::from_ref(&funding))
             .unwrap();
-        let tx = signed.finalize().unwrap().extract(&[funding]).unwrap();
+        signed.sign_legacy(0, &key).unwrap();
+        let tx = signed.finalize().unwrap().extract().unwrap();
         let mut raw = vec![];
         tx.write(&mut raw).unwrap();
         let txid = rpc("sendrawtransaction", json!([hex::encode(raw)]));

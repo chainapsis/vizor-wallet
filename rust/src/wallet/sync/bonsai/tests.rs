@@ -299,9 +299,9 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
-    assert!(fee > 2000);
+    assert_eq!(fee, 53_000);
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + max_fee, 1_000_000);
+    assert_eq!((max, max_fee), (947_000, 53_000));
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
@@ -426,6 +426,42 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
 }
 
 #[test]
+fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let source = inputs_with_source(f.path(), &db, id, 21.into(), true, false, false).unwrap();
+    let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
+        .unwrap()
+        .unwrap();
+    let mut coins = vec![source.selected[0].clone(); 8];
+    for (i, coin) in coins.iter_mut().enumerate() {
+        let SelectedCoin::PqTransparent { outpoint, .. } = coin else {
+            panic!()
+        };
+        *outpoint = OutPoint::new([i as u8; 32], 0);
+    }
+    let rule = transparent_fee_rule(21.into(), &coins, &to).unwrap();
+    for amount in [
+        PaymentAmount::Max,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+    ] {
+        let q = payment::propose(
+            &WalletNetwork::Regtest,
+            21.into(),
+            &coins,
+            &to,
+            amount,
+            None,
+            &rule,
+        )
+        .unwrap();
+        assert_eq!(q.fee.into_u64(), 422_000);
+        assert_eq!(q.pczt.fee().unwrap(), q.fee);
+    }
+}
+
+#[test]
 fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -463,7 +499,6 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
-    let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
     let quote = select_quote(&mut source, true, |coins| {
         payment::propose(
             &WalletNetwork::Regtest,
@@ -472,11 +507,13 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
             &to,
             PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
             None,
-            &rule,
+            &transparent_fee_rule(21.into(), coins, &to)?,
         )
     })
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
+    assert_eq!(quote.fee.into_u64(), 53_000);
+    assert_eq!(quote.pczt.fee().unwrap(), quote.fee);
     assert_eq!(source.selected.len(), 1);
     assert!(source.legacy.is_empty());
     assert!(source.locks.is_empty());
@@ -514,7 +551,7 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_944_000, 56_000));
     propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
@@ -544,7 +581,101 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
     super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
     // Ordinary Send retains the existing mixed-input Max behavior.
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_946_000, 54_000));
+}
+
+#[test]
+fn shielded_only_never_falls_back_to_public_inputs() {
+    use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
+    use zcash_client_backend::data_api::WalletCommitmentTrees;
+    use zcash_keys::address::Address;
+
+    let f = Fixture::new();
+    let network = WalletNetwork::Regtest;
+    // Anchor an empty set of shielded notes, as after spending the last note
+    // between a service quote and submission.
+    let mut db = open_wallet_db_for_read(f.path(), network).unwrap();
+    let anchor = BlockHeight::from_u32(15);
+    db.with_sapling_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    db.with_orchard_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    db.with_ironwood_tree_mut(|tree| tree.checkpoint(anchor))
+        .unwrap();
+    drop(db);
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute_batch(
+            "DELETE FROM scan_queue;
+             INSERT INTO scan_queue(block_range_start,block_range_end,priority) VALUES(1,21,10);",
+        )
+        .unwrap();
+
+    let legacy = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
+        [7; 20],
+    ))
+    .to_zcash_address(&network)
+    .to_string();
+    for to in [&legacy, &f.address] {
+        if to == &f.address {
+            f.add_legacy(2_000_000);
+        }
+        let fee = |pool| {
+            estimate_fee(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                to.clone(),
+                100_000,
+                None,
+                pool,
+            )
+        };
+        let max = |pool| {
+            estimate_send_max(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                to.clone(),
+                None,
+                pool,
+            )
+        };
+        let propose = |pool| {
+            propose_send(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                "service".into(),
+                to.clone(),
+                100_000,
+                None,
+                pool,
+            )
+        };
+
+        // Ordinary Send can pay both recipients from these exact same coins.
+        fee(None).unwrap();
+        assert!(max(None).unwrap().amount_zatoshi >= 100_000);
+        let proposal = propose(None).unwrap();
+        discard(proposal.proposal_id, "service").unwrap();
+
+        let policy = || Some("shielded_only".to_string());
+        let error = fee(policy()).unwrap_err();
+        let proposal_error = propose(policy()).err().expect("public inputs forbidden");
+        let max_error = max(policy()).err().expect("public Max forbidden");
+        if to == &legacy {
+            assert!(
+                max_error.contains("Insufficient shielded balance"),
+                "{max_error}"
+            );
+            assert!(error.contains("Insufficient balance"), "{error}");
+            assert!(
+                proposal_error.contains("Insufficient balance"),
+                "{proposal_error}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -593,7 +724,7 @@ fn explicit_pq_funding_never_borrows_legacy_inputs() {
     assert!(!request.pq_keys.is_empty());
     discard(p.proposal_id, "pq-only").unwrap();
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_946_000, 54_000));
 }
 
 #[test]
@@ -644,6 +775,44 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
         .unwrap();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "retry").unwrap();
     super::super::pczt::discard_proposal(p.proposal_id, "retry").unwrap();
+}
+
+#[test]
+fn ordinary_and_pq_receipts_are_not_vault_moves_without_ownership_evidence() {
+    let f = Fixture::new();
+    let pq = history::rows(f.path(), &f.uuid).unwrap().remove(0);
+    let mut ordinary = pq.clone();
+    ordinary.display_pool = "ironwood".into();
+    ordinary.activity_pool = Some("ironwood".into());
+    ordinary.display_amount = 100_000;
+    ordinary.account_balance_delta = 100_000;
+    let combined = history::combine(vec![ordinary.clone()], vec![pq.clone()], None).unwrap();
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].tx_kind, "received");
+    assert_eq!(combined[0].display_amount, 1_100_000);
+    assert!(!combined[0].amount_includes_fee);
+    assert!(!combined[0].provisional);
+
+    // A credit with an unexplained offsetting debit is not a confirmed receive.
+    let mut partial = ordinary.clone();
+    partial.tx_kind = "sent".into();
+    partial.account_balance_delta = -100_000;
+    let unverified = history::combine(vec![partial], vec![pq.clone()], None).unwrap();
+    assert_eq!(unverified[0].tx_kind, "unknown");
+    assert_eq!(unverified[0].display_amount, 900_000);
+    assert!(unverified[0].amount_includes_fee);
+
+    // A PQ debit and a shielded credit do not by themselves identify a withdrawal.
+    let mut debit = pq;
+    debit.tx_kind = "sent".into();
+    debit.fee_state = super::super::transactions::TransactionFeeState::Unknown;
+    debit.account_balance_delta = -110_000;
+    let combined = history::combine(vec![ordinary], vec![debit], None).unwrap();
+    assert_eq!(combined[0].display_amount, 10_000);
+    assert!(combined[0].amount_includes_fee);
+    assert!(combined[0].provisional);
+    assert_ne!(combined[0].tx_kind, "shielded");
+    assert_ne!(combined[0].tx_kind, "vault_withdrawal");
 }
 
 #[test]
@@ -764,7 +933,34 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             tx.pq_parts().unwrap().inputs().len(),
             usize::from(!legacy_only && !explicit_transparent)
         );
+        let txid = hex::encode(tx.txid().as_ref());
+        let check_history = || {
+            let rows = history::rows(f.path(), &f.uuid).unwrap();
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.display_amount, amount);
+            if explicit_transparent || legacy_only {
+                assert_eq!(row.tx_kind, "vault_deposit");
+                assert_eq!(row.activity_pool.as_deref(), Some("transparent"));
+                assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+            } else {
+                assert_eq!(row.tx_kind, "sent");
+            }
+        };
+        check_history();
         if explicit_transparent {
+            let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+            zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+                &WalletNetwork::Regtest,
+                &mut db,
+                &tx,
+                Some(20.into()),
+            )
+            .unwrap();
+            let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+            write
+                .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+                .unwrap();
+            check_history();
             assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
             assert_eq!(tx.transparent_bundle().unwrap().vout.len(), 1);
             assert_eq!(
@@ -1026,9 +1222,8 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
 
 /// Pays `amount` of the fixture's 1,000,000-zatoshi coin to another wallet, or all of it,
 /// then leaves the database as discovery does once block 21 has mined the payment: a
-/// transaction is stored only if it pays one of the wallet's keys, and a spent coin names
-/// its spender. Returns the payment's history row at that tip, and again once its expiry
-/// height has passed.
+/// spender is indexed even when no output belongs to us. Read history before
+/// and after the scan advances beyond expiry.
 async fn mined_payment_rows(
     amount: Option<u64>,
 ) -> (
@@ -1077,13 +1272,13 @@ async fn mined_payment_rows(
         [vec![1u8; 32]],
     )
     .unwrap();
-    // The recipient's output comes first. Change, when there is any, pays key 0.
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,21,?2)",
+        params![txid, raw],
+    )
+    .unwrap();
+    // Only the optional change pays one of our keys.
     if let Some(change) = tx.pq_parts().unwrap().outputs().get(1) {
-        conn.execute(
-            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,21,?2)",
-            params![txid, raw],
-        )
-        .unwrap();
         conn.execute(
             "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
              SELECT ?2,1,id,0,0,?3 FROM accounts WHERE uuid=?1",
@@ -1135,17 +1330,12 @@ async fn a_mined_payment_with_change_is_reported_mined() {
     assert!(!later.expired_unmined);
 }
 
-/// Sending the whole balance leaves no change, so the payment pays none of the wallet's
-/// keys and discovery keeps only its txid, as the spender of the coin.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_mined_payment_without_change_is_reported_mined() {
+async fn spend_only_height_does_not_follow_the_scan_tip() {
     let (mined, later) = mined_payment_rows(None).await;
-    assert!(
-        mined.mined_height > 0 && !later.expired_unmined,
-        "mined height {}, expired once its expiry height passes: {}",
-        mined.mined_height,
-        later.expired_unmined
-    );
+    assert_eq!(mined.mined_height, 21);
+    assert_eq!(later.mined_height, 21);
+    assert!(!later.expired_unmined);
 }
 
 #[path = "cross_pool_tests.rs"]

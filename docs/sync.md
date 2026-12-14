@@ -201,6 +201,13 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   `ext_vizor_balance_cache` is in the wallet DB and removed with its account;
   writes open existing DB files only and do not invalidate the wallet-summary cache.
 - All balance/history queries pass `activeAccountUuid` from `AccountProvider`
+- Post-quantum discovery for a software account checks NU8 at the greater of
+  the chain tip and scanned height. Sync completion supplies the incoming
+  event's heights and account switching uses the current wallet state. The
+  UI watches sync separately. All three use the Rust schedule when available
+  and otherwise use the current endpoint's activation status. If that check,
+  discovery, or the follow-up balance read fails, completion keeps any valid
+  first balance read subject to the usual account and freshness checks.
 
 **Progress of a new sync job:** a new job shows 0% through its preparation phases (preflight, setup, active UTXO, chain prepare). Once scanning reports progress, the percentage is the job's share of scan work shown as 1-99% (`syncDisplayPercentageProvider`): a scanning job shows at least 1%, since the whole-percent label would round about the first minute of a full restore's scan to 0%. Checking keeps its own fraction, and only a completion shows 100%. A resumed job (relaunch, retry, endpoint fallback, unlock) keeps showing its stored percentage through preparation, including a job whose scan finished before the attempt could complete. After a wallet reset the next wallet's first sync is a new job. The status reads "N% Syncing…"; screen readers announce the same words without the ellipsis.
 

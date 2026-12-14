@@ -15,6 +15,7 @@ import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -211,6 +212,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
               if (!mounted || sequence != _validationSequence) return null;
               final endpoint = ref.read(rpcEndpointProvider);
               return rust_sync.estimateFee(
+                fundingPool: kShieldedOnlyFundingPool,
                 dbPath: await widget.loadWalletDbPath(),
                 network: endpoint.networkName,
                 accountUuid: activeAccountUuid,

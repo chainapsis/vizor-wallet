@@ -869,6 +869,55 @@ void main() {
     );
   });
 
+  for (final hidden in [false, true]) {
+    for (final (kind, pool, title, from, to) in [
+      (
+        'vault_deposit',
+        'transparent',
+        'Deposited to Post-quantum vault',
+        'Transparent balance',
+        'Post-quantum vault',
+      ),
+      (
+        'vault_withdrawal',
+        'ironwood',
+        'Withdrawn from Post-quantum vault',
+        'Post-quantum vault',
+        'Shielded balance',
+      ),
+    ]) {
+      testWidgets('$kind shows source and destination, privacy $hidden', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _app(
+            _tx(
+              kind: kind,
+              activityPool: pool,
+              displayPool: kind == 'vault_deposit' ? 'quantum_safe' : pool,
+            ),
+            privacyEnabled: hidden,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(from), findsOneWidget);
+        expect(find.text(to), findsOneWidget);
+        expect(_poolIcon('Post-quantum'), findsOneWidget);
+        expect(find.text('Recipient'), findsNothing);
+        final amount = tester
+            .widget<Text>(find.byKey(const ValueKey('mobile_tx_status_amount')))
+            .textSpan!
+            .toPlainText();
+        expect(amount.contains('123.12'), !hidden);
+        expect(
+          find.text('0.00015 ZEC'),
+          hidden ? findsNothing : findsOneWidget,
+        );
+      });
+    }
+  }
+
   testWidgets('mined sent tx shows success title, chip, fee, and address', (
     tester,
   ) async {

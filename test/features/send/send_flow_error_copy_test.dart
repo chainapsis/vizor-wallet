@@ -6,6 +6,16 @@ import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('late vault shortfalls identify the Post-quantum balance', () {
+    expect(
+      friendlyProposeSendError(testL10n, 'Not enough funds', fromVault: true),
+      testL10n.sendQuantumSafeInsufficient,
+    );
+    expect(
+      friendlyBroadcastError(testL10n, 'InsufficientFunds', fromVault: true),
+      testL10n.sendQuantumSafeInsufficient,
+    );
+  });
   group('friendlyProposeSendError', () {
     test('uses donation copy for an unknown donation proposal failure', () {
       expect(

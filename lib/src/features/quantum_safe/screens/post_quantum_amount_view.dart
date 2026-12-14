@@ -392,9 +392,7 @@ class _MoveAmountInput extends StatelessWidget {
 }
 
 typedef WatchDepositBalances =
-    ({String shielded, String transparent, String entire}) Function(
-      WidgetRef ref,
-    );
+    ({String shielded, String transparent}) Function(WidgetRef ref);
 
 Future<QuantumVaultSource?> choosePostQuantumSource(
   BuildContext context, {
@@ -435,9 +433,7 @@ class _PickerState extends ConsumerState<_SourcePicker> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     void cancel() => Navigator.of(context).pop();
-    final confirm = _value == QuantumVaultSource.entireBalance
-        ? null
-        : () => Navigator.of(context).pop(_value);
+    void confirm() => Navigator.of(context).pop(_value);
     // A mobile flip can hide holdings while this modal is already open.
     final hidden = ref.watch(privacyModeProvider);
     final balances = widget.watchBalances(ref);
@@ -455,19 +451,13 @@ class _PickerState extends ConsumerState<_SourcePicker> {
                 '${l.poolShielded}: ${balance(balances.shielded)}',
               QuantumVaultSource.transparent =>
                 '${l.poolTransparent}: ${balance(balances.transparent)}',
-              QuantumVaultSource.entireBalance =>
-                '${l.postQuantumEntireBalance}: ${balance(balances.entire)}',
             },
             iconName: switch (source) {
               QuantumVaultSource.shielded => AppIcons.shieldKeyhole,
               QuantumVaultSource.transparent => AppIcons.transparentBalance,
-              QuantumVaultSource.entireBalance => AppIcons.wallet,
             },
-            enabled: source != QuantumVaultSource.entireBalance,
             selected: _value == source,
-            onTap: source == QuantumVaultSource.entireBalance
-                ? null
-                : () => setState(() => _value = source),
+            onTap: () => setState(() => _value = source),
           ),
       ],
     );

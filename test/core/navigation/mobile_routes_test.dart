@@ -351,8 +351,9 @@ void main() {
       );
       await tester.tap(find.text('Transparent'));
       await _settlePostQuantumNavigation(tester);
-      await tester.tap(find.textContaining('Entire balance'));
-      await _settlePostQuantumNavigation(tester);
+      expect(find.textContaining('Entire balance'), findsNothing);
+      expect(find.textContaining('Shielded:'), findsOneWidget);
+      expect(find.textContaining('Transparent:'), findsOneWidget);
       await tester.tap(find.text('Confirm'));
       await _settlePostQuantumNavigation(tester);
       expect(
