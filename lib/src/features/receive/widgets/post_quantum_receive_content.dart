@@ -35,6 +35,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.renewing = false,
     this.errorText,
     this.errorDetails,
+    this.onRetry,
     this.onRenew,
     this.legacyTransparentAddress,
     this.postQuantumAddress,
@@ -57,6 +58,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
       renewing;
   final TransparentReceiveSelector? transparentSelector;
   final VoidCallback? onRenew;
+  final VoidCallback? onRetry;
   final VoidCallback onCopy, onRequest, onAbout;
   @override
   Widget build(BuildContext context) {
@@ -230,16 +232,23 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 ],
               ),
             ),
-            if (errorText != null) ...[
+            if (errorText != null || onRetry != null) ...[
               const SizedBox(height: 12),
-              Text(
-                errorText!,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: c.text.secondary,
+              if (errorText != null)
+                Text(
+                  errorText!,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: c.text.secondary,
+                  ),
                 ),
-              ),
               ...untranslatedDetailsButton(errorDetails),
+              if (onRetry != null)
+                AppButton(
+                  variant: AppButtonVariant.ghost,
+                  onPressed: onRetry,
+                  child: Text(l.commonRetry),
+                ),
             ],
             const SizedBox(height: 24),
             actions,
