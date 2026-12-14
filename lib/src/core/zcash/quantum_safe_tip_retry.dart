@@ -5,7 +5,9 @@ bool isQuantumSafeTipRace(Object error) {
       text.contains(
         'Sync Quantum-Safe funds before sending',
       ) || // l10n-ignore: native protocol error
-      text.contains('Sync Post-quantum funds before sending') || // l10n-ignore: native protocol error
+      text.contains(
+        'Sync Post-quantum funds before sending',
+      ) || // l10n-ignore: native protocol error
       text.contains('Quantum-Safe node and indexed wallet tips differ') ||
       text.contains('chain changed during discovery') ||
       text.contains('wallet scan changed during discovery') ||
@@ -21,13 +23,22 @@ Future<T> retryAfterQuantumSafeTipRace<T>(
   int attempts = 3,
 }) async {
   for (var attempt = 1; ; attempt++) {
+    if (attempt > 1) {
+      await beforeRetry?.call();
+      try {
+        // Another block can arrive during discovery. Count that against the
+        // same budget without running the operation on a stale index.
+        await catchUp();
+      } catch (error) {
+        if (attempt >= attempts || !isQuantumSafeTipRace(error)) rethrow;
+        continue;
+      }
+      await beforeRetry?.call();
+    }
     try {
       return await step();
     } catch (error) {
       if (attempt >= attempts || !isQuantumSafeTipRace(error)) rethrow;
-      await beforeRetry?.call();
-      await catchUp();
-      await beforeRetry?.call();
     }
   }
 }
