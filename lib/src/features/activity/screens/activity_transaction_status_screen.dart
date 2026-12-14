@@ -445,6 +445,10 @@ class _ActivityTransactionStatusScreenState
       child: ShieldedReceiptView(
         status: _shieldedStatusFor(tx),
         vault: VaultActivity.forTransaction(tx),
+        spendableWait: receivedSpendableWaitFor(
+          tx,
+          ref.watch(activeReceivedSpendableWaitsProvider),
+        ),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
         txIdText: _truncatedDisplayTxid(tx.txidHex),

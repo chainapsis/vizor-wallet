@@ -16040,6 +16040,12 @@ abstract class AppLocalizations {
   /// **'Your spendable balance may be lower than your total balance.'**
   String get sendSpendableTooltipTitle;
 
+  /// [security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.'**
+  String get sendSpendableVaultTooltipBody;
+
   /// Title on the status screen when a donation failed.
   ///
   /// In en, this message translates to:

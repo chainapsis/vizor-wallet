@@ -9,6 +9,7 @@ import '../../../core/widgets/review_wrap_card.dart';
 import '../../send/widgets/send_review_layout.dart';
 import '../../../core/l10n/l10n.dart';
 import '../vault_activity.dart';
+import '../../../core/zcash/spendable_wait.dart';
 
 /// Display status of a transparent-balance shielding transaction.
 enum ShieldedReceiptStatus { inProgress, completed, failed }
@@ -25,6 +26,7 @@ class ShieldedReceiptView extends StatelessWidget {
     required this.timestampText,
     required this.txIdText,
     this.vault,
+    this.spendableWait,
     this.status = ShieldedReceiptStatus.completed,
     this.feeText,
     this.feeLabel,
@@ -43,6 +45,7 @@ class ShieldedReceiptView extends StatelessWidget {
   final String txIdText;
   final ShieldedReceiptStatus status;
   final VaultActivity? vault;
+  final ReceivedSpendableWait? spendableWait;
   final String? feeText;
   final String? feeLabel;
   final String? feeHelpText;
@@ -80,6 +83,11 @@ class ShieldedReceiptView extends StatelessWidget {
         l10n.commonInProgress,
         AppIcons.loader,
         colors.text.secondary,
+      ),
+      ShieldedReceiptStatus.completed when spendableWait != null => (
+        availableInLabel(l10n, spendableWait!.wait),
+        AppIcons.time,
+        colors.text.accent,
       ),
       ShieldedReceiptStatus.completed => (
         l10n.commonCompleted,
@@ -161,6 +169,15 @@ class ShieldedReceiptView extends StatelessWidget {
                     memoText: memo,
                     expanded: memoExpanded,
                     onToggle: onExpandMemo,
+                  ),
+                if (status == ShieldedReceiptStatus.completed &&
+                    spendableWait != null)
+                  ReviewListRow(
+                    label: l10n.activityReceiptConfirmations,
+                    value: l10n.activityReceiptConfirmationsProgress(
+                      spendableWait!.confirmations.toString(),
+                      spendableWait!.requiredConfirmations.toString(),
+                    ),
                   ),
                 ReviewListRow(
                   label: l10n.commonTimestamp,

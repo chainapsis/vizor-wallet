@@ -9023,6 +9023,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendSpendableTooltipTitle => '可用余额可能低于总余额。';
 
   @override
+  String get sendSpendableVaultTooltipBody => '后量子资金需要 6 次确认后才能使用，包括自己付款时的找零。';
+
+  @override
   String get sendStatusDonationFailed => '捐赠失败';
 
   @override

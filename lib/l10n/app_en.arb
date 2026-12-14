@@ -12426,6 +12426,10 @@
   "@sendSpendableTooltipTitle": {
     "description": "[security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total."
   },
+  "sendSpendableVaultTooltipBody": "Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.",
+  "@sendSpendableVaultTooltipBody": {
+    "description": "[security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth."
+  },
   "sendStatusDonationFailed": "Donation failed",
   "@sendStatusDonationFailed": {
     "description": "Title on the status screen when a donation failed."

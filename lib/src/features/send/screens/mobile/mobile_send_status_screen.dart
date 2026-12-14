@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../models/send_funding.dart';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -294,8 +296,14 @@ class _MobileSendStatusScreenState
   /// the send lands.
   String? get _sendAgainSubtitle {
     // The paying account, which the user may have switched away from.
+    if (widget.args.flowKind != SendFlowKind.send) return null;
+    final pool = widget.args.fundingPool;
+    final funding = pool == null
+        ? SendFunding.shielded
+        : SendFunding.values.where((f) => f.pool == pool).firstOrNull;
+    if (funding == null) return null;
     final spendable = ref.watch(
-      spendableWaitProvider(widget.args.proposalAccountUuid),
+      waitForFunding(widget.args.proposalAccountUuid, funding),
     );
     final wait = spendable?.waitFor(BigInt.one, includesFee: false);
     if (spendable == null ||

@@ -31,6 +31,8 @@ import '../../../providers/zec_price_change_provider.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
+import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
 import 'quantum_safe_storage_screens.dart';
@@ -337,7 +339,7 @@ class _QuantumVaultMoveInRouteState
   @override
   void initState() {
     super.initState();
-    _controller.addListener(() => setState(() {}));
+    _controller.addListener(() => setState(() => _error = null));
     _load(ref.read(accountProvider).value?.activeAccountUuid);
     ref.listenManual(
       accountProvider.select((value) => value.value?.activeAccountUuid),
@@ -466,11 +468,22 @@ class _QuantumVaultMoveInRouteState
     final hidden = ref.watch(privacyModeProvider);
     final (:shielded, :transparent) = _depositBalances(ref, account);
     final known = shielded != null && transparent != null;
+    final shieldedWait = FundingWait.watch(
+      ref,
+      account,
+      shielded,
+      funding: SendFunding.ironwood,
+    );
+    // A first deposit can be confirming before either source has spendable
+    // funds. Keep the source stable when another pool becomes available.
     final source =
         _source ??
-        (shielded != null && shielded > BigInt.zero
+        (known &&
+                (shielded > BigInt.zero ||
+                    (transparent == BigInt.zero && shieldedWait != null))
             ? QuantumVaultSource.shielded
             : QuantumVaultSource.transparent);
+    if (known && _controller.text.isNotEmpty) _source ??= source;
     final available = switch (source) {
       QuantumVaultSource.shielded => shielded,
       QuantumVaultSource.transparent => transparent,
@@ -480,13 +493,24 @@ class _QuantumVaultMoveInRouteState
         amount != null &&
         amount > BigInt.zero &&
         available != null &&
-        amount <= available;
+        amount < available;
     final status = switch (null) {
       _ when _error != null => l10n.quantumSafeMoveInFailed,
       _ when !known || !_ready(ref) => l10n.quantumSafeMoveInSyncing,
       _ => null,
     };
+    final wait = source == QuantumVaultSource.shielded ? shieldedWait : null;
+    final short =
+        amount != null &&
+        available != null &&
+        amount >= available &&
+        amount > BigInt.zero;
+    final waitLabel = status == null && !_busy && short
+        ? wait?.label(context, amount)
+        : null;
     return QuantumVaultMoveInView(
+      wait: wait,
+      waitLabel: waitLabel,
       watchBalances: watchDepositBalances(account),
       source: source,
       controller: _controller,
@@ -503,7 +527,13 @@ class _QuantumVaultMoveInRouteState
               : ref.watch(vaultCachedReceiverProvider(account)).value) ??
           '',
       vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
-      status: status,
+      status:
+          status ??
+          (!valid && short && waitLabel == null
+              ? (source == QuantumVaultSource.shielded
+                    ? l10n.sendInsufficientBalanceShielded
+                    : l10n.sendInsufficientBalanceTex)
+              : null),
       statusBusy: status != null && _error == null,
       onSourceChanged: (value) {
         if (_account != account || value == source) return;
@@ -515,7 +545,10 @@ class _QuantumVaultMoveInRouteState
         // Back to the amount, which also keeps the switch free of a focus ring.
         _focusNode.requestFocus();
       },
-      onMax: account != null && !_busy
+      onMax:
+          account != null &&
+              !_busy &&
+              (wait == null || available != BigInt.zero)
           ? () => unawaited(_max(account, source))
           : null,
       onContinue: valid && account != null && !_busy
@@ -850,7 +883,7 @@ class _QuantumVaultMoveOutRouteState
       !_handedOff &&
       ref.read(accountProvider).value?.activeAccountUuid == account;
 
-  void _amountChanged() => setState(() {});
+  void _amountChanged() => setState(() => _error = null);
 
   @override
   void dispose() {
@@ -947,8 +980,24 @@ class _QuantumVaultMoveOutRouteState
           ? sync.displayShieldedBalance
           : null;
       final value = parseZecAmount(_amountController.text);
+      final wait = FundingWait.watch(
+        ref,
+        account,
+        available,
+        funding: SendFunding.vault,
+      );
+      final short =
+          value != null &&
+          available != null &&
+          value >= available &&
+          value > BigInt.zero;
+      final waitLabel = short && _error == null && !_busy
+          ? wait?.label(context, value)
+          : null;
       return guardReview(
         PostQuantumAmountView(
+          wait: wait,
+          waitLabel: waitLabel,
           title: kAppFormFactor == AppFormFactor.mobile
               ? l10n.postQuantumWithdrawMobileTitle
               : l10n.postQuantumWithdrawTitle,
@@ -964,7 +1013,11 @@ class _QuantumVaultMoveOutRouteState
               : l10n.commonShieldedBalance,
           destinationIcon: AppIcons.shieldKeyhole,
           destinationAddress: _address ?? '',
-          onMax: account != null && !_busy && canConfirm
+          onMax:
+              account != null &&
+                  !_busy &&
+                  canConfirm &&
+                  (wait == null || available != BigInt.zero)
               ? () => unawaited(_run(account))
               : null,
           onContinue:
@@ -972,12 +1025,16 @@ class _QuantumVaultMoveOutRouteState
                   value != null &&
                   value > BigInt.zero &&
                   available != null &&
-                  value <= available &&
+                  value < available &&
                   !_busy &&
                   canConfirm
               ? () => unawaited(_run(account, amount: value))
               : null,
-          status: _error == null ? null : l10n.quantumSafeMoveInFailed,
+          status: _error != null
+              ? l10n.quantumSafeMoveInFailed
+              : short && waitLabel == null
+              ? l10n.sendQuantumSafeInsufficient
+              : null,
           busy: _busy,
         ),
       );

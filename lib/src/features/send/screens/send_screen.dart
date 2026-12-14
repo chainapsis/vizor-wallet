@@ -862,9 +862,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// within reach of funds still confirming; null when it fit or cannot.
   BigInt? _amountWaitTarget;
 
-  SpendableWait? get _spendableWait => _funding != SendFunding.shielded
-      ? null
-      : ref.read(spendableWaitProvider(widget.activeAccountUuid));
+  SpendableWait? get _spendableWait =>
+      ref.read(waitForFunding(widget.activeAccountUuid, _funding));
 
   /// Marks [needed] as more than the account can spend: a silent wait when
   /// funds still confirming will cover it, otherwise [error].
@@ -1365,7 +1364,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     );
     // Funds that start or stop confirming change what an amount above the
     // spendable balance means, without changing that balance.
-    ref.listen(spendableWaitProvider(widget.activeAccountUuid), (
+    ref.listen(waitForFunding(widget.activeAccountUuid, _funding), (
       previous,
       next,
     ) {
@@ -1731,16 +1730,17 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                               showSpendable: _fromVault
                                   ? widget.poolBalances?.$2 != null
                                   : widget.hasDisplayBalance,
+                              funding: _funding,
                               spendableWaitAccountUuid:
-                                  _funding == SendFunding.shielded &&
-                                      (ref
-                                              .watch(
-                                                spendableWaitProvider(
-                                                  widget.activeAccountUuid,
-                                                ),
-                                              )
-                                              ?.hasWait ??
-                                          false)
+                                  ref
+                                          .watch(
+                                            waitForFunding(
+                                              widget.activeAccountUuid,
+                                              _funding,
+                                            ),
+                                          )
+                                          ?.hasWait ==
+                                      true
                                   ? widget.activeAccountUuid
                                   : null,
                               onMaxPressed: _isResolvingMax
@@ -2343,6 +2343,7 @@ class _SendMaxBalanceControl extends StatelessWidget {
     required this.onMaxPressed,
     this.showSpendable = true,
     this.spendableWaitAccountUuid,
+    required this.funding,
   });
 
   /// The spendable balance, already masked in privacy mode.
@@ -2352,6 +2353,7 @@ class _SendMaxBalanceControl extends StatelessWidget {
 
   /// The account whose funds are still confirming, or null when none are.
   final String? spendableWaitAccountUuid;
+  final SendFunding funding;
 
   @override
   Widget build(BuildContext context) {
@@ -2401,7 +2403,10 @@ class _SendMaxBalanceControl extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.xxs),
         if (waitAccountUuid != null)
-          SendSpendableWaitButton(accountUuid: waitAccountUuid)
+          SendSpendableWaitButton(
+            accountUuid: waitAccountUuid,
+            funding: funding,
+          )
         else
           AppTooltip(
             key: const ValueKey('send_spendable_tooltip'),
@@ -2411,7 +2416,10 @@ class _SendMaxBalanceControl extends StatelessWidget {
                   text: l10n.sendSpendableTooltipTitle,
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
-                TextSpan(text: '\n\n${l10n.sendSpendableTooltipBody}'),
+                TextSpan(
+                  text:
+                      '\n\n${funding == SendFunding.vault ? l10n.sendSpendableVaultTooltipBody : l10n.sendSpendableTooltipBody}',
+                ),
               ],
             ),
             child: SizedBox(

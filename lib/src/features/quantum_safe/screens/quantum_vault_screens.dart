@@ -23,6 +23,7 @@ import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/review_list_row.dart';
 import '../../receive/widgets/receive_address_widgets.dart';
 import '../../send/widgets/send_status_content_view.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
 import '../../send/widgets/verify_address_modal.dart';
 import 'post_quantum_amount_view.dart';
 import 'post_quantum_move_page.dart';
@@ -248,6 +249,8 @@ class QuantumVaultMoveInView extends StatefulWidget {
     this.onSourceChanged,
     this.watchBalances,
     this.onMax,
+    this.wait,
+    this.waitLabel,
     this.onContinue,
     this.status,
     this.statusBusy = false,
@@ -259,6 +262,8 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final FocusNode? focusNode;
   final ValueChanged<QuantumVaultSource>? onSourceChanged;
   final WatchDepositBalances? watchBalances;
+  final FundingWait? wait;
+  final String? waitLabel;
   final VoidCallback? onMax;
   final VoidCallback? onContinue;
 
@@ -332,6 +337,8 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
         );
         if (mounted && source != null) widget.onSourceChanged?.call(source);
       },
+      wait: widget.wait,
+      waitLabel: widget.waitLabel,
       onMax: widget.onMax,
       onContinue: widget.onContinue,
       status: widget.status,

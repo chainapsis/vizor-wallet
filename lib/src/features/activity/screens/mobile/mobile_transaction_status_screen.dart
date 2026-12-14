@@ -636,7 +636,7 @@ class _MobileTransactionStatusScreenState
         : null;
     final phase = _phaseFor(giftCard);
     // A receipt whose funds cannot be spent yet says when they can.
-    final spendableWait = giftCard != null
+    final spendableWait = giftCard != null || phase != _TxPhase.succeeded
         ? null
         : receivedSpendableWaitFor(
             tx,

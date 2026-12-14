@@ -9781,6 +9781,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your spendable balance may be lower than your total balance.';
 
   @override
+  String get sendSpendableVaultTooltipBody =>
+      'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.';
+
+  @override
   String get sendStatusDonationFailed => 'Donation failed';
 
   @override

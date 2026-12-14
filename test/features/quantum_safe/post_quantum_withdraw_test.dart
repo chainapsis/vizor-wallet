@@ -6,6 +6,11 @@ import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'dart:async';
+import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
+import 'package:zcash_wallet/src/providers/block_spacing_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +95,7 @@ void withdrawTests() {
   Future<({GoRouter router, ProviderContainer container})> mount(
     WidgetTester tester, {
     required _Cleanup cleanup,
+    bool deposit = false,
     _Prices? prices,
     Future<BigInt> Function(WidgetRef, String, String)? max,
     Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)? propose,
@@ -106,7 +112,9 @@ void withdrawTests() {
         GoRoute(path: '/', builder: (_, _) => const Text('Vault')),
         GoRoute(
           path: '/withdraw',
-          builder: (_, _) => const QuantumVaultMoveOutRoute(),
+          builder: (_, _) => deposit
+              ? const QuantumVaultMoveInRoute()
+              : const QuantumVaultMoveOutRoute(),
         ),
       ],
     );
@@ -135,6 +143,13 @@ void withdrawTests() {
             ),
           ),
           postQuantumActiveProvider.overrideWithValue(true),
+          blockSpacingProvider.overrideWithValue(
+            const BlockSpacing(
+              preNu7BlockSeconds: 75,
+              nu7BlockSeconds: 25,
+              nu7ActivationHeight: 1,
+            ),
+          ),
           if (prices == null)
             zecHomeUsdUnitPriceProvider.overrideWithValue(70)
           else
@@ -147,11 +162,16 @@ void withdrawTests() {
                 accountUuid: 'a',
                 hasAccountScopedData: true,
                 hasBalanceData: true,
+                chainTipHeight: 100,
+                scannedHeight: 100,
                 quantumSafeTotalBalance: BigInt.from(100000000),
                 quantumSafeBalance: BigInt.from(100000000),
                 hasQuantumSafeBalanceData: true,
               ),
             ),
+          ),
+          vaultCachedReceiverProvider.overrideWith(
+            (ref, account) async => "test-receiver",
           ),
           quantumVaultProposalCleanupProvider.overrideWithValue(cleanup),
           postQuantumWithdrawReceiverProvider.overrideWithValue(
@@ -181,7 +201,11 @@ void withdrawTests() {
     return (
       router: router,
       container: ProviderScope.containerOf(
-        tester.element(find.byType(QuantumVaultMoveOutRoute)),
+        tester.element(
+          find.byType(
+            deposit ? QuantumVaultMoveInRoute : QuantumVaultMoveOutRoute,
+          ),
+        ),
       ),
     );
   }
@@ -209,6 +233,131 @@ void withdrawTests() {
       expect(find.text('—'), findsOneWidget);
     });
   }
+
+  testWidgets(
+    'deposit shows the first confirming Ironwood receipt but never on transparent',
+    (tester) async {
+      final mounted = await mount(tester, cleanup: _Cleanup(), deposit: true);
+      final sync =
+          mounted.container.read(syncProvider.notifier) as FakeSyncNotifier;
+      final first = SyncState(
+        accountUuid: 'a',
+        hasAccountScopedData: true,
+        hasBalanceData: true,
+        isSyncComplete: true,
+        chainTipHeight: 100,
+        scannedHeight: 100,
+        ironwoodBalance: BigInt.zero,
+        transparentBalance: BigInt.zero,
+        pendingSpendable: PendingSpendable(
+          tipHeight: 100,
+          entries: [
+            rust_sync.PendingSpendableEntry(
+              pool: 'ironwood',
+              txidHex: 'deposit',
+              value: BigInt.from(100000000),
+              isChange: false,
+              blocksUntilSpendable: 5,
+              confirmations: 1,
+            ),
+          ],
+        ),
+      );
+      sync.emit(first);
+      await tester.pumpAndSettle();
+      amountView(tester).controller.text = '0.5';
+      await tester.pumpAndSettle();
+      expect(amountView(tester).waitLabel, 'Available in 1–3 min');
+      expect(amountView(tester).onMax, isNull);
+      sync.emit(first.copyWith(transparentBalance: BigInt.from(100000000)));
+      await tester.pumpAndSettle();
+      expect(amountView(tester).waitLabel, 'Available in 1–3 min');
+      tester
+          .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+          .onSourceChanged!(QuantumVaultSource.transparent);
+      await tester.pumpAndSettle();
+      expect(amountView(tester).wait, isNull);
+      expect(amountView(tester).controller.text, isEmpty);
+    },
+  );
+
+  testWidgets('withdraw waits only for vault funds and never auto-submits', (
+    tester,
+  ) async {
+    var calls = 0;
+    final mounted = await mount(
+      tester,
+      cleanup: _Cleanup(),
+      propose: (ref, account, address, amount) async {
+        calls++;
+        return _proposal(account, address, amount);
+      },
+    );
+    final sync =
+        mounted.container.read(syncProvider.notifier) as FakeSyncNotifier;
+    SyncState state(bool confirmed) => SyncState(
+      accountUuid: 'a',
+      hasAccountScopedData: true,
+      hasBalanceData: true,
+      hasQuantumSafeBalanceData: true,
+      quantumSafeTotalBalance: BigInt.from(200000000),
+      quantumSafeBalance: BigInt.from(confirmed ? 200000000 : 100000000),
+      isSyncComplete: true,
+      scannedHeight: 100,
+      chainTipHeight: 100,
+      pendingSpendable: PendingSpendable(
+        tipHeight: 100,
+        entries: [
+          for (final pool in ['ironwood', if (!confirmed) 'quantum_safe'])
+            rust_sync.PendingSpendableEntry(
+              pool: pool,
+              txidHex: pool,
+              value: BigInt.from(100000000),
+              isChange: false,
+              blocksUntilSpendable: 5,
+              confirmations: 1,
+            ),
+        ],
+      ),
+    );
+    sync.emit(state(false));
+    await tester.pumpAndSettle();
+    final input = amountView(tester).controller;
+    input.text = '2';
+    await tester.pumpAndSettle();
+    expect(
+      amountView(tester).waitLabel,
+      isNull,
+      reason: 'must also cover the fee',
+    );
+    expect(amountView(tester).status, isNotNull);
+    input.text = '1.5';
+    await tester.pumpAndSettle();
+    const eta = 'Available in 1–3 min';
+    final button = find.widgetWithText(AppButton, eta);
+    expect(tester.widget<AppButton>(button).onPressed, isNull);
+    final mobile = kAppFormFactor == AppFormFactor.mobile;
+    await tester.tap(
+      mobile
+          ? find.textContaining(' in 1–3 min').first
+          : find.byKey(const ValueKey('send_spendable_wait_button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Available now'), findsOneWidget);
+    expect(find.text('Just received'), findsOneWidget);
+    if (mobile) {
+      await tester.tap(find.text('Close'));
+    } else {
+      await tester.tapAt(const Offset(12, 12));
+    }
+    await tester.pumpAndSettle();
+    sync.emit(state(true));
+    await tester.pumpAndSettle();
+    expect(amountView(tester).wait, isNull);
+    expect(amountView(tester).onContinue, isNotNull);
+    expect(input.text, '1.5');
+    expect(calls, 0);
+  });
 
   testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
     tester,

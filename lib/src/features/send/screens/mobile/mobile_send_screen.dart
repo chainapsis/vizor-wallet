@@ -1802,9 +1802,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     }
   }
 
-  SpendableWait? get _spendableWait => _funding != SendFunding.shielded
+  SpendableWait? get _spendableWait => _transparentDeposit
       ? null
-      : ref.read(spendableWaitProvider(_activeAccountUuid));
+      : ref.read(waitForFunding(_activeAccountUuid, _funding));
 
   /// Marks [needed] as more than the account can spend: a wait when funds
   /// still confirming will cover it, otherwise the shortfall error.
@@ -2554,11 +2554,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       accountProvider.select((value) => value.value?.activeAccountUuid),
     );
     ref.watch(_mobileSendSpendableStateProvider(accountUuid));
-    ref.watch(spendableWaitProvider(accountUuid));
+    ref.watch(waitForFunding(accountUuid, _funding));
     // Funds that start or stop confirming change what an amount above the
     // spendable balance means, without changing that balance.
     // An amount that already fits is unaffected, and is not re-quoted.
-    ref.listen(spendableWaitProvider(accountUuid), (previous, next) {
+    ref.listen(waitForFunding(accountUuid, _funding), (previous, next) {
       if (previous == next || _isConfirmingSend || _isMaxMode) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
@@ -3414,27 +3414,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   /// "+1.3 ZEC in 1–3 min" while funds are confirming, with the amount
   /// masked like the balance above it. The amount keeps the Home balance's
   /// digits, cut rather than rounded, so the line fits beside Max.
-  String? _spendableWaitLine(SpendableWait? spendableWait) {
-    final wait = spendableWait?.wait;
-    if (spendableWait == null || wait == null) return null;
-    final amount = hideAmountIfPrivacyMode(
-      ZecAmount.fromZatoshi(spendableWait.waiting)
-          .compactBalancePretty(
-            minFractionDigits: 0,
-            denomStyle: ZecDenomStyle.upper,
-          )
-          .toString(),
-      privacyModeEnabled: ref.watch(privacyModeProvider),
-    );
-    return wait.isUnderMinute
-        ? context.l10n.sendWaitingMoreInUnderMinute(amount)
-        : context.l10n.sendWaitingMoreInMinutes(
-            amount,
-            wait.minMinutes.toString(),
-            wait.maxMinutes.toString(),
-          );
-  }
-
   Widget _buildAmountBalanceRow(
     BuildContext context, {
     required bool showError,
@@ -3443,10 +3422,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final colors = context.colors;
     final textColor = showError ? colors.text.destructive : colors.text.accent;
     final accountUuid = _activeAccountUuid;
-    final spendableWait = _funding == SendFunding.shielded
-        ? ref.watch(spendableWaitProvider(accountUuid))
+    final spendableWait = !_transparentDeposit
+        ? ref.watch(waitForFunding(accountUuid, _funding))
         : null;
-    final waitLine = _spendableWaitLine(spendableWait);
+    final waitLine = spendableWaitLine(context, ref, spendableWait);
     final spendable = Text(
       spendableText,
       maxLines: 1,
@@ -3475,6 +3454,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         showMobileSpendableWaitSheet(
                           context,
                           accountUuid: accountUuid!,
+                          funding: _funding,
                         ),
                       ),
                       child: SizedBox(

@@ -24,6 +24,7 @@ import '../../../core/widgets/mobile/mobile_amount_card.dart';
 import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../pay/models/pay_amount_input.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
 import 'post_quantum_move_page.dart';
 import 'quantum_vault_screens.dart'
     show QuantumVaultSource, QuantumVaultStatusLine;
@@ -47,6 +48,8 @@ class PostQuantumAmountView extends StatelessWidget {
     this.onChooseSource,
     this.onMax,
     this.onContinue,
+    this.wait,
+    this.waitLabel,
     this.status,
     this.busy = false,
     super.key,
@@ -64,6 +67,8 @@ class PostQuantumAmountView extends StatelessWidget {
   final FocusNode? focusNode;
   final bool priceLoading;
   final VoidCallback? onChooseSource, onMax, onContinue;
+  final FundingWait? wait;
+  final String? waitLabel;
   final String? status;
   final bool busy;
   @override
@@ -92,27 +97,28 @@ class PostQuantumAmountView extends StatelessWidget {
         Text(sourceLabel, style: label),
       ],
     );
+    final maxButton = AppTappable(
+      onTap: onMax,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+        child: _mobile
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(l.sendMaxButton, style: secondary),
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(availableText, style: label),
+                ],
+              )
+            : Text(l.swapComposerMaxAmount(availableText), style: label),
+      ),
+    );
     final header = _PoolLine(
       icon: sourceIcon,
       onTap: onChooseSource,
       details: from,
-      trailing: AppTappable(
-        onTap: onMax,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-          child: _mobile
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(l.sendMaxButton, style: secondary),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(availableText, style: label),
-                  ],
-                )
-              : Text(l.swapComposerMaxAmount(availableText), style: label),
-        ),
-      ),
+      trailing: _mobile ? maxButton : wait?.beside(maxButton) ?? maxButton,
     );
     final conversion = Row(
       mainAxisSize: MainAxisSize.min,
@@ -136,7 +142,8 @@ class PostQuantumAmountView extends StatelessWidget {
     return PostQuantumMovePage(
       title: title,
       step: onChooseSource == null ? null : 0,
-      onContinue: onContinue,
+      actionLabel: waitLabel,
+      onContinue: waitLabel == null ? onContinue : null,
       children: [
         if (status != null) ...[
           QuantumVaultStatusLine(text: status!, busy: busy),
@@ -144,7 +151,7 @@ class PostQuantumAmountView extends StatelessWidget {
         ],
         if (_mobile)
           MobileAmountCard(
-            header: header,
+            header: wait?.beside(header) ?? header,
             amount: amount,
             conversion: conversion,
             minimumHeight: 244,
