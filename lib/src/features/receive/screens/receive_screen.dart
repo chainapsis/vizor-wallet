@@ -149,8 +149,17 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
             unawaited(context.push<void>(kQuantumSafeStorageRoute)),
       );
     }
-    // A Ledger sets up its keys while this address loads, so a device problem
-    // gets the device's own instruction and another try.
+    void prepare() => unawaited(
+      ref.read(bonsaiReceiveAddressProvider(account).notifier).prepareAddress(),
+    );
+    if (error is HardwareAddressPreparationRequired) {
+      return _QuantumSafePrompt(
+        message: l10n.receivePrepareLedgerBody,
+        action: l10n.receivePrepareAddress,
+        actionKey: 'receive_prepare_ledger_address',
+        onPressed: prepare,
+      );
+    }
     if (error == null ||
         ref.read(accountProvider).value?.activeAccount?.isLedger != true) {
       return null;
@@ -165,12 +174,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
             ref.read(rpcEndpointProvider).networkName,
           ),
         );
-    if (message == null) return null;
     return _QuantumSafePrompt(
-      message: message,
+      message: message ?? l10n.receiveAddressLoadFailed,
       action: l10n.commonTryAgain,
       actionKey: 'receive_quantum_safe_ledger_retry',
-      onPressed: () => ref.invalidate(bonsaiReceiveAddressProvider(account)),
+      onPressed: prepare,
     );
   }
 

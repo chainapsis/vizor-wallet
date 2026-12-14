@@ -2435,6 +2435,8 @@
   "receiveQrSaveFailed": "QR 이미지를 저장하지 못했어요. 다른 폴더를 선택하거나 요청 링크를 대신 복사해 주세요.",
   "receiveQrSaved": "QR 이미지를 {folder}에 저장했어요",
   "receiveQrUnavailable": "QR을 표시할 수 없어요",
+  "receivePrepareAddress": "주소 준비",
+  "receivePrepareLedgerBody": "Quantum-Safe 주소를 준비하려면 Ledger에서 승인해 주세요.",
   "receiveQuantumVaultSetupBody": "Quantum-Safe 주소를 받으려면 양자 금고를 설정해 주세요.",
   "receiveQuantumVaultSetupButton": "양자 금고 설정하기",
   "receiveRenewAddressError": "비공개 주소를 새로 만들지 못했어요. 다시 시도하거나 현재 주소를 계속 사용해 주세요.",

@@ -14780,6 +14780,18 @@ abstract class AppLocalizations {
   /// **'QR unavailable'**
   String get receiveQrUnavailable;
 
+  /// Button to start a user-approved Ledger address request.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare address'**
+  String get receivePrepareAddress;
+
+  /// Shown when the Ledger account has no saved receiving key.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
+  String get receivePrepareLedgerBody;
+
   /// Receive screen, Quantum-Safe tab. Shown under the empty QR when a Keystone hardware account hasn't shared its Quantum-Safe keys yet, so there is no address to show. Says the setup happens in the Quantum vault.
   ///
   /// In en, this message translates to:

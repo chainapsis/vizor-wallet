@@ -43,6 +43,9 @@ class KeystoneBonsaiKeysNeeded implements Exception {
   String toString() => 'Share Quantum-Safe keys from the Keystone.'; // l10n-ignore: internal error
 }
 
+/// A device review requires a fresh action in Receive or Send.
+enum HardwareKeyPolicy { storedOnly, userInitiated }
+
 /// Share key provisioning when foreground sync, Receive and Send overlap.
 class QuantumSafeDiscovery {
   QuantumSafeDiscovery(this.ref);
@@ -50,7 +53,10 @@ class QuantumSafeDiscovery {
   final Ref ref;
   final _inFlight = <(String, int, String, String, bool), Future<void>>{};
 
-  Future<void> refresh(String accountUuid, {bool allowLedgerPrompt = true}) {
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) {
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
     final config = ref.read(rpcEndpointProvider);
@@ -59,14 +65,14 @@ class QuantumSafeDiscovery {
       generation,
       config.networkName,
       config.normalizedLightwalletdUrl,
-      allowLedgerPrompt ||
+      policy == HardwareKeyPolicy.userInitiated ||
           ref.read(accountProvider).value?.activeAccount?.isLedger != true,
     );
     return _inFlight.putIfAbsent(
       key,
       () => ref
           .read(quantumSafeOperationLifecycleProvider)
-          .run(() => _refresh(accountUuid, generation, allowLedgerPrompt))
+          .run(() => _refresh(accountUuid, generation, policy))
           .whenComplete(() {
             _inFlight.remove(key);
           }),
@@ -76,7 +82,7 @@ class QuantumSafeDiscovery {
   Future<void> _refresh(
     String accountUuid,
     int generation,
-    bool allowLedgerPrompt,
+    HardwareKeyPolicy policy,
   ) async {
     final store = ref.read(linuxSecretOperationStoreProvider);
     bool current() =>
@@ -122,7 +128,7 @@ class QuantumSafeDiscovery {
     checkEndpoint();
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
       // Background discovery can consume stored public keys only.
-      if (ready || !allowLedgerPrompt) return;
+      if (ready || policy == HardwareKeyPolicy.storedOnly) return;
       final appVersion = await ledgerBonsaiAppVersion(
         ref.read(ledgerAppReadinessStateProvider).version,
       );

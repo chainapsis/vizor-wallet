@@ -2435,6 +2435,8 @@
   "receiveQrSaveFailed": "无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。",
   "receiveQrSaved": "二维码图片已保存到 {folder}",
   "receiveQrUnavailable": "二维码不可用",
+  "receivePrepareAddress": "准备地址",
+  "receivePrepareLedgerBody": "请在 Ledger 上确认，以准备 Quantum-Safe 地址。",
   "receiveQuantumVaultSetupBody": "请先设置量子金库，以获取 Quantum-Safe 地址。",
   "receiveQuantumVaultSetupButton": "设置量子金库",
   "receiveRenewAddressError": "无法刷新你的隐私地址。请重试，或继续使用当前地址。",

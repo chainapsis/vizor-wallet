@@ -94,10 +94,14 @@ class _ReceiveService implements ReceiveAddressService {
 class _Address extends BonsaiReceiveAddressNotifier {
   _Address(super.accountUuid, this.initial);
   final AsyncValue<String> initial;
-  int builds = 0;
+  int preparations = 0;
+  @override
+  Future<void> prepareAddress() async {
+    preparations++;
+  }
+
   @override
   AsyncValue<String> build() {
-    builds++;
     return initial;
   }
 
@@ -439,6 +443,29 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
       },
     );
 
+    testWidgets('a missing Ledger address offers explicit preparation', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        final (container, _) = await pump(
+          tester,
+          hardware: true,
+          addressError: const HardwareAddressPreparationRequired(),
+        );
+        final notifier =
+            container.read(bonsaiReceiveAddressProvider('a').notifier)
+                as _Address;
+        expect(notifier.preparations, 0);
+        await tester.tap(find.text('Prepare address'));
+        await settle(tester);
+        expect(notifier.preparations, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     // Linux reports a missing Ledger under its USB access prefix.
     for (final (platform, error) in [
       (TargetPlatform.macOS, 'ledger_transport: No Ledger device found.'),
@@ -475,13 +502,13 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
             final notifier =
                 container.read(bonsaiReceiveAddressProvider('a').notifier)
                     as _Address;
-            final builds = notifier.builds;
+            expect(notifier.preparations, 0);
             await tester.tap(
               find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
             );
             await settle(tester);
             container.read(bonsaiReceiveAddressProvider('a'));
-            expect(notifier.builds, greaterThan(builds));
+            expect(notifier.preparations, 1);
             await tester.pumpWidget(const SizedBox.shrink());
           } finally {
             debugDefaultTargetPlatformOverride = null;

@@ -55,6 +55,10 @@ enum ReceiveAddressRequest {
   final String wireName;
 }
 
+class HardwareAddressPreparationRequired implements Exception {
+  const HardwareAddressPreparationRequired();
+}
+
 class ReceiveAddressService {
   ReceiveAddressService(this._ref);
 
@@ -125,30 +129,46 @@ class ReceiveAddressService {
 
   Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
     final cached = await readCachedBonsaiReceiveAddress(accountUuid);
-    return cached ?? await prepareBonsaiReceiveAddress(accountUuid);
+    if (cached != null) return cached;
+    if (_ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      throw const HardwareAddressPreparationRequired();
+    }
+    return prepareBonsaiReceiveAddress(accountUuid);
   }
 
   /// Transactional callers still prepare against authoritative discovery.
-  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
-      retryAfterQuantumSafeTipRace(
-        () async {
-          await _ref
-              .read(syncProvider.notifier)
-              .waitForAuthoritativeSpendable(
-                accountUuid: accountUuid,
-                requireScanComplete: true,
-              );
-          return _ref
-              .read(quantumSafeOperationLifecycleProvider)
-              .run(() => _loadBonsaiReceiveAddress(accountUuid));
-        },
-        catchUp: () => _ref
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) {
+    var nextPolicy = policy;
+    return retryAfterQuantumSafeTipRace(
+      () async {
+        await _ref
             .read(syncProvider.notifier)
-            .catchUpToTip(accountUuid: accountUuid),
-      );
+            .waitForAuthoritativeSpendable(
+              accountUuid: accountUuid,
+              requireScanComplete: true,
+            );
+        return _ref.read(quantumSafeOperationLifecycleProvider).run(() {
+          final current = nextPolicy;
+          nextPolicy = HardwareKeyPolicy.storedOnly;
+          return _loadBonsaiReceiveAddress(accountUuid, current);
+        });
+      },
+      catchUp: () => _ref
+          .read(syncProvider.notifier)
+          .catchUpToTip(accountUuid: accountUuid),
+    );
+  }
 
-  Future<String> _loadBonsaiReceiveAddress(String accountUuid) async {
-    await _ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+  Future<String> _loadBonsaiReceiveAddress(
+    String accountUuid,
+    HardwareKeyPolicy policy,
+  ) async {
+    await _ref
+        .read(quantumSafeDiscoveryProvider)
+        .refresh(accountUuid, policy: policy);
     final address = await rust_wallet.getBonsaiReceiveAddress(
       dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
       network: _network,
@@ -285,11 +305,15 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       complete,
     ) {
       if (complete == true) {
-        unawaited(_reload(generation, prepare: state.hasError));
+        unawaited(
+          _reload(generation, prepare: state.hasError && account.$2 != true),
+        );
       }
     });
     ref.listen(syncFollowupProvider, (_, _) {
-      unawaited(_reload(generation, prepare: state.hasError));
+      unawaited(
+        _reload(generation, prepare: state.hasError && account.$2 != true),
+      );
     });
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
@@ -298,7 +322,17 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     return const AsyncLoading();
   }
 
-  Future<void> _reload(int generation, {required bool prepare}) async {
+  Future<void> prepareAddress() async {
+    if (_reading || !state.hasError) return;
+    state = const AsyncLoading();
+    await _reload(_generation, prepare: true, userInitiated: true);
+  }
+
+  Future<void> _reload(
+    int generation, {
+    required bool prepare,
+    bool userInitiated = false,
+  }) async {
     if (!ref.mounted || generation != _generation) return;
     if (_reading) {
       _pendingRead = true;
@@ -307,7 +341,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = true;
     try {
       final service = ref.read(receiveAddressServiceProvider);
-      final address = prepare
+      final address = userInitiated
+          ? await service.prepareBonsaiReceiveAddress(
+              accountUuid,
+              policy: HardwareKeyPolicy.userInitiated,
+            )
+          : prepare
           ? await service.loadBonsaiReceiveAddress(accountUuid)
           : await service.readCachedBonsaiReceiveAddress(accountUuid);
       if (!ref.mounted || generation != _generation) return;
@@ -317,7 +356,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (address != null) {
         state = AsyncData(address);
       } else if (!state.hasError) {
-        state = const AsyncLoading();
+        state = ref.read(accountProvider).value?.activeAccount?.isLedger == true
+            ? AsyncError(
+                const HardwareAddressPreparationRequired(),
+                StackTrace.current,
+              )
+            : const AsyncLoading();
       }
     } catch (e, stack) {
       if (ref.mounted && generation == _generation && !state.hasValue) {

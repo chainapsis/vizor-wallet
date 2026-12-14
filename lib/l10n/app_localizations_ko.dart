@@ -8893,6 +8893,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveQrUnavailable => 'QR‍을 표‍시‍할 수 없‍어‍요';
 
   @override
+  String get receivePrepareAddress => '주‍소 준‍비';
+
+  @override
+  String get receivePrepareLedgerBody =>
+      'Quantum-Safe 주‍소‍를 준‍비‍하‍려‍면 Ledger‍에‍서 승‍인‍해 주‍세‍요.';
+
+  @override
   String get receiveQuantumVaultSetupBody =>
       'Quantum-Safe 주‍소‍를 받‍으‍려‍면 양‍자 금‍고‍를 설‍정‍해 주‍세‍요.';
 

@@ -9024,6 +9024,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveQrUnavailable => 'QR unavailable';
 
   @override
+  String get receivePrepareAddress => 'Prepare address';
+
+  @override
+  String get receivePrepareLedgerBody =>
+      'Approve on your Ledger to prepare a Quantum-Safe address.';
+
+  @override
   String get receiveQuantumVaultSetupBody =>
       'Set up your Quantum vault to get a Quantum-Safe address.';
 

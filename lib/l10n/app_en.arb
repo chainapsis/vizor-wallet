@@ -11494,6 +11494,10 @@
   "@receiveQrUnavailable": {
     "description": "Placeholder shown where a QR code would be when it cannot be drawn."
   },
+  "receivePrepareAddress": "Prepare address",
+  "@receivePrepareAddress": { "description": "Button to start a user-approved Ledger address request." },
+  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "@receivePrepareLedgerBody": { "description": "Shown when the Ledger account has no saved receiving key." },
   "receiveQuantumVaultSetupBody": "Set up your Quantum vault to get a Quantum-Safe address.",
   "@receiveQuantumVaultSetupBody": {
     "description": "Receive screen, Quantum-Safe tab. Shown under the empty QR when a Keystone hardware account hasn't shared its Quantum-Safe keys yet, so there is no address to show. Says the setup happens in the Quantum vault."

@@ -119,6 +119,29 @@ pub(super) struct LedgerTransport {
     device_model: Option<&'static str>,
 }
 
+// Only continuations follow approval. Give each page its own deadline
+// without extending the operation or shortening a human review.
+fn response_context(
+    mut operation: OperationContext,
+    command: &ApduCommand,
+    now: std::time::Instant,
+) -> OperationContext {
+    use super::apdu::{GET_VK, GET_VK_CONTINUE};
+    let continuation = command.ins == GET_VK && command.p1 == GET_VK_CONTINUE;
+    #[cfg(feature = "bonsai-hardware")]
+    let continuation = continuation
+        || matches!(
+            command.ins,
+            super::bonsai::INS_BONSAI_TOP_LEAVES | super::bonsai::INS_BONSAI_KEY
+        );
+    if command.cla == ZCASH_CLA && continuation {
+        operation.deadline = operation
+            .deadline
+            .min(now + std::time::Duration::from_secs(15));
+    }
+    operation
+}
+
 impl LedgerTransport {
     pub(super) fn connect(operation: OperationContext) -> Result<Self, String> {
         Self::connect_for(operation, TransportPurpose::Device)
@@ -190,16 +213,23 @@ impl LedgerTransport {
         Ok(())
     }
 
-    /// GET_VERSION interrupts any unfinished export without asking for more
-    /// account data. Keep the USB lock through this best-effort cleanup.
-    #[cfg(feature = "bonsai-hardware")]
-    pub(super) fn end_account_export(mut self) {
-        let cleanup = OperationContext {
-            generation: u64::MAX,
-            deadline: std::time::Instant::now() + std::time::Duration::from_millis(500),
-        };
-        self.operation = cleanup;
-        let _ = self.exchange(0xc4, 0, 0, Vec::new());
+    /// Keep the caller's USB lease until the unfinished export has been
+    /// interrupted. An unplugged device recovers on its own idle timer.
+    pub(super) fn run_export<T>(
+        mut self,
+        export: impl FnOnce(&Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let result = export(&self);
+        if result.is_err() {
+            // Cancellation invalidated the original context. Bound the
+            // GET_VERSION cleanup independently and preserve the first error.
+            self.operation = OperationContext {
+                generation: u64::MAX,
+                deadline: std::time::Instant::now() + std::time::Duration::from_millis(500),
+            };
+            let _ = self.exchange(0xc4, 0, 0, Vec::new());
+        }
+        result
     }
 
     pub(super) fn verify_account(
@@ -218,7 +248,13 @@ impl LedgerTransport {
             .get(..2)
             .map(|prefix| 2 + u16::from_be_bytes([prefix[0], prefix[1]]) as usize)
             .ok_or_else(|| "Ledger UFVK response is missing its length prefix".to_string())?;
+        if expected_len > super::apdu::UFVK_RESPONSE_LIMIT {
+            return Err("Invalid Ledger viewing key length".into());
+        }
         while chunks.iter().map(Vec::len).sum::<usize>() < expected_len {
+            if chunks.last().is_some_and(Vec::is_empty) {
+                return Err("Empty Ledger viewing key continuation".into());
+            }
             chunks.push(self.exchange(
                 continuation.ins,
                 continuation.p1,
@@ -347,7 +383,7 @@ impl LedgerTransport {
             Backend::Hid(_) => {
                 self.operation.check()?;
                 self.write_apdu(&encode_command(&command))?;
-                let answer = match self.read_apdu() {
+                let answer = match self.read_apdu(self.operation) {
                     Ok(answer) => answer,
                     Err(_) => return Ok(()),
                 };
@@ -365,14 +401,15 @@ impl LedgerTransport {
 
     fn exchange_hid(&self, command: &ApduCommand) -> Result<ApduResponse, String> {
         self.operation.check()?;
+        let response = response_context(self.operation, command, std::time::Instant::now());
         let answer = match &self.backend {
             Backend::Hid(_) => {
                 self.write_apdu(&encode_command(command))?;
-                self.read_apdu()?
+                self.read_apdu(response)?
             }
             #[cfg(debug_assertions)]
             Backend::Speculos(client) => {
-                client.exchange_apdu(&encode_command(command), self.operation)?
+                client.exchange_apdu(&encode_command(command), response)?
             }
         };
         decode_response(answer)
@@ -413,15 +450,14 @@ impl LedgerTransport {
         Ok(())
     }
 
-    fn read_apdu(&self) -> Result<Vec<u8>, String> {
+    fn read_apdu(&self, operation: OperationContext) -> Result<Vec<u8>, String> {
         let mut answer = Vec::new();
         let mut expected_len = None;
         let mut expected_sequence = 0u16;
 
         loop {
-            self.operation.check()?;
-            let poll_millis = self
-                .operation
+            operation.check()?;
+            let poll_millis = operation
                 .remaining()
                 .min(std::time::Duration::from_millis(HID_POLL_MILLIS))
                 .as_millis()
@@ -926,6 +962,41 @@ fn take_length_prefixed_string(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_export_pages_shorten_the_response_deadline() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let operation = OperationContext {
+            generation: 42,
+            deadline: now + Duration::from_secs(300),
+        };
+        let (first, next) = ufvk_commands(0, 1).unwrap();
+        assert_eq!(
+            response_context(operation, &first, now).deadline,
+            operation.deadline
+        );
+        let page = response_context(operation, &next, now);
+        assert_eq!(page.generation, 42);
+        assert_eq!(page.deadline, now + Duration::from_secs(15));
+        assert!(page.check_at(page.deadline).is_err());
+        assert_eq!(
+            response_context(page, &next, now + Duration::from_secs(1)).deadline,
+            page.deadline
+        );
+        #[cfg(feature = "bonsai-hardware")]
+        for ins in [0x60, 0x61, 0x62] {
+            let cmd = build_command(ZCASH_CLA, ins, 0, 0, vec![]).unwrap();
+            assert_eq!(
+                response_context(operation, &cmd, now).deadline,
+                if ins == 0x60 {
+                    operation.deadline
+                } else {
+                    page.deadline
+                }
+            );
+        }
+    }
 
     #[test]
     fn hid_failures_carry_a_stable_prefix() {

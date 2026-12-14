@@ -33,8 +33,8 @@ const INS_PCZT_SIGN_PQ: u8 = 0x5c;
 const INS_PCZT_SIGN_PQ_PATH: u8 = 0x5d;
 const INS_PCZT_SIGN_PQ_NEXT: u8 = 0x5e;
 const INS_BONSAI_KEY_SETUP: u8 = 0x60;
-const INS_BONSAI_TOP_LEAVES: u8 = 0x61;
-const INS_BONSAI_KEY: u8 = 0x62;
+pub(super) const INS_BONSAI_TOP_LEAVES: u8 = 0x61;
+pub(super) const INS_BONSAI_KEY: u8 = 0x62;
 
 const NODE: usize = 20;
 const LIVE_HEIGHT: usize = 9;
@@ -248,13 +248,7 @@ pub(crate) fn export_account(
     // interrupt the approved stream or follow its final status screen.
     let command = DeviceAccountKey::request_for(account, coin)?;
     let identity = Device::exchange(&device, command.ins, command.p1, command.p2, command.data)?;
-    let (ufvk, key) = match read_account(&device, account, coin, approved) {
-        Ok(export) => export,
-        Err(error) => {
-            device.end_account_export();
-            return Err(error);
-        }
-    };
+    let (ufvk, key) = device.run_export(|device| read_account(device, account, coin, approved))?;
     let viewing_key = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
         .map_err(|_| "Invalid Ledger viewing key")?;
     super::device_account::verify_public_key(
@@ -730,13 +724,15 @@ pub(crate) fn set_up_keys(
     let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    indices
-        .iter()
-        .map(|index| {
-            operation.context().check()?;
-            set_up_key(&transport, account_key.account_index, *index)
-        })
-        .collect()
+    transport.run_export(|device| {
+        indices
+            .iter()
+            .map(|index| {
+                operation.context().check()?;
+                set_up_key(device, account_key.account_index, *index)
+            })
+            .collect()
+    })
 }
 
 /// Has the connected Ledger review and sign the payment's PQ inputs, after

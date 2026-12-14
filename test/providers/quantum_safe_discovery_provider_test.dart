@@ -416,23 +416,57 @@ void main() {
     );
 
     test(
-      'missing keys require a Ledger and never use a software seed',
+      'Receive and sync cannot prompt before or after a failed request',
       () async {
         api.keysMissing = true;
-        await expectLater(
-          c.read(quantumSafeDiscoveryProvider).refresh('a'),
-          throwsStateError,
+        final provider = bonsaiReceiveAddressProvider('a');
+        final sub = c.listen(provider, (_, _) {});
+        addTearDown(sub.close);
+        await c.read(syncProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          c.read(provider).error,
+          isA<HardwareAddressPreparationRequired>(),
         );
-        expect(api.calls, 1);
+        await c.read(quantumSafeDiscoveryProvider).refresh('a');
+        expect(api.deviceReads, 0);
+        expect(api.refills, 0);
+
+        await c.read(provider.notifier).prepareAddress();
+        expect(c.read(provider).hasError, isTrue);
+        expect(api.deviceReads, 1);
+        api.connected = true;
+        final sync = c.read(syncProvider.notifier) as FakeSyncNotifier;
+        sync.emit(SyncState(accountUuid: 'a', isSyncing: true));
+        sync.emit(SyncState(accountUuid: 'a', isSyncComplete: true));
+        c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+        await Future<void>.delayed(Duration.zero);
         expect(api.deviceReads, 1);
         expect(api.refills, 0);
-        expect(api.secretCalls, 0);
-        api.connected = true;
-        await c.read(quantumSafeDiscoveryProvider).refresh('a');
+
+        await c.read(provider.notifier).prepareAddress();
+        expect(c.read(provider).value, 'tutest-disposable');
         expect(api.refills, 1);
         expect(api.secretCalls, 0);
       },
     );
+
+    test('only an explicit send can request missing hardware keys', () async {
+      await c.read(syncProvider.future);
+      api.keysMissing = api.connected = true;
+      for (final explicit in [false, true]) {
+        await c
+            .read(syncProvider.notifier)
+            .runWithAuthoritativeSpendable(
+              accountUuid: 'a',
+              quantumSafe: true,
+              prepareHardwareKeys: explicit,
+              operation: () async {},
+            );
+        expect(api.refills, explicit ? 1 : 0);
+      }
+      expect(api.secretCalls, 0);
+    });
 
     test('a failed index lookup does not start key provisioning', () async {
       api.gate = Completer<bool>();

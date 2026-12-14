@@ -2597,8 +2597,11 @@ class _Discovery extends QuantumSafeDiscovery {
   _Discovery(super.ref, this.operation);
   final Future<void> Function() operation;
   @override
-  Future<void> refresh(String accountUuid, {bool allowLedgerPrompt = true}) {
-    if (allowLedgerPrompt) {
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) {
+    if (policy != HardwareKeyPolicy.storedOnly) {
       throw StateError('Unexpected background Ledger request');
     }
     return operation();

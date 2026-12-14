@@ -457,6 +457,7 @@ Future<SendReviewArgs> proposeSendTransfer({
 }) async {
   Future<SendReviewArgs> propose() => proposeSendTransferWith(
     syncNotifier: ref.read(syncProvider.notifier),
+    prepareHardwareKeys: true,
     readEndpoint: () => ref.read(rpcEndpointProvider),
     accountUuid: accountUuid,
     sendFlowId: sendFlowId,
@@ -493,6 +494,7 @@ Future<SendReviewArgs> proposeSendTransfer({
 /// can outlast an endpoint failover, and the proposal must use the endpoint in
 /// effect when it is actually made.
 Future<SendReviewArgs> proposeSendTransferWith({
+  bool prepareHardwareKeys = false,
   required SyncNotifier syncNotifier,
   required RpcEndpointConfig Function() readEndpoint,
   required String accountUuid,
@@ -518,6 +520,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
   );
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
+    prepareHardwareKeys: prepareHardwareKeys,
     accountUuid: accountUuid,
     quantumSafe: syncNotifier.requiresQuantumSafeReadiness(
       accountUuid: accountUuid,
@@ -1547,6 +1550,7 @@ Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
       .runWithAuthoritativeSpendable(
         accountUuid: accountUuid,
         quantumSafe: true,
+        prepareHardwareKeys: true,
         operation: () async {},
       );
   if (ref.context.mounted) {
