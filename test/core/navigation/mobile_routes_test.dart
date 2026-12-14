@@ -22,8 +22,6 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
-import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
-import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar_root.dart';
 import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
@@ -2091,185 +2089,87 @@ void main() {
     }
   });
 
-  testWidgets('storefront changes hide only Swap navigation and preserve Pay', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final countries = StreamController<String?>.broadcast();
-    addTearDown(countries.close);
-    final router = _router();
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      _app(
-        router,
-        overrides: [
-          iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-          swapStorefrontAllowlistProvider.overrideWith(
-            FakeSwapStorefrontAllowlist.new,
+  for (final restricted in [true, false]) {
+    testWidgets(
+      'iOS Swap restriction=$restricted applies to both layouts and preserves Pay',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final router = _router();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _app(
+            router,
+            overrides: [
+              iosSwapNavigationRestrictedProvider.overrideWithValue(restricted),
+            ],
           ),
-          iosStorefrontCountryCodeProvider.overrideWith(
-            (ref) => countries.stream,
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-    void expectTabs(List<String> paths) {
-      final shell = tester.widget<AppMobileShell>(find.byType(AppMobileShell));
-      expect(shell.nativeTabBar!.items.map((item) => item.id), paths);
-    }
+        final shell = tester.widget<AppMobileShell>(
+          find.byType(AppMobileShell),
+        );
+        expect(shell.nativeTabBar!.items.map((item) => item.id), [
+          '/home',
+          if (!restricted) '/swap',
+          '/activity',
+          '/settings',
+        ]);
+        expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
 
-    expectTabs(['/home', '/activity', '/settings']);
-    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
-    final home = tester.element(find.byType(MobileHomeScreen));
-    countries.add('USA');
-    await tester.pumpAndSettle();
-    expectTabs(['/home', '/swap', '/activity', '/settings']);
-    countries.add('KOR');
-    await tester.pumpAndSettle();
-    expectTabs(['/home', '/activity', '/settings']);
-    expect(find.bySemanticsLabel('Swap'), findsNothing);
-    expect(tester.element(find.byType(MobileHomeScreen)), same(home));
-    // Sidebar and tab bar use the same policy when the layout expands.
-    tester.view.physicalSize = const Size(900, 720);
-    await tester.pumpAndSettle();
-    final sidebar = find.byType(MobileWalletSidebar);
-    expect(sidebar, findsOneWidget);
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsNothing,
+        tester.view.physicalSize = const Size(900, 720);
+        await tester.pumpAndSettle();
+        final sidebar = find.byType(MobileWalletSidebar);
+        expect(sidebar, findsOneWidget);
+        expect(
+          find.descendant(of: sidebar, matching: find.text('Swap')),
+          restricted ? findsNothing : findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
     );
-    countries.add('NZL');
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsOneWidget,
-    );
-    countries.add(null);
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  }
 
-  testWidgets(
-    'storefront changes update native tabs and preserve destination identity',
-    (tester) async {
+  for (final destination in ['/home', '/activity', '/settings']) {
+    testWidgets('native tabs can leave a hidden Swap branch for $destination', (
+      tester,
+    ) async {
       final native = NativeTabBarFixture();
       addTearDown(native.dispose);
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final countries = StreamController<String?>.broadcast();
-      addTearDown(countries.close);
-      final router = _router();
+      final router = _router(initialLocation: '/swap');
       addTearDown(router.dispose);
       await tester.pumpWidget(
         _app(
           router,
           nativeRoot: true,
           overrides: [
-            iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-            swapStorefrontAllowlistProvider.overrideWith(
-              FakeSwapStorefrontAllowlist.new,
-            ),
-            iosStorefrontCountryCodeProvider.overrideWith(
-              (ref) => countries.stream,
-            ),
+            iosSwapNavigationRestrictedProvider.overrideWithValue(true),
           ],
         ),
       );
       await tester.pumpAndSettle();
-      List<String> items() => (native.latest['items'] as List)
-          .map((item) => item['id'] as String)
-          .toList();
-      expect(items(), ['/home', '/activity', '/settings']);
-      countries.add('USA');
+      expect(mobileVisiblePath(router), '/swap');
+      expect((native.latest['items'] as List).map((item) => item['id']), [
+        '/home',
+        '/activity',
+        '/settings',
+      ]);
+      await native.send('select', {'id': destination});
       await tester.pumpAndSettle();
-      expect(items(), ['/home', '/swap', '/activity', '/settings']);
-      countries.add('KOR');
+      expect(mobileVisiblePath(router), destination);
+      expect(native.latest['selectedId'], destination);
+      // A native callback for the hidden item must be ignored.
+      await native.send('select', {'id': '/swap'});
       await tester.pumpAndSettle();
-      expect(items(), ['/home', '/activity', '/settings']);
-      await native.send('select', {'id': '/activity'});
-      await tester.pumpAndSettle();
-      expect(mobileVisiblePath(router), '/activity');
-      await native.send('select', {'id': '/settings'});
-      await tester.pumpAndSettle();
-      expect(mobileVisiblePath(router), '/settings');
-      countries.add('NZL');
-      await tester.pumpAndSettle();
-      expect(items(), ['/home', '/swap', '/activity', '/settings']);
-      expect(native.latest['selectedId'], '/settings');
+      expect(mobileVisiblePath(router), destination);
       await tester.pumpWidget(const SizedBox.shrink());
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
-
-  for (final change in ['storefront', 'policy']) {
-    for (final destination in ['/home', '/activity', '/settings']) {
-      testWidgets(
-        'native tabs can leave a hidden Swap branch for $destination after $change changes',
-        (tester) async {
-          final native = NativeTabBarFixture();
-          addTearDown(native.dispose);
-          tester.view.physicalSize = const Size(393, 852);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final countries = StreamController<String?>.broadcast();
-          addTearDown(countries.close);
-          final allowlist = FakeSwapStorefrontAllowlist();
-          final router = _router();
-          addTearDown(router.dispose);
-          await tester.pumpWidget(
-            _app(
-              router,
-              nativeRoot: true,
-              overrides: [
-                iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-                swapStorefrontAllowlistProvider.overrideWith(() => allowlist),
-                iosStorefrontCountryCodeProvider.overrideWith(
-                  (ref) => countries.stream,
-                ),
-              ],
-            ),
-          );
-          await tester.pumpAndSettle();
-          countries.add('USA');
-          await tester.pumpAndSettle();
-          await native.send('select', {'id': '/swap'});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), '/swap');
-
-          if (change == 'storefront') {
-            countries.add('KOR');
-          } else {
-            allowlist.replace({});
-          }
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), '/swap');
-          expect((native.latest['items'] as List).map((item) => item['id']), [
-            '/home',
-            '/activity',
-            '/settings',
-          ]);
-          await native.send('select', {'id': destination});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), destination);
-          // A delayed callback cannot select Swap after its item is removed.
-          await native.send('select', {'id': '/swap'});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), destination);
-          await tester.pumpWidget(const SizedBox.shrink());
-        },
-        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-      );
-    }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
   testWidgets('home error shortcut switches to the settings tab', (
@@ -2608,6 +2508,7 @@ void main() {
       _app(
         router,
         overrides: [
+          iosSwapNavigationRestrictedProvider.overrideWithValue(true),
           paySelectedAssetStoreProvider.overrideWithValue(payAssetStore),
           swapIntentProvider.overrideWithValue(swapProvider),
         ],
