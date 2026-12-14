@@ -4198,15 +4198,18 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: accountUuid,
         );
-        if (ref.read(bonsaiConfiguredProvider) &&
-            ref.read(postQuantumActiveProvider) &&
-            event.isComplete &&
+        if (event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&
             !_requiresUnlock &&
+            epoch == _sensitiveStateEpoch &&
             _getActiveAccountUuid() == accountUuid &&
             ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false) {
+                false &&
+            ref.read(bonsaiConfiguredProvider) &&
+            ref.read(postQuantumActiveAtHeightProvider)(
+              math.max(event.chainTipHeight, event.scannedHeight),
+            )) {
           try {
             await _discoverWithLockRetry(accountUuid);
             if (!ref.mounted ||
@@ -4713,10 +4716,16 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
+    if (account == null || account.isHardware || _requiresUnlock) {
+      return;
+    }
+    final current = state.value;
+    final tip = math.max(
+      current?.chainTipHeight ?? 0,
+      current?.scannedHeight ?? 0,
+    );
     if (!ref.read(bonsaiConfiguredProvider) ||
-        !ref.read(postQuantumActiveProvider) ||
-        account == null ||
-        account.isHardware) {
+        !ref.read(postQuantumActiveAtHeightProvider)(tip)) {
       return;
     }
     final accountUuid = account.uuid;
