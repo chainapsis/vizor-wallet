@@ -181,6 +181,7 @@ pub(crate) fn signing_time(
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }
+    let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
     if !is_keystone(&db, r.account)? {
         return Ok(None);
@@ -432,6 +433,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }
+    let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
     let (seed, account) = keystone(&db, r.account)?;
     let height = target(&db)?;
@@ -506,13 +508,9 @@ pub(crate) async fn finish(
     flow: &str,
     signed: Vec<u8>,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(
-        path,
-        url,
-        handle,
-        flow,
-        BroadcastChannel::Reuse,
-        move |path, r, db, _, height| {
+    claim_execution(path, handle, flow)?
+        .ok_or("Proposal not found")?
+        .authorize(url, move |path, r, db, _, height| {
             keystone(db, r.account)?;
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
@@ -527,9 +525,8 @@ pub(crate) async fn finish(
                 .prove(super::super::pczt::ironwood_orchard_proving_key())
                 .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
             Ok(signed.serialize())
-        },
-    )
-    .await
+        })
+        .await
 }
 
 #[cfg(test)]

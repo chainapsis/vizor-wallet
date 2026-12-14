@@ -36,6 +36,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.errorText,
     this.errorDetails,
     this.onRetry,
+    this.keyRequest,
     this.onRenew,
     this.legacyTransparentAddress,
     this.postQuantumAddress,
@@ -65,6 +66,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final TransparentReceiveSelector? transparentSelector;
   final VoidCallback? onRenew;
   final VoidCallback? onRetry;
+  final Widget? keyRequest;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
   final ValueChanged<BuildContext>? onMobileOptions;
@@ -343,6 +345,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                         legacyTransparentAddress: legacyTransparentAddress,
                         postQuantumAddress: postQuantumAddress,
                         selector: transparentSelector,
+                        keyRequest: keyRequest,
                         renewing: renewing,
                         onRenew: onRenew,
                       ),

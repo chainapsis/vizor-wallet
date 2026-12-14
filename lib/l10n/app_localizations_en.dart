@@ -2610,6 +2610,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keyringUnreadableTitle => 'Unable to read secure storage';
 
   @override
+  String get keystoneBonsaiKeysBody =>
+      'Scan this QR with your Keystone. Then scan the keys it shows.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone\'s keys couldn\'t be saved. Scan the QR again.';
+
+  @override
+  String get keystoneBonsaiKeysScan => 'Scan keys';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Share Post-quantum keys';
+
+  @override
   String keystoneAccountsFound(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

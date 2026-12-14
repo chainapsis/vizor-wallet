@@ -5,6 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
+import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/layout/app_form_factor.dart';
+import '../../../providers/account_provider.dart';
+import '../../../providers/app_security_provider.dart';
+import '../../send/services/quantum_safe_operation_lifecycle.dart';
+import 'mobile_keystone_pczt_signing_flow.dart';
 import '../../../core/zcash/quantum_safe_tip_retry.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
@@ -27,15 +34,30 @@ Future<bool> shareKeystoneBonsaiKeys(
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final first = await _keyRequest(container, accountUuid);
+  if (!context.mounted || !_active(container, accountUuid)) return false;
   if (first != null) {
-    if (!context.mounted) return false;
-    final shared = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          _KeystoneBonsaiKeysDialog(accountUuid: accountUuid, first: first),
-    );
-    if (shared != true) return false;
+    final shared = kAppFormFactor == AppFormFactor.mobile
+        ? await Navigator.of(context, rootNavigator: true).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => _KeystoneBonsaiKeysDialog(
+                accountUuid: accountUuid,
+                first: first,
+              ),
+            ),
+          )
+        : await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => _KeystoneBonsaiKeysDialog(
+              accountUuid: accountUuid,
+              first: first,
+            ),
+          );
+    if (shared != true ||
+        !context.mounted ||
+        !_active(container, accountUuid)) {
+      return false;
+    }
     // The dialog closes once discovery has every key, so the stored
     // Quantum-Safe balance is complete. Show it without waiting for a block.
     unawaited(container.read(syncProvider.notifier).refreshAfterSend());
@@ -43,6 +65,13 @@ Future<bool> shareKeystoneBonsaiKeys(
   // A Receive screen still open below may hold the missing-keys error.
   container.invalidate(bonsaiReceiveAddressProvider(accountUuid));
   return true;
+}
+
+bool _active(ProviderContainer container, String uuid) {
+  final account = container.read(accountProvider).value?.activeAccount;
+  return account?.uuid == uuid &&
+      account?.isKeystone == true &&
+      !container.read(appSecurityProvider).requiresUnlock;
 }
 
 /// The UR parts of the account's next key request, or null when it has every
@@ -56,17 +85,24 @@ Future<List<String>?> _keyRequest(
       .read(rpcEndpointFailoverProvider.notifier)
       .ensureReady();
   final dbPath = await container.read(quantumSafeWalletDbPathProvider)();
-  final request = await retryAfterQuantumSafeTipRace(
-    () => rust_sync.bonsaiKeystoneKeyRequest(
-      dbPath: dbPath,
-      network: endpoint.networkName,
-      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-      accountUuid: accountUuid,
-    ),
-    catchUp: () => container
-        .read(syncProvider.notifier)
-        .catchUpToTip(accountUuid: accountUuid),
-  );
+  if (!_active(container, accountUuid)) {
+    throw StateError('Keystone account changed');
+  }
+  final request = await container
+      .read(quantumSafeOperationLifecycleProvider)
+      .run(
+        () => retryAfterQuantumSafeTipRace(
+          () => rust_sync.bonsaiKeystoneKeyRequest(
+            dbPath: dbPath,
+            network: endpoint.networkName,
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            accountUuid: accountUuid,
+          ),
+          catchUp: () => container
+              .read(syncProvider.notifier)
+              .catchUpToTip(accountUuid: accountUuid),
+        ),
+      );
   if (request == null) return null;
   return rust_keystone.encodePcztUrParts(
     pcztBytes: request,
@@ -100,6 +136,10 @@ class _KeystoneBonsaiKeysDialogState
       extra: const KeystoneSendScanArgs(),
     );
     if (reply == null || !mounted) return;
+    await _accept(reply);
+  }
+
+  Future<void> _accept(List<int> reply) async {
     setState(() {
       _working = true;
       _error = null;
@@ -109,12 +149,23 @@ class _KeystoneBonsaiKeysDialogState
       final endpoint = await ref
           .read(rpcEndpointFailoverProvider.notifier)
           .ensureReady();
-      await rust_sync.bonsaiKeystoneProvision(
-        dbPath: await ref.read(quantumSafeWalletDbPathProvider)(),
-        network: endpoint.networkName,
-        accountUuid: widget.accountUuid,
-        reply: reply,
-      );
+      final path = await container.read(quantumSafeWalletDbPathProvider)();
+      if (!mounted) return;
+      if (!_active(container, widget.accountUuid)) {
+        Navigator.of(context).pop(false);
+        return;
+      }
+      await ref
+          .read(quantumSafeOperationLifecycleProvider)
+          .run(
+            () => rust_sync.bonsaiKeystoneProvision(
+              dbPath: path,
+              network: endpoint.networkName,
+              accountUuid: widget.accountUuid,
+              reply: reply,
+            ),
+          );
+      if (!mounted) return;
       final next = await _keyRequest(container, widget.accountUuid);
       if (!mounted) return;
       if (next == null) {
@@ -136,6 +187,32 @@ class _KeystoneBonsaiKeysDialogState
 
   @override
   Widget build(BuildContext context) {
+    if (kAppFormFactor == AppFormFactor.mobile) {
+      final l = context.l10n;
+      return MobileKeystonePcztSigningFlow(
+        key: ObjectKey(_urParts),
+        title: l.keystoneBonsaiKeysTitle,
+        description: l.keystoneBonsaiKeysBody,
+        scanCaption: l.keystoneBonsaiKeysScan,
+        readingSignatureLabel: l.commonLoadingDots,
+        unexpectedUrMessage: l.keystoneBonsaiKeysBody,
+        failedTitle: l.keystoneBonsaiKeysFailed,
+        keyPrefix: 'keystone_bonsai_keys',
+        onCancel: () => Navigator.of(context).pop(false),
+        preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
+          urParts: _urParts,
+          pcztWithProofs: Future.value(const []),
+        ),
+        onSigned: (_, _, _, reply) async {
+          await _accept(reply);
+          if (mounted && _error != null) {
+            throw StateError('Key provisioning failed');
+          }
+        },
+        recoverSignedCallbackErrorInScanner: true,
+        friendlyError: (_) => l.keystoneBonsaiKeysFailed,
+      );
+    }
     final error = _error;
     return AlertDialog(
       title: Text(context.l10n.keystoneBonsaiKeysTitle),
@@ -173,4 +250,46 @@ class _KeystoneBonsaiKeysDialogState
       ],
     );
   }
+}
+
+class KeystoneKeyRequestButton extends StatefulWidget {
+  const KeystoneKeyRequestButton({
+    super.key,
+    required this.accountUuid,
+    this.onShared,
+  });
+  final VoidCallback? onShared;
+  final String accountUuid;
+
+  @override
+  State<KeystoneKeyRequestButton> createState() =>
+      _KeystoneKeyRequestButtonState();
+}
+
+class _KeystoneKeyRequestButtonState extends State<KeystoneKeyRequestButton> {
+  bool _busy = false;
+  Future<void> _request() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final shared = await shareKeystoneBonsaiKeys(context, widget.accountUuid);
+      if (mounted && shared) widget.onShared?.call();
+    } catch (_) {
+      if (mounted) showAppToast(context, context.l10n.keystoneBonsaiKeysFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: AppButton(
+      onPressed: _busy ? null : _request,
+      constrainContent: true,
+      child: Text(
+        context.l10n.keystoneBonsaiKeysTitle,
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
 }

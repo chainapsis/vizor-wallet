@@ -1,6 +1,3 @@
-import 'package:go_router/go_router.dart';
-import '../../quantum_safe/quantum_safe_navigation.dart';
-import '../widgets/post_quantum_receive_content.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -8,6 +5,11 @@ import 'package:flutter/material.dart' show Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
+import 'package:go_router/go_router.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
+import '../widgets/post_quantum_receive_content.dart';
 import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
@@ -601,6 +603,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final quantumAddress = supportsQuantumSafe && account != null
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
+    final needsKeys =
+        _selectedType == ReceiveAddressType.transparent &&
+        _usesQuantumSafe &&
+        quantumAddress.error is KeystoneBonsaiKeysNeeded;
+
     final quantumSafe = _usesQuantumSafe;
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe
@@ -673,11 +680,16 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 setState(() => _transparentKind = kind),
                           )
                         : null,
-                    errorText: selectedErrorText,
+                    errorText: needsKeys ? null : selectedErrorText,
+                    keyRequest: needsKeys && account != null
+                        ? KeystoneKeyRequestButton(accountUuid: account)
+                        : null,
                     errorDetails: isShielded
                         ? _errorDetails
                         : quantumSafe
-                        ? quantumAddress.error?.toString()
+                        ? needsKeys
+                              ? null
+                              : quantumAddress.error?.toString()
                         : _transparentErrorDetails,
                     onCopy: _copySelectedAddress,
                     onRequest: _openRequest,

@@ -4501,3 +4501,176 @@ pub fn refresh_bonsai_account(
         }
     })
 }
+
+/// Whether this build signs Quantum vault payments with a hardware wallet: a build with
+/// the `bonsai-hardware` feature.
+/// Dart offers hardware accounts the Quantum vault only when this is true.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bonsai_hardware_enabled() -> bool {
+    cfg!(feature = "bonsai-hardware")
+}
+
+/// What the Keystone and Ledger Quantum vault entry points return, before reading the
+/// wallet, in a build without `bonsai-hardware`.
+#[cfg(not(feature = "bonsai-hardware"))]
+pub(crate) const BONSAI_HARDWARE_UNAVAILABLE: &str =
+    "This build does not sign Quantum-Safe payments with a hardware wallet";
+
+/// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
+/// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
+pub fn bonsai_keystone_key_request(
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let network = parse_network_and_migrate(&db_path, &network)?;
+            let _scope = crate::wallet::network::enter_pq_network(network);
+            if crate::wallet::network::bonsai_activation(network).is_none() {
+                return Err("Quantum-Safe payments are not activated on this network".into());
+            }
+            let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+            rt.block_on(wallet_sync::bonsai::keystone::key_request(
+                &db_path,
+                &lightwalletd_url,
+                &account_uuid,
+            ))
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, network, lightwalletd_url, account_uuid);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}
+
+/// Stores the receiver keys from the Keystone's reply to [`bonsai_keystone_key_request`].
+pub fn bonsai_keystone_provision(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    reply: Vec<u8>,
+) -> Result<(), String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let network = parse_network_and_migrate(&db_path, &network)?;
+            let _scope = crate::wallet::network::enter_pq_network(network);
+            if crate::wallet::network::bonsai_activation(network).is_none() {
+                return Err("Quantum-Safe payments are not activated on this network".into());
+            }
+            wallet_sync::bonsai::keystone::provision(&db_path, &account_uuid, &reply)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, network, account_uuid, reply);
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}
+
+/// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
+/// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+pub fn bonsai_keystone_sign_request(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<Vec<u8>>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+pub struct ApiKeystoneSigningTime {
+    /// The coins the payment spends.
+    pub coins: u32,
+    /// About how many seconds the Keystone takes to sign them.
+    pub sign_seconds: u32,
+    /// About how many seconds scanning the Keystone's signed reply takes.
+    pub scan_seconds: u32,
+}
+
+/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
+/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
+/// as every proposal is without `bonsai-hardware`.
+pub fn bonsai_keystone_signing_time(
+    db_path: String,
+    proposal_id: u64,
+    send_flow_id: String,
+) -> Result<Option<ApiKeystoneSigningTime>, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            Ok(
+                wallet_sync::bonsai::keystone::signing_time(&db_path, proposal_id, &send_flow_id)?
+                    .map(|t| ApiKeystoneSigningTime {
+                        coins: to_u32(t.coins),
+                        sign_seconds: to_u32(t.sign_seconds),
+                        scan_seconds: to_u32(t.scan_seconds),
+                    }),
+            )
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, proposal_id, send_flow_id);
+            Ok(None)
+        }
+    })
+}
+
+/// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
+/// [`bonsai_keystone_sign_request`].
+pub fn bonsai_keystone_finish(
+    db_path: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    signed_pczt: Vec<u8>,
+) -> Result<ExecuteProposalResult, String> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            let r = rt.block_on(wallet_sync::bonsai::keystone::finish(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+                signed_pczt,
+            ))?;
+            Ok(ExecuteProposalResult {
+                txids: r.txids,
+                status: r.status,
+                broadcasted_count: r.broadcasted_count,
+                total_count: r.total_count,
+                message: r.message,
+                notices: api_broadcast_notices(r.notices),
+                broadcast_failure_kind: r.broadcast_failure_kind,
+            })
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (
+                db_path,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                signed_pczt,
+            );
+            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+        }
+    })
+}

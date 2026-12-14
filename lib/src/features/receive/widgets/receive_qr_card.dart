@@ -18,6 +18,7 @@ class ReceiveQrCard extends StatelessWidget {
     required this.quantumSafe,
     required this.scanOptimized,
     this.selector,
+    this.keyRequest,
     this.renewing = false,
     this.onRenew,
     this.legacyTransparentAddress,
@@ -28,6 +29,7 @@ class ReceiveQrCard extends StatelessWidget {
   final ReceiveAddressType type;
   final bool loading, quantumSafe, scanOptimized, renewing;
   final TransparentReceiveSelector? selector;
+  final Widget? keyRequest;
   final VoidCallback? onRenew;
   final String? legacyTransparentAddress, postQuantumAddress;
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
@@ -71,7 +73,7 @@ class ReceiveQrCard extends StatelessWidget {
               showFrame: false,
             ),
     );
-    if (!shielded && selector != null && !scanOptimized) {
+    if (!shielded && selector != null) {
       final tabHeight = TransparentReceiveSelector.preferredHeight(
         context,
         width,
@@ -103,18 +105,35 @@ class ReceiveQrCard extends StatelessWidget {
                   child: tabs,
                 ),
                 Positioned(
-                  left: 16,
-                  top: tabHeight + 24,
-                  child: _TransparentQrPair(
-                    legacyAddress:
-                        legacyTransparentAddress ??
-                        (!quantumSafe ? address : ''),
-                    postQuantumAddress:
-                        postQuantumAddress ?? (quantumSafe ? address : ''),
-                    quantumSafe: quantumSafe,
-                    loading: loading,
-                    background: background,
-                  ),
+                  left: scanOptimized ? 0 : 16,
+                  top: scanOptimized ? tabHeight : tabHeight + 24,
+                  child: scanOptimized
+                      ? Container(
+                          width: width,
+                          height: bodyHeight,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 24,
+                          ),
+                          decoration: BoxDecoration(
+                            color: keyRequest == null
+                                ? background
+                                : c.surface.card,
+                            borderRadius: BorderRadius.circular(32),
+                          ),
+                          child: keyRequest ?? qr(),
+                        )
+                      : _TransparentQrPair(
+                          legacyAddress:
+                              legacyTransparentAddress ??
+                              (!quantumSafe ? address : ''),
+                          postQuantumAddress:
+                              postQuantumAddress ??
+                              (quantumSafe ? address : ''),
+                          quantumSafe: quantumSafe,
+                          loading: loading,
+                          background: background,
+                        ),
                 ),
               ],
             ),

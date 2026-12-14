@@ -140,6 +140,17 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), String> {
+    let (_, q) = quote_payment(path, uuid, to, amount)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+}
+
+/// Returns the number of notes and the best payment they fund, largest notes first.
+fn quote_payment(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: Option<u64>,
+) -> Result<(usize, QuotedPayment), String> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
@@ -154,40 +165,53 @@ pub(crate) fn quote(
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
+    #[cfg(feature = "bonsai-hardware")]
+    let keystone = keystone::is_keystone(&db, id)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
         .transpose()
         .map_err(error)?
         .map_or(PaymentAmount::Max, PaymentAmount::Exact);
-    let mut best = None;
-    for count in 1..=coins.len() {
-        match payment::propose(
-            &bonsai_network(),
-            height,
-            &coins[..count],
-            &recipient,
-            amount,
-            Some(&change),
-            &fee,
-        ) {
-            Ok(q)
-                if best
-                    .as_ref()
-                    .is_none_or(|p: &QuotedPayment| q.recipient_value > p.recipient_value) =>
-            {
-                best = Some(q);
-                if matches!(amount, PaymentAmount::Exact(_)) {
-                    break;
-                }
+    let select = |amount| -> Result<_, String> {
+        let mut best: Option<(usize, QuotedPayment)> = None;
+        for count in 1..=coins.len() {
+            let q = match payment::propose(
+                &bonsai_network(),
+                height,
+                &coins[..count],
+                &recipient,
+                amount,
+                Some(&change),
+                &fee,
+            ) {
+                Ok(q) => q,
+                Err(payment::PaymentError::InsufficientFunds) => continue,
+                Err(e) => return Err(format!("Ironwood quote failed: {e:?}").into()),
+            };
+            if matches!(amount, PaymentAmount::Exact(_)) {
+                return Ok((count, q));
             }
-            Ok(_) => {}
-            Err(payment::PaymentError::InsufficientFunds) => {}
-            Err(e) => return Err(format!("Ironwood quote failed: {e:?}")),
+            #[cfg(feature = "bonsai-hardware")]
+            if keystone && !keystone::signs(&q.pczt, true) {
+                break;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|(_, prev)| q.recipient_value > prev.recipient_value)
+            {
+                best = Some((count, q));
+            }
         }
+        best.ok_or_else(|| "Not enough spendable Ironwood funds".into())
+    };
+    let (count, q) = select(amount)?;
+    #[cfg(feature = "bonsai-hardware")]
+    if keystone && matches!(amount, PaymentAmount::Exact(_)) && !keystone::signs(&q.pczt, false) {
+        let (limit, max) = select(PaymentAmount::Max)?;
+        return Err(signer_limit(Device::Keystone, limit, count, &max));
     }
-    let q = best.ok_or("Not enough spendable Ironwood funds")?;
-    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+    Ok((count, q))
 }
 
 pub(crate) fn propose(
@@ -243,6 +267,16 @@ pub(super) fn register(
         committed: false,
     };
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+    #[cfg(feature = "bonsai-hardware")]
+    if source == "ironwood" && keystone::is_keystone(&db, id)? {
+        let size = keystone::signing_sizes(&q.pczt).ok_or("Invalid Keystone proposal")?;
+        if !size.fits(false) {
+            // Release the SDK's reservation before quoting the same notes again.
+            drop(draft);
+            let (limit, max) = quote_payment(path, uuid, to, None)?;
+            return Err(signer_limit(Device::Keystone, limit, size.coins, &max));
+        }
+    }
     let (handle, _) = super::super::reserve_proposal_inputs(
         &mut db,
         path,
@@ -296,7 +330,7 @@ pub(crate) fn shield(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        account(&db, id)?;
+        software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
         let address = fvk(&db, id)?.address_at(0u32, Scope::Internal);

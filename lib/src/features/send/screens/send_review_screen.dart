@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
@@ -115,6 +116,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   List<String> _keystoneUrParts = const [];
   List<List<String>> _keystoneUrPartsByRound = const [];
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
+  bool _keystoneQuantumSafe = false;
+  bool get _keystoneRequestReady =>
+      _keystoneQuantumSafe || _keystonePcztsWithProofs.isNotEmpty;
   List<List<int>> _keystonePcztsWithProofs = const [];
   final List<List<int>> _keystoneSignatures = [];
   int _keystoneRound = 0;
@@ -836,6 +840,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _keystoneUrParts = const [];
       _keystoneUrPartsByRound = const [];
       _keystoneBatchRequestsByRound = const [];
+      _keystoneQuantumSafe = false;
       _keystonePcztsWithProofs = const [];
       _keystoneSignatures.clear();
       _keystoneRound = 0;
@@ -908,6 +913,33 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           .read(rpcEndpointFailoverProvider.notifier)
           .ensureReady();
       if (!isCurrent()) return;
+
+      // Only builds with hardware vault signing make Quantum-Safe proposals
+      // for a Keystone.
+      final quantumSafe =
+          !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
+          ? await rust_sync.bonsaiKeystoneSignRequest(
+              dbPath: dbPath,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+            )
+          : null;
+      if (!isCurrent()) return;
+      if (quantumSafe != null) {
+        final urParts = await rust_keystone.encodePcztUrParts(
+          pcztBytes: quantumSafe,
+          maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+        );
+        if (!isCurrent()) return;
+        setState(() {
+          _keystoneQuantumSafe = true;
+          _keystonePhase = KeystoneSigningModalPhase.ready;
+          _keystoneUrPartsByRound = [urParts];
+          _keystoneBatchRequestsByRound = [null];
+          _keystoneUrParts = urParts;
+        });
+        return;
+      }
 
       final texFuture = args.usesTexFlow
           ? rust_sync.createTexPcztsFromProposal(
@@ -1121,7 +1153,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final saplingParams = _keystoneSaplingParams;
     if (_proposalAbandoned ||
         _keystonePhase != KeystoneSigningModalPhase.ready ||
-        _keystonePcztsWithProofs.isEmpty ||
+        !_keystoneRequestReady ||
         saplingParams == null) {
       return;
     }
@@ -1176,6 +1208,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     _releaseExternalActionLease();
     final statusArgs = KeystoneBroadcastArgs(
       reviewArgs: _reviewArgs,
+      quantumSafe: _keystoneQuantumSafe,
       pcztWithProofs: _keystonePcztsWithProofs,
       pcztWithSignatures: List<List<int>>.of(_keystoneSignatures),
     );
@@ -1371,17 +1404,17 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           : context.l10n.commonScanWithYourKeystone,
                       instruction:
                           _keystoneError ??
-                          (_keystonePcztsWithProofs.isEmpty
+                          (!_keystoneRequestReady
                               ? context.l10n.sendKeystoneScanNow
                               : context.l10n.commonKeystoneAfterScan),
-                      primaryLabel: _keystonePcztsWithProofs.isEmpty
+                      primaryLabel: !_keystoneRequestReady
                           ? context.l10n.commonPreparing
                           : context.l10n.commonGetSignature,
                       onPrimary:
                           !_proposalAbandoned &&
                               keystonePhase ==
                                   KeystoneSigningModalPhase.ready &&
-                              _keystonePcztsWithProofs.isNotEmpty
+                              _keystoneRequestReady
                           ? () => unawaited(_getKeystoneSignature())
                           : null,
                       secondaryLabel: _cancelling

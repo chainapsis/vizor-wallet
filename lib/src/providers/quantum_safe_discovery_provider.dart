@@ -1,3 +1,4 @@
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,15 @@ final quantumSafeDiscoveryRevisionProvider =
     NotifierProvider<QuantumSafeDiscoveryRevision, int>(
       QuantumSafeDiscoveryRevision.new,
     );
+
+/// Discovery for a Keystone account stopped for receiver keys only the device
+/// can provide. See `shareKeystoneBonsaiKeys`.
+class KeystoneBonsaiKeysNeeded implements Exception {
+  const KeystoneBonsaiKeysNeeded();
+
+  @override
+  String toString() => 'Share Quantum-Safe keys from the Keystone.'; // l10n-ignore: internal error
+}
 
 /// Share key provisioning when foreground sync, Receive and Send overlap.
 class QuantumSafeDiscovery {
@@ -66,7 +76,10 @@ class QuantumSafeDiscovery {
         store.isAuthenticationGenerationCurrent(generation) &&
         !ref.read(appSecurityProvider).requiresUnlock &&
         ref.read(accountProvider).value?.activeAccountUuid == accountUuid &&
-        ref.read(accountProvider).value?.activeAccount?.isHardware == false;
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+        );
     void check() {
       if (!current()) {
         throw StateError('Unlock the wallet to discover Quantum-Safe funds.');
@@ -97,6 +110,10 @@ class QuantumSafeDiscovery {
       accountUuid: accountUuid,
     );
     checkEndpoint();
+    if (!ready &&
+        ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
+      throw const KeystoneBonsaiKeysNeeded();
+    }
     if (!ready) {
       final guard = LinuxSecretOperationGuard(
         store: ref.read(linuxSecretOperationStoreProvider),

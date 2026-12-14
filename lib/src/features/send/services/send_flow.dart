@@ -5,6 +5,9 @@
 /// every non-consuming exit path runs the idempotent discard.
 library;
 
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
+
 import '../../../core/config/bonsai_regtest.dart';
 import 'quantum_safe_operation_lifecycle.dart';
 import '../../../core/zcash/quantum_safe_tip_retry.dart';
@@ -193,6 +196,7 @@ class KeystoneBroadcastArgs {
     required this.pcztWithProofs,
     required this.pcztWithSignatures,
     this.isRecoveryRetry = false,
+    this.quantumSafe = false,
   });
 
   final SendReviewArgs reviewArgs;
@@ -203,12 +207,16 @@ class KeystoneBroadcastArgs {
   /// a new attempt fails before reaching Rust.
   final bool isRecoveryRetry;
 
+  /// The device signed the full PQ request. Rust proves it after the QR round.
+  final bool quantumSafe;
+
   /// Reuses the signed payload after a retryable outcome. Local preparation
   /// failures during this attempt preserve Rust's existing reservation.
   KeystoneBroadcastArgs forRecoveryRetry() => KeystoneBroadcastArgs(
     reviewArgs: reviewArgs,
     pcztWithProofs: pcztWithProofs,
     pcztWithSignatures: pcztWithSignatures,
+    quantumSafe: quantumSafe,
     isRecoveryRetry: true,
   );
 }
@@ -456,24 +464,37 @@ Future<SendReviewArgs> proposeSendTransfer({
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
   Future<String> Function() loadDbPath = getWalletDbPath,
-}) => proposeSendTransferWith(
-  syncNotifier: ref.read(syncProvider.notifier),
-  readEndpoint: () => ref.read(rpcEndpointProvider),
-  accountUuid: accountUuid,
-  sendFlowId: sendFlowId,
-  address: address,
-  addressType: addressType,
-  requiresTransparentInputs: requiresTransparentInputs,
-  texAddress: texAddress,
-  amountZatoshi: amountZatoshi,
-  memo: memo,
-  fundingPool: fundingPool,
-  isPaymentRequest: isPaymentRequest,
-  requestedBy: requestedBy,
-  requestedAmountZatoshi: requestedAmountZatoshi,
-  flowKind: flowKind,
-  loadDbPath: loadDbPath,
-);
+}) async {
+  Future<SendReviewArgs> propose() => proposeSendTransferWith(
+    syncNotifier: ref.read(syncProvider.notifier),
+    readEndpoint: () => ref.read(rpcEndpointProvider),
+    accountUuid: accountUuid,
+    sendFlowId: sendFlowId,
+    address: address,
+    addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+    texAddress: texAddress,
+    amountZatoshi: amountZatoshi,
+    memo: memo,
+    fundingPool: fundingPool,
+    isPaymentRequest: isPaymentRequest,
+    requestedBy: requestedBy,
+    requestedAmountZatoshi: requestedAmountZatoshi,
+    flowKind: flowKind,
+    loadDbPath: loadDbPath,
+  );
+
+  try {
+    return await propose();
+  } on KeystoneBonsaiKeysNeeded {
+    if (!ref.context.mounted ||
+        !await shareKeystoneBonsaiKeys(ref.context, accountUuid)) {
+      rethrow;
+    }
+    if (!ref.context.mounted) rethrow;
+    return propose();
+  }
+}
 
 /// [proposeSendTransfer] with its two provider reads passed in.
 ///
@@ -867,8 +888,10 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     shouldAbort: shouldAbort,
   );
   if (ledger == null &&
-      keystone == null &&
-      (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
+      (keystone == null || keystone.quantumSafe) &&
+      (keystone?.quantumSafe == true ||
+          args.addressType == 'quantum_safe' ||
+          bonsaiConfigured)) {
     try {
       return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
     } catch (error) {
@@ -1108,8 +1131,42 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 notices: result.notices,
               );
         broadcastMessageForFallback = result.message;
+      } else if (keystone!.quantumSafe) {
+        final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+        // A block that lands while the device signs fails the pre-broadcast
+        // check before anything is stored, and the signature stays valid, so
+        // catch up and submit the same signed PCZT again.
+        final rust_sync.ExecuteProposalResult result;
+        try {
+          result = await retryAfterQuantumSafeTipRace(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+            ),
+            catchUp: () => syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            ),
+            beforeRetry: () async {
+              if (await abortRequested()) throw const _SendAborted();
+            },
+          );
+        } on _SendAborted {
+          return aborted();
+        }
+        txids = result.txids;
+        broadcastComplete = result.status == 'broadcasted';
+        broadcastExpired = false;
+        receiptTxid = _firstTxid(txids);
+        pendingStatusMessage = broadcastComplete
+            ? null
+            : _broadcastStatusMessage(l10n, result);
+        broadcastMessageForFallback = result.message;
       } else {
-        final payload = keystone!;
+        final payload = keystone;
+
         if (payload.pcztWithProofs.length !=
                 payload.pcztWithSignatures.length ||
             payload.pcztWithProofs.isEmpty) {

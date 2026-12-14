@@ -1492,6 +1492,80 @@ Future<bool> refreshBonsaiAccount({
   password: password,
 );
 
+/// Whether this build signs Quantum vault payments with a hardware wallet: a build with
+/// the `bonsai-hardware` feature.
+/// Dart offers hardware accounts the Quantum vault only when this is true.
+bool bonsaiHardwareEnabled() =>
+    RustLib.instance.api.crateApiSyncBonsaiHardwareEnabled();
+
+/// Runs Quantum-Safe discovery for a Keystone account and returns the key request to show
+/// the device as a `zcash-pczt` payload, or `None` once the account has every key it needs.
+Future<Uint8List?> bonsaiKeystoneKeyRequest({
+  required String dbPath,
+  required String network,
+  required String lightwalletdUrl,
+  required String accountUuid,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneKeyRequest(
+  dbPath: dbPath,
+  network: network,
+  lightwalletdUrl: lightwalletdUrl,
+  accountUuid: accountUuid,
+);
+
+/// Stores the receiver keys from the Keystone's reply to [`bonsai_keystone_key_request`].
+Future<void> bonsaiKeystoneProvision({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneProvision(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  reply: reply,
+);
+
+/// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
+/// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+Future<Uint8List?> bonsaiKeystoneSignRequest({
+  required String dbPath,
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
+  dbPath: dbPath,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
+/// its reply, or `None` when the proposal is an ordinary one or not a Keystone account's,
+/// as every proposal is without `bonsai-hardware`.
+Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
+  required String dbPath,
+  required BigInt proposalId,
+  required String sendFlowId,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSigningTime(
+  dbPath: dbPath,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+);
+
+/// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
+/// [`bonsai_keystone_sign_request`].
+Future<ExecuteProposalResult> bonsaiKeystoneFinish({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required BigInt proposalId,
+  required String sendFlowId,
+  required List<int> signedPczt,
+}) => RustLib.instance.api.crateApiSyncBonsaiKeystoneFinish(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  proposalId: proposalId,
+  sendFlowId: sendFlowId,
+  signedPczt: signedPczt,
+);
+
 /// Lightweight account-wide ordering metadata. Reused while this DB snapshot
 /// remains current; it does not establish payment amounts or completeness.
 class ActivityHistoryIndex {
@@ -1689,6 +1763,37 @@ class ApiGiftCardCheckProgress {
           totalZatoshi == other.totalZatoshi &&
           unspentZatoshi == other.unspentZatoshi &&
           complete == other.complete;
+}
+
+/// How long a Keystone takes over a reviewed Quantum-Safe payment.
+class ApiKeystoneSigningTime {
+  /// The coins the payment spends.
+  final int coins;
+
+  /// About how many seconds the Keystone takes to sign them.
+  final int signSeconds;
+
+  /// About how many seconds scanning the Keystone's signed reply takes.
+  final int scanSeconds;
+
+  const ApiKeystoneSigningTime({
+    required this.coins,
+    required this.signSeconds,
+    required this.scanSeconds,
+  });
+
+  @override
+  int get hashCode =>
+      coins.hashCode ^ signSeconds.hashCode ^ scanSeconds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiKeystoneSigningTime &&
+          runtimeType == other.runtimeType &&
+          coins == other.coins &&
+          signSeconds == other.signSeconds &&
+          scanSeconds == other.scanSeconds;
 }
 
 /// A wallet-relevant transaction, a clean stream end, or an advancing

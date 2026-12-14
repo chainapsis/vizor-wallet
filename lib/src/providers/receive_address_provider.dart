@@ -1,5 +1,6 @@
-import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
+import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'sync_provider.dart';
 import 'post_quantum_activation_provider.dart';
@@ -18,14 +19,16 @@ import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
-final quantumSafeReceiveAvailableProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(postQuantumActiveProvider) &&
-      ref.watch(
-            accountProvider.select((s) => s.value?.activeAccount?.isHardware),
-          ) ==
-          false,
-);
+final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
+  final account = ref.watch(
+    accountProvider.select((s) => s.value?.activeAccount),
+  );
+  return ref.watch(postQuantumActiveProvider) &&
+      quantumSafeAccountSupported(
+        account,
+        ref.watch(bonsaiHardwareEnabledProvider),
+      );
+});
 
 final receiveAddressServiceProvider = Provider<ReceiveAddressService>((ref) {
   return ReceiveAddressService(ref);
@@ -153,6 +156,10 @@ class ReceiveAddressService {
       network: _network,
       accountUuid: accountUuid,
     );
+    if (address == null &&
+        _ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
+      throw const KeystoneBonsaiKeysNeeded();
+    }
     if (address == null) throw StateError('Bonsai key refill is incomplete.');
     return address;
   }
@@ -260,7 +267,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   AsyncValue<String> build() {
     final account = ref.watch(
       accountProvider.select(
-        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount?.isHardware),
+        (s) => (s.value?.activeAccountUuid, s.value?.activeAccount),
       ),
     );
     final locked = ref.watch(
@@ -275,7 +282,10 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     if (locked ||
         !ref.watch(postQuantumActiveProvider) ||
         account.$1 != accountUuid ||
-        account.$2 != false) {
+        !quantumSafeAccountSupported(
+          account.$2,
+          ref.watch(bonsaiHardwareEnabledProvider),
+        )) {
       return const AsyncLoading();
     }
     try {
@@ -316,7 +326,11 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (!ref.mounted || generation != _generation) return;
       // A successful miss means Rust no longer recognizes the SDK key. This
       // differs from a transient read failure, which preserves the last success.
-      state = address == null ? const AsyncLoading() : AsyncData(address);
+      if (address != null) {
+        state = AsyncData(address);
+      } else if (state.error is! KeystoneBonsaiKeysNeeded) {
+        state = const AsyncLoading();
+      }
     } catch (e, stack) {
       if (ref.mounted && generation == _generation && !state.hasValue) {
         state = AsyncError(e, stack);

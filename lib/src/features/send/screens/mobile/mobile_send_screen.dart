@@ -9,6 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../../providers/quantum_safe_discovery_provider.dart';
+import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../models/send_funding.dart';
 import '../../models/payment_request_check_issue.dart';
@@ -630,6 +633,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   int _validateSeq = 0;
   bool _isMaxMode = false;
   bool _isResolvingMax = false;
+  (String, String)? _missingKeys;
+
+  bool get _needsKeys =>
+      _funding != SendFunding.shielded &&
+      _missingKeys != null &&
+      _missingKeys == (_activeAccountUuid, _transactionAddress);
+
+  void _keysShared() {
+    if (!mounted || !_needsKeys) return;
+    setState(() => _missingKeys = null);
+    unawaited(_isMaxMode ? _resolveMaxEstimate() : _validateAmount());
+  }
 
   /// The total the last validation found above the spendable balance but
   /// within reach of funds still confirming; null when it fit or cannot.
@@ -1257,7 +1272,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          (_activeHardwareSignerKind == null &&
+          ((_activeHardwareSignerKind == null ||
+                  (_activeHardwareSignerKind == HardwareSignerKind.keystone &&
+                      ref.read(bonsaiHardwareEnabledProvider))) &&
               ref.read(postQuantumActiveProvider)),
     );
   }
@@ -1646,6 +1663,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     } catch (e) {
       if (!_isCurrentMaxRequest(seq, accountUuid, address, memo)) return;
       if (!mounted) return;
+      if (e is KeystoneBonsaiKeysNeeded) {
+        setState(() {
+          _missingKeys = (accountUuid, address);
+          _isResolvingMax = false;
+          _amountError = '';
+        });
+        return;
+      }
       final msg = e.toString().toLowerCase();
       _applyMaxEstimateError(
         isSendShortfall(msg)
@@ -1788,6 +1813,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       }
     } catch (e) {
       if (!isCurrent()) return;
+      if (e is KeystoneBonsaiKeysNeeded && accountUuid != null) {
+        setState(() {
+          _missingKeys = (accountUuid, _transactionAddress);
+          _amountError = '';
+        });
+        return;
+      }
       // Lowercase first, like the max and review estimates in this file: what
       // Rust actually sends up is "Propose failed: Insufficient balance (have
       // …, need … including fee)", so a case-sensitive match on either literal
@@ -3363,17 +3395,23 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                   onPressed: _editRecipient,
                   child: Text(context.l10n.sendChangeRecipient),
                 ),
-              AppButton(
-                key: const ValueKey('mobile_send_review_button'),
-                expand: true,
-                constrainContent: true,
-                onPressed: _amountReady ? _continueToReview : null,
-                child: Text(
-                  _amountCtaLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (_needsKeys)
+                KeystoneKeyRequestButton(
+                  accountUuid: _activeAccountUuid!,
+                  onShared: _keysShared,
+                )
+              else
+                AppButton(
+                  key: const ValueKey('mobile_send_review_button'),
+                  expand: true,
+                  constrainContent: true,
+                  onPressed: _amountReady ? _continueToReview : null,
+                  child: Text(
+                    _amountCtaLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

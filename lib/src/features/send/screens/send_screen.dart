@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../models/send_funding.dart';
 import '../models/payment_request_check_issue.dart';
@@ -267,6 +270,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _DesktopSendAmountInputMode.zec;
   bool _isMaxMode = false;
   bool _isResolvingMax = false;
+  (String, String)? _missingKeys;
+
+  bool get _needsKeys =>
+      _funding != SendFunding.shielded &&
+      _missingKeys != null &&
+      _missingKeys == (widget.activeAccountUuid, _transactionAddress);
+
+  void _keysShared() {
+    if (!mounted || !_needsKeys) return;
+    setState(() => _missingKeys = null);
+    unawaited(_isMaxMode ? _resolveMaxEstimate(++_maxSeq) : _validateAmount());
+  }
+
   bool _programmaticAmountEdit = false;
   bool _programmaticMemoEdit = false;
   bool _preserveMemoWhitespace = false;
@@ -780,7 +796,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          (widget.activeHardwareSignerKind == null &&
+          ((widget.activeHardwareSignerKind == null ||
+                  (widget.activeHardwareSignerKind ==
+                          HardwareSignerKind.keystone &&
+                      ref.read(bonsaiHardwareEnabledProvider))) &&
               ref.read(postQuantumActiveProvider)),
     );
   }
@@ -1048,6 +1067,14 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       });
     } catch (e) {
       if (!mounted || !_isMaxMode || seq != _maxSeq) return;
+      if (e is KeystoneBonsaiKeysNeeded) {
+        setState(() {
+          _missingKeys = (accountUuid, address);
+          _isResolvingMax = false;
+          _amountError = '';
+        });
+        return;
+      }
       final msg = e.toString().toLowerCase();
       setState(() {
         _isResolvingMax = false;
@@ -1120,9 +1147,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return;
     }
     setState(() => _amountError = null);
+    final accountUuid = widget.activeAccountUuid;
     try {
       final memo = _effectiveMemo;
-      final accountUuid = widget.activeAccountUuid;
       if (accountUuid == null) {
         setState(() => _amountError = null);
         return;
@@ -1174,6 +1201,13 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       }
     } catch (e) {
       if (!mounted || seq != _validateSeq) return;
+      if (e is KeystoneBonsaiKeysNeeded && accountUuid != null) {
+        setState(() {
+          _missingKeys = (accountUuid, _transactionAddress);
+          _amountError = '';
+        });
+        return;
+      }
       // Lowercase first, like the max estimate above: what Rust actually
       // sends up is "Propose failed: Insufficient balance (have …, need …
       // including fee)", so a case-sensitive match on either literal never
@@ -1543,29 +1577,34 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                       ),
                     ),
                     data: (_) => _SendComposeLayout(
-                      reviewButton: AppButton(
-                        key: const ValueKey('send_review_button'),
-                        onPressed: _canReview ? _openReview : null,
-                        variant: AppButtonVariant.primary,
-                        minWidth: _SendComposeLayout.reviewButtonWidth,
-                        constrainContent: true,
-                        trailing: _isSending
-                            ? null
-                            : const AppIcon(AppIcons.chevronForward),
-                        child: _isSending
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(
-                                _reviewButtonLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                      ),
+                      reviewButton: _needsKeys
+                          ? KeystoneKeyRequestButton(
+                              accountUuid: widget.activeAccountUuid!,
+                              onShared: _keysShared,
+                            )
+                          : AppButton(
+                              key: const ValueKey('send_review_button'),
+                              onPressed: _canReview ? _openReview : null,
+                              variant: AppButtonVariant.primary,
+                              minWidth: _SendComposeLayout.reviewButtonWidth,
+                              constrainContent: true,
+                              trailing: _isSending
+                                  ? null
+                                  : const AppIcon(AppIcons.chevronForward),
+                              child: _isSending
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      _reviewButtonLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                            ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [

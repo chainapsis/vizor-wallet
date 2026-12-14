@@ -223,6 +223,8 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Option A's page carries the unavailable state.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
+    final converts =
+        ref.watch(accountProvider).value?.activeAccount?.isHardware != true;
     final total = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
@@ -256,10 +258,10 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
           ),
         ),
       ),
-      onMoveIn: moveIn,
+      onMoveIn: converts ? moveIn : null,
       // The vault total, not the tip-only available amount, which a fast
       // chain's constant catch-up syncs keep unknown.
-      onMoveOut: total != null && total > BigInt.zero
+      onMoveOut: converts && total != null && total > BigInt.zero
           ? () {
               unawaited(AppHaptics.action());
               unawaited(context.push(kQuantumVaultMoveOutRoute));
@@ -475,6 +477,9 @@ class _QuantumVaultMoveInRouteState
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
+      return const QuantumVaultStorageRoute();
+    }
     final l10n = context.l10n;
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeMoveInScreen();
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
@@ -975,6 +980,9 @@ class _QuantumVaultMoveOutRouteState
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
+      return const QuantumVaultStorageRoute();
+    }
     final l10n = context.l10n;
     final args = _args;
     final hidden = ref.watch(privacyModeProvider);

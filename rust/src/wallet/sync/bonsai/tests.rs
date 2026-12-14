@@ -15,6 +15,20 @@ impl Fixture {
     fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
+    #[cfg(feature = "bonsai-hardware")]
+    /// Encodes the account's first external Ironwood receiver.
+    fn ironwood_address(&self) -> String {
+        let id = keys::parse_account_uuid(&self.uuid).unwrap();
+        let db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
+        let address = shielded::fvk(&db, id)
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+            .unwrap()
+            .to_zcash_address(bonsai_network().network_type())
+            .to_string()
+    }
+
     fn add_legacy(&self, value: u64) {
         self.add_legacy_spending(value, OutPoint::new([9; 32], 0));
     }
@@ -800,17 +814,22 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
-    let quote = select_quote(&mut source, true, |coins| {
-        payment::propose(
-            &WalletNetwork::Regtest,
-            21.into(),
-            coins,
-            &to,
-            PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
-            None,
-            &transparent_fee_rule(21.into(), coins, &to)?,
-        )
-    })
+    let quote = select_quote(
+        &mut source,
+        Some(Zatoshis::const_from_u64(100_000)),
+        None,
+        |coins, _| {
+            payment::propose(
+                &WalletNetwork::Regtest,
+                21.into(),
+                coins,
+                &to,
+                PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+                None,
+                &transparent_fee_rule(21.into(), coins, &to)?,
+            )
+        },
+    )
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
     assert_eq!(quote.fee.into_u64(), 53_000);
@@ -1933,4 +1952,126 @@ async fn wrong_database_is_rejected_before_loading_pq_seed() {
     assert!(result.is_err());
     assert!(!loaded.load(std::sync::atomic::Ordering::SeqCst));
     discard(p.proposal_id, "owner").unwrap();
+}
+
+#[cfg(feature = "bonsai-hardware")]
+async fn serve_legacy_funding(r: &Request) -> crate::wallet::sync_engine::test_lwd::CapturingLwd {
+    let served = r
+        .funding
+        .iter()
+        .map(|tx| {
+            let mut raw = vec![];
+            tx.write(&mut raw).unwrap();
+            (*tx.txid().as_ref(), raw, 10)
+        })
+        .collect();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(20, served)
+            .await;
+    use zcash_client_backend::proto::service::GetAddressUtxosReply;
+    let replies = r
+        .funding
+        .iter()
+        .flat_map(|tx| {
+            tx.transparent_bundle().into_iter().flat_map(move |b| {
+                b.vout
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, out)| GetAddressUtxosReply {
+                        address: String::new(),
+                        txid: tx.txid().as_ref().to_vec(),
+                        index: i as i32,
+                        script: out.script_pubkey().0 .0.clone(),
+                        value_zat: out.value().into_u64() as i64,
+                        height: 10,
+                        pq: None,
+                    })
+            })
+        })
+        .collect();
+    server.set_utxos(replies);
+    server
+}
+
+/// PQ transparent coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
+#[cfg(feature = "bonsai-hardware")]
+fn pq_coins(count: u8) -> Vec<SelectedCoin> {
+    use transparent::pq::{single_key, ParameterSet};
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+    (0..count)
+        .map(|index| {
+            let public_key = [index + 7; 40];
+            SelectedCoin::PqTransparent {
+                outpoint: OutPoint::new([index + 1; 32], 0),
+                coin: PqTxOut::new(
+                    Zatoshis::const_from_u64(10_000_000),
+                    ParameterSet::Bonsai,
+                    single_key::commitment(ParameterSet::Bonsai, &public_key).unwrap(),
+                ),
+                public_key,
+                origin: KeyOrigin::new(
+                    [1; 32],
+                    333,
+                    vec![bonsai_network().coin_type(), 2, 0, index.into()],
+                    1,
+                    0,
+                ),
+            }
+        })
+        .collect()
+}
+
+/// Quotes a payment of `coins` to the fixture's address at the fee rule [`plan`] uses.
+#[cfg(feature = "bonsai-hardware")]
+fn quote_coins(
+    f: &Fixture,
+    coins: &[SelectedCoin],
+    amount: PaymentAmount,
+) -> Result<QuotedPayment, payment::PaymentError> {
+    let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
+        .unwrap()
+        .unwrap();
+    payment::propose(
+        &WalletNetwork::Regtest,
+        21.into(),
+        coins,
+        &to,
+        amount,
+        None,
+        &transparent_fee_rule(21.into(), coins, &to)?,
+    )
+}
+
+/// A Keystone signs eight Quantum-Safe coins in one 64 KiB reply, as the firmware's own
+/// tests find, with or without change. Nine don't fit.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
+    let f = Fixture::new();
+    let coins = pq_coins(9);
+    let quote = |count, amount| quote_coins(&f, &coins[..count], amount).unwrap();
+    let with_change = quote(
+        8,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(70_000_001)),
+    );
+    assert!(with_change.change_value.is_positive());
+    // Each coin reserves its 40-byte public key and 7,812-byte signature.
+    let max = quote(8, PaymentAmount::Max).pczt;
+    assert_eq!(
+        keystone::signing_sizes(&max).map(|size| size.reply),
+        Some(8 * 7_852 + max.serialize().len())
+    );
+    assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
+    assert!(keystone::signs(&with_change.pczt, false));
+    assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));
+}
+
+#[test]
+fn only_keystone_accounts_get_hardware_pq_support() {
+    assert!(supports(None));
+    assert_eq!(
+        supports(Some(keys::HardwareSignerKind::Keystone)),
+        cfg!(feature = "bonsai-hardware")
+    );
+    assert!(!supports(Some(keys::HardwareSignerKind::Ledger)));
 }

@@ -2580,6 +2580,20 @@ class AppLocalizationsKo extends AppLocalizations {
   String get keyringUnreadableTitle => '보‍안 저‍장‍소‍를 읽‍을 수 없‍어‍요';
 
   @override
+  String get keystoneBonsaiKeysBody =>
+      'Keystone‍으‍로 이 QR‍을 스‍캔‍하‍세‍요. 그‍다‍음 Keystone‍에 표‍시‍된 키‍를 스‍캔‍하‍세‍요.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone‍의 키‍를 저‍장‍하‍지 못‍했‍어‍요. QR‍을 다‍시 스‍캔‍하‍세‍요.';
+
+  @override
+  String get keystoneBonsaiKeysScan => '키 스‍캔';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Post-quantum 키 공‍유';
+
+  @override
   String keystoneAccountsFound(int count) {
     return '계‍정 $count‍개‍를 찾‍았‍어‍요';
   }

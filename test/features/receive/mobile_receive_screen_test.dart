@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -370,6 +372,41 @@ void main() {
           .address,
       _transparent,
     );
+  });
+  testWidgets('Keystone PQ key requests appear only on the selected PQ tab', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: _keystoneAccountState,
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (id) => _RetryAddress(
+            () => AsyncError(
+              const KeystoneBonsaiKeysNeeded(),
+              StackTrace.current,
+            ),
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(393, 852);
+    await _settle(tester);
+    final share = find.text(testL10n.keystoneBonsaiKeysTitle);
+    expect(share, findsNothing);
+    await tester.tap(find.text('Transparent'));
+    await _settle(tester);
+    expect(share.hitTestable(), findsOneWidget);
+    expect(find.text(testL10n.commonRetry), findsNothing);
+    expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+    );
+    await _settle(tester);
+    expect(share, findsNothing);
   });
   testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
     tester,

@@ -618,3 +618,139 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
         check();
     }
 }
+
+#[cfg(feature = "bonsai-hardware")]
+mod keystone_payments {
+    use super::*;
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    use zakura_pq_keys::{PqKeyOrigin, PqKeyScope};
+
+    /// Uses the fixture seed as the device seed.
+    fn as_keystone(f: Fixture) -> Fixture {
+        rusqlite::Connection::open(f.path())
+            .unwrap()
+            .execute(
+                "UPDATE accounts SET key_source=?1",
+                [keys::KEY_SOURCE_KEYSTONE],
+            )
+            .unwrap();
+        f
+    }
+
+    /// Signs the request on the host. Only this stand-in accepts the fixture's Regtest network.
+    fn sign(request: &[u8], seed: &SecretVec<u8>) -> Vec<u8> {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            envelope: Vec<u8>,
+            network: u8,
+            seed_fingerprint: [u8; 32],
+            account: u32,
+            legacy_keys: Vec<(bool, u32)>,
+            pq_keys: Vec<u32>,
+        }
+        let (r, rest) =
+            postcard::take_from_bytes::<Request>(request.strip_prefix(b"ZBRQ\x01").unwrap())
+                .unwrap();
+        assert!(rest.is_empty());
+        assert_eq!(r.network, 2);
+        assert_eq!(
+            r.seed_fingerprint,
+            zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+                .unwrap()
+                .to_bytes()
+        );
+        let account = zip32::AccountId::try_from(r.account).unwrap();
+        let mut pczt = Pczt::parse_on_device(&r.envelope, NetworkType::Regtest).unwrap();
+        assert_eq!(r.legacy_keys.len(), pczt.transparent().inputs().len());
+        assert_eq!(r.pq_keys.len(), pczt.pq_transparent().inputs().len());
+        let usk =
+            UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), account)
+                .unwrap();
+        pczt.sign_ironwood(&orchard::keys::SpendAuthorizingKey::from(usk.orchard()))
+            .unwrap();
+        for (i, (internal, index)) in r.legacy_keys.into_iter().enumerate() {
+            let scope = if internal {
+                TransparentKeyScope::INTERNAL
+            } else {
+                TransparentKeyScope::EXTERNAL
+            };
+            let key = usk
+                .transparent()
+                .derive_secret_key(scope, NonHardenedChildIndex::from_index(index).unwrap())
+                .unwrap();
+            pczt.sign_legacy(i, &key).unwrap();
+        }
+        let mut signer = SeedPqSigner::new(seed, &WalletNetwork::Regtest, 21.into()).unwrap();
+        pczt.sign_bonsai(|request| {
+            let origin = PqKeyOrigin {
+                network: NetworkType::Regtest,
+                account,
+                policy: PqKeyPolicy::first_slice(),
+                scope: PqKeyScope::External,
+                index: PqKeyIndex::new(r.pq_keys[request.pq_input()]).unwrap(),
+            };
+            let mut signature = signer.sign(&[PqSignRequest {
+                origin,
+                message: request.digest().to_vec(),
+                ctx: request.signing_context().into(),
+            }])?;
+            Ok::<_, zakura_pq_keys::PqSignerError>(Some(signature.pop().unwrap().0))
+        })
+        .unwrap();
+        pczt.serialize()
+    }
+
+    /// Completes one QR round and reads back the transaction accepted by the SDK.
+    async fn broadcast(f: &Fixture, handle: u64, server: &CapturingLwd) -> Transaction {
+        let request = keystone::sign_request(f.path(), handle, "send")
+            .unwrap()
+            .unwrap();
+        let signed = sign(&request, &f.seed);
+        let result = keystone::finish(f.path(), &server.url, handle, "send", signed)
+            .await
+            .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!(server.count("/SendTransaction"), 1);
+        let raw: Vec<u8> = open_readonly_conn(f.path())
+            .unwrap()
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        assert!(tx.ironwood_bundle().is_some());
+        tx
+    }
+
+    /// The SDK accepts the device's Ironwood signature and Vizor's proof with change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pays_a_quantum_safe_recipient_from_ironwood() {
+        let f = as_keystone(ironwood_fixture());
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let server =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
+        let tx = broadcast(&f, p.proposal_id, &server).await;
+        assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+    }
+
+    /// Public funding spends a PQ coin alone or with a legacy coin, with PQ change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn shields_public_coins_into_ironwood() {
+        for legacy in [false, true] {
+            let f = as_keystone(Fixture::new());
+            if legacy {
+                f.add_legacy(2_000_000);
+            }
+            let amount = if legacy { 1_500_000 } else { 500_000 };
+            let p = propose(f.path(), &f.uuid, &f.ironwood_address(), amount, "send").unwrap();
+            let r = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+            let server = serve_legacy_funding(&r).await;
+            let tx = broadcast(&f, p.proposal_id, &server).await;
+            assert_eq!(tx.transparent_bundle().is_some(), legacy);
+            assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
+            assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+        }
+    }
+}
