@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart'
     show
         Color,
@@ -25,15 +23,9 @@ import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../rust/api/wallet.dart' as rust_wallet;
+import '../shared/bip39_passphrase_footer.dart';
 import '../shared/onboarding_flow_args.dart';
 import 'import_split_view.dart';
-
-const _kBip39PassphraseMaxCharacters = 100;
-
-bool _isValidBip39Passphrase(String value, {bool allowEmpty = false}) {
-  final length = value.characters.length;
-  return (allowEmpty || length > 0) && length <= _kBip39PassphraseMaxCharacters;
-}
 
 class ImportSecretPassphraseScreen extends ConsumerStatefulWidget {
   const ImportSecretPassphraseScreen({
@@ -488,7 +480,7 @@ class _ImportSecretPassphraseScreenState
 
   void _saveBip39Passphrase() {
     final passphrase = _bip39PassphraseController.text;
-    if (!_isValidBip39Passphrase(
+    if (!isValidBip39Passphrase(
       passphrase,
       allowEmpty: _bip39Passphrase.isNotEmpty,
     )) {
@@ -770,7 +762,6 @@ class _ImportSecretPassphraseGrid extends StatelessWidget {
     final wordSet = wordList.toSet();
 
     final colors = context.colors;
-    final hasBip39Passphrase = bip39Passphrase.isNotEmpty;
 
     Widget buildCell(int index) => _MnemonicWordCell(
       index: index,
@@ -799,46 +790,12 @@ class _ImportSecretPassphraseGrid extends StatelessWidget {
             right: 0,
             bottom: 0,
             height: _ImportSecretPassphraseScreenState._passphraseFooterHeight,
-            child: hasBip39Passphrase
-                ? _SavedBip39PassphraseFooter(
-                    passphrase: bip39Passphrase,
-                    onPressed: onOpenBip39Passphrase,
-                  )
-                : CustomPaint(
-                    painter: _DashedPassphraseFooterPainter(
-                      color: colors.border.subtle,
-                      radius: AppRadii.large,
-                    ),
-                    child: Semantics(
-                      button: true,
-                      label: context.l10n.onboardingAddBip39PassphraseSemantics,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          key: const ValueKey('bip39_passphrase_action'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onOpenBip39Passphrase,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SizedBox(
-                              height: _ImportSecretPassphraseScreenState
-                                  ._visiblePassphraseFooterHeight,
-                              child: Center(
-                                child: Text(
-                                  context
-                                      .l10n
-                                      .onboardingAddBip39PassphraseOptional,
-                                  style: AppTypography.labelLarge.copyWith(
-                                    color: colors.text.muted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+            child: Bip39PassphraseFooter(
+              passphrase: bip39Passphrase,
+              visibleHeight: _ImportSecretPassphraseScreenState
+                  ._visiblePassphraseFooterHeight,
+              onPressed: onOpenBip39Passphrase,
+            ),
           ),
           Positioned(
             left: 0,
@@ -917,71 +874,6 @@ class _ImportSecretPassphraseGrid extends StatelessWidget {
   }
 }
 
-class _SavedBip39PassphraseFooter extends StatelessWidget {
-  const _SavedBip39PassphraseFooter({
-    required this.passphrase,
-    required this.onPressed,
-  });
-
-  final String passphrase;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Semantics(
-      button: true,
-      label: context.l10n.onboardingEditBip39Passphrase,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          key: const ValueKey('bip39_passphrase_action'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.background.ground,
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(AppRadii.large),
-                bottomRight: Radius.circular(AppRadii.large),
-              ),
-              boxShadow: appSurfaceShadow(colors),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        context.l10n.bip39PassphraseValue(passphrase),
-                        key: const ValueKey('bip39_passphrase_preview'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: colors.text.accent,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      context.l10n.commonEdit,
-                      style: AppTypography.labelLarge.copyWith(
-                        color: colors.text.accent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ClearMnemonicButton extends StatelessWidget {
   const _ClearMnemonicButton({required this.onPressed});
 
@@ -1020,7 +912,7 @@ class _Bip39PassphraseModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canSave = _isValidBip39Passphrase(
+    final canSave = isValidBip39Passphrase(
       controller.text,
       allowEmpty: isEditing,
     );
@@ -1066,7 +958,7 @@ class _Bip39PassphraseModal extends StatelessWidget {
                   context.l10n.onboardingBip39PassphraseClear,
               inputFormatters: [
                 LengthLimitingTextInputFormatter(
-                  _kBip39PassphraseMaxCharacters,
+                  kBip39PassphraseMaxCharacters,
                 ),
               ],
               onChanged: onChanged,
@@ -1086,41 +978,6 @@ class _Bip39PassphraseModal extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _DashedPassphraseFooterPainter extends CustomPainter {
-  const _DashedPassphraseFooterPainter({
-    required this.color,
-    required this.radius,
-  });
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
-      );
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = math.min(distance + 5, metric.length);
-        canvas.drawPath(metric.extractPath(distance, end), paint);
-        distance = end + 5;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedPassphraseFooterPainter oldDelegate) {
-    return oldDelegate.color != color || oldDelegate.radius != radius;
   }
 }
 
