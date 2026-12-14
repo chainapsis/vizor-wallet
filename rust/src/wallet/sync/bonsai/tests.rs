@@ -1820,7 +1820,7 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
             })
             .unwrap();
         assert!(received.mined_height > u64::from(u32::from(tip)));
-        let mut stored = hex::decode(received.txid_hex).unwrap();
+        let mut stored = hex::decode(&received.txid_hex).unwrap();
         stored.reverse();
         assert_eq!(hex::encode(stored), sent.txids);
         if flow == "pq" {
