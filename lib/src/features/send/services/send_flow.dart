@@ -5,6 +5,10 @@
 /// every non-consuming exit path runs the idempotent discard.
 library;
 
+import '../../../core/config/bonsai_regtest.dart';
+import 'quantum_safe_operation_lifecycle.dart';
+import '../../../core/zcash/quantum_safe_tip_retry.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -12,6 +16,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
@@ -21,6 +26,7 @@ import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
+import '../models/send_funding.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
@@ -31,9 +37,10 @@ import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
-import '../../../rust/api/sync.dart' as rust_sync;
+import '../../quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 import 'recent_send_recipients.dart';
 import 'sapling_params.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
@@ -73,7 +80,47 @@ String? sanitisePaymentRequestLabel(String? raw) {
 }
 
 /// Route-extra payload for the review/status legs of the send flow.
-enum SendFlowKind { send, donation }
+enum SendFlowKind {
+  send,
+  donation,
+
+  /// Moving transparent funds into Quantum-Safe storage: a Send to the own
+  /// Quantum-Safe address that starts and ends on the storage page.
+  quantumSafeMoveIn,
+  quantumSafeMoveOut,
+}
+
+/// Only show a source on Vault sends and explicit moves between balances.
+String? reviewFundingSource(
+  AppLocalizations l10n,
+  SendFlowKind kind,
+  String? pool,
+) {
+  if (pool == SendFunding.vault.pool) return l10n.poolQuantumSafe;
+  if (kind != SendFlowKind.quantumSafeMoveIn) return null;
+  return switch (pool) {
+    'transparent' => l10n.poolTransparent,
+    'ironwood' => l10n.poolShielded,
+    _ => null,
+  };
+}
+
+/// Where a send flow returns when it ends; ordinary sends go Home.
+String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
+  SendFlowKind.send => '/home',
+  SendFlowKind.donation => '/settings',
+  SendFlowKind.quantumSafeMoveIn ||
+  SendFlowKind.quantumSafeMoveOut => '/settings/quantum-safe-storage',
+};
+
+void exitSendFlow(BuildContext context, SendFlowKind kind) {
+  if (kind == SendFlowKind.quantumSafeMoveIn ||
+      kind == SendFlowKind.quantumSafeMoveOut) {
+    returnToQuantumSafeStorage(context);
+  } else {
+    context.go(sendFlowExitLocation(kind));
+  }
+}
 
 class SendReviewArgs {
   const SendReviewArgs({
@@ -86,6 +133,7 @@ class SendReviewArgs {
     required this.feeZatoshi,
     required this.needsSaplingParams,
     this.memo,
+    this.fundingPool,
     this.isPaymentRequest = false,
     this.requestedBy,
     this.requestedAmountZatoshi,
@@ -106,7 +154,10 @@ class SendReviewArgs {
   final BigInt feeZatoshi;
   final bool needsSaplingParams;
   final String? memo;
+  final String? fundingPool;
   final SendFlowKind flowKind;
+  bool get fromVault =>
+      flowKind == SendFlowKind.send && fundingPool == SendFunding.vault.pool;
 
   /// This send answers a ZIP-321 payment request rather than being composed
   /// from scratch. The review framing reads it, and a completed broadcast
@@ -399,6 +450,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -415,6 +467,7 @@ Future<SendReviewArgs> proposeSendTransfer({
   texAddress: texAddress,
   amountZatoshi: amountZatoshi,
   memo: memo,
+  fundingPool: fundingPool,
   isPaymentRequest: isPaymentRequest,
   requestedBy: requestedBy,
   requestedAmountZatoshi: requestedAmountZatoshi,
@@ -441,6 +494,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
   String? texAddress,
   required BigInt amountZatoshi,
   String? memo,
+  String? fundingPool,
   bool isPaymentRequest = false,
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
@@ -453,9 +507,25 @@ Future<SendReviewArgs> proposeSendTransferWith({
     texAddress: texAddress,
     requiresTransparentInputs: requiresTransparentInputs,
   );
+  // Re-resolve at the shared boundary, including review retries. Only the
+  // explicit Vault deposit/withdraw flows may choose their own input pools.
+  final nativeFundingPool = switch (flowKind) {
+    SendFlowKind.donation => SendFunding.shielded.pool,
+    SendFlowKind.send => SendFunding.resolve(
+      fromVault: fundingPool == SendFunding.vault.pool,
+      addressType: addressType,
+    ).pool,
+    SendFlowKind.quantumSafeMoveIn ||
+    SendFlowKind.quantumSafeMoveOut => fundingPool,
+  };
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
+    quantumSafe: syncNotifier.requiresQuantumSafeReadiness(
+      accountUuid: accountUuid,
+      addressType: addressType,
+      fundingPool: nativeFundingPool,
+    ),
     operation: () async {
       final dbPath = await loadDbPath();
       final endpoint = readEndpoint();
@@ -465,6 +535,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         accountUuid: accountUuid,
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
+        fundingPool: nativeFundingPool,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );
@@ -482,6 +553,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
     feeZatoshi: proposal.feeZatoshi,
     memo: (memo != null && memo.isNotEmpty) ? memo : null,
     needsSaplingParams: proposal.needsSaplingParams,
+    fundingPool: nativeFundingPool,
     isPaymentRequest: isPaymentRequest,
     requestedBy: sanitisePaymentRequestLabel(requestedBy),
     requestedAmountZatoshi: requestedAmountZatoshi,
@@ -576,10 +648,14 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
+bool isSendShortfall(String lower) =>
+    lower.contains('insufficient') || lower.contains('not enough');
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   String raw, {
   SendFlowKind flowKind = SendFlowKind.send,
+  bool fromVault = false,
 }) {
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
@@ -596,8 +672,10 @@ String friendlyProposeSendError(
       lower.contains('wallet must sync')) {
     return l10n.sendErrorSyncFinishing;
   }
-  if (lower.contains('insufficientfunds') || lower.contains('insufficient')) {
-    return l10n.sendErrorInsufficientShielded;
+  if (isSendShortfall(lower)) {
+    return fromVault
+        ? l10n.sendQuantumSafeInsufficient
+        : l10n.sendErrorInsufficientShielded;
   }
   if (lower.contains('grpc connect failed') ||
       lower.contains('connection refused') ||
@@ -621,12 +699,18 @@ String friendlyProposeSendError(
       : l10n.sendErrorSendFailed;
 }
 
-String friendlyBroadcastError(AppLocalizations l10n, String raw) {
+String friendlyBroadcastError(
+  AppLocalizations l10n,
+  String raw, {
+  bool fromVault = false,
+}) {
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   final lower = raw.toLowerCase();
-  if (lower.contains('insufficientfunds') || lower.contains('insufficient')) {
-    return l10n.sendErrorInsufficientShielded;
+  if (isSendShortfall(lower)) {
+    return fromVault
+        ? l10n.sendQuantumSafeInsufficient
+        : l10n.sendErrorInsufficientShielded;
   }
   if (lower.contains('grpc connect failed') ||
       lower.contains('connection refused') ||
@@ -703,8 +787,8 @@ String _broadcastStatusMessage(
   if (result.status == 'partial_broadcast') {
     return l10n.sendBroadcastPartial;
   }
-  // Rust sets this when the server answered with a rejection; the message
-  // text stays for logs.
+  // Rust sets this when the server answered with a rejection, and logs the
+  // server's reason.
   if (result.broadcastFailureKind == 'rejected') {
     return l10n.sendBroadcastRejectedLocal;
   }
@@ -782,6 +866,23 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     confirmSaplingParamsDownload: confirmSaplingParamsDownload,
     shouldAbort: shouldAbort,
   );
+  if (ledger == null &&
+      keystone == null &&
+      (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
+    try {
+      return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
+    } catch (error) {
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.failed,
+        proposalConsumed: false,
+        error: friendlyBroadcastError(
+          l10n,
+          error.toString(),
+          fromVault: args.fromVault,
+        ),
+      );
+    }
+  }
   if (ledger == null) return execute();
   try {
     return await ref.read(ledgerOperationLifecycleProvider).run(execute);
@@ -789,7 +890,11 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: true,
-      error: friendlyBroadcastError(l10n, error.toString()),
+      error: friendlyBroadcastError(
+        l10n,
+        error.toString(),
+        fromVault: args.fromVault,
+      ),
     );
   }
 }
@@ -1072,48 +1177,18 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         broadcastMessageForFallback = result.message;
       }
     } else {
-      late final rust_sync.ExecuteProposalResult result;
-      if (Platform.isMacOS && !secretGuard.enabled) {
-        final password = ref
-            .read(appSecurityProvider.notifier)
-            .requireSessionPasswordForNativeSecretUse();
-        result = await rust_sync.executeProposalWithMacosStoredMnemonic(
-          dbPath: dbPath,
-          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-          proposalId: args.proposalId,
-          sendFlowId: args.sendFlowId,
-          password: password,
-          spendParamsPath: args.needsSaplingParams
-              ? saplingParams.spendPath
-              : null,
-          outputParamsPath: args.needsSaplingParams
-              ? saplingParams.outputPath
-              : null,
-        );
-      } else {
-        final mnemonicBytes = await accountNotifier.getMnemonicBytesForAccount(
-          args.proposalAccountUuid,
-        );
-        late final Future<rust_sync.ExecuteProposalResult> resultFuture;
-        try {
-          if (secretGuard.enabled) {
-            if (await abortRequested()) return aborted();
-            secretGuard.check();
-          }
-          if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
-            if (await abortRequested()) return aborted();
-            return SendBroadcastOutcome(
-              phase: SendBroadcastPhase.failed,
-              proposalConsumed: proposalConsumed,
-              error: l10n.sendBroadcastMnemonicMissing,
-            );
-          }
-          resultFuture = rust_sync.executeProposal(
+      final guard = secretGuard;
+      Future<rust_sync.ExecuteProposalResult> executeOnce() async {
+        if (Platform.isMacOS && !guard.enabled) {
+          final password = ref
+              .read(appSecurityProvider.notifier)
+              .requireSessionPasswordForNativeSecretUse();
+          return rust_sync.executeProposalWithMacosStoredMnemonic(
             dbPath: dbPath,
             lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
             proposalId: args.proposalId,
             sendFlowId: args.sendFlowId,
-            mnemonicBytes: mnemonicBytes,
+            password: password,
             spendParamsPath: args.needsSaplingParams
                 ? saplingParams.spendPath
                 : null,
@@ -1121,10 +1196,59 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                 ? saplingParams.outputPath
                 : null,
           );
-        } finally {
-          mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
+        } else {
+          final mnemonicBytes = await accountNotifier
+              .getMnemonicBytesForAccount(args.proposalAccountUuid);
+          late final Future<rust_sync.ExecuteProposalResult> resultFuture;
+          try {
+            if (guard.enabled) {
+              if (await abortRequested()) throw const _SendAborted();
+              guard.check();
+            }
+            if (mnemonicBytes == null || mnemonicBytes.isEmpty) {
+              if (await abortRequested()) throw const _SendAborted();
+              throw const _MnemonicMissing();
+            }
+            resultFuture = rust_sync.executeProposal(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              mnemonicBytes: mnemonicBytes,
+              spendParamsPath: args.needsSaplingParams
+                  ? saplingParams.spendPath
+                  : null,
+              outputParamsPath: args.needsSaplingParams
+                  ? saplingParams.outputPath
+                  : null,
+            );
+          } finally {
+            mnemonicBytes?.fillRange(0, mnemonicBytes.length, 0);
+          }
+          return resultFuture;
         }
-        result = await resultFuture;
+      }
+
+      late final rust_sync.ExecuteProposalResult result;
+      try {
+        result = await retryAfterQuantumSafeTipRace(
+          executeOnce,
+          catchUp: () =>
+              syncNotifier.catchUpToTip(accountUuid: args.proposalAccountUuid),
+          // Without this, a send left during the catch-up would still sign and
+          // broadcast when the Linux secret guard is off.
+          beforeRetry: () async {
+            if (await abortRequested()) throw const _SendAborted();
+          },
+        );
+      } on _SendAborted {
+        return aborted();
+      } on _MnemonicMissing {
+        return SendBroadcastOutcome(
+          phase: SendBroadcastPhase.failed,
+          proposalConsumed: proposalConsumed,
+          error: l10n.sendBroadcastMnemonicMissing,
+        );
       }
       proposalConsumed = true;
       txids = result.txids;
@@ -1188,6 +1312,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               recipient: SendRecentRecipient(
                 address: args.address,
                 isShielded: args.isShielded,
+                addressType: args.addressType,
               ),
             );
             revision.bump();
@@ -1235,7 +1360,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     final message = canRetryBroadcast
         ? l10n.sendStatusRetryAfterSync
         : saplingRecipientClosedMessage(l10n, e) ??
-              friendlyBroadcastError(l10n, e.toString());
+              friendlyBroadcastError(
+                l10n,
+                e.toString(),
+                fromVault: args.fromVault,
+              );
     if (canRetryBroadcast) return await retainedForRetry(message);
     if (await abortRequested()) return aborted();
     if (!proposalReleased) {
@@ -1256,4 +1385,27 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       errorHold: networkUpgradeHoldKind(e),
     );
   }
+}
+
+/// Completes the scan and PQ discovery only when a real operation needs them.
+Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {
+  if (!bonsaiConfigured) return;
+  await ref
+      .read(syncProvider.notifier)
+      .runWithAuthoritativeSpendable(
+        accountUuid: accountUuid,
+        quantumSafe: true,
+        operation: () async {},
+      );
+  if (ref.context.mounted) {
+    await ref.read(syncProvider.notifier).refreshAfterSend();
+  }
+}
+
+class _SendAborted implements Exception {
+  const _SendAborted();
+}
+
+class _MnemonicMissing implements Exception {
+  const _MnemonicMissing();
 }

@@ -13,6 +13,7 @@ import '../../../core/config/swap_feature_config.dart';
 import '../../../core/config/rpc_endpoint_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -869,6 +870,7 @@ class PaymentLinkService
               network: endpoint.networkName,
             );
             final estimate = await rust_sync.estimateSendMax(
+              fundingPool: kShieldedOnlyFundingPool,
               dbPath: dbPath,
               network: endpoint.networkName,
               accountUuid: sourceAccountUuid,
@@ -916,6 +918,7 @@ class PaymentLinkService
               claimFeeReserveZatoshi: reserve,
             );
             final fundingFee = await rust_sync.estimateFee(
+              fundingPool: kShieldedOnlyFundingPool,
               dbPath: dbPath,
               network: endpoint.networkName,
               accountUuid: sourceAccountUuid,
@@ -2708,6 +2711,7 @@ class PaymentLinkService
               amountZatoshi: amountZatoshi,
             )
           : rust_sync.proposeSend(
+              fundingPool: kShieldedOnlyFundingPool,
               dbPath: proposalDbPath,
               network: network,
               accountUuid: fromAccountUuid,

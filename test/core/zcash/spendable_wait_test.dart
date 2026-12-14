@@ -209,6 +209,21 @@ void main() {
       expect(at(_tip - 1).confirmations, 2);
     });
 
+    test('a split receipt stays held until its last output is ready', () {
+      final entries = [
+        _entry('split', blocks: 5, confirmations: 1),
+        _entry('split', blocks: 2, confirmations: 1),
+      ];
+      for (final ordered in [entries, entries.reversed.toList()]) {
+        final result = receivedSpendableWaits(
+          pending: PendingSpendable(tipHeight: _tip, entries: ordered),
+          scannedHeight: _tip,
+          spacing: _nu7,
+        );
+        expect(result['split']!.requiredConfirmations, 6);
+      }
+    });
+
     test('a mined receipt reports its wait and confirmations', () {
       expect(waits.keys, ['mined']);
       expect(waits['mined']!.wait, const AvailableIn.minutes(1, 2));
@@ -216,7 +231,11 @@ void main() {
       expect(waits['mined']!.requiredConfirmations, 6);
     });
 
-    test('only a receipt row reads it', () {
+    test('only receipts and vault transfers read it', () {
+      for (final kind in ['vault_deposit', 'vault_withdrawal']) {
+        expect(receivedSpendableWaitFor(_tx(kind, 'mined'), waits), isNotNull);
+        expect(receivedSpendableWaitFor(_tx(kind, 'change'), waits), isNull);
+      }
       expect(
         receivedSpendableWaitFor(_tx('received', 'mined'), waits),
         isNotNull,
@@ -233,6 +252,7 @@ rust_sync.PendingSpendableEntry _entry(
   required int blocks,
   int confirmations = 1,
 }) => rust_sync.PendingSpendableEntry(
+  pool: 'ironwood',
   txidHex: txid,
   isChange: isChange,
   value: _zec,

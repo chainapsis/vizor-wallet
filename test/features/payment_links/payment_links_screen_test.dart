@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/core/navigation/incoming_link_entry_policy.dart';
 import 'dart:async';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -1863,6 +1864,70 @@ void main() {
       expect(operations.records.single.fundingTxids, 'funding-txid');
     },
   );
+
+  for (final typed in [false, true]) {
+    testWidgets('gift rechecks Max when funds mature (typed=$typed)', (
+      tester,
+    ) async {
+      SyncState at(bool mature) => SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        scannedHeight: 100,
+        chainTipHeight: 100,
+        spendableBalance: BigInt.from(mature ? 200000000 : 100000000),
+        pendingSpendable: PendingSpendable(
+          tipHeight: 100,
+          entries: [
+            if (!mature)
+              rust_sync.PendingSpendableEntry(
+                pool: 'ironwood',
+                txidHex: 'receipt',
+                value: BigInt.from(100000000),
+                confirmations: 1,
+                blocksUntilSpendable: 5,
+                isChange: false,
+              ),
+          ],
+        ),
+      );
+      final sync = FakeSyncNotifier(at(false));
+      final operations = FakePaymentLinkOperations();
+      await pumpPaymentLinksScreen(
+        tester,
+        syncNotifier: sync,
+        operations: operations,
+        feeSchedule: const BlockSpacing(
+          preNu7BlockSeconds: 75,
+          nu7BlockSeconds: 25,
+          nu7ActivationHeight: 1,
+        ),
+      );
+      await tester.tap(find.text('Create new card'));
+      await tester.pumpAndSettle();
+      final previous = operations.maxQuotedAccounts.length;
+      if (typed) {
+        await tester.enterText(
+          find.byKey(const ValueKey('payment_link_amount_editor')),
+          '1.5',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Available in 1–3 min'), findsOneWidget);
+        expect(find.text('Above your maximum ZEC'), findsNothing);
+      }
+      sync.emit(at(true));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(operations.maxQuotedAccounts.length, previous + 1);
+      expect(find.text('Available in 1–3 min'), findsNothing);
+      final button = tester.widget<AppButton>(
+        find.byKey(const ValueKey('payment_link_amount_continue_button')),
+      );
+      expect(button.onPressed, typed ? isNotNull : isNull);
+      expect(operations.createdAmounts, isEmpty);
+    });
+  }
 
   testWidgets(
     'disables Continue when the Card amount and fees exceed balance',

@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:flutter/material.dart' show Material, MaterialType;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../send/models/send_funding.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/layout/app_desktop_shell.dart';
@@ -21,6 +23,8 @@ import '../../address_book/providers/address_book_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../swap/providers/swap_address_wait_provider.dart';
 import '../../swap/providers/swap_funding_balance_provider.dart';
+import '../../swap/providers/swap_zec_staging_address_service.dart';
+import '../models/pay_amount_input.dart';
 import '../../swap/models/swap_activity_navigation.dart';
 import '../../swap/models/swap_intent_presentation_mapper.dart'
     show swapIntentsFromRecords;
@@ -29,7 +33,10 @@ import '../../swap/providers/swap_activity_store.dart'
     show swapActivityRecordsProvider;
 import '../../swap/providers/swap_state_provider.dart';
 import '../../swap/screens/swap_review_screen.dart'
-    show swapReviewFiatTextForAsset, swapReviewQuoteExceedsAvailableZec;
+    show
+        swapReviewFiatTextForAsset,
+        swapReviewQuoteExceedsAvailableZec,
+        swapReviewWaitLabel;
 import '../../swap/widgets/swap_asset_selector_modal.dart';
 import '../../swap/widgets/swap_confidential_ui.dart';
 import '../../swap/widgets/swap_slippage_modal.dart';
@@ -357,12 +364,29 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       contacts,
       effectiveSelection,
     );
+    final oneTimeRefund = _wizardStep == _PayWizardStep.review
+        ? (swapState.reviewAddressPlan?.oneTimeZecAddress ?? false)
+        : ref.watch(swapUsesOneTimeAddressProvider);
     final funding = ref.watch(
       swapFundingBalanceProvider((
-        accountUuid: activeAccountUuid,
-        oneTimeRefund: swapState.reviewAddressPlan?.oneTimeZecAddress ?? false,
+        accountUuid: _wizardStep == _PayWizardStep.review
+            ? swapState.reviewAccountUuid ?? activeAccountUuid
+            : activeAccountUuid,
+        oneTimeRefund: oneTimeRefund,
       )),
     );
+    final wait = FundingWait.watch(
+      ref,
+      activeAccountUuid,
+      funding.spendable,
+      funding: oneTimeRefund ? SendFunding.ironwood : SendFunding.shielded,
+    );
+    final waitLabel =
+        payAmountCanContinue(swapState) &&
+            swapState.quoteError == null &&
+            payAmountExceedsAvailableZec(swapState, funding.spendable)
+        ? wait?.label(context, paySpendZatoshi(swapState))
+        : null;
     bool exceeds(BigInt available) =>
         quote != null && swapReviewQuoteExceedsAvailableZec(quote, available);
     final privacyModeEnabled = ref.watch(privacyModeProvider);
@@ -373,11 +397,19 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       payment: true,
       privacyModeEnabled: privacyModeEnabled,
     );
-    final startBlockedReason =
-        shortfall ??
-        (exceeds(funding.spendable)
-            ? context.l10n.commonPayInsufficientZec
-            : null);
+    final reviewWait = swapReviewWaitLabel(
+      context,
+      ref,
+      swapState,
+      activeAccountUuid,
+      funding.spendable,
+    );
+    final startBlockedReason = reviewWait != null || swapState.quoteExpired
+        ? null
+        : shortfall ??
+              (exceeds(funding.spendable)
+                  ? context.l10n.commonPayInsufficientZec
+                  : null);
 
     final title = switch (_wizardStep) {
       _PayWizardStep.amount => context.l10n.payTitleAmount(
@@ -424,6 +456,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
     );
     final actions = switch (_wizardStep) {
       _PayWizardStep.amount => PayAmountAction(
+        waitLabel: waitLabel,
         state: swapState,
         onContinue: () => _goToStep(_PayWizardStep.recipient),
       ),
@@ -435,6 +468,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                   ? const _PayReviewLoadingAction()
                   : null
             : PayReviewAction(
+                waitLabel: reviewWait,
                 expired: swapState.quoteExpired,
                 starting: _startingIntent || swapState.startSubmitting,
                 startBlockedReason: startBlockedReason,
@@ -491,6 +525,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
                     _goToStep(_PayWizardStep.values[index]),
                 child: switch (_wizardStep) {
                   _PayWizardStep.amount => PayAmountStep(
+                    waitDetails: wait?.details,
                     state: swapState,
                     controller: _amountController,
                     focusNode: _amountFocusNode,

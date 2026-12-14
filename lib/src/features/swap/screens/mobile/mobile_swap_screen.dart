@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../send/models/send_funding.dart';
+import '../../../send/widgets/spendable_wait_breakdown.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../widgets/near_intents_service_notice_host.dart';
@@ -375,6 +377,20 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
       )),
     );
     final zecSpendable = funding.spendable;
+    final wait = swapState.direction.sendsZec
+        ? FundingWait.watch(
+            ref,
+            activeAccountUuid,
+            zecSpendable,
+            funding: oneTimeZecAddress
+                ? SendFunding.ironwood
+                : SendFunding.shielded,
+          )
+        : null;
+    final waitLabel =
+        _MobileSwapReviewButton.amountExceeds(swapState, zecSpendable)
+        ? wait?.label(context, parseZecAmount(swapState.amountText.trim()))
+        : null;
     final zecAvailableText = hideAmountIfPrivacyMode(
       ZecAmount.fromZatoshi(
         zecSpendable,
@@ -401,14 +417,16 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
       openReview();
     }
 
-    final shortfall = swapIronwoodOnlyShortfallMessage(
-      context.l10n,
-      funding,
-      (available) =>
-          _MobileSwapReviewButton.amountExceeds(swapState, available),
-      payment: false,
-      privacyModeEnabled: ref.watch(privacyModeProvider),
-    );
+    final shortfall = waitLabel != null
+        ? null
+        : swapIronwoodOnlyShortfallMessage(
+            context.l10n,
+            funding,
+            (available) =>
+                _MobileSwapReviewButton.amountExceeds(swapState, available),
+            payment: false,
+            privacyModeEnabled: ref.watch(privacyModeProvider),
+          );
     final quoteError =
         swapState.quoteAmountPrecisionError(context.l10n) ??
         swapState.externalAssetSupportError(context.l10n) ??
@@ -478,6 +496,11 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                             preparingOneTimeAddress:
                                 addressWait == SwapAddressWait.preparing,
                           ),
+                          if (wait != null)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: wait.details,
+                            ),
                           const SizedBox(height: AppSpacing.md),
                           Row(
                             children: [
@@ -505,6 +528,7 @@ class _MobileSwapScreenState extends ConsumerState<MobileSwapScreen> {
                                   state: swapState,
                                   addressWait: addressWait,
                                   zecAvailableZatoshi: zecSpendable,
+                                  waitLabel: waitLabel,
                                   onOpenDestinationAddress: _openAddressEditor,
                                   onReviewQuote: openReview,
                                   onGetConfidentialQuote: getConfidentialQuote,
@@ -558,6 +582,7 @@ class _MobileSwapReviewButton extends StatelessWidget {
     required this.state,
     required this.addressWait,
     required this.zecAvailableZatoshi,
+    required this.waitLabel,
     required this.onOpenDestinationAddress,
     required this.onReviewQuote,
     required this.onGetConfidentialQuote,
@@ -566,6 +591,7 @@ class _MobileSwapReviewButton extends StatelessWidget {
   final SwapState state;
   final SwapAddressWait? addressWait;
   final BigInt zecAvailableZatoshi;
+  final String? waitLabel;
   final VoidCallback onOpenDestinationAddress;
   final VoidCallback onReviewQuote;
   final VoidCallback onGetConfidentialQuote;
@@ -607,7 +633,7 @@ class _MobileSwapReviewButton extends StatelessWidget {
               : context.l10n.swapActionAddRefundAddress)
         : destinationFormatError ??
               (balanceExceeded
-                  ? context.l10n.commonNotEnoughZec
+                  ? waitLabel ?? context.l10n.commonNotEnoughZec
                   : state.quoteLoading
                   ? context.l10n.swapActionGettingQuote
                   : waiting

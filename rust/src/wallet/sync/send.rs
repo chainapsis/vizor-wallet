@@ -88,7 +88,7 @@ use zcash_primitives::transaction::{
     fees::{
         transparent::InputSize as TransparentInputSize,
         zip317::{
-            FeeRule as PrimitiveZip317FeeRule, GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE,
+            FeeRule as PrimitiveZip317FeeRule, P2PKH_STANDARD_INPUT_SIZE,
             P2PKH_STANDARD_OUTPUT_SIZE,
         },
         FeeRule,
@@ -166,7 +166,7 @@ fn send_expiry_height_for_target<P: Parameters>(
 
 /// Refuses a transaction whose expiry the next upgrade cuts so short that
 /// nodes would reject it as expiring soon.
-fn ensure_send_outside_upgrade_edge<P: Parameters>(
+pub(super) fn ensure_send_outside_upgrade_edge<P: Parameters>(
     network: &P,
     target_height: BlockHeight,
 ) -> Result<(), String> {
@@ -809,13 +809,8 @@ impl ConservativeZip317FeeRule {
     }
 
     fn primitive(self) -> PrimitiveZip317FeeRule {
-        PrimitiveZip317FeeRule::non_standard(
-            Zatoshis::const_from_u64(self.marginal_fee),
-            GRACE_ACTIONS,
-            P2PKH_STANDARD_INPUT_SIZE,
-            P2PKH_STANDARD_OUTPUT_SIZE,
-        )
-        .expect("ZIP-317 standard input and output sizes are nonzero")
+        PrimitiveZip317FeeRule::standard()
+            .with_marginal_fee(Zatoshis::const_from_u64(self.marginal_fee))
     }
 }
 
@@ -996,6 +991,22 @@ pub(crate) fn propose_send(
     amount_zatoshi: u64,
     memo_str: Option<&str>,
 ) -> Result<ProposalResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::propose(
+            db_path,
+            account_uuid,
+            to_address,
+            amount_zatoshi,
+            send_flow_id,
+        )
+        .map_err(Into::into);
+    }
     propose_send_for_purpose(
         db_path,
         network,
@@ -1184,6 +1195,36 @@ fn propose_send_with_request(
 /// Used for validation only — does not consume resources in
 /// `PROPOSAL_STORE`.
 pub fn estimate_fee(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    to_address: &str,
+    amount_zatoshi: u64,
+    memo_str: Option<&str>,
+) -> Result<u64, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, Some(amount_zatoshi))
+            .map(|(_, fee)| fee)
+            .map_err(Into::into);
+    }
+    estimate_shielded_fee(
+        db_path,
+        network,
+        account_uuid,
+        to_address,
+        amount_zatoshi,
+        memo_str,
+    )
+}
+
+/// Single-payment fee using the same shielded inputs as propose_send_for_purpose.
+pub(crate) fn estimate_shielded_fee(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
@@ -1388,6 +1429,21 @@ pub(crate) fn estimate_send_max(
     to_address: &str,
     memo_str: Option<&str>,
 ) -> Result<SendMaxEstimateResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, None).map(
+            |(amount_zatoshi, fee_zatoshi)| SendMaxEstimateResult {
+                amount_zatoshi,
+                fee_zatoshi,
+                needs_sapling_params: false,
+            },
+        );
+    }
     estimate_send_max_for_purpose(
         db_path,
         network,
@@ -1843,7 +1899,8 @@ where
 /// Execute a previously proposed transfer, then broadcast to the
 /// network.
 ///
-/// Consume-on-entry: the proposal is removed from `PROPOSAL_STORE`
+/// PQ execution exclusively claims its request before seed access and can
+/// retry a pre-signing tip race. Ordinary proposals are removed from `PROPOSAL_STORE`
 /// before any fallible work, mirroring `create_pczt_from_proposal`
 /// in `sync/pczt.rs`. A second call with the same id returns
 /// "Proposal not found".
@@ -1859,6 +1916,13 @@ pub async fn execute_proposal_with_seed_loader<F>(
 where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
+    #[cfg(feature = "bonsai-regtest")]
+    if let Some(claim) = super::bonsai::claim_execution(db_path, proposal_id, send_flow_id)? {
+        return claim
+            .execute(lightwalletd_url, load_seed)
+            .await
+            .map_err(Into::into);
+    }
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
@@ -4546,9 +4610,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
 
     if proposal.steps().len() != 1 {
         return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchNotOneTransaction,
-                    format_args!("can’t be funded in one transaction."),
-                ));
+            FailureCode::PaymentLinkBatchNotOneTransaction,
+            format_args!("can’t be funded in one transaction."),
+        ));
     }
     let Some(signer) = signer else { return Ok(()) };
     let step = proposal.steps().first();
@@ -4557,7 +4621,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
             if step.input_count_in_pool(PoolType::SAPLING) > 0 {
                 return Err(payment_link_batch_rejection(
                     FailureCode::PaymentLinkBatchKeystoneSapling,
-                    format_args!("would spend older Sapling funds, which your Keystone can’t sign."),
+                    format_args!(
+                        "would spend older Sapling funds, which your Keystone can’t sign."
+                    ),
                 ));
             }
             let signatures = step.input_count_in_pool(PoolType::ORCHARD)
@@ -4609,9 +4675,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
                 let max = crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL;
                 if actions > max {
                     return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchLedgerTooLarge,
-                    format_args!("is too large for your Ledger to sign."),
-                ));
+                        FailureCode::PaymentLinkBatchLedgerTooLarge,
+                        format_args!("is too large for your Ledger to sign."),
+                    ));
                 }
             }
         }
@@ -7333,10 +7399,8 @@ async fn broadcast_created_transactions(
         ) {
             Ok(raw_tx) => raw_tx,
             Err(e) => {
-                let notice = BroadcastNotice::raw_transaction_unavailable(
-                    txid.to_string(),
-                    e.to_string(),
-                );
+                let notice =
+                    BroadcastNotice::raw_transaction_unavailable(txid.to_string(), e.to_string());
                 let message = notice.sentence();
                 log::warn!("{log_label}: {message}");
                 return CreatedBroadcastResult {
@@ -7934,7 +7998,7 @@ mod tip_request_scope_tests {
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
-        // Mainnet resolves the live tip through upgrade metadata before loading secrets.
+        // With NU8 scheduled, shielding reads the tip without probing upgrade metadata.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
@@ -7946,14 +8010,15 @@ mod tip_request_scope_tests {
                 "unused-account",
                 || {
                     loaded.set(true);
-                    assert_eq!(server.count("/GetLightdInfo"), 1);
+                    assert_eq!(server.count("/GetLatestBlock"), 1);
                     Err("synthetic seed loading failure".into())
                 },
             )
             .await;
             assert!(result.is_err());
             assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
-            assert_eq!(server.count("/GetLightdInfo"), 1);
+            assert_eq!(server.count("/GetLatestBlock"), 1);
+            assert_eq!(server.count("/GetLightdInfo"), 0);
             assert_eq!(server.count("/SendTransaction"), 0);
         }
     }

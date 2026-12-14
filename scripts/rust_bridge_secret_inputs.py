@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project and guard the five primitive secret APIs using syn's Rust AST.
+"""Project and guard registered primitive secret APIs using syn's Rust AST.
 
 The public Python commands remain stable; Rust parsing and boundary validation
 live in the development-only tools/rust-bridge-guard crate.

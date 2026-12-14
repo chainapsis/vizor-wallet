@@ -12,6 +12,9 @@
 library;
 
 const _addressHrps = [
+  'turegtest',
+  'tutest',
+  'tu',
   'zregtestsapling',
   'ztestsapling',
   'texregtest',

@@ -321,6 +321,7 @@ class MobileSwapReviewActions extends StatelessWidget {
     required this.starting,
     this.inactive = false,
     this.startBlockedReason,
+    this.waitLabel,
     required this.sendsZec,
     required this.onCancelReview,
     required this.onReviewAgain,
@@ -332,6 +333,7 @@ class MobileSwapReviewActions extends StatelessWidget {
   final bool starting;
   final bool inactive;
   final String? startBlockedReason;
+  final String? waitLabel;
   final bool sendsZec;
   final VoidCallback onCancelReview;
   final VoidCallback onReviewAgain;
@@ -347,8 +349,8 @@ class MobileSwapReviewActions extends StatelessWidget {
         ? context.l10n.swapReviewReturnToSwap
         : expired
         ? context.l10n.swapReviewReviewAgain
-        : startBlockedReason != null
-        ? context.l10n.commonNotEnoughZec
+        : (startBlockedReason != null || waitLabel != null)
+        ? waitLabel ?? context.l10n.commonNotEnoughZec
         : starting
         ? startingLabel
         : context.l10n.swapReviewConfirmAndSwap;
@@ -365,14 +367,18 @@ class MobileSwapReviewActions extends StatelessWidget {
           expand: true,
           onPressed: inactive
               ? onCancelReview
-              : startBlockedReason != null
+              : (startBlockedReason != null || waitLabel != null)
               ? null
               : expired
               ? onReviewAgain
               : starting
               ? null
               : onStartIntent,
-          leading: inactive || expired || starting || startBlockedReason != null
+          leading:
+              inactive ||
+                  expired ||
+                  starting ||
+                  (startBlockedReason != null || waitLabel != null)
               ? null
               : const AppIcon(AppIcons.swapArrows, size: 20),
           child: Text(primaryLabel),

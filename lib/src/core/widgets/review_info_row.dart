@@ -76,6 +76,7 @@ class ReviewInfoRow extends StatelessWidget {
     this.bottomLeftText,
     this.bottomLeftAddress,
     this.bottomLeftTextKey,
+    this.bottomLeftAccessory,
     this.trailingActionLabel,
     this.trailingActionIconName = AppIcons.eye,
     this.trailingActionKey,
@@ -127,6 +128,10 @@ class ReviewInfoRow extends StatelessWidget {
 
   /// Key on [bottomLeftText], for test lookups.
   final Key? bottomLeftTextKey;
+
+  /// A small control right after [bottomLeftText] (a copy icon), used
+  /// without [trailing] or a trailing action.
+  final Widget? bottomLeftAccessory;
 
   /// Label of the trailing ghost button; the button is omitted when null.
   final String? trailingActionLabel;
@@ -343,7 +348,17 @@ class ReviewInfoRow extends StatelessWidget {
             else if (label != null)
               // Beside [trailing] the text keeps its width, up to half the
               // strip, and [trailing] takes the rest.
-              trailing != null
+              bottomLeftAccessory != null && trailing == null
+                  ? Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(child: label),
+                          const SizedBox(width: AppSpacing.xxs),
+                          bottomLeftAccessory!,
+                        ],
+                      ),
+                    )
+                  : trailing != null
                   ? ConstrainedBox(
                       constraints: BoxConstraints(
                         maxWidth:

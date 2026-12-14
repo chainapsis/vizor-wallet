@@ -694,6 +694,7 @@ fn send_to_self(db_path: &str, wallet: &wallet_api::WalletImportResult, mnemonic
         wallet.unified_address.clone(),
         SEND_ZATOSHI,
         None,
+        None,
     )
     .expect("propose send");
     let result = sync_api::execute_proposal(

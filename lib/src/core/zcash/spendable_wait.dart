@@ -59,7 +59,7 @@ String availableInLabel(AppLocalizations l10n, AvailableIn wait) =>
         wait.maxMinutes.toString(),
       );
 
-/// Shielded funds the account holds that wait only on confirmations, split
+/// Funds from the selected source the account holds that wait only on confirmations, split
 /// by cause. A cause has a wait exactly when it has an amount.
 class SpendableWait {
   SpendableWait({
@@ -167,6 +167,11 @@ class PendingSpendable {
   final int tipHeight;
   final List<rust_sync.PendingSpendableEntry> entries;
 
+  PendingSpendable wherePool(bool Function(String) include) => PendingSpendable(
+    tipHeight: tipHeight,
+    entries: entries.where((e) => include(e.pool)).toList(growable: false),
+  );
+
   /// Each entry as it stands once the wallet has scanned to [scannedHeight]:
   /// a block scanned past the read's tip is one fewer to wait and one more
   /// confirmation. A block the chain has but the wallet has not scanned does
@@ -254,22 +259,36 @@ Map<String, ReceivedSpendableWait> receivedSpendableWaits({
   required PendingSpendable pending,
   required int scannedHeight,
   required BlockSpacing spacing,
-}) => {
-  for (final (:entry, :blocks, :confirmations) in pending.at(scannedHeight))
-    if (!entry.isChange && confirmations > 0)
-      entry.txidHex: (
-        wait: _waitForBlocks(
-          blocks,
-          math.max(scannedHeight, pending.tipHeight),
-          spacing,
-        ),
-        confirmations: confirmations,
-        requiredConfirmations: confirmations + blocks,
+}) {
+  final waits = <String, ReceivedSpendableWait>{};
+  for (final (:entry, :blocks, :confirmations) in pending.at(scannedHeight)) {
+    if (entry.isChange || confirmations == 0) continue;
+    // A single receipt can have outputs in more than one pool.
+    final prior = waits[entry.txidHex];
+    if (prior != null &&
+        prior.requiredConfirmations >= confirmations + blocks) {
+      continue;
+    }
+    waits[entry.txidHex] = (
+      wait: _waitForBlocks(
+        blocks,
+        math.max(scannedHeight, pending.tipHeight),
+        spacing,
       ),
-};
+      confirmations: confirmations,
+      requiredConfirmations: confirmations + blocks,
+    );
+  }
+  return waits;
+}
 
 /// [transaction]'s entry in [waits] when it is a receipt.
 ReceivedSpendableWait? receivedSpendableWaitFor(
   rust_sync.TransactionInfo transaction,
   Map<String, ReceivedSpendableWait> waits,
-) => transaction.txKind == 'received' ? waits[transaction.txidHex] : null;
+) => switch (transaction.txKind) {
+  'received' ||
+  'vault_deposit' ||
+  'vault_withdrawal' => waits[transaction.txidHex],
+  _ => null,
+};

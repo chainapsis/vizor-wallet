@@ -25,6 +25,7 @@ import '../../fakes/fake_sync_notifier.dart';
 
 class _Api extends RustLibApi {
   String? recipient;
+  String? feeFundingPool;
   @override
   Future<BigInt> crateApiSyncEstimateFee({
     required String dbPath,
@@ -33,8 +34,10 @@ class _Api extends RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     recipient = toAddress;
+    feeFundingPool = fundingPool;
     return BigInt.from(10000);
   }
 
@@ -146,6 +149,7 @@ void main() {
       await tester.tap(find.text('0.02 ZEC'));
       await tester.pumpAndSettle();
       expect(api.recipient, kVizorDonationAddress);
+      expect(api.feeFundingPool, 'shielded_only');
       expect(_continue(tester).onPressed, isNotNull);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -120,6 +121,7 @@ class RustSwapHardwareSigningService implements SwapHardwareSigningService {
                 'zatoshi=$amountZatoshi',
               );
               final proposal = await rust_sync.proposeSend(
+                fundingPool: kShieldedOnlyFundingPool,
                 dbPath: dbPath,
                 network: endpoint.networkName,
                 accountUuid: accountUuid,

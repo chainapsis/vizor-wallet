@@ -74,6 +74,13 @@ class Zip321BuildException implements Exception {
 /// starting with `t`, so the builder refuses exactly what the parser refuses.
 bool zip321AddressIsTransparent(String address) => address.startsWith('t');
 
+/// Presentation-only recognition of the SDK's PQ-only unified-address prefixes.
+/// Validation and network support remain the native wallet's responsibility.
+bool zip321AddressIsQuantumSafe(String address) =>
+    address.startsWith('tu1') ||
+    address.startsWith('tutest1') ||
+    address.startsWith('turegtest1');
+
 /// Builds `zcash:<address>?amount=<decimal>[&memo=<base64url>]`.
 ///
 /// [amountZec] is a plain decimal string as typed (`'0.50'`, `'1'`,

@@ -10,12 +10,14 @@ import '../../../core/widgets/receipt_loading_skeleton.dart';
 /// and text-line slots.
 /// Static placeholders avoid adding animation work to a local wallet read.
 class ActivitySkeletonRow extends StatelessWidget {
-  const ActivitySkeletonRow({super.key});
+  const ActivitySkeletonRow({this.homeStyle = false, super.key});
+
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
-    const iconSize = mobile ? 44.0 : 32.0;
+    final iconSize = mobile ? (homeStyle ? 40.0 : 44.0) : 32.0;
     final titleHeight = _lineHeight(AppTypography.labelLarge);
     final subtitleHeight = math.max(
       titleHeight,
@@ -26,12 +28,12 @@ class ActivitySkeletonRow extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: SizedBox(
-        height: mobile ? 56 : 44,
+        height: mobile && !homeStyle ? 56 : 44,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
           child: Row(
             children: [
-              const ReceiptValueSkeleton(width: iconSize, height: iconSize),
+              ReceiptValueSkeleton(width: iconSize, height: iconSize),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Column(

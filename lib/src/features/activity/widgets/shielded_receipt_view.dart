@@ -8,11 +8,13 @@ import '../../../core/widgets/review_list_row.dart';
 import '../../../core/widgets/review_wrap_card.dart';
 import '../../send/widgets/send_review_layout.dart';
 import '../../../core/l10n/l10n.dart';
+import '../vault_activity.dart';
+import '../../../core/zcash/spendable_wait.dart';
 
 /// Display status of a transparent-balance shielding transaction.
 enum ShieldedReceiptStatus { inProgress, completed, failed }
 
-/// Redesigned receipt for the activity row shown as "Shielded".
+/// Receipt for ordinary shielding and same-account vault transfers.
 ///
 /// There is no dedicated Figma frame for this state yet, so this reuses the
 /// send/receive receipt primitives: an Amount review row flowing into a
@@ -23,6 +25,8 @@ class ShieldedReceiptView extends StatelessWidget {
     required this.amountText,
     required this.timestampText,
     required this.txIdText,
+    this.vault,
+    this.spendableWait,
     this.status = ShieldedReceiptStatus.completed,
     this.feeText,
     this.feeLabel,
@@ -40,6 +44,8 @@ class ShieldedReceiptView extends StatelessWidget {
   final String timestampText;
   final String txIdText;
   final ShieldedReceiptStatus status;
+  final VaultActivity? vault;
+  final ReceivedSpendableWait? spendableWait;
   final String? feeText;
   final String? feeLabel;
   final String? feeHelpText;
@@ -57,16 +63,31 @@ class ShieldedReceiptView extends StatelessWidget {
     final colors = context.colors;
     final l10n = context.l10n;
     final memo = memoText?.trim();
-    final title = switch (status) {
-      ShieldedReceiptStatus.inProgress => l10n.activityTitleShieldingInProgress,
-      ShieldedReceiptStatus.completed => l10n.commonShieldedSuccessfully,
-      ShieldedReceiptStatus.failed => l10n.activityTitleShieldingFailed,
-    };
+    final from = vault?.from ?? VaultBalance.transparent;
+    final to = vault?.to ?? VaultBalance.shielded;
+    final title =
+        vault?.title(
+          l10n,
+          failed: status == ShieldedReceiptStatus.failed,
+          pending: status == ShieldedReceiptStatus.inProgress,
+          receipt: true,
+        ) ??
+        switch (status) {
+          ShieldedReceiptStatus.inProgress =>
+            l10n.activityTitleShieldingInProgress,
+          ShieldedReceiptStatus.completed => l10n.commonShieldedSuccessfully,
+          ShieldedReceiptStatus.failed => l10n.activityTitleShieldingFailed,
+        };
     final (statusValue, statusIconName, statusColor) = switch (status) {
       ShieldedReceiptStatus.inProgress => (
         l10n.commonInProgress,
         AppIcons.loader,
         colors.text.secondary,
+      ),
+      ShieldedReceiptStatus.completed when spendableWait != null => (
+        availableInLabel(l10n, spendableWait!.wait),
+        AppIcons.time,
+        colors.text.accent,
       ),
       ShieldedReceiptStatus.completed => (
         l10n.commonCompleted,
@@ -109,18 +130,21 @@ class ShieldedReceiptView extends StatelessWidget {
                     fit: BoxFit.cover,
                   ),
                 ),
-                bottomLeftIconName: AppIcons.transparentBalance,
-                bottomLeftText: l10n.activityBalanceFromTransparent,
+                bottomLeftIconName: from.icon,
+                bottomLeftIconColor: from == VaultBalance.transparent
+                    ? null
+                    : colors.text.brandCrimson,
+                bottomLeftText: from.fromLabel(l10n),
               ),
               ReviewInfoRow(
                 label: l10n.commonTo,
-                value: l10n.commonShieldedBalance,
-                leading: const ReviewInfoIconCircle(
-                  iconName: AppIcons.shieldKeyhole,
-                ),
-                bottomLeftIconName: AppIcons.shieldKeyhole,
-                bottomLeftIconColor: colors.text.brandCrimson,
-                bottomLeftText: l10n.poolShielded,
+                value: to.nameForReceipt(l10n),
+                leading: ReviewInfoIconCircle(iconName: to.icon),
+                bottomLeftIconName: to.icon,
+                bottomLeftIconColor: to == VaultBalance.transparent
+                    ? null
+                    : colors.text.brandCrimson,
+                bottomLeftText: to.pool(l10n),
               ),
             ],
           ),
@@ -145,6 +169,15 @@ class ShieldedReceiptView extends StatelessWidget {
                     memoText: memo,
                     expanded: memoExpanded,
                     onToggle: onExpandMemo,
+                  ),
+                if (status == ShieldedReceiptStatus.completed &&
+                    spendableWait != null)
+                  ReviewListRow(
+                    label: l10n.activityReceiptConfirmations,
+                    value: l10n.activityReceiptConfirmationsProgress(
+                      spendableWait!.confirmations.toString(),
+                      spendableWait!.requiredConfirmations.toString(),
+                    ),
                   ),
                 ReviewListRow(
                   label: l10n.commonTimestamp,

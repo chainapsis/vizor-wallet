@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../send/models/send_funding.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/formatting/zec_amount.dart';
@@ -143,19 +145,27 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
     bool exceeds(BigInt available) =>
         swapReviewQuoteExceedsAvailableZec(quote, available);
     final privacyModeEnabled = ref.watch(privacyModeProvider);
-    final startBlockedReason =
-        swapIronwoodOnlyShortfallMessage(
-          context.l10n,
-          funding,
-          exceeds,
-          payment: widget.payMode,
-          privacyModeEnabled: privacyModeEnabled,
-        ) ??
-        (exceeds(funding.spendable)
-            ? widget.payMode
-                  ? context.l10n.commonPayInsufficientZec
-                  : context.l10n.swapReviewInsufficientZecSwap
-            : null);
+    final reviewWait = swapReviewWaitLabel(
+      context,
+      ref,
+      swapState,
+      activeAccountUuid,
+      funding.spendable,
+    );
+    final startBlockedReason = reviewWait != null || swapState.quoteExpired
+        ? null
+        : swapIronwoodOnlyShortfallMessage(
+                context.l10n,
+                funding,
+                exceeds,
+                payment: widget.payMode,
+                privacyModeEnabled: privacyModeEnabled,
+              ) ??
+              (exceeds(funding.spendable)
+                  ? widget.payMode
+                        ? context.l10n.commonPayInsufficientZec
+                        : context.l10n.swapReviewInsufficientZecSwap
+                  : null);
 
     return AppDesktopShell(
       sidebar: const AppMainSidebar(),
@@ -216,6 +226,7 @@ class _SwapReviewScreenState extends ConsumerState<SwapReviewScreen> {
                     ),
                     const SizedBox(height: AppSpacing.base),
                     SwapReviewPageActions(
+                      waitLabel: reviewWait,
                       expired: swapState.quoteExpired,
                       starting: swapState.startSubmitting,
                       startBlockedReason: startBlockedReason,
@@ -275,14 +286,40 @@ double? _reviewQuoteUsdValueForAsset(
   return null;
 }
 
+BigInt? _reviewZatoshi(SwapQuote quote) => quote.direction.sendsZec
+    ? parseZecAmount(quote.sellAmountText.split(' ').first.trim())
+    : null;
+
+/// Keep the locked quote and its original refund policy during review.
+String? swapReviewWaitLabel(
+  BuildContext context,
+  WidgetRef ref,
+  SwapState state,
+  String? activeAccount,
+  BigInt available,
+) {
+  final quote = state.reviewQuote;
+  if (quote == null ||
+      state.quoteExpired ||
+      !swapReviewQuoteExceedsAvailableZec(quote, available)) {
+    return null;
+  }
+  return FundingWait.watch(
+    ref,
+    state.reviewAccountUuid ?? activeAccount,
+    available,
+    funding: state.reviewAddressPlan?.oneTimeZecAddress == true
+        ? SendFunding.ironwood
+        : SendFunding.shielded,
+  )?.label(context, _reviewZatoshi(quote));
+}
+
 /// Shared with the mobile review screen.
 bool swapReviewQuoteExceedsAvailableZec(
   SwapQuote quote,
   BigInt availableZatoshi,
 ) {
-  if (!quote.direction.sendsZec) return false;
-  final amountText = quote.sellAmountText.split(' ').first.trim();
-  final amount = parseZecAmount(amountText);
+  final amount = _reviewZatoshi(quote);
   if (amount == null || amount <= BigInt.zero) return false;
   return amount >= availableZatoshi;
 }

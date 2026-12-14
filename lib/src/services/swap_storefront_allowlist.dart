@@ -67,7 +67,7 @@ class HttpSwapStorefrontAllowlistSource
   @override
   Future<Set<String>> fetch() async {
     final response = await _client.request(
-      'GET',
+      'GET', // l10n-ignore: HTTP method, not user copy
       Uri.parse(kSwapStorefrontAllowlistUrl),
       headers: const {'accept': 'application/json'},
       timeout: const Duration(seconds: 20),

@@ -339,7 +339,12 @@ List<rust_sync.TransparentRecipient> listedTransactionOutputs(
     return const [];
   }
   switch (detail.txKind) {
-    case 'received' || 'receiving' || 'shielded' || 'migration':
+    case 'received' ||
+        'receiving' ||
+        'shielded' ||
+        'migration' ||
+        'vault_deposit' ||
+        'vault_withdrawal':
       return const [];
   }
   return [
@@ -361,7 +366,12 @@ rust_sync.TransparentDetailsState? transparentDetailsNotice(
     return null;
   }
   return switch (detail!.txKind) {
-    'received' || 'receiving' || 'shielded' || 'migration' => null,
+    'received' ||
+    'receiving' ||
+    'shielded' ||
+    'migration' ||
+    'vault_deposit' ||
+    'vault_withdrawal' => null,
     _ => receiptRecipientAddress(detail) == null ? state : null,
   };
 }

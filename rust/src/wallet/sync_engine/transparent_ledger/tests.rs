@@ -1290,7 +1290,7 @@ fn import_ledger(wallet: &Wallet) -> AccountUuid {
         &wallet.path,
         NETWORK,
         "Ledger",
-        &ufvk.encode(&NETWORK),
+        &ufvk.encode(&NETWORK).unwrap(),
         &fingerprint,
         0,
         Some(100),

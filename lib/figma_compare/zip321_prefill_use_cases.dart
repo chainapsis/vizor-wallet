@@ -466,6 +466,7 @@ class _CaptureRustApi implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     return BigInt.from(10000);
   }

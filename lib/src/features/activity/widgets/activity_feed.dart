@@ -1023,9 +1023,16 @@ class _ActivityFeedCardShell extends StatelessWidget {
 }
 
 class ActivityFeedRowGroup extends StatelessWidget {
-  const ActivityFeedRowGroup({required this.row, super.key});
+  const ActivityFeedRowGroup({
+    required this.row,
+    this.homeStyle = false,
+    super.key,
+  });
 
   final ActivityRowData row;
+
+  /// Home has a separate visual spec; Activity screens retain the default.
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -1033,7 +1040,7 @@ class ActivityFeedRowGroup extends StatelessWidget {
     // absorbed swap payout) eases in instead of popping.
     return Column(
       children: [
-        ActivityFeedRow(row: row),
+        ActivityFeedRow(row: row, homeStyle: homeStyle),
         AnimatedSize(
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
@@ -1059,6 +1066,7 @@ class ActivityFeedRowGroup extends StatelessWidget {
                     row: childRow,
                     compact: true,
                     childRow: true,
+                    homeStyle: homeStyle,
                   ),
                 ),
             ],
@@ -1074,12 +1082,14 @@ class ActivityFeedRow extends StatefulWidget {
     required this.row,
     this.compact = false,
     this.childRow = false,
+    this.homeStyle = false,
     super.key,
   });
 
   final ActivityRowData row;
   final bool compact;
   final bool childRow;
+  final bool homeStyle;
 
   @override
   State<ActivityFeedRow> createState() => _ActivityFeedRowState();
@@ -1125,7 +1135,11 @@ class _ActivityFeedRowState extends State<ActivityFeedRow> {
     final colors = context.colors;
     final row = widget.row;
     final isInteractive = row.onTap != null;
-    final rowHeight = widget.compact ? 40.0 : _activityRowHeight;
+    final rowHeight = widget.compact
+        ? 40.0
+        : widget.homeStyle
+        ? 44.0
+        : _activityRowHeight;
     final showSelectedBorder = row.selected && !widget.childRow;
     final content = Stack(
       clipBehavior: Clip.none,
@@ -1149,12 +1163,16 @@ class _ActivityFeedRowState extends State<ActivityFeedRow> {
                   children: [
                     widget.childRow
                         ? const _ActivityChildConnector()
-                        : _ActivityRowIcon(row: row),
+                        : _ActivityRowIcon(
+                            row: row,
+                            homeStyle: widget.homeStyle,
+                          ),
                     const SizedBox(width: AppSpacing.xs),
                     Flexible(
                       child: _ActivityRowTitle(
                         row: row,
                         compact: widget.compact,
+                        homeStyle: widget.homeStyle,
                       ),
                     ),
                   ],
@@ -1162,7 +1180,11 @@ class _ActivityFeedRowState extends State<ActivityFeedRow> {
               ),
               // Content Line separates its left and right blocks by 10px.
               const SizedBox(width: 10),
-              _ActivityRowAmount(row: row, childRow: widget.childRow),
+              _ActivityRowAmount(
+                row: row,
+                childRow: widget.childRow,
+                homeStyle: widget.homeStyle,
+              ),
             ],
           ),
         ),
@@ -1215,10 +1237,15 @@ class _ActivityFeedRowState extends State<ActivityFeedRow> {
 }
 
 class _ActivityRowTitle extends StatelessWidget {
-  const _ActivityRowTitle({required this.row, this.compact = false});
+  const _ActivityRowTitle({
+    required this.row,
+    this.compact = false,
+    this.homeStyle = false,
+  });
 
   final ActivityRowData row;
   final bool compact;
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -1229,10 +1256,13 @@ class _ActivityRowTitle extends StatelessWidget {
       children: [
         Text(
           row.title,
-          maxLines: 1,
+          maxLines: row.labelMaxLines,
           overflow: TextOverflow.ellipsis,
-          style: (compact ? AppTypography.labelLarge : _activityRowPrimaryStyle)
-              .copyWith(color: colors.text.accent),
+          style:
+              (compact || homeStyle
+                      ? AppTypography.labelLarge
+                      : _activityRowPrimaryStyle)
+                  .copyWith(color: colors.text.accent),
         ),
         if (row.subtitle != null) ...[
           // Mobile-only extra gap; desktop keeps subtitle flush as on main.
@@ -1240,8 +1270,10 @@ class _ActivityRowTitle extends StatelessWidget {
             const SizedBox(height: _activityRowInnerLineGap),
           _ActivityRowSubtitle(
             text: row.subtitle!,
+            maxLines: row.labelMaxLines,
             iconName: row.subtitleIconName,
             iconSemanticLabel: row.subtitleIconSemanticLabel,
+            homeStyle: homeStyle,
           ),
         ],
       ],
@@ -1252,13 +1284,17 @@ class _ActivityRowTitle extends StatelessWidget {
 class _ActivityRowSubtitle extends StatelessWidget {
   const _ActivityRowSubtitle({
     required this.text,
+    required this.maxLines,
     this.iconName,
     this.iconSemanticLabel,
+    this.homeStyle = false,
   });
 
   final String text;
+  final int maxLines;
   final String? iconName;
   final String? iconSemanticLabel;
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -1271,8 +1307,11 @@ class _ActivityRowSubtitle extends StatelessWidget {
           AppIcon(
             iconName!,
             semanticLabel: iconSemanticLabel,
-            size: _activityRowSubtitleIconSize,
-            color: (shielded || iconName == AppIcons.incognito)
+            size: homeStyle ? 16 : _activityRowSubtitleIconSize,
+            color:
+                (shielded ||
+                    iconName == AppIcons.incognito ||
+                    (homeStyle && iconName == AppIcons.postQuantum))
                 ? colors.icon.brandCrimson
                 : colors.icon.muted,
           ),
@@ -1281,12 +1320,16 @@ class _ActivityRowSubtitle extends StatelessWidget {
         Flexible(
           child: Text(
             text,
-            maxLines: 1,
+            maxLines: maxLines,
             overflow: TextOverflow.ellipsis,
-            style: _activityRowSubtitleStyle.copyWith(
-              color: colors.text.secondary,
-              fontWeight: FontWeight.w400,
-            ),
+            style:
+                (homeStyle
+                        ? AppTypography.labelLarge
+                        : _activityRowSubtitleStyle)
+                    .copyWith(
+                      color: colors.text.secondary,
+                      fontWeight: homeStyle ? FontWeight.w500 : FontWeight.w400,
+                    ),
           ),
         ),
       ],
@@ -1295,10 +1338,15 @@ class _ActivityRowSubtitle extends StatelessWidget {
 }
 
 class _ActivityRowAmount extends StatelessWidget {
-  const _ActivityRowAmount({required this.row, required this.childRow});
+  const _ActivityRowAmount({
+    required this.row,
+    required this.childRow,
+    this.homeStyle = false,
+  });
 
   final ActivityRowData row;
   final bool childRow;
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -1316,6 +1364,7 @@ class _ActivityRowAmount extends StatelessWidget {
             row: row,
             color: amountColor,
             primary: !childRow,
+            homeStyle: homeStyle,
           ),
           if (supporting != null) ...[
             const SizedBox(height: _activityRowInnerLineGap),
@@ -1323,6 +1372,7 @@ class _ActivityRowAmount extends StatelessWidget {
               row: row,
               text: supporting,
               color: supportingColor,
+              homeStyle: homeStyle,
             ),
           ],
         ],
@@ -1355,6 +1405,7 @@ class _ActivityAmountValue extends StatelessWidget {
     required this.row,
     required this.color,
     this.primary = true,
+    this.homeStyle = false,
   });
 
   final ActivityRowData row;
@@ -1363,6 +1414,7 @@ class _ActivityAmountValue extends StatelessWidget {
   /// Whether this is a top-level row's amount, set on the primary line style;
   /// a child row's amount stays on the label.
   final bool primary;
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -1373,7 +1425,9 @@ class _ActivityAmountValue extends StatelessWidget {
       textAlign: TextAlign.end,
       // Tabular figures keep the digits of stacked amounts aligned.
       style: withTabularFigures(
-        (primary ? _activityRowPrimaryStyle : AppTypography.labelLarge)
+        (primary && !homeStyle
+                ? _activityRowPrimaryStyle
+                : AppTypography.labelLarge)
             .copyWith(color: color, fontWeight: FontWeight.w600),
       ),
     );
@@ -1395,8 +1449,10 @@ class _ActivitySupportingAmountText extends StatelessWidget {
     required this.row,
     required this.text,
     required this.color,
+    this.homeStyle = false,
   });
 
+  final bool homeStyle;
   final ActivityRowData row;
   final String text;
   final Color color;
@@ -1419,7 +1475,14 @@ class _ActivitySupportingAmountText extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.end,
       style: withTabularFigures(
-        kAppFormFactor == AppFormFactor.mobile
+        homeStyle
+            ? AppTypography.labelSmall.copyWith(
+                fontSize: 13,
+                height: 14 / 13,
+                color: color,
+                fontWeight: FontWeight.w400,
+              )
+            : kAppFormFactor == AppFormFactor.mobile
             // The subtitle's style beside it: the 16px label at regular
             // weight, so the row's second line reads as one.
             ? _activitySupportingStyle.copyWith(
@@ -1442,30 +1505,33 @@ class _ActivitySupportingAmountText extends StatelessWidget {
 }
 
 class _ActivityRowIcon extends StatelessWidget {
-  const _ActivityRowIcon({required this.row});
+  const _ActivityRowIcon({required this.row, this.homeStyle = false});
 
   static const _avatarSize = _activityRowAvatarSize;
-  static const _progressRingSize = _activityRowAvatarSize * (37.0 / 32.0);
 
   final ActivityRowData row;
+  final bool homeStyle;
 
   @override
   Widget build(BuildContext context) {
+    final avatarSize = homeStyle ? 40.0 : _avatarSize;
+    final iconSize = homeStyle ? 18.0 : _activityRowAvatarIconSize;
+    final progressRingSize = avatarSize * (37.0 / 32.0);
     final progress = row.leadingProgressValue;
     if (progress != null) {
       return SizedBox.square(
-        dimension: _avatarSize,
+        dimension: avatarSize,
         child: OverflowBox(
-          maxWidth: _progressRingSize,
-          maxHeight: _progressRingSize,
+          maxWidth: progressRingSize,
+          maxHeight: progressRingSize,
           child: SizedBox.square(
-            dimension: _progressRingSize,
+            dimension: progressRingSize,
             child: CustomPaint(
               painter: _ActivityProgressRingPainter(progress: progress),
               child: Center(
                 child: AppIcon(
                   row.leadingIconName,
-                  size: _activityRowAvatarIconSize,
+                  size: iconSize,
                   color: row.leadingIconColor,
                   animated: row.leadingIconName == AppIcons.loader,
                 ),
@@ -1477,16 +1543,20 @@ class _ActivityRowIcon extends StatelessWidget {
     }
 
     return SizedBox.square(
-      dimension: _avatarSize,
-      child: _ActivityIconFallback(row: row),
+      dimension: avatarSize,
+      child: _ActivityIconFallback(row: row, iconSize: iconSize),
     );
   }
 }
 
 class _ActivityIconFallback extends StatelessWidget {
-  const _ActivityIconFallback({required this.row});
+  const _ActivityIconFallback({
+    required this.row,
+    this.iconSize = _activityRowAvatarIconSize,
+  });
 
   final ActivityRowData row;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -1498,7 +1568,7 @@ class _ActivityIconFallback extends StatelessWidget {
       child: Center(
         child: AppIcon(
           row.leadingIconName,
-          size: _activityRowAvatarIconSize,
+          size: iconSize,
           color: row.leadingIconColor,
           animated: row.leadingIconName == AppIcons.loader,
         ),

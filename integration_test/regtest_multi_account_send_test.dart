@@ -270,13 +270,13 @@ Future<String> _copyActiveShieldedAddress(WidgetTester tester) async {
   await _pumpUntil(
     tester,
     () => tester.any(
-      find.byKey(const ValueKey('receive_copy_shielded_address_button')),
+      find.byKey(const ValueKey('receive_copy_address_button')),
     ),
     description: 'shielded receive copy button',
   );
   await _tapWidget(
     tester,
-    const ValueKey('receive_copy_shielded_address_button'),
+    const ValueKey('receive_copy_address_button'),
   );
   final data = await Clipboard.getData('text/plain');
   final address = data?.text?.trim() ?? '';

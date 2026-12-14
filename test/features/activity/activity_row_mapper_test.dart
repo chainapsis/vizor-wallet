@@ -495,6 +495,83 @@ void main() {
     );
   });
 
+  for (final (kind, pool, title, direction) in [
+    (
+      'vault_deposit',
+      'ironwood',
+      'Deposited to vault',
+      'Shielded → Post-quantum',
+    ),
+    (
+      'vault_deposit',
+      'transparent',
+      'Deposited to vault',
+      'Transparent → Post-quantum',
+    ),
+    (
+      'vault_withdrawal',
+      'ironwood',
+      'Withdrawn from vault',
+      'Post-quantum → Shielded',
+    ),
+    (
+      'vault_withdrawal',
+      'transparent',
+      'Withdrawn from vault',
+      'Post-quantum → Transparent',
+    ),
+  ]) {
+    testWidgets('vault activity: $direction', (tester) async {
+      final deposit = kind == 'vault_deposit';
+      rust_sync.TransactionInfo transfer({
+        bool pending = false,
+        bool expired = false,
+      }) => _transaction(
+        txKind: kind,
+        activityPool: pool,
+        displayPool: deposit ? 'quantum_safe' : pool,
+        minedHeight: pending || expired ? BigInt.zero : null,
+        expiredUnmined: expired,
+        fee: BigInt.from(10000),
+        accountBalanceDelta: -10000,
+      );
+      final row = await mapRow(tester, transfer());
+      expect(row.title, title);
+      expect(row.subtitle, direction);
+      expect(row.labelMaxLines, 2);
+      expect(row.leadingIconName, AppIcons.postQuantum);
+      expect(row.amountText, '120 ZEC');
+      final pending = await mapRow(
+        tester,
+        transfer(pending: true),
+        pendingLabel: 'Checking',
+      );
+      expect(
+        pending.title,
+        deposit ? 'Depositing to vault...' : 'Withdrawing from vault...',
+      );
+      expect(pending.leadingIconName, AppIcons.loader);
+      expect(pending.subtitle, 'Checking');
+      final failed = await mapRow(tester, transfer(expired: true));
+      expect(failed.title, deposit ? 'Deposit failed' : 'Withdrawal failed');
+      expect(failed.statusText, 'Failed');
+      expect(failed.subtitle, direction);
+    });
+  }
+
+  testWidgets('a PQ payment stays a payment regardless of its pool', (
+    tester,
+  ) async {
+    for (final kind in ['sent', 'received']) {
+      final row = await mapRow(
+        tester,
+        _transaction(txKind: kind, displayPool: 'quantum_safe'),
+      );
+      expect(row.title, kind == 'sent' ? 'Sent' : 'Received');
+      expect(row.subtitle, 'Post-quantum');
+    }
+  });
+
   testWidgets('confirmed migration renders as an Ironwood activity row', (
     tester,
   ) async {

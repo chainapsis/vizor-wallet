@@ -447,11 +447,27 @@ fn send_checks_by_tip_around_the_upgrade() {
 
 #[test]
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
-    let network = WalletNetwork::Test;
+    for network in [WalletNetwork::Main, WalletNetwork::Test] {
+        check_upgrade_holds(network);
+    }
+}
+
+fn check_upgrade_holds(network: WalletNetwork) {
     let activation = network
         .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
+    let window = network_upgrade::hold_heights(&network, activation - 30).unwrap();
+    assert_eq!(window.migration_hold_from_tip, activation - 11);
+    assert_eq!(window.send_hold_from_tip, activation - 4);
+    assert!(window.holds_migrations_at(activation - 1));
+    assert!(!window.holds_migrations_at(activation));
+    let old_target = BlockHeight::from_u32(activation - 5);
+    assert_eq!(
+        send_expiry_height_for_live_tip(&network, old_target, activation - 5).unwrap(),
+        BlockHeight::from_u32(activation - 1)
+    );
+    assert!(send_expiry_height_for_live_tip(&network, old_target, activation - 1).is_err());
     for tip in activation - 30..activation + 5 {
         let heights = network_upgrade::hold_heights(&network, tip);
         let before_upgrade = |from: fn(&network_upgrade::HoldHeights) -> u32| {
@@ -474,7 +490,10 @@ fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
         network_upgrade::hold_heights(&network, activation - 1).map(|h| h.next_activation_height),
         Some(activation)
     );
-    assert!(network_upgrade::hold_heights(&network, activation).is_none());
+    assert_eq!(
+        network_upgrade::hold_heights(&network, activation).map(|h| h.next_activation_height),
+        None
+    );
 }
 
 #[test]
@@ -2830,6 +2849,8 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
                 Some(orchard_recipient),
                 None,
                 None,
+                None,
+                None,
             )
             .expect("UA with an Orchard receiver is valid");
             Address::from(ua).to_zcash_address(&network)
@@ -4532,7 +4553,7 @@ fn execute_result_distinguishes_rejection_without_asserting_finality() {
 fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
     let path = path.to_str().unwrap();
@@ -4545,7 +4566,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4722,7 +4743,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
 fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     const DISCOVERY_FORBIDDEN: &str = "Public transparent discovery is forbidden";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
@@ -4739,7 +4760,7 @@ fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4899,6 +4920,8 @@ fn gift_card_batch_address(index: u32) -> String {
         Some(gift_card_batch_orchard_receiver(index)),
         None,
         None,
+        None,
+        None,
     )
     .expect("UA with an Orchard receiver is valid");
     Address::from(ua)
@@ -4973,6 +4996,8 @@ fn fabricated_batch_step(
         .map(|index| {
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(gift_card_batch_orchard_receiver(index + 1)),
+                None,
+                None,
                 None,
                 None,
             )
@@ -5051,7 +5076,9 @@ fn validate_batch(
     let result = validate_payment_link_batch_proposal(proposal, WalletNetwork::Regtest, signer);
     if let Err(error) = &result {
         assert!(
-            error.message.starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
+            error
+                .message
+                .starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
             "older builds show only prefixed batch errors: {}",
             error.message
         );

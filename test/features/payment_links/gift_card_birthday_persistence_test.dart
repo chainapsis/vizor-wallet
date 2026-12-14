@@ -403,6 +403,7 @@ class ReviewSync extends FakeSyncNotifier {
   Future<T> runWithAuthoritativeSpendable<T>({
     required String accountUuid,
     required Future<T> Function() operation,
+    bool quantumSafe = false,
   }) async {
     if (!feeEntered.isCompleted) feeEntered.complete();
     await feeGate?.future;

@@ -812,7 +812,9 @@ fn ensure_table(conn: &rusqlite::Connection) -> Result<(), String> {
     // Added after release; earlier builds ignore it and read `message`.
     let has_notices: bool = conn
         .query_row(
-            &format!("SELECT COUNT(*) > 0 FROM pragma_table_info('{TABLE}') WHERE name = 'notices'"),
+            &format!(
+                "SELECT COUNT(*) > 0 FROM pragma_table_info('{TABLE}') WHERE name = 'notices'"
+            ),
             [],
             |row| row.get(0),
         )
@@ -1527,7 +1529,9 @@ mod tests {
         ensure_table(&conn).unwrap();
         ensure_table(&conn).unwrap();
         let notices: Option<String> = conn
-            .query_row(&format!("SELECT notices FROM {TABLE}"), [], |row| row.get(0))
+            .query_row(&format!("SELECT notices FROM {TABLE}"), [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(notices, None);
         let payloads: (Vec<u8>, Vec<u8>, String) = conn.query_row(
@@ -1819,12 +1823,11 @@ mod tests {
         .unwrap();
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch("CREATE TRIGGER interrupt_outbox BEFORE UPDATE ON vizor_ledger_signed_operations WHEN NEW.state = 'result_pending_ack' BEGIN SELECT RAISE(ABORT, 'interrupted outcome write'); END").unwrap();
-        let server =
-            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
-                WalletNetwork::Regtest,
-                200,
-            )
-            .await;
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            WalletNetwork::Regtest,
+            200,
+        )
+        .await;
         assert!(broadcast(
             &path,
             &server.url,

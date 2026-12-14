@@ -29,3 +29,17 @@ Future<void> configureFastTestnetMigration({required bool enabled}) => RustLib
     .instance
     .api
     .crateApiSimpleConfigureFastTestnetMigration(enabled: enabled);
+
+/// Configures the explicitly activated Bonsai Regtest used by this Vizor build.
+Future<void> configureBonsaiRegtest({
+  required int nu71Height,
+  required int pqHeight,
+}) => RustLib.instance.api.crateApiSimpleConfigureBonsaiRegtest(
+  nu71Height: nu71Height,
+  pqHeight: pqHeight,
+);
+
+/// Activates NU8 and Bonsai payments together at `height` on a private fork of public
+/// Testnet. Call once at startup; a different height later is refused.
+Future<void> configureBonsaiTestnet({required int height}) =>
+    RustLib.instance.api.crateApiSimpleConfigureBonsaiTestnet(height: height);

@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/formatting/zec_amount.dart';
 import '../features/send/models/send_prefill_args.dart';
+import '../features/send/models/send_funding.dart';
 import '../features/send/services/payment_request_precheck.dart';
 import '../features/send/services/send_flow.dart';
 import '../features/send/widgets/payment_request_card.dart';
@@ -175,6 +176,7 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
 
   /// The spendable balance the shortfall on screen was decided on.
   BigInt? _shortfallSpendable;
+  SendFunding _shortfallFunding = SendFunding.shielded;
 
   /// The pre-check currently asking Rust, if any.
   ///
@@ -375,6 +377,7 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
       ref.read(accountProvider).value?.activeAccountUuid,
     ),
     gatedByMigration: ref.read(migrationSendGateProvider),
+    funding: _shortfallFunding,
   );
 
   /// Re-runs the same pre-check on the same request now that the wallet can
@@ -423,8 +426,9 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
   Future<void> present(
     SendPrefillArgs prefill, {
     required PaymentRequestSource source,
+    bool? fromVault,
   }) {
-    prefill = prefill.withRequestSource(source);
+    prefill = prefill.withRequestSource(source, fromVault: fromVault);
     final replaced = state;
     // "Scan original QR": a scan replacing an incoming link's card is the user
     // checking that link, so say whether the two ask for the same payment.
@@ -684,7 +688,10 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
     // A restored last-completed snapshot is stale by construction, and a sync
     // still short of the tip has not seen every note yet, so both hand the
     // verdict to the proposal instead.
-    final spendableIsAuthoritative = sync.hasSettledSpendableBalance;
+    // A settled shielded scan can precede the first vault discovery.
+    final spendableIsAuthoritative =
+        sync.hasSettledSpendableBalance &&
+        (!current.prefill.fromVault || sync.displayQuantumSafeBalance != null);
 
     final result = await ref
         .read(paymentRequestPrecheckProvider)
@@ -737,7 +744,9 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
       case PaymentRequestPrecheckInsufficientFunds(
         :final spendableText,
         :final spendable,
+        :final funding,
       ):
+        _shortfallFunding = funding;
         _publish(
           live.copyWith(
             view: live.view.copyWithStatus(

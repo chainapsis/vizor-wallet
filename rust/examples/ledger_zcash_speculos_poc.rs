@@ -223,7 +223,8 @@ fn run_prepare_fixture(config: Config) -> Result<(), String> {
         .map_err(|error| format!("Write {}: {error}", tex_step_2_path.display()))?;
     let voting_db = zcash_voting::round::VotingDb::open(":memory:").map_err(|e| e.to_string())?;
     voting_db.set_wallet_id("speculos-ledger-voting");
-    let voting_requests = voting::signing_requests(&export.ufvk, &export.seed_fingerprint, &voting_db, true)?;
+    let voting_requests =
+        voting::signing_requests(&export.ufvk, &export.seed_fingerprint, &voting_db, true)?;
     let voting_bundle_1 = &voting_requests[0];
     let voting_bundle_2 = &voting_requests[1];
     let voting_bundle_1_path = pczt_path.with_extension("voting-bundle-1.pczt");
@@ -631,9 +632,23 @@ impl Parameters for PreIronwoodMainNetwork {
     }
 
     fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        // List the active upgrades so one added later stays inactive.
         match nu {
-            NetworkUpgrade::Nu6_3 | NetworkUpgrade::Nu7 => None,
-            _ => Some(BlockHeight::from_u32(1)),
+            NetworkUpgrade::Overwinter
+            | NetworkUpgrade::Sapling
+            | NetworkUpgrade::Blossom
+            | NetworkUpgrade::Heartwood
+            | NetworkUpgrade::Canopy
+            | NetworkUpgrade::Nu5
+            | NetworkUpgrade::Nu6
+            | NetworkUpgrade::Nu6_1
+            | NetworkUpgrade::Nu6_2 => Some(BlockHeight::from_u32(1)),
+            // The hardware matrix turns every later upgrade on, NU8 included, to check
+            // whether the app signs on an NU8 chain.
+            _ if std::env::var_os("VIZOR_LEDGER_SMOKE_ALL_UPGRADES").is_some() => {
+                Some(BlockHeight::from_u32(1))
+            }
+            _ => None,
         }
     }
 }
@@ -1524,7 +1539,8 @@ mod tests {
                 .unwrap();
         let ufvk = usk
             .to_unified_full_viewing_key()
-            .encode(&WalletNetwork::Main);
+            .encode(&WalletNetwork::Main)
+            .unwrap();
         let fingerprint = [9; 32];
         prepare_fixture_wallet(&db_path, "main", &ufvk, &fingerprint, 0).unwrap();
 

@@ -67,11 +67,11 @@ pub(crate) use migration::{
 };
 pub use pczt::{
     add_proofs_to_pczt, create_pczt_from_proposal, create_tex_pczts_from_proposal,
-    discard_proposal, prepare_pczt_for_keystone_batch,
-    redact_pczt_for_signer, retain_proposal_lock_until_expiry, start_orchard_proving_key_warmup,
+    discard_proposal, prepare_pczt_for_keystone_batch, redact_pczt_for_signer,
+    retain_proposal_lock_until_expiry, start_orchard_proving_key_warmup,
     store_and_broadcast_pczts_with_compact_signatures_for_proposal,
-    store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt,
-    StoreAndBroadcastPcztsResult, TexPcztPair,
+    store_and_broadcast_signed_pczts_for_proposal, KeystoneBatchPczt, StoreAndBroadcastPcztsResult,
+    TexPcztPair,
 };
 pub(crate) use pczt::{
     expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
@@ -105,8 +105,8 @@ pub(crate) use send::{
 };
 pub(crate) use send::{estimate_fee_with_swap_refund, propose_send, propose_send_with_swap_refund};
 pub(crate) use send::{
-    estimate_send_max_for_purpose, propose_payment_link_batch, propose_send_for_purpose,
-    SendPurpose,
+    estimate_send_max_for_purpose, estimate_shielded_fee, propose_payment_link_batch,
+    propose_send_for_purpose, SendPurpose,
 };
 pub(crate) use send::{get_orchard_migration_immediate_plan, get_orchard_migration_private_plan};
 // Internal-only re-export for `sync_engine::run_sync_impl`'s
@@ -505,6 +505,19 @@ pub fn rewind_to_height(db_path: &str, network: WalletNetwork, height: u64) -> R
     Ok(actual)
 }
 
+/// Whether `bytes` carry a Bonsai PCZT header. wallet-libraries wrote these
+/// as PCZT v3 and now writes v4 (scoped key origins), so hardware signing
+/// paths refuse both. Builds without the `bonsai-regtest` feature keep
+/// these guards too, so this lives outside the gated `bonsai` module.
+pub(crate) fn is_bonsai_pczt(bytes: &[u8]) -> bool {
+    [b"PCZT\x03\x00\x00\x00", b"PCZT\x04\x00\x00\x00"]
+        .iter()
+        .any(|header| bytes.starts_with(*header))
+}
+
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) mod bonsai;
+
 // ======================== Address Validation ========================
 
 /// What checking a user-entered address against the wallet's network found.
@@ -518,6 +531,8 @@ pub enum AddressValidation {
         address_type: String,
         /// Equivalent TEX destination, only for a network-validated P2PKH address.
         tex_address: Option<String>,
+        /// A valid address without a destination supported by the PQ builder.
+        vault_unsupported: bool,
     },
     /// Parses and is a kind we can send to, but carries another network's
     /// encoding — a `utest1…` pasted into a mainnet wallet, say.
@@ -553,6 +568,11 @@ pub fn validate_address(
         .convert::<Address>()
         .map_err(|e| format!("Invalid: {e}"))?
     {
+        Address::Unified(ref a)
+            if !a.has_orchard() && !a.has_sapling() && a.has_pq_transparent() =>
+        {
+            "quantum_safe"
+        }
         Address::Unified(_) => "unified",
         Address::Sapling(_) => "sapling",
         Address::Transparent(_) => "transparent",
@@ -563,6 +583,19 @@ pub fn validate_address(
     match parsed.convert_if_network::<Address>(network.network_type()) {
         Ok(address) => {
             use zcash_address::ToAddress;
+            // Mirror bonsai::shielded::destination. Never reinterpret TEX as
+            // P2PKH, or fall back from a shielded receiver to a public one.
+            let vault_unsupported = match &address {
+                Address::Transparent(_) => false,
+                Address::Tex(_) | Address::Sapling(_) => true,
+                Address::Unified(ua) => {
+                    ua.expiry_height().is_some()
+                        || ua.expiry_time().is_some()
+                        || (!ua.has_orchard()
+                            && (ua.has_sapling()
+                                || (!ua.has_pq_transparent() && ua.transparent().is_none())))
+                }
+            };
             let tex_address = match address {
                 Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
                     hash,
@@ -572,6 +605,7 @@ pub fn validate_address(
             Ok(AddressValidation::Valid {
                 address_type,
                 tex_address,
+                vault_unsupported,
             })
         }
         Err(ConversionError::IncorrectNetwork { .. }) => {
@@ -1147,6 +1181,7 @@ mod tests {
                     .to_string();
             let AddressValidation::Valid {
                 tex_address: Some(tex),
+                vault_unsupported: false,
                 ..
             } = validate_address(&address, network).unwrap()
             else {
@@ -1160,6 +1195,7 @@ mod tests {
                 validate_address(&tex, network).unwrap(),
                 AddressValidation::Valid {
                     tex_address: None,
+                    vault_unsupported: true,
                     ..
                 }
             ));

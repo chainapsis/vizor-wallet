@@ -351,7 +351,7 @@ def main(argv=None):
             if args == ['--check']:
                 contract(ROOT)
                 run([str(guard_binary()), 'check'], ROOT, source=(ROOT / RUST).read_bytes())
-                print('All five bridge secret-input boundaries validated.')
+                print('All registered bridge secret-input boundaries validated.')
             else:
                 generate(ROOT, transaction)
     except Cancelled as error:

@@ -19,6 +19,7 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_re
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_service.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -273,6 +274,8 @@ class _Fixture {
     container = ProviderContainer(
       overrides: [
         appBootstrapProvider.overrideWithValue(_bootstrap),
+        // Keep the desktop sidebar from starting the live NU8 polling timer.
+        postQuantumActiveProvider.overrideWithValue(true),
         accountProvider.overrideWith(() => accounts),
         appSecurityProvider.overrideWith(() => security),
         syncProvider.overrideWith(
