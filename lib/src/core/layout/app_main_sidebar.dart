@@ -281,9 +281,9 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
             CompositedTransformFollower(
               link: _accountMenuLink,
               showWhenUnlinked: false,
-              targetAnchor: Alignment.topLeft,
+              targetAnchor: Alignment.bottomLeft,
               followerAnchor: Alignment.topLeft,
-              offset: const Offset(0, 48),
+              offset: const Offset(0, AppSpacing.xxs),
               child: _SidebarAccountsPopover(
                 accounts: accounts,
                 activeAccountUuid: activeAccountUuid,
@@ -1067,8 +1067,8 @@ class _SidebarAccountHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final row = SizedBox(
-      height: 44,
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xxs),
         child: Row(
@@ -1080,6 +1080,7 @@ class _SidebarAccountHeader extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1088,6 +1089,7 @@ class _SidebarAccountHeader extends StatelessWidget {
                       Expanded(
                         child: Text(
                           accountName,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.labelLarge.copyWith(
                             color: colors.text.accent,
@@ -1106,6 +1108,7 @@ class _SidebarAccountHeader extends StatelessWidget {
                         child: Text(
                           balanceLabel,
                           key: const ValueKey('sidebar_account_balance'),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.labelLarge.copyWith(
                             color: colors.text.secondary,
