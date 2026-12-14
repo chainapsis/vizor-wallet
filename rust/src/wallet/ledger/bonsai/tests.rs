@@ -143,6 +143,20 @@ fn combined_account_export_checks_the_scope_and_streams_one_key() {
     replies[0] = Ok(header);
     replies.insert(1, Ok(vec![b'a'; 75]));
     let device = ScriptedDevice::new(replies.clone());
+    let cancelled = ScriptedDevice::new(replies.clone());
+    assert_eq!(
+        read_account(&cancelled, 0, 1, || Err("cancelled".into())).unwrap_err(),
+        "cancelled"
+    );
+    assert_eq!(cancelled.sent.borrow().len(), 1);
+    let mut disconnected = replies.clone();
+    disconnected[3] = Err("USB disconnected".into());
+    let interrupted = ScriptedDevice::new(disconnected);
+    assert_eq!(
+        read_account(&interrupted, 0, 1, || Ok(())).unwrap_err(),
+        "USB disconnected"
+    );
+    assert_eq!(interrupted.sent.borrow().len(), 4);
     let mut approvals = 0;
     let (ufvk, actual) = read_account(&device, 0, 1, || {
         approvals += 1;

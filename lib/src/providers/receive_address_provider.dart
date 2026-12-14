@@ -54,6 +54,10 @@ enum ReceiveAddressRequest {
   final String wireName;
 }
 
+class HardwareAddressPreparationRequired implements Exception {
+  const HardwareAddressPreparationRequired();
+}
+
 class ReceiveAddressService {
   ReceiveAddressService(this._ref);
 
@@ -125,7 +129,11 @@ class ReceiveAddressService {
   Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
     pq_native.ensurePostQuantumBackendAvailable();
     final cached = await readCachedBonsaiReceiveAddress(accountUuid);
-    return cached ?? await prepareBonsaiReceiveAddress(accountUuid);
+    if (cached != null) return cached;
+    if (_ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      throw const HardwareAddressPreparationRequired();
+    }
+    return prepareBonsaiReceiveAddress(accountUuid);
   }
 
   /// Transactional callers still prepare against authoritative discovery.
@@ -311,7 +319,17 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     return const AsyncLoading();
   }
 
-  Future<void> _reload(int generation, {required bool prepare}) async {
+  Future<void> prepareAddress() async {
+    if (_reading || !state.hasError) return;
+    state = const AsyncLoading();
+    await _reload(_generation, prepare: true, userInitiated: true);
+  }
+
+  Future<void> _reload(
+    int generation, {
+    required bool prepare,
+    bool userInitiated = false,
+  }) async {
     if (!ref.mounted || generation != _generation) return;
     if (_reading) {
       _pendingRead = true;
@@ -320,7 +338,12 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = true;
     try {
       final service = ref.read(receiveAddressServiceProvider);
-      final address = prepare
+      final address = userInitiated
+          ? await service.prepareBonsaiReceiveAddress(
+              accountUuid,
+              policy: HardwareKeyPolicy.userInitiated,
+            )
+          : prepare
           ? await service.loadBonsaiReceiveAddress(accountUuid)
           : await service.readCachedBonsaiReceiveAddress(accountUuid);
       if (!ref.mounted || generation != _generation) return;

@@ -83,9 +83,9 @@ impl LedgerAppSupport {
 }
 
 const ZCASH_APP_NAME: &str = "Zcash";
-/// The Regtest build of the Zcash app, which Ledger Bonsai testing runs.
-#[cfg(feature = "ledger-bonsai")]
-const ZCASH_REGTEST_APP_NAME: &str = "Zcash Test";
+/// The testnet build of the Zcash app, which derives at coin type 1. Ledger
+/// Bonsai testing on Regtest runs it too.
+const ZCASH_TESTNET_APP_NAME: &str = "Zcash Test";
 const DASHBOARD_APP_NAMES: [&str; 3] = ["BOLOS", "OLOS", "OLOS\0"];
 /// Leads errors where the device's signatures verify against keys other than
 /// this account's, so the UI can ask for the Ledger that holds the account.
@@ -661,14 +661,29 @@ fn wait_for_device_app(
     }
 }
 
-/// Whether `name` is the Zcash app, or with `ledger-bonsai` its Regtest build.
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-fn is_zcash_app(name: &str) -> bool {
-    #[cfg(feature = "ledger-bonsai")]
-    if name == ZCASH_REGTEST_APP_NAME {
-        return true;
+/// Whether this process pairs Ledger accounts on Testnet. Only a `bonsai-hardware`
+/// build serving a Bonsai Testnet does, through the testnet build of the Zcash app.
+pub(crate) fn pairs_on_testnet() -> bool {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        crate::wallet::network::bonsai_fork_configured(crate::wallet::network::WalletNetwork::Test)
     }
-    name == ZCASH_APP_NAME
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        false
+    }
+}
+
+/// The Zcash app this process pairs with (see [`pairs_on_testnet`]). Keep in
+/// step with `ledgerZcashAppName` in
+/// `lib/src/features/ledger/widgets/ledger_device_app_prompt.dart`.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn zcash_app_name() -> &'static str {
+    if pairs_on_testnet() {
+        ZCASH_TESTNET_APP_NAME
+    } else {
+        ZCASH_APP_NAME
+    }
 }
 
 /// Whether `name` is the Zcash app this process pairs with, or in a `bonsai-hardware`
@@ -710,7 +725,7 @@ pub fn get_ufvk(
     if let Some(version) = expected_app_version {
         require_readiness_app(&transport.current_app()?, version)?;
     }
-    transport.ufvk(account_index, coin_type)
+    transport.run_export(|device| device.ufvk(account_index, coin_type))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

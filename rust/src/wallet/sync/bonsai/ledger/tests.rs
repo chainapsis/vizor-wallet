@@ -319,8 +319,24 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     let mut db = open_wallet_db_for_read(path, network).unwrap();
     db.update_chain_tip(20.into()).unwrap();
     assert!(has_pq_keys(&conn, id).unwrap());
-    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    drop(db);
+    drop(conn);
+
+    // Reopen without a signer and discover a new payment to the imported receiver.
+    let raw = open_readonly_conn(f.path())
+        .unwrap()
+        .query_row("SELECT raw FROM pq_transparent_transactions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_receipt(raw, 20).await;
     assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
+    assert_eq!(
+        super::super::balance(path, &uuid).unwrap().unwrap().0,
+        1_000_000
+    );
+    let mut db = open_wallet_db_for_read(path, network).unwrap();
     let address = keys::cached_bonsai_receive_address(path, network, &uuid)
         .unwrap()
         .unwrap();

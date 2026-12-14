@@ -3487,6 +3487,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) => operation();
 
   @override
