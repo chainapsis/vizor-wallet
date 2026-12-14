@@ -37,6 +37,68 @@ import '../../figma_compare/figma_compare_font_loader.dart';
 class _ReceiveKey extends Fake implements rust_ledger.HardwareReceiveKey {}
 
 void main() {
+  for (final outcome in ['ready', 'cancelled', 'still busy']) {
+    testWidgets('USB after viewing key approval when Ledger is $outcome', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      var approvals = 0;
+      var requests = 0;
+      final key = _ReceiveKey();
+      await tester.pumpWidget(
+        _harness(
+          connector: (_) async {
+            approvals++;
+            return const LedgerDeviceAccount(
+              ufvk: 'approved',
+              seedFingerprint: [1],
+              accountIndex: 0,
+              appVersion: '3.9.4',
+            );
+          },
+          canceller: () async {},
+          prepareKey: (account) async {
+            requests++;
+            if (outcome == 'ready' && requests == 4) return key;
+            throw requests.isEven
+                ? 'ledger_status_6601: switching'
+                : 'ledger_status_6901: busy';
+          },
+          onBirthday: (account) => expect(account.receiveKey, same(key)),
+          importer:
+              ({
+                required name,
+                required account,
+                required birthdayHeight,
+                required profilePictureId,
+              }) async {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(requests, 1);
+      if (outcome == 'cancelled') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 10),
+      );
+      expect(approvals, 1);
+      expect(
+        find.text('birthday-approved'),
+        outcome == 'ready' ? findsOneWidget : findsNothing,
+      );
+      if (outcome == 'cancelled') expect(requests, 1);
+      if (outcome == 'still busy') {
+        expect(find.text('Try again'), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('USB waits for the receive key and retries a lost connection', (
     tester,
   ) async {
