@@ -265,6 +265,65 @@ impl Device for SeedDevice {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
+    use zcash_client_backend::data_api::WalletWrite;
+    let f = Fixture::ledger();
+    let network = WalletNetwork::Regtest;
+    let ufvk = keys::get_account_export_metadata(f.path(), network, &f.uuid)
+        .unwrap()
+        .hardware_ufvk
+        .unwrap();
+    let prepared = prepare_receive_key(network, &ufvk, 0, "test").unwrap();
+    let device = device_account(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+    LEDGERS.lock().unwrap().remove(&device.public_key);
+
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let path = file.path().to_str().unwrap();
+    let import = |index, kind| {
+        keys::import_hardware_account_with_key(
+            path,
+            network,
+            "Ledger",
+            &ufvk,
+            &[7; 32],
+            index,
+            Some(2),
+            kind,
+            Some(&prepared),
+        )
+    };
+    let ledger = keys::HardwareSignerKind::Ledger;
+    assert!(import(1, ledger).is_err());
+    assert!(import(0, keys::HardwareSignerKind::Keystone).is_err());
+    ensure_import_table(path).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER reject_key BEFORE INSERT ON ext_vizor_ledger_bonsai_keys
+        BEGIN SELECT RAISE(ABORT,'key write failed'); END",
+    )
+    .unwrap();
+    assert!(import(0, ledger).unwrap_err().contains("key write failed"));
+    assert!(keys::list_accounts(path, network).unwrap().is_empty());
+    conn.execute_batch("DROP TRIGGER reject_key").unwrap();
+    let (uuid, _) = import(0, ledger).unwrap();
+    let id = keys::parse_account_uuid(&uuid).unwrap();
+    let stored = stored_keys(path, id).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].index, 0);
+    let mut db = open_wallet_db_for_read(path, network).unwrap();
+    db.update_chain_tip(20.into()).unwrap();
+    assert!(has_pq_keys(&conn, id).unwrap());
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
+    let address = keys::cached_bonsai_receive_address(path, network, &uuid)
+        .unwrap()
+        .unwrap();
+    assert_eq!(address, f.address);
+    let next = PqKeyIndex::new(1).unwrap();
+    assert!(!provision(path, &mut db, id, next..next.saturating_add(1), None).unwrap());
+}
+
 #[test]
 fn ledger_keys_provision_and_issue_receivers() {
     let f = Fixture::ledger();

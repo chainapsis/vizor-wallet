@@ -54,25 +54,26 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Refresh provisioned accounts only when this build supports their signer.
-/// Unsupported hardware must never interrupt ordinary sync.
-pub(crate) fn should_refresh_pq_account(
+/// Sync can also start from the key saved at import, before the SDK has a chain tip.
+pub(crate) fn has_pq_keys(
     conn: &rusqlite::Connection,
     account: AccountUuid,
 ) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT a.key_source FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
-         WHERE a.uuid=?1 AND k.scope=0 AND k.key_index=0",
+    let provisioned: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.key_index=0)",
         [account.expose_uuid()],
-        |row| {
-            let source: Option<String> = row.get(0)?;
-            Ok(supports(keys::HardwareSignerKind::from_key_source(
-                source.as_deref(),
-            )))
-        },
-    )
-    .optional()
-    .map(|supported| supported.unwrap_or(false))
+        |r| r.get(0),
+    )?;
+    #[cfg(feature = "bonsai-hardware")]
+    if !provisioned && conn.table_exists(None, "ext_vizor_ledger_bonsai_keys")? {
+        return conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ext_vizor_ledger_bonsai_keys
+             WHERE account_uuid=?1 AND key_index=0)",
+            [account.expose_uuid()],
+            |r| r.get(0),
+        );
+    }
+    Ok(provisioned)
 }
 
 /// Account `?1`'s signed payments that can still be mined after block `?2`, were
@@ -539,7 +540,7 @@ pub(crate) async fn refresh_at(
 
 /// Runs discovery over a new channel to `url`, provisioning keys from `seed` when it is
 /// given. Without a seed, returns the key range discovery stopped at, for another signer
-/// to provide, once any stored Keystone keys run out (see `keystone::provision_stored`).
+/// to provide, once stored hardware keys run out.
 /// Completed discovery retries pending payments, as in [`refresh`].
 async fn discover(
     path: &str,
@@ -641,13 +642,17 @@ async fn refresh_inner(
                     #[cfg(feature = "bonsai-hardware")]
                     Some(KeySource::Ledger(app_version)) => {
                         tokio::task::block_in_place(|| {
-                            ledger::provision(path, &mut db, id, range, app_version)
-                        })?;
+                            ledger::provision(path, &mut db, id, range, Some(app_version))
+                        })?
+                        .then_some(())
+                        .ok_or("Not a Ledger account")?;
                         continue;
                     }
                     None => {
                         #[cfg(feature = "bonsai-hardware")]
-                        if keystone::provision_stored(path, &mut db, id, range.clone())? {
+                        if ledger::provision(path, &mut db, id, range.clone(), None)?
+                            || keystone::provision_stored(path, &mut db, id, range.clone())?
+                        {
                             continue;
                         }
                         // Partial coverage cannot establish that the inputs remain unspent.

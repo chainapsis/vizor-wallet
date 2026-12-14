@@ -31,6 +31,7 @@ enum _Phase {
   devices,
   connecting,
   reading,
+  preparingAddress,
   empty,
   failed,
   cancelling,
@@ -202,7 +203,10 @@ class _LedgerDesktopConnectModalState
   }
 
   void _read([LedgerBleDevice? device]) {
-    if (_closing || _phase == _Phase.connecting || _phase == _Phase.reading) {
+    if (_closing ||
+        _phase == _Phase.connecting ||
+        _phase == _Phase.reading ||
+        _phase == _Phase.preparingAddress) {
       return;
     }
     final generation = ++_generation;
@@ -242,9 +246,20 @@ class _LedgerDesktopConnectModalState
         );
       }
       setState(() => _phase = _Phase.reading);
-      final account = _bluetooth
+      var account = _bluetooth
           ? await widget.bluetoothConnector(widget.accountIndex, _device!)
           : await widget.usbConnector(widget.accountIndex);
+      if (!_current(generation)) return;
+      final prepare = _bluetooth
+          ? null
+          : ref.read(ledgerReceiveKeyLoaderProvider);
+      if (prepare != null) {
+        final check = ref.read(ledgerDeviceRequestsProvider).capture();
+        setState(() => _phase = _Phase.preparingAddress);
+        final key = await prepare(account);
+        check();
+        account = account.withReceiveKey(key);
+      }
       if (_current(generation)) widget.onConnected(account);
     } catch (error) {
       _fail(generation, error);
@@ -459,9 +474,12 @@ class _LedgerDesktopConnectModalState
         ),
       );
     }
+    final preparingAddress = _phase == _Phase.preparingAddress;
     final procedure = !failed || (_declined && !_cleanupFailed);
     final opening = readiness.phase == LedgerAppReadinessPhase.confirmOpening;
-    final current = _bluetooth && _phase == _Phase.connecting
+    final current = preparingAddress
+        ? 2
+        : _bluetooth && _phase == _Phase.connecting
         ? 0
         : _declinedStep ??
               (opening
@@ -518,18 +536,25 @@ class _LedgerDesktopConnectModalState
                   busy: current == 1 && !failed,
                   requiresDeviceAction: opening && !failed,
                 ),
-                LedgerStep(
-                  context.l10n.ledgerStepApproveViewingKey,
-                  message: _declinedStep == 2
-                      ? _error
-                      : ledgerViewingKeyApprovalMessage(
-                          context.l10n,
-                          widget.accountIndex,
-                          readiness.version,
-                        ),
-                  busy: current == 2 && !failed,
-                  requiresDeviceAction: !failed,
-                ),
+                if (preparingAddress)
+                  LedgerStep(
+                    context.l10n.swapOneTimeAddressPreparing,
+                    message: context.l10n.ledgerSigningKeepLedgerConnected,
+                    busy: true,
+                  )
+                else
+                  LedgerStep(
+                    context.l10n.ledgerStepApproveViewingKey,
+                    message: _declinedStep == 2
+                        ? _error
+                        : ledgerViewingKeyApprovalMessage(
+                            context.l10n,
+                            widget.accountIndex,
+                            readiness.version,
+                          ),
+                    busy: current == 2 && !failed,
+                    requiresDeviceAction: !failed,
+                  ),
               ],
             )
           : _message(_error!),
