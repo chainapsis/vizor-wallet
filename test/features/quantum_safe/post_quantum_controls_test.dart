@@ -272,11 +272,32 @@ void postQuantumControlTests() {
               .hasFocus,
           isTrue,
         );
-        expect(field.cursorWidth, 3);
+        expect(field.cursorWidth, mobile ? 3 : 2);
+        expect(field.textAlign, mobile ? TextAlign.center : TextAlign.start);
+        expect(tester.getSize(input).width, mobile ? 56 : 30);
         expect(
           find.byType(PayWizardStepper),
           deposit && !mobile ? findsOneWidget : findsNothing,
         );
+        // Compare the glyph bounds, since the field itself can stay put
+        // while selection-dependent letter spacing shifts the last digit.
+        const digit = TextSelection(baseOffset: 0, extentOffset: 1);
+        final hint = tester.renderObject<RenderParagraph>(
+          find.descendant(of: input, matching: find.text('0')),
+        );
+        final hintBox = hint.getBoxesForSelection(digit).single.toRect();
+        final center = hint.localToGlobal(hintBox.center);
+        await tester.enterText(input, '0');
+        for (final offset in [1, 0]) {
+          controller.selection = TextSelection.collapsed(offset: offset);
+          await tester.pump();
+          final editable = tester
+              .state<EditableTextState>(find.byType(EditableText))
+              .renderEditable;
+          final box = editable.getBoxesForSelection(digit).single.toRect();
+          expect(box.width, closeTo(hintBox.width, .01));
+          expect(editable.localToGlobal(box.center).dx, closeTo(center.dx, .5));
+        }
         await tester.enterText(input, ',5');
         await tester.pump();
         expect(controller.text, '0.5');

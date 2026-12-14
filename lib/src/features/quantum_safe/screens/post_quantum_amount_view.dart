@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart'
     show TextField, InputDecoration, TextInputType, showDialog;
 import 'package:flutter/widgets.dart';
@@ -274,55 +276,27 @@ class _PoolLine extends StatelessWidget {
   }
 }
 
-/// Leave a gap before the native trailing caret, without adding characters
-/// to the editable value, clipboard or selection. Keep IME composition intact.
-class VaultAmountController extends TextEditingController {
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    if (text.isEmpty ||
-        !selection.isCollapsed ||
-        selection.extentOffset != text.length ||
-        (withComposing && !value.composing.isCollapsed)) {
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
-    return TextSpan(
-      style: style,
-      children: [
-        TextSpan(text: text.substring(0, text.length - 1)),
-        TextSpan(
-          text: text.substring(text.length - 1),
-          style: const TextStyle(letterSpacing: AppSpacing.xs),
-        ),
-      ],
-    );
-  }
-}
-
 class _MoveAmountInput extends StatelessWidget {
   const _MoveAmountInput({required this.controller, this.focusNode});
+
   final TextEditingController controller;
   final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final style = AppTypography.displayLarge.copyWith(
-      color: c.text.accent,
-      fontSize: _mobile ? 36 : null,
-      height: _mobile ? 48 / 36 : null,
-    );
-    final unitStyle = AppTypography.headlineLarge.copyWith(
-      color: c.text.accent.withValues(alpha: .5),
-      fontSize: _mobile ? 30 : null,
-      height: _mobile ? 32 / 30 : null,
-    );
+    const cursorWidth = _mobile ? 3.0 : 2.0;
+    final style = AppTypography.displayLarge.copyWith(color: c.text.accent);
+    final hintStyle = style.copyWith(color: c.text.muted);
+    // A centered RenderEditable reserves the caret and its 1px gap and
+    // includes trailing letter spacing. The centered hint does neither.
+    final hintEnd = cursorWidth + 1 - (style.letterSpacing ?? 0);
+    final unitStyle = _mobile
+        ? style.copyWith(
+            color: c.text.accent.withValues(alpha: .5),
+            fontSize: 38,
+            height: 40 / 38,
+          )
+        : AppTypography.displaySmall.copyWith(color: c.text.muted);
     return LayoutBuilder(
       builder: (context, box) {
         final tickerWidth = payAmountInputWidth(
@@ -333,6 +307,12 @@ class _MoveAmountInput extends StatelessWidget {
           maxWidth: box.maxWidth,
           additionalWidth: 0,
         );
+        // Match Pay's field width and unit spacing on each form factor.
+        final room =
+            box.maxWidth -
+            math.max(_mobile ? 108.0 : 120.0, tickerWidth + AppSpacing.xs);
+        final maxWidth = math.min(box.maxWidth, _mobile ? 220.0 : 190.0);
+        const minWidth = _mobile ? 56.0 : 30.0;
         return ListenableBuilder(
           listenable: controller,
           builder: (context, _) {
@@ -340,21 +320,25 @@ class _MoveAmountInput extends StatelessWidget {
               context: context,
               text: controller.text,
               style: style,
-              maxWidth: box.maxWidth,
-              minWidth: 0,
-              additionalWidth: AppSpacing.xs + 3,
+              maxWidth: maxWidth,
+              minWidth: math.min(minWidth, maxWidth),
+              additionalWidth: _mobile ? AppSpacing.sm : 3,
             );
-            final room = box.maxWidth - tickerWidth - AppSpacing.xs;
             final stack =
-                room < 56 ||
+                room < minWidth ||
                 (MediaQuery.textScalerOf(context).scale(16) > 16 &&
                     desired > room);
+            final baseline = !_mobile && !stack;
             return Flex(
               direction: stack ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: baseline
+                  ? CrossAxisAlignment.baseline
+                  : CrossAxisAlignment.center,
+              textBaseline: baseline ? TextBaseline.alphabetic : null,
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: stack ? desired : desired.clamp(0, room).toDouble(),
+                  width: stack ? desired : math.min(desired, room),
                   child: TextField(
                     controller: controller,
                     focusNode: focusNode,
@@ -366,15 +350,26 @@ class _MoveAmountInput extends StatelessWidget {
                       CommaToDotInputFormatter(),
                       DecimalAmountInputFormatter(maxFractionDigits: 8),
                     ],
-                    textAlign: TextAlign.start,
+                    textAlign: _mobile ? TextAlign.center : TextAlign.start,
                     style: style,
                     cursorColor: c.text.accent,
-                    cursorHeight: MediaQuery.textScalerOf(context).scale(48),
-                    cursorWidth: 3,
-                    cursorRadius: const Radius.circular(AppRadii.full),
+                    cursorWidth: cursorWidth,
+                    cursorRadius: _mobile
+                        ? const Radius.circular(AppRadii.full)
+                        : null,
                     decoration: InputDecoration.collapsed(
-                      hintText: '0',
-                      hintStyle: style.copyWith(color: c.text.muted),
+                      hintText: _mobile ? null : '0',
+                      hintStyle: hintStyle,
+                      hint: _mobile
+                          ? Padding(
+                              padding: EdgeInsetsDirectional.only(end: hintEnd),
+                              child: Text(
+                                '0',
+                                textAlign: TextAlign.center,
+                                style: hintStyle,
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                 ),
@@ -382,15 +377,11 @@ class _MoveAmountInput extends StatelessWidget {
                   width: stack ? 0 : AppSpacing.xs,
                   height: stack ? AppSpacing.xxs : 0,
                 ),
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: stack
-                        ? 0
-                        : _mobile
-                        ? 0
-                        : 14,
-                  ),
-                  child: Text(kZcashDefaultCurrencyTicker, style: unitStyle),
+                Text(
+                  kZcashDefaultCurrencyTicker,
+                  style: unitStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             );

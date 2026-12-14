@@ -282,7 +282,7 @@ class QuantumVaultMoveInRoute extends ConsumerStatefulWidget {
 
 class _QuantumVaultMoveInRouteState
     extends ConsumerState<QuantumVaultMoveInRoute> {
-  final _controller = VaultAmountController();
+  final _controller = TextEditingController();
   final _focusNode = FocusNode();
   QuantumVaultSource? _source;
 
@@ -767,7 +767,7 @@ class _QuantumVaultMoveOutRouteState
   int _generation = 0;
   Future<String>? _receiver;
   String? _address;
-  final _amountController = VaultAmountController();
+  final _amountController = TextEditingController();
 
   @override
   SendReviewArgs? get proposal => _args;
