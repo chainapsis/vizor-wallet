@@ -45,6 +45,7 @@ import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
 import 'package:zcash_wallet/src/features/send/widgets/payment_request_host.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
@@ -290,6 +291,22 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> refreshAfterProposalRelease(String accountUuid) async {}
 }
 
+class _FundingSyncNotifier extends _FakeSyncNotifier {
+  void keepOnlyDisplayedNotes() {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        spendableBalance: BigInt.zero,
+        displaySpendableBalance: BigInt.from(500000000),
+        displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+      ),
+    );
+  }
+
+  void setPqBalance(BigInt value) {
+    state = AsyncData(state.requireValue.copyWith(quantumSafeBalance: value));
+  }
+}
+
 class _CancelRecoverySyncNotifier extends _FakeSyncNotifier {
   Completer<void>? refreshGate;
   int refreshCalls = 0;
@@ -511,6 +528,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  bool? postQuantumActive,
   bool initialReview = false,
   bool useRouteSteps = false,
   SendFlowKind flowKind = SendFlowKind.send,
@@ -590,6 +608,8 @@ Widget _app({
         _bootstrap(accountState: accountState),
       ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
+      if (postQuantumActive != null)
+        postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
       zecMarketDataSourceProvider.overrideWithValue(
@@ -1003,6 +1023,32 @@ void main() {
       ..physicalSize = const Size(520, 1100)
       ..devicePixelRatio = 1.0;
   });
+
+  testWidgets(
+    'Send tracks public funds independently of the shielded balance',
+    (tester) async {
+      final sync = _FundingSyncNotifier();
+      await tester.pumpWidget(
+        _app(postQuantumActive: true, syncNotifier: () => sync),
+      );
+      await tester.pumpAndSettle();
+      await _enterAddress(tester, _shieldedAddress);
+      final selector = find.byKey(const ValueKey('send_funding_pool'));
+      expect(selector, findsNothing);
+      sync.setPqBalance(BigInt.from(100000000));
+      await tester.pumpAndSettle();
+      expect(selector, findsOneWidget);
+      sync.setPqBalance(BigInt.zero);
+      await tester.pumpAndSettle();
+      expect(selector, findsNothing);
+      sync.setPqBalance(BigInt.from(100000000));
+      await tester.pumpAndSettle();
+      expect(selector, findsOneWidget);
+      sync.keepOnlyDisplayedNotes();
+      await tester.pumpAndSettle();
+      expect(selector, findsNothing);
+    },
+  );
 
   testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',

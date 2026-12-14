@@ -78,22 +78,35 @@ enum _SendPhase { compose, failed }
 enum MobileSendAmountInputMode { zec, usd }
 
 final _mobileSendSpendableStateProvider = Provider.autoDispose
-    .family<({BigInt balance, SpendableBalanceFreshness freshness}), String?>((
-      ref,
-      accountUuid,
-    ) {
-      final freshness = ref.watch(
-        syncProvider.select(
-          (value) => (value.value ?? SyncState())
-              .scopedToAccount(accountUuid)
-              .displaySpendableFreshness,
-        ),
-      );
+    .family<
+      ({
+        BigInt balance,
+        BigInt spendable,
+        SpendableBalanceFreshness freshness,
+        (BigInt, BigInt, BigInt)? pools,
+      }),
+      String?
+    >((ref, accountUuid) {
+      final sync =
+          ref.watch(syncProvider).value?.scopedToAccount(accountUuid) ??
+          SyncState();
+      final migration = ref.watch(ironwoodHomeMigrationPresentationProvider);
+      final ironwoodOnly =
+          migration.mode == IronwoodHomeMigrationCtaMode.resume &&
+          migration.accountUuid == accountUuid;
       return (
-        balance: ref.watch(
-          ironwoodMigrationAwareDisplaySpendableProvider(accountUuid),
-        ),
-        freshness: freshness,
+        balance: ironwoodOnly
+            ? sync.displayIronwoodBalance
+            : sync.displaySpendableBalance,
+        spendable: ironwoodOnly ? sync.ironwoodBalance : sync.spendableBalance,
+        freshness: sync.displaySpendableFreshness,
+        pools: ref.watch(postQuantumActiveProvider)
+            ? (
+                sync.ironwoodBalance,
+                sync.quantumSafeBalance,
+                sync.transparentBalance,
+              )
+            : null,
       );
     });
 
@@ -1211,34 +1224,45 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // ── Amount step ────────────────────────────────────────────────────
 
-  String? get _fundingPool {
+  SendFunding get _funding {
     if (widget.initialFundingPool == 'quantum_safe_only') {
-      return _fundingPoolChoice == 'ironwood'
-          ? 'ironwood'
-          : 'quantum_safe_only';
+      return (
+        pool: _fundingPoolChoice == 'ironwood'
+            ? 'ironwood'
+            : 'quantum_safe_only',
+        canChoose: true,
+      );
     }
     final account = ref.read(accountProvider).value?.activeAccount;
     final sync = ref.read(syncProvider).value;
     if (!ref.read(postQuantumActiveProvider) ||
         account == null ||
         account.isHardware ||
-        sync?.accountUuid != _activeAccountUuid ||
+        sync == null ||
+        sync.accountUuid != _activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {
-      return null;
+      return (pool: null, canChoose: false);
     }
-    if (_addressType == 'unified' &&
-        _fundingPoolChoice == null &&
-        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
-      return null;
-    }
-    return _fundingPoolChoice ??=
-        _addressType == 'quantum_safe' &&
-            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
-                    sync.transparentBalance >
-                BigInt.zero
-        ? 'quantum_safe'
-        : 'ironwood';
+    final pqRecipient = _addressType == 'quantum_safe';
+    return sendFunding(
+      pqRecipient: pqRecipient,
+      shielded: pqRecipient
+          ? sync.ironwoodBalance
+          : ref
+                .read(_mobileSendSpendableStateProvider(_activeAccountUuid))
+                .spendable,
+      cachedIronwood: sync.isUsingCompletedSpendableSnapshot
+          ? sync.displayIronwoodBalance
+          : BigInt.zero,
+      quantumSafe: sync.quantumSafeBalance,
+      transparent: sync.transparentBalance,
+      choice: _fundingPoolChoice,
+    );
   }
+
+  // Stay on the reviewed source even if a sync changes the choices.
+  String? get _fundingPool =>
+      _step == _SendStep.review ? _fundingPoolChoice : _funding.pool;
 
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
   // explicit Ironwood route is only for a Quantum-Safe recipient.
@@ -1909,6 +1933,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       );
       return;
     }
+    _fundingPoolChoice = _fundingPool;
     setState(() => _step = _SendStep.review);
     // Refresh the fee for the review card (the memo may change it).
     unawaited(_refreshReviewQuote());
@@ -2584,7 +2609,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         if (_isMaxMode) {
           // The native quote already waits for scanning; publishing history
           // need not restart an in-flight or completed quote.
-          if (releasedSnapshot && (_isResolvingMax || _hasCurrentMaxQuote)) {
+          if (releasedSnapshot &&
+              previous?.pools == next.pools &&
+              (_isResolvingMax || _hasCurrentMaxQuote)) {
             return;
           }
           unawaited(_resolveMaxEstimate());
@@ -2994,7 +3021,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           // The actual supporting line is below the scrim. Reserve its space
           // here without mounting a second copy or obscuring it.
           SizedBox(height: supportingSpaceHeight),
-          if (_fundingPool != null)
+          if (_funding.canChoose)
             QuantumSafeFundingControl(
               value: _fundingPool == 'quantum_safe_only'
                   ? 'quantum_safe'

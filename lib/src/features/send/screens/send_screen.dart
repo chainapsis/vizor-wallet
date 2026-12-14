@@ -124,6 +124,13 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       activeHardwareSignerKind: activeHardwareSignerKind,
       spendableBalance: spendableBalance,
       displaySpendableBalance: displaySpendableBalance,
+      poolBalances: ref.watch(postQuantumActiveProvider)
+          ? (
+              sync.ironwoodBalance,
+              sync.quantumSafeBalance,
+              sync.transparentBalance,
+            )
+          : null,
       hasDisplayBalance: sync.hasDisplayBalance,
       isUsingCompletedSpendableSnapshot: isUsingCompletedSpendableSnapshot,
       prefill: prefill,
@@ -139,6 +146,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     required this.activeHardwareSignerKind,
     required this.spendableBalance,
     required this.displaySpendableBalance,
+    required this.poolBalances,
     required this.hasDisplayBalance,
     required this.isUsingCompletedSpendableSnapshot,
     this.prefill,
@@ -149,6 +157,7 @@ class _SendComposeBody extends ConsumerStatefulWidget {
   final HardwareSignerKind? activeHardwareSignerKind;
   final BigInt spendableBalance;
   final BigInt displaySpendableBalance;
+  final (BigInt, BigInt, BigInt)? poolBalances;
 
   /// Whether a balance has been read; an unread one is not shown as zero.
   final bool hasDisplayBalance;
@@ -409,7 +418,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     // being prepared is not an edit, and the proposal already checked the
     // balance, so leave it alone, as the mobile screen does.
     if (!_isSending &&
-        (oldWidget.spendableBalance != widget.spendableBalance ||
+        (oldWidget.poolBalances != widget.poolBalances ||
+            oldWidget.spendableBalance != widget.spendableBalance ||
             oldWidget.displaySpendableBalance !=
                 widget.displaySpendableBalance ||
             oldWidget.isUsingCompletedSpendableSnapshot !=
@@ -742,34 +752,39 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _preserveMemoWhitespace ? memo : memo.trim();
   }
 
-  String? get _fundingPool {
+  SendFunding get _funding {
     if (widget.prefill?.source == 'post-quantum-vault') {
-      return _fundingPoolChoice == 'ironwood'
-          ? 'ironwood'
-          : 'quantum_safe_only';
+      return (
+        pool: _fundingPoolChoice == 'ironwood'
+            ? 'ironwood'
+            : 'quantum_safe_only',
+        canChoose: true,
+      );
     }
     final account = ref.read(accountProvider).value?.activeAccount;
     final sync = ref.read(syncProvider).value;
     if (!ref.read(postQuantumActiveProvider) ||
         account == null ||
         account.isHardware ||
-        sync?.accountUuid != widget.activeAccountUuid ||
+        sync == null ||
+        sync.accountUuid != widget.activeAccountUuid ||
         (_addressType != 'quantum_safe' && _addressType != 'unified')) {
-      return null;
+      return (pool: null, canChoose: false);
     }
-    if (_addressType == 'unified' &&
-        _fundingPoolChoice == null &&
-        (sync!.displayQuantumSafeBalance ?? BigInt.zero) == BigInt.zero) {
-      return null;
-    }
-    return _fundingPoolChoice ??=
-        _addressType == 'quantum_safe' &&
-            (sync!.displayQuantumSafeBalance ?? BigInt.zero) +
-                    sync.transparentBalance >
-                BigInt.zero
-        ? 'quantum_safe'
-        : 'ironwood';
+    final pqRecipient = _addressType == 'quantum_safe';
+    return sendFunding(
+      pqRecipient: pqRecipient,
+      shielded: pqRecipient ? sync.ironwoodBalance : widget.spendableBalance,
+      cachedIronwood: sync.isUsingCompletedSpendableSnapshot
+          ? sync.displayIronwoodBalance
+          : BigInt.zero,
+      quantumSafe: sync.quantumSafeBalance,
+      transparent: sync.transparentBalance,
+      choice: _fundingPoolChoice,
+    );
   }
+
+  String? get _fundingPool => _funding.pool;
 
   // A Shielded recipient uses the ordinary multi-pool wallet builder. The
   // explicit Ironwood route is only for a Quantum-Safe recipient.
@@ -1700,7 +1715,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                           : 0)
                                 : _singleLineFieldOverlayReserve,
                           ),
-                          if (_fundingPool != null)
+                          if (_funding.canChoose)
                             QuantumSafeFundingControl(
                               value: _fundingPool == 'quantum_safe_only'
                                   ? 'quantum_safe'

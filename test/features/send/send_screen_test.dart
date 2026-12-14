@@ -27,6 +27,7 @@ import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -55,6 +56,45 @@ void main() {
   });
 
   tearDownAll(RustLib.dispose);
+
+  testWidgets(
+    'Send replaces an unavailable choice with the only spendable source',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final sync = _FakeSyncNotifier(
+        spendableBalance: BigInt.zero,
+        displaySpendableBalance: BigInt.zero,
+        ironwoodBalance: BigInt.zero,
+        displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+        transparentBalance: BigInt.zero,
+      );
+      await tester.pumpWidget(
+        _sendHarness(postQuantumActive: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      sync.setFunding(pq: 300000000, ironwood: 0);
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _shieldedAddress,
+      );
+      await tester.pumpAndSettle();
+      final selector = find.byKey(const ValueKey('send_funding_pool'));
+      expect(selector, findsNothing);
+      await tester.enterText(_editableIn('send_amount_field'), '1');
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFeePool, 'quantum_safe');
+      sync.setFunding(pq: 300000000, ironwood: 200000000);
+      await tester.pumpAndSettle();
+      expect(selector, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('send_funding_quantum_safe')));
+      await tester.pumpAndSettle();
+      expect(rustApi.lastFeePool, 'quantum_safe');
+      sync.setFunding(pq: 0, ironwood: 200000000);
+      await tester.pumpAndSettle();
+      expect(selector, findsNothing);
+      expect(rustApi.lastFeePool, isNull);
+    },
+  );
 
   testWidgets('Vault Send cannot spend a legacy-only balance', (tester) async {
     await _setDesktopViewport(tester);
@@ -2387,6 +2427,7 @@ MigrationStatus _migrationStatus(String phase) {
 }
 
 Widget _sendHarness({
+  bool? postQuantumActive,
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
   Future<Map<String, AccountInfo>>? ownAccounts,
@@ -2434,6 +2475,8 @@ Widget _sendHarness({
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      if (postQuantumActive != null)
+        postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
       if (spendableWaitSource != null)
@@ -2668,6 +2711,20 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
 
 class _FakeSyncNotifier extends SyncNotifier {
   BigInt? balanceAfterRelease;
+  void setFunding({required int pq, required int ironwood}) {
+    final notes = BigInt.from(ironwood);
+    state = AsyncData(
+      state.requireValue.copyWith(
+        quantumSafeBalance: BigInt.from(pq),
+        hasQuantumSafeBalanceData: true,
+        ironwoodBalance: notes,
+        displayIronwoodBalance: notes,
+        spendableBalance: notes,
+        displaySpendableBalance: notes,
+      ),
+    );
+  }
+
   void restoreSpendable(BigInt balance) {
     state = AsyncData(
       state.requireValue.copyWith(
@@ -2716,6 +2773,19 @@ class _FakeSyncNotifier extends SyncNotifier {
   );
 
   @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) {
+    if (quantumSafe) return operation();
+    return super.runWithAuthoritativeSpendable(
+      accountUuid: accountUuid,
+      operation: operation,
+    );
+  }
+
+  @override
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
@@ -2754,6 +2824,7 @@ class _RustApiFake implements RustLibApi {
   Completer<void>? proposalGate;
   String? lastProposeToAddress;
   String? lastEstimateFeeToAddress;
+  String? lastFeePool;
   String? lastProposeMemo;
   BigInt? lastProposeAmountZatoshi;
   String? lastEstimateSendMaxToAddress;
@@ -2769,6 +2840,7 @@ class _RustApiFake implements RustLibApi {
     proposalGate = null;
     lastProposeToAddress = null;
     lastEstimateFeeToAddress = null;
+    lastFeePool = null;
     lastProposeMemo = null;
     lastProposeAmountZatoshi = null;
     lastEstimateSendMaxToAddress = null;
@@ -2828,6 +2900,7 @@ class _RustApiFake implements RustLibApi {
     String? fundingPool,
   }) async {
     lastEstimateFeeToAddress = toAddress;
+    lastFeePool = fundingPool;
     return BigInt.from(10000);
   }
 

@@ -4,6 +4,42 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_segmented_control.dart';
 
+/// Software Send can combine legacy and PQ coins, but never with notes.
+/// Keep the native multi-pool builder for ordinary shielded payments.
+typedef SendFunding = ({String? pool, bool canChoose});
+
+SendFunding sendFunding({
+  required bool pqRecipient,
+  required BigInt shielded,
+  required BigInt cachedIronwood,
+  required BigInt quantumSafe,
+  required BigInt transparent,
+  required String? choice,
+}) {
+  final publicAvailable =
+      quantumSafe > BigInt.zero || (pqRecipient && transparent > BigInt.zero);
+  final shieldedAvailable = shielded > BigInt.zero;
+  if (publicAvailable && shieldedAvailable) {
+    return (
+      pool: switch (choice) {
+        'ironwood' || 'quantum_safe' => choice,
+        _ => pqRecipient ? 'quantum_safe' : 'ironwood',
+      },
+      canChoose: true,
+    );
+  }
+  if (publicAvailable) return (pool: 'quantum_safe', canChoose: false);
+  if (!pqRecipient) return (pool: null, canChoose: false);
+  // Cached notes can support a preview only if no current source is
+  // available. The proposal still waits for an authoritative balance.
+  return (
+    pool: shieldedAvailable || cachedIronwood > BigInt.zero
+        ? 'ironwood'
+        : 'quantum_safe',
+    canChoose: false,
+  );
+}
+
 /// The two input families are exclusive. Legacy coins can join PQ coins, never notes.
 class QuantumSafeFundingControl extends StatelessWidget {
   const QuantumSafeFundingControl({
