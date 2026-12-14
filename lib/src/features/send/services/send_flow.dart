@@ -439,6 +439,7 @@ String newSendFlowId() {
 /// with [discardSendProposal]. A Keystone account whose Quantum-Safe discovery
 /// needs receiver keys shares them from the device first.
 Future<SendReviewArgs> proposeSendTransfer({
+  bool prepareHardwareKeys = false,
   required WidgetRef ref,
   required String accountUuid,
   required String sendFlowId,
@@ -457,7 +458,7 @@ Future<SendReviewArgs> proposeSendTransfer({
 }) async {
   Future<SendReviewArgs> propose() => proposeSendTransferWith(
     syncNotifier: ref.read(syncProvider.notifier),
-    prepareHardwareKeys: true,
+    prepareHardwareKeys: prepareHardwareKeys,
     readEndpoint: () => ref.read(rpcEndpointProvider),
     accountUuid: accountUuid,
     sendFlowId: sendFlowId,

@@ -8896,6 +8896,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receivePrepareAddress => '주‍소 준‍비';
 
   @override
+  String get receiveSyncingAddress => '주‍소 동‍기‍화 중…';
+
+  @override
   String get receivePrepareLedgerBody =>
       'Quantum-Safe 주‍소‍를 준‍비‍하‍려‍면 Ledger‍에‍서 승‍인‍해 주‍세‍요.';
 

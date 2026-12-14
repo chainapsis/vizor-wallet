@@ -152,6 +152,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     void prepare() => unawaited(
       ref.read(bonsaiReceiveAddressProvider(account).notifier).prepareAddress(),
     );
+    if (error is HardwareAddressSyncPending) {
+      return _QuantumSafePrompt.syncing(l10n.receiveSyncingAddress);
+    }
     if (error is HardwareAddressPreparationRequired) {
       return _QuantumSafePrompt(
         message: l10n.receivePrepareLedgerBody,
@@ -1058,13 +1061,16 @@ class _ReceiveContentLayout extends StatelessWidget {
                               children: [
                                 if (quantumSafePrompt case final prompt?
                                     when !_isShielded)
-                                  AppButton(
-                                    key: ValueKey(prompt.actionKey),
-                                    height: _actionButtonHeight,
-                                    expand: true,
-                                    onPressed: prompt.onPressed,
-                                    child: Text(prompt.action),
-                                  )
+                                  if (prompt.onPressed == null)
+                                    const SizedBox.shrink()
+                                  else
+                                    AppButton(
+                                      key: ValueKey(prompt.actionKey),
+                                      height: _actionButtonHeight,
+                                      expand: true,
+                                      onPressed: prompt.onPressed,
+                                      child: Text(prompt.action),
+                                    )
                                 else ...[
                                   Row(
                                     children: [
@@ -1646,8 +1652,13 @@ class _QuantumSafePrompt {
     required this.onPressed,
   });
 
+  const _QuantumSafePrompt.syncing(this.message)
+    : action = '',
+      actionKey = '',
+      onPressed = null;
+
   final String message;
   final String action;
   final String actionKey;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 }

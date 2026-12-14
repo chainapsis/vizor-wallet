@@ -14786,6 +14786,12 @@ abstract class AppLocalizations {
   /// **'Prepare address'**
   String get receivePrepareAddress;
 
+  /// A saved receiving key is awaiting wallet discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing your address…'**
+  String get receiveSyncingAddress;
+
   /// Shown when the Ledger account has no saved receiving key.
   ///
   /// In en, this message translates to:

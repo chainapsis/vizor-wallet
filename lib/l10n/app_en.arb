@@ -11496,6 +11496,8 @@
   },
   "receivePrepareAddress": "Prepare address",
   "@receivePrepareAddress": { "description": "Button to start a user-approved Ledger address request." },
+  "receiveSyncingAddress": "Syncing your address…",
+  "@receiveSyncingAddress": { "description": "A saved receiving key is awaiting wallet discovery." },
   "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
   "@receivePrepareLedgerBody": { "description": "Shown when the Ledger account has no saved receiving key." },
   "receiveQuantumVaultSetupBody": "Set up your Quantum vault to get a Quantum-Safe address.",

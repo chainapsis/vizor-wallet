@@ -443,6 +443,25 @@ void defineQuantumSafeReceiveTests({required bool mobile}) {
       },
     );
 
+    testWidgets('a stored key shows sync progress without an approval action', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await pump(
+          tester,
+          hardware: true,
+          addressError: const HardwareAddressSyncPending(),
+        );
+        expect(find.text('Syncing your address…'), findsOneWidget);
+        expect(find.text('Prepare address'), findsNothing);
+        expect(find.text('Try again'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('a missing Ledger address offers explicit preparation', (
       tester,
     ) async {

@@ -2272,6 +2272,7 @@ void main() {
       creationGate.complete();
       await _flushRealAsync(tester);
       expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+      expect(syncNotifier.lastPrepareHardwareKeys, isFalse);
       expect(find.byType(LedgerSigningModal), findsNothing);
       expect(find.text('Confirm with Ledger'), findsOneWidget);
       await tester.tap(find.text('Confirm with Ledger'));
@@ -3409,6 +3410,7 @@ class _FakePathProviderPlatform extends Fake
 }
 
 class _FakeSyncNotifier extends SyncNotifier {
+  bool? lastPrepareHardwareKeys;
   int lockClears = 0;
   @override
   Future<void> clearSensitiveStateForLock() async {
@@ -3435,7 +3437,10 @@ class _FakeSyncNotifier extends SyncNotifier {
     required Future<T> Function() operation,
     bool quantumSafe = false,
     bool prepareHardwareKeys = false,
-  }) => operation();
+  }) {
+    lastPrepareHardwareKeys = prepareHardwareKeys;
+    return operation();
+  }
 
   @override
   Future<SyncState> build() async => SyncState(

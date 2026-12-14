@@ -8,7 +8,7 @@ import '../wallet/ledger.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'sync.dart';
 
-// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
+// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `export_account_to_stream`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
 
 /// Read the application currently running on the connected Ledger device.
 Future<LedgerDeviceApp> ledgerDeviceApp() =>
@@ -107,6 +107,8 @@ Future<LedgerAccountExport> ledgerExportAccount({
   appVersion: appVersion,
 );
 
+/// Exports a Ledger account with its first receive key. The stream carries
+/// both progress and failures because Flutter does not await the task itself.
 Stream<LedgerExportEvent> ledgerExportAccountWithReceiveKey({
   required int accountIndex,
   required String network,

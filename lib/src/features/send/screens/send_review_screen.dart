@@ -1137,7 +1137,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     });
     final previous = _reviewArgs;
     try {
+      // Rebuilding a cancelled review must not request another Ledger approval.
       final refreshed = await proposeSendTransfer(
+        prepareHardwareKeys: false,
         ref: ref,
         accountUuid: previous.proposalAccountUuid,
         sendFlowId: previous.sendFlowId,

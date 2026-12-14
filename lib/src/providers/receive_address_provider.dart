@@ -55,6 +55,10 @@ enum ReceiveAddressRequest {
   final String wireName;
 }
 
+class HardwareAddressSyncPending implements Exception {
+  const HardwareAddressSyncPending();
+}
+
 class HardwareAddressPreparationRequired implements Exception {
   const HardwareAddressPreparationRequired();
 }
@@ -120,11 +124,23 @@ class ReceiveAddressService {
   /// addresses do not depend on spendability or the current foreground scan.
   Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) =>
       _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
-        return rust_wallet.getCachedBonsaiReceiveAddress(
-          dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
+        final ledger =
+            _ref.read(accountProvider).value?.activeAccount?.isLedger == true;
+        final path = await _ref.read(quantumSafeWalletDbPathProvider)();
+        final address = await rust_wallet.getCachedBonsaiReceiveAddress(
+          dbPath: path,
           network: _network,
           accountUuid: accountUuid,
         );
+        if (ledger &&
+            address == null &&
+            await rust_wallet.hasHardwareReceiveKey(
+              dbPath: path,
+              accountUuid: accountUuid,
+            )) {
+          throw const HardwareAddressSyncPending();
+        }
+        return address;
       });
 
   Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
@@ -364,7 +380,9 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
             : const AsyncLoading();
       }
     } catch (e, stack) {
-      if (ref.mounted && generation == _generation && !state.hasValue) {
+      if (ref.mounted &&
+          generation == _generation &&
+          (!state.hasValue || e is HardwareAddressSyncPending)) {
         state = AsyncError(e, stack);
       }
     } finally {

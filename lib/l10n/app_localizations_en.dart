@@ -9027,6 +9027,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receivePrepareAddress => 'Prepare address';
 
   @override
+  String get receiveSyncingAddress => 'Syncing your address…';
+
+  @override
   String get receivePrepareLedgerBody =>
       'Approve on your Ledger to prepare a Quantum-Safe address.';
 

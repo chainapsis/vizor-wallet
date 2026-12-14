@@ -268,6 +268,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
     var openedReview = false;
     try {
       final args = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,

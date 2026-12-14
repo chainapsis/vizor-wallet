@@ -328,11 +328,25 @@ pub struct LedgerExportEvent {
     pub account: Option<LedgerAccountExport>,
 }
 
+/// Exports a Ledger account with its first receive key. The stream carries
+/// both progress and failures because Flutter does not await the task itself.
 pub fn ledger_export_account_with_receive_key(
     account_index: u32,
     network: String,
     app_version: String,
     sink: crate::frb_generated::StreamSink<LedgerExportEvent>,
+) -> Result<(), String> {
+    if let Err(error) = export_account_to_stream(account_index, network, app_version, &sink) {
+        let _ = sink.add_error(error);
+    }
+    Ok(())
+}
+
+fn export_account_to_stream(
+    account_index: u32,
+    network: String,
+    app_version: String,
+    sink: &crate::frb_generated::StreamSink<LedgerExportEvent>,
 ) -> Result<(), String> {
     #[cfg(all(
         feature = "bonsai-hardware",

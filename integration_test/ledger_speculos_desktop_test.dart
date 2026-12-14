@@ -53,6 +53,7 @@ import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart' as rust_ledger;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
@@ -73,6 +74,32 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(initializeZcashWalletRuntime);
+
+  test('account export reports failures through the native stream', () async {
+    // Fail before connecting, including in builds without hardware PQ support.
+    final events = rust_ledger.ledgerExportAccountWithReceiveKey(
+      accountIndex: 0,
+      network: 'invalid',
+      appVersion: '3.13.0',
+    );
+    await expectLater(
+      events,
+      emitsInOrder([
+        emitsError(
+          predicate<Object>(
+            (error) =>
+                error.toString().contains(
+                  'Ledger is currently supported only',
+                ) ||
+                error.toString().contains(
+                  'Ledger PQ transparent support is disabled',
+                ),
+          ),
+        ),
+        emitsDone,
+      ]),
+    );
+  });
 
   testWidgets('imports and sends with Ledger through Speculos', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));

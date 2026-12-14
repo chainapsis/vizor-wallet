@@ -8353,6 +8353,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receivePrepareAddress => '准备地址';
 
   @override
+  String get receiveSyncingAddress => '正在同步地址…';
+
+  @override
   String get receivePrepareLedgerBody => '请在 Ledger 上确认，以准备 Quantum-Safe 地址。';
 
   @override

@@ -2436,6 +2436,7 @@
   "receiveQrSaved": "二维码图片已保存到 {folder}",
   "receiveQrUnavailable": "二维码不可用",
   "receivePrepareAddress": "准备地址",
+  "receiveSyncingAddress": "正在同步地址…",
   "receivePrepareLedgerBody": "请在 Ledger 上确认，以准备 Quantum-Safe 地址。",
   "receiveQuantumVaultSetupBody": "请先设置量子金库，以获取 Quantum-Safe 地址。",
   "receiveQuantumVaultSetupButton": "设置量子金库",

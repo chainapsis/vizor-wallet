@@ -313,6 +313,8 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     conn.execute_batch("DROP TRIGGER reject_key").unwrap();
     let (uuid, _) = import(0, ledger).unwrap();
     let id = keys::parse_account_uuid(&uuid).unwrap();
+    assert!(has_receive_key(path, id).unwrap());
+    assert!(!has_receive_key(path, keys::parse_account_uuid(&f.uuid).unwrap()).unwrap());
     let stored = stored_keys(path, id).unwrap();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].index, 0);

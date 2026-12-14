@@ -111,6 +111,27 @@ fn schema(conn: &rusqlite::Connection) -> Result<(), String> {
     .map_err(error)
 }
 
+/// The first receive key can be stored before discovery issues its address.
+pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
+    let conn = open_readonly_conn(path)?;
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ext_vizor_ledger_bonsai_keys')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(error)?;
+    if !exists {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ext_vizor_ledger_bonsai_keys WHERE account_uuid=?1 AND key_index=0)",
+        [id.expose_uuid()],
+        |row| row.get(0),
+    )
+    .map_err(error)
+}
+
 /// The keys the account's Ledger has set up.
 fn stored_keys(path: &str, id: AccountUuid) -> Result<Vec<LedgerBonsaiKey>, String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
