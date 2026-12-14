@@ -34,7 +34,7 @@ use zcash_client_sqlite::wallet::pq_transparent::{
 use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
 use zcash_protocol::{
-    consensus::{BlockHeight, Parameters},
+    consensus::{BlockHeight, NetworkConstants, Parameters},
     value::Zatoshis,
     PoolType,
 };
@@ -156,14 +156,47 @@ fn key_origin(
         .map_err(error)?
         .ok_or("Account not found")?;
     let d = a.source().key_derivation().ok_or("Missing derivation")?;
-    Ok(zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
-        d.seed_fingerprint().to_bytes(),
-        u32::from(d.account_index()),
-        key.origin.scope.code(),
-        key.origin.index.index(),
+    Ok(pq_key_origin(d.seed_fingerprint(), d.account_index(), key))
+}
+
+/// The PCZT origin of `key`, a key of ZIP 32 account `account` of the seed with
+/// fingerprint `seed_fingerprint`. A payment labels each spent key with it, and its change
+/// with the origin of the spent key the change pays.
+fn pq_key_origin(
+    seed_fingerprint: &zip32::fingerprint::SeedFingerprint,
+    account: zip32::AccountId,
+    key: &zakura_pq_keys::PqPublicKeyRecord,
+) -> zcash_primitives::transaction::pq::pczt::KeyOrigin {
+    zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+        seed_fingerprint.to_bytes(),
+        333,
+        vec![
+            bonsai_network().coin_type(),
+            u32::from(account),
+            u32::from(key.origin.scope.code()),
+            key.origin.index.index(),
+        ],
+        key.origin.policy.scheme.code(),
         key.origin.policy.profile.code(),
-        1, // Wallet-libraries uses version 1 for PQ transparent signing requests.
-    ))
+    )
+}
+
+/// Extract the account and key index only for the external ZIP 333 keys Vizor uses.
+/// Another ZIP can assign different meanings to the same path positions.
+pub(crate) fn external_pq_key(
+    origin: &zcash_primitives::transaction::pq::pczt::KeyOrigin,
+) -> Option<(u32, u32)> {
+    let [coin, account, 0, index] = origin.path() else {
+        return None;
+    };
+    let policy = PqKeyPolicy::first_slice();
+    (origin.zip_number() == 333
+        && *coin == bonsai_network().coin_type()
+        && *account < 1 << 31
+        && PqKeyIndex::new(*index).is_some()
+        && origin.scheme() == policy.scheme.code()
+        && origin.mode() == policy.profile.code())
+    .then_some((*account, *index))
 }
 
 #[derive(Clone)]
@@ -793,6 +826,53 @@ enum Funding {
     Pq,
 }
 
+/// Until the testnet relay accepts ZIP 317 revision 3, keep charging each
+/// full-sized PQ input at the previous rate. Common now discounts PQ bytes
+/// even with a custom divisor. Set the minimum for the *selected* coins so
+/// quote, Max and signing all use the same fee. A PQ spend returns change
+/// to a spent key, so only a shielded recipient adds two padded actions.
+fn transparent_fee_rule(
+    height: BlockHeight,
+    inputs: &[SelectedCoin],
+    recipient: &Destination,
+) -> Result<FeeRule, payment::PaymentError> {
+    use zcash_primitives::transaction::{
+        fees::zip317::{
+            GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE, P2PKH_STANDARD_OUTPUT_SIZE,
+            TRANSPARENT_INPUT_BYTES_PER_ACTION,
+        },
+        pq::{pq_input_size, single_key_script_sig_len},
+    };
+
+    let mut bytes = 0;
+    for input in inputs {
+        bytes += match input {
+            SelectedCoin::Legacy { .. } => P2PKH_STANDARD_INPUT_SIZE,
+            SelectedCoin::PqTransparent {
+                coin, public_key, ..
+            } => {
+                let body = transparent::pq::single_key::body(coin.parameters(), public_key)
+                    .map_err(|_| payment::PaymentError::InvalidInput)?;
+                pq_input_size(single_key_script_sig_len(coin.parameters(), body.0.len()))
+            }
+            _ => return Err(payment::PaymentError::InvalidInput),
+        };
+    }
+    let shielded = if matches!(recipient, Destination::Ironwood { .. }) {
+        2
+    } else {
+        0
+    };
+    let actions = bytes.div_ceil(P2PKH_STANDARD_INPUT_SIZE) + shielded;
+    FeeRule::non_standard(
+        Zatoshis::const_from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height)),
+        GRACE_ACTIONS.max(actions),
+        TRANSPARENT_INPUT_BYTES_PER_ACTION,
+        P2PKH_STANDARD_OUTPUT_SIZE,
+    )
+    .ok_or(payment::PaymentError::Build)
+}
+
 fn plan(
     path: &str,
     uuid: &str,
@@ -819,14 +899,6 @@ fn plan(
     let height = target(&db)?;
     require_index(path, id, height)?;
     let recipient = shielded::destination(&db, id, to, height)?;
-    let rule = FeeRule::non_standard(
-        Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
-            .map_err(error)?,
-        2,
-        150,
-        34,
-    )
-    .ok_or("Invalid fee rule")?;
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), String> {
         let mut source = inputs_with_source(
@@ -861,7 +933,7 @@ fn plan(
                     .is_none()
                     .then_some(change.as_ref())
                     .flatten(),
-                &rule,
+                &transparent_fee_rule(height, selected, &recipient)?,
             )
         })?;
         Ok((source, quote))
@@ -911,13 +983,12 @@ fn plan(
     if quote.change_value.is_positive() && funding != Funding::Legacy && !source.pq_keys.is_empty()
     {
         // Verify the same input key the wallet chose for change before signing.
-        change_index = Some(
+        let (_, origin) =
             payment::spent_key_change(bonsai_network().network_type(), &source.selected)
                 .map_err(|e| format!("Invalid PQ transparent input: {e:?}"))?
-                .ok_or("Missing PQ transparent change key")?
-                .1
-                .key_index(),
-        );
+                .ok_or("Missing PQ transparent change key")?;
+        let (_, index) = external_pq_key(&origin).ok_or("Invalid PQ transparent change origin")?;
+        change_index = Some(index);
     }
     let durable_id = db
         .reserve_pq_transparent_payment(id, &quote.pczt)
@@ -1195,6 +1266,9 @@ async fn execute_in_context(
             }
             let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            // ZIP 374 signers trust the coins claimed by the PCZT.
+            pczt.verify_spent_coins(&r.funding)
+                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             let mut signer = SeedPqSigner::new(&seed, &bonsai_network(), height).map_err(error)?;
             signing_checks::change(r, &pczt, &mut signer, &seed_fingerprint, index, height)?;
@@ -1212,10 +1286,10 @@ async fn execute_in_context(
                     .transparent()
                     .derive_secret_key(*scope, *index)
                     .map_err(error)?;
-                pczt.sign_legacy(i, &sk, &r.funding)
+                pczt.sign_legacy(i, &sk)
                     .map_err(|e| format!("Transparent signing failed: {e:?}"))?;
             }
-            pczt.sign_bonsai(&r.funding, |request| {
+            pczt.sign_bonsai(|request| {
                 let key = r
                     .pq_keys
                     .iter()

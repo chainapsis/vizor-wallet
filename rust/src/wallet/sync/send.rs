@@ -88,7 +88,7 @@ use zcash_primitives::transaction::{
     fees::{
         transparent::InputSize as TransparentInputSize,
         zip317::{
-            FeeRule as PrimitiveZip317FeeRule, GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE,
+            FeeRule as PrimitiveZip317FeeRule, P2PKH_STANDARD_INPUT_SIZE,
             P2PKH_STANDARD_OUTPUT_SIZE,
         },
         FeeRule,
@@ -809,13 +809,8 @@ impl ConservativeZip317FeeRule {
     }
 
     fn primitive(self) -> PrimitiveZip317FeeRule {
-        PrimitiveZip317FeeRule::non_standard(
-            Zatoshis::const_from_u64(self.marginal_fee),
-            GRACE_ACTIONS,
-            P2PKH_STANDARD_INPUT_SIZE,
-            P2PKH_STANDARD_OUTPUT_SIZE,
-        )
-        .expect("ZIP-317 standard input and output sizes are nonzero")
+        PrimitiveZip317FeeRule::standard()
+            .with_marginal_fee(Zatoshis::const_from_u64(self.marginal_fee))
     }
 }
 

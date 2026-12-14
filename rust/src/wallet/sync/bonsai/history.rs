@@ -17,6 +17,9 @@ fn has_payments(conn: &rusqlite::Connection) -> Result<bool, String> {
 }
 
 fn mined_height(conn: &rusqlite::Connection, txid: &[u8]) -> Result<u64, String> {
+    // Discovery now indexes the spender even without change. Keep the
+    // checkpoint fallback only for old rows until their first full rescan,
+    // so confirmed payments in existing wallets do not reappear as expired.
     conn.query_row(
         "SELECT COALESCE((SELECT MAX(mined_height) FROM (
             SELECT mined_height FROM pq_transparent_transactions WHERE txid=?1 AND mined_height>0

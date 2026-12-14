@@ -299,9 +299,9 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
-    assert!(fee > 2000);
+    assert_eq!(fee, 53_000);
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + max_fee, 1_000_000);
+    assert_eq!((max, max_fee), (947_000, 53_000));
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
@@ -426,6 +426,42 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
 }
 
 #[test]
+fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let source = inputs_with_source(f.path(), &db, id, 21.into(), true, false, false).unwrap();
+    let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
+        .unwrap()
+        .unwrap();
+    let mut coins = vec![source.selected[0].clone(); 8];
+    for (i, coin) in coins.iter_mut().enumerate() {
+        let SelectedCoin::PqTransparent { outpoint, .. } = coin else {
+            panic!()
+        };
+        *outpoint = OutPoint::new([i as u8; 32], 0);
+    }
+    let rule = transparent_fee_rule(21.into(), &coins, &to).unwrap();
+    for amount in [
+        PaymentAmount::Max,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+    ] {
+        let q = payment::propose(
+            &WalletNetwork::Regtest,
+            21.into(),
+            &coins,
+            &to,
+            amount,
+            None,
+            &rule,
+        )
+        .unwrap();
+        assert_eq!(q.fee.into_u64(), 422_000);
+        assert_eq!(q.pczt.fee().unwrap(), q.fee);
+    }
+}
+
+#[test]
 fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -463,7 +499,6 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
-    let rule = FeeRule::non_standard(Zatoshis::const_from_u64(1000), 2, 150, 34).unwrap();
     let quote = select_quote(&mut source, true, |coins| {
         payment::propose(
             &WalletNetwork::Regtest,
@@ -472,11 +507,13 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
             &to,
             PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
             None,
-            &rule,
+            &transparent_fee_rule(21.into(), coins, &to)?,
         )
     })
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
+    assert_eq!(quote.fee.into_u64(), 53_000);
+    assert_eq!(quote.pczt.fee().unwrap(), quote.fee);
     assert_eq!(source.selected.len(), 1);
     assert!(source.legacy.is_empty());
     assert!(source.locks.is_empty());
@@ -514,7 +551,7 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_944_000, 56_000));
     propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
@@ -544,7 +581,7 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
     super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
     // Ordinary Send retains the existing mixed-input Max behavior.
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_946_000, 54_000));
 }
 
 #[test]
@@ -593,7 +630,7 @@ fn explicit_pq_funding_never_borrows_legacy_inputs() {
     assert!(!request.pq_keys.is_empty());
     discard(p.proposal_id, "pq-only").unwrap();
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!(max + fee, 3_000_000);
+    assert_eq!((max, fee), (2_946_000, 54_000));
 }
 
 #[test]
@@ -1026,9 +1063,8 @@ async fn discovery_reports_a_wallet_tip_that_moves_mid_scan() {
 
 /// Pays `amount` of the fixture's 1,000,000-zatoshi coin to another wallet, or all of it,
 /// then leaves the database as discovery does once block 21 has mined the payment: a
-/// transaction is stored only if it pays one of the wallet's keys, and a spent coin names
-/// its spender. Returns the payment's history row at that tip, and again once its expiry
-/// height has passed.
+/// spender is indexed even when no output belongs to us. Read history before
+/// and after the scan advances beyond expiry.
 async fn mined_payment_rows(
     amount: Option<u64>,
 ) -> (
@@ -1077,13 +1113,13 @@ async fn mined_payment_rows(
         [vec![1u8; 32]],
     )
     .unwrap();
-    // The recipient's output comes first. Change, when there is any, pays key 0.
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,21,?2)",
+        params![txid, raw],
+    )
+    .unwrap();
+    // Only the optional change pays one of our keys.
     if let Some(change) = tx.pq_parts().unwrap().outputs().get(1) {
-        conn.execute(
-            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,21,?2)",
-            params![txid, raw],
-        )
-        .unwrap();
         conn.execute(
             "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
              SELECT ?2,1,id,0,0,?3 FROM accounts WHERE uuid=?1",
@@ -1135,17 +1171,12 @@ async fn a_mined_payment_with_change_is_reported_mined() {
     assert!(!later.expired_unmined);
 }
 
-/// Sending the whole balance leaves no change, so the payment pays none of the wallet's
-/// keys and discovery keeps only its txid, as the spender of the coin.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_mined_payment_without_change_is_reported_mined() {
+async fn spend_only_height_does_not_follow_the_scan_tip() {
     let (mined, later) = mined_payment_rows(None).await;
-    assert!(
-        mined.mined_height > 0 && !later.expired_unmined,
-        "mined height {}, expired once its expiry height passes: {}",
-        mined.mined_height,
-        later.expired_unmined
-    );
+    assert_eq!(mined.mined_height, 21);
+    assert_eq!(later.mined_height, 21);
+    assert!(!later.expired_unmined);
 }
 
 #[path = "cross_pool_tests.rs"]
