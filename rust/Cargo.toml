@@ -192,7 +192,7 @@ features = [
 
 [dependencies.ur-registry]
 git = "https://github.com/valargroup/keystone-sdk-rust.git"
-rev = "952c4dab41dc25e880d4502afa598d0dcee1c916"
+rev = "d5cd13e878a55a41a0a5e46a45276b6190392d67"
 package = "ur-registry"
 default-features = false
 features = ["std"]
