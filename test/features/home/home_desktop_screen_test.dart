@@ -262,6 +262,51 @@ void main() {
     );
   });
 
+  testWidgets('home desktop keeps the balance and actions still without fiat', (
+    tester,
+  ) async {
+    final balance = BigInt.from(14_312_000_000);
+    final state = SyncState(
+      accountUuid: 'account-1',
+      hasAccountScopedData: true,
+      orchardBalance: balance,
+      spendableBalance: balance,
+      totalBalance: balance,
+    );
+    Future<List<Rect>> layout({required bool priced}) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          syncState: state,
+          swapEnabled: priced,
+          priceChange24hPct: 1.25,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['fiat_text', 'price_change_text']) {
+        expect(
+          find.byKey(ValueKey('home_desktop_balance_$key')),
+          priced ? findsOneWidget : findsNothing,
+        );
+      }
+      return [
+        for (final key in [
+          'balance_amount_text',
+          'send_button',
+          'receive_button',
+        ])
+          tester.getRect(find.byKey(ValueKey('home_desktop_$key'))),
+      ];
+    }
+
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final scale in [1.0, 1.3]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      expect(await layout(priced: false), await layout(priced: true));
+    }
+  });
+
   testWidgets('home desktop shows a green positive 24h price change', (
     tester,
   ) async {

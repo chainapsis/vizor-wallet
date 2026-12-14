@@ -1883,7 +1883,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                               ),
                               const SizedBox(height: 32),
                               if (widget.hasBalance &&
-                                  widget.shieldedFiatBalanceText != null) ...[
+                                  widget.shieldedFiatBalanceText != null)
                                 Row(
                                   children: [
                                     Flexible(
@@ -1924,9 +1924,11 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                                       ),
                                     ],
                                   ],
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                              ],
+                                )
+                              else
+                                // Reserve a scaled line even when pricing is unavailable.
+                                const Text('', style: AppTypography.labelLarge),
+                              const SizedBox(height: AppSpacing.xs),
                               SizedBox(
                                 width: double.infinity,
                                 child: FittedBox(
