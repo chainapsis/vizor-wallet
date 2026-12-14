@@ -1899,7 +1899,8 @@ where
 /// Execute a previously proposed transfer, then broadcast to the
 /// network.
 ///
-/// Consume-on-entry: the proposal is removed from `PROPOSAL_STORE`
+/// PQ execution exclusively claims its request before seed access and can
+/// retry a pre-signing tip race. Ordinary proposals are removed from `PROPOSAL_STORE`
 /// before any fallible work, mirroring `create_pczt_from_proposal`
 /// in `sync/pczt.rs`. A second call with the same id returns
 /// "Proposal not found".
@@ -1916,18 +1917,11 @@ where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
     #[cfg(feature = "bonsai-regtest")]
-    if let Some((network, account)) =
-        super::bonsai::request_context(db_path, proposal_id, send_flow_id)?
-    {
-        return super::bonsai::execute(
-            db_path,
-            lightwalletd_url,
-            proposal_id,
-            send_flow_id,
-            load_seed(network, account)?,
-        )
-        .await
-        .map_err(Into::into);
+    if let Some(claim) = super::bonsai::claim_execution(db_path, proposal_id, send_flow_id)? {
+        return claim
+            .execute(lightwalletd_url, load_seed)
+            .await
+            .map_err(Into::into);
     }
     let stored = consume_stored_proposal(
         proposal_id,

@@ -88,6 +88,7 @@ mod tests {
 
     fn make_request(change_index: Option<u32>) -> Request {
         Request {
+            state: RequestState::Ready,
             path: String::new(),
             account: AccountUuid::from_uuid(Uuid::nil()),
             flow: "test-flow".into(),
