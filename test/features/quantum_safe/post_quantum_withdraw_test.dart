@@ -67,6 +67,39 @@ class _Privacy extends PrivacyModeNotifier {
   bool build() => false;
 }
 
+class _DepositSync extends FakeSyncNotifier {
+  _DepositSync()
+    : super(
+        SyncState(
+          accountUuid: 'a',
+          hasAccountScopedData: true,
+          hasBalanceData: true,
+          isSyncComplete: true,
+          chainTipHeight: 100,
+          scannedHeight: 100,
+          ironwoodBalance: BigInt.from(100000000),
+          transparentBalance: BigInt.from(100000000),
+        ),
+      );
+
+  final discoveryRequests = <bool>[];
+
+  @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) async {
+    discoveryRequests.add(quantumSafe);
+    return rust_sync.SendMaxEstimateResult(
+          amountZatoshi: BigInt.from(99990000),
+          feeZatoshi: BigInt.from(10000),
+          needsSaplingParams: false,
+        )
+        as T;
+  }
+}
+
 class _Cleanup extends QuantumVaultProposalCleanup {
   final released = <SendReviewArgs>[];
   @override
@@ -96,6 +129,8 @@ void withdrawTests() {
     WidgetTester tester, {
     required _Cleanup cleanup,
     bool deposit = false,
+    _DepositSync? depositSync,
+    QuantumVaultReceiverLoader? receiverLoader,
     _Prices? prices,
     Future<BigInt> Function(WidgetRef, String, String)? max,
     Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)? propose,
@@ -157,19 +192,25 @@ void withdrawTests() {
           accountProvider.overrideWith(_Accounts.new),
           privacyModeProvider.overrideWith(_Privacy.new),
           syncProvider.overrideWith(
-            () => FakeSyncNotifier(
-              SyncState(
-                accountUuid: 'a',
-                hasAccountScopedData: true,
-                hasBalanceData: true,
-                chainTipHeight: 100,
-                scannedHeight: 100,
-                quantumSafeTotalBalance: BigInt.from(100000000),
-                quantumSafeBalance: BigInt.from(100000000),
-                hasQuantumSafeBalanceData: true,
-              ),
-            ),
+            () =>
+                depositSync ??
+                FakeSyncNotifier(
+                  SyncState(
+                    accountUuid: 'a',
+                    hasAccountScopedData: true,
+                    hasBalanceData: true,
+                    chainTipHeight: 100,
+                    scannedHeight: 100,
+                    quantumSafeTotalBalance: BigInt.from(100000000),
+                    quantumSafeBalance: BigInt.from(100000000),
+                    hasQuantumSafeBalanceData: true,
+                  ),
+                ),
           ),
+          if (receiverLoader != null)
+            quantumVaultReceiverLoaderProvider.overrideWithValue(
+              receiverLoader,
+            ),
           vaultCachedReceiverProvider.overrideWith(
             (ref, account) async => "test-receiver",
           ),
@@ -233,6 +274,36 @@ void withdrawTests() {
       expect(find.text('—'), findsOneWidget);
     });
   }
+
+  testWidgets('only Shielded deposit Max can use the cached PQ receiver', (
+    tester,
+  ) async {
+    final sync = _DepositSync();
+    final preparations = <bool>[];
+    await mount(
+      tester,
+      cleanup: _Cleanup(),
+      deposit: true,
+      depositSync: sync,
+      receiverLoader: (ref, account, {prepareForSend = false}) async {
+        preparations.add(prepareForSend);
+        return 'prepared-receiver';
+      },
+    );
+    amountView(tester).onMax!();
+    await tester.pumpAndSettle();
+    expect(sync.discoveryRequests, [false]);
+    expect(preparations, isEmpty);
+    expect(amountView(tester).controller.text, '0.9999');
+    tester
+        .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+        .onSourceChanged!(QuantumVaultSource.transparent);
+    await tester.pumpAndSettle();
+    amountView(tester).onMax!();
+    await tester.pumpAndSettle();
+    expect(preparations, [true]);
+    expect(sync.discoveryRequests, [false, true]);
+  });
 
   testWidgets(
     'deposit shows the first confirming Ironwood receipt but never on transparent',

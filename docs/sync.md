@@ -213,6 +213,11 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   and otherwise use the current endpoint's activation status. If that check,
   discovery, or the follow-up balance read fails, completion keeps any valid
   first balance read subject to the usual account and freshness checks.
+- Fee and Max estimates funded exclusively by Ironwood use ordinary spendable
+  balance checks and read shielded notes without refreshing the PQ index. Vault
+  deposit Max can reuse the account's cached receiver. Preparing a missing
+  receiver, spending PQ funds and creating a proposal for a PQ recipient still
+  require discovery.
 
 **Progress of a new sync job:** a new job shows 0% through its preparation phases (preflight, setup, active UTXO, chain prepare). Once scanning reports progress, the percentage is the job's share of scan work shown as 1-99% (`syncDisplayPercentageProvider`): a scanning job shows at least 1%, since the whole-percent label would round about the first minute of a full restore's scan to 0%. Checking keeps its own fraction, and only a completion shows 100%. A resumed job (relaunch, retry, endpoint fallback, unlock) keeps showing its stored percentage through preparation, including a job whose scan finished before the attempt could complete. After a wallet reset the next wallet's first sync is a new job. The status reads "N% Syncing…"; screen readers announce the same words without the ellipsis.
 

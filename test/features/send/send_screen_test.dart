@@ -86,6 +86,11 @@ void main() {
     await tester.enterText(_editableIn('send_address_field'), 'pq-test');
     await tester.pumpAndSettle();
     expect(rustApi.lastFeePool, 'ironwood');
+    expect(sync.discoveryRequests.last, isFalse);
+    await tester.tap(find.text(testL10n.sendUseMax));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastMaxPool, 'ironwood');
+    expect(sync.discoveryRequests, isNot(contains(true)));
   });
 
   testWidgets('Vault Send uses PQ only and rejects TEX at entry', (
@@ -124,6 +129,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(rustApi.lastMaxPool, 'quantum_safe_only');
+    expect(sync.discoveryRequests, everyElement(isTrue));
     expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
     await tester.enterText(_editableIn('send_address_field'), _texAddress);
     await tester.pumpAndSettle();
@@ -2771,6 +2777,8 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
 );
 
 class _FakeSyncNotifier extends SyncNotifier {
+  final discoveryRequests = <bool>[];
+
   BigInt? balanceAfterRelease;
   void setFunding({required int pq, required int ironwood}) {
     final notes = BigInt.from(ironwood);
@@ -2840,6 +2848,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required Future<T> Function() operation,
     bool quantumSafe = false,
   }) {
+    discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();
     return super.runWithAuthoritativeSpendable(
       accountUuid: accountUuid,

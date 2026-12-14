@@ -976,6 +976,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
             quantumSafe: ref
                 .read(syncProvider.notifier)
                 .requiresQuantumSafeReadiness(
+                  quoteOnly: true,
                   accountUuid: accountUuid,
                   addressType: _addressType,
                   fundingPool: _fundingPool,
@@ -1133,6 +1134,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
             quantumSafe: ref
                 .read(syncProvider.notifier)
                 .requiresQuantumSafeReadiness(
+                  quoteOnly: true,
                   accountUuid: accountUuid,
                   addressType: _addressType,
                   fundingPool: _fundingPool,

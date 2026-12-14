@@ -298,12 +298,24 @@ class _FakeSyncNotifier extends SyncNotifier {
 }
 
 class _FundingSyncNotifier extends _FakeSyncNotifier {
+  final discoveryRequests = <bool>[];
+
+  @override
+  Future<SyncState> build() async {
+    final initial = await super.build();
+    return initial.copyWith(
+      ironwoodBalance: initial.spendableBalance,
+      displayIronwoodBalance: initial.spendableBalance,
+    );
+  }
+
   @override
   Future<T> runWithAuthoritativeSpendable<T>({
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
   }) {
+    discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();
     return super.runWithAuthoritativeSpendable(
       accountUuid: accountUuid,
@@ -1104,6 +1116,38 @@ void main() {
     },
   );
 
+  for (final max in [false, true]) {
+    testWidgets(
+      'Ironwood review quotes skip PQ discovery until confirm (Max: $max)',
+      (tester) async {
+        _proposeSendSucceeds = true;
+        final sync = _FundingSyncNotifier();
+        await tester.pumpWidget(
+          _app(
+            initialRecipient: 'pq-test',
+            initialAddressType: 'quantum_safe',
+            initialAmount: '4.9999',
+            initialReview: true,
+            refreshReviewFeeOnInit: true,
+            initialMaxMode: max,
+            initialFeeZatoshi: BigInt.from(10000),
+            postQuantumActive: true,
+            syncNotifier: () => sync,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(max ? _lastMaxPool : _lastFeePool, 'ironwood');
+        expect(sync.discoveryRequests, isNotEmpty);
+        expect(sync.discoveryRequests, everyElement(isFalse));
+        sync.discoveryRequests.clear();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_lastProposalPool, 'ironwood');
+        expect(sync.discoveryRequests, [true]);
+      },
+    );
+  }
+
   testWidgets(
     'explicit legacy deposit keeps its own source through Max and confirmation',
     (tester) async {
@@ -1163,6 +1207,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
     await tester.pumpAndSettle();
     expect(_lastProposalPool, 'quantum_safe_only');
+    expect(sync.discoveryRequests, everyElement(isTrue));
     expect(submitted?.fromVault, isTrue);
   });
 

@@ -365,7 +365,10 @@ class _QuantumVaultMoveInRouteState
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function(String address) action) async {
+  Future<void> _run(
+    Future<void> Function(String address) action, {
+    bool ironwoodQuote = false,
+  }) async {
     final account = _account;
     final generation = _accountGeneration;
     if (account == null || _busy) return;
@@ -387,16 +390,25 @@ class _QuantumVaultMoveInRouteState
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      final receiver = await (_address ??= ref.read(
-        quantumVaultReceiverLoaderProvider,
-      )(ref, account, prepareForSend: true));
+      // A cached receiver suffices for a shielded quote. Never promote it
+      // to the prepared address used by Continue or a transparent deposit.
+      final cached = ironwoodQuote
+          ? ref.read(vaultCachedReceiverProvider(account)).value
+          : null;
+      final receiver =
+          cached ??
+          await (_address ??= ref.read(quantumVaultReceiverLoaderProvider)(
+            ref,
+            account,
+            prepareForSend: true,
+          ));
       if (!mounted ||
           _accountGeneration != generation ||
           _account != account ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      setState(() => _preparedReceiver = receiver);
+      if (cached == null) setState(() => _preparedReceiver = receiver);
       await action(receiver);
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -414,12 +426,13 @@ class _QuantumVaultMoveInRouteState
     final generation = _accountGeneration;
     final originalText = _controller.text;
     _source = source;
+    final ironwoodQuote = source == QuantumVaultSource.shielded;
     return _run((address) async {
       final estimate = await ref
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable(
             accountUuid: account,
-            quantumSafe: true,
+            quantumSafe: !ironwoodQuote,
             operation: () async => rust_sync.estimateSendMax(
               dbPath: await getWalletDbPath(),
               network: ref.read(rpcEndpointProvider).networkName,
@@ -435,7 +448,7 @@ class _QuantumVaultMoveInRouteState
           (_source ?? source) == source) {
         _fillMax(_controller, estimate.amountZatoshi);
       }
-    });
+    }, ironwoodQuote: ironwoodQuote);
   }
 
   Future<void> _continue(
