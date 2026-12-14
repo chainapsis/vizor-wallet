@@ -8760,7 +8760,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quantumSafeBeforeFeeBody =>
-      'Sending from the post-quantum vault later costs ~26 times more (~0.00265 ZEC/coin).';
+      'Sending from the post-quantum vault later costs more, especially when combining multiple deposits.';
 
   @override
   String get quantumSafeBeforeFeeTitle =>

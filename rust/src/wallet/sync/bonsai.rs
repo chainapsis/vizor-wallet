@@ -914,8 +914,8 @@ enum Funding {
     Pq,
 }
 
-/// Until the testnet relay accepts ZIP 317 revision 3, keep charging each
-/// full-sized PQ input at the previous rate. Common now discounts PQ bytes
+/// Mainnet uses ZIP 317 revision 3 at NU8. Keep the previous fee floor
+/// for test networks with older relays. Common discounts PQ bytes
 /// even with a custom divisor. Set the minimum for the *selected* coins so
 /// quote, Max and signing all use the same fee. A PQ spend returns change
 /// to a spent key, so only a shielded recipient adds two padded actions.
@@ -931,6 +931,10 @@ fn transparent_fee_rule(
         },
         pq::{pq_input_size, single_key_script_sig_len},
     };
+
+    if bonsai_network() == WalletNetwork::Main {
+        return shielded::rule(height).map_err(|_| payment::PaymentError::Build);
+    }
 
     let mut bytes = 0;
     for input in inputs {

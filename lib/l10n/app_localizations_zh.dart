@@ -8105,8 +8105,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profilePictureUpdateFailed => '无法更改头像。';
 
   @override
-  String get quantumSafeBeforeFeeBody =>
-      '之后从后量子金库发送的费用约高 26 倍（每枚币约 0.00265 ZEC）。';
+  String get quantumSafeBeforeFeeBody => '之后从后量子金库发送时，手续费更高，尤其是合并多笔存款发送时。';
 
   @override
   String get quantumSafeBeforeFeeTitle => '交易体积更大，手续费更高';

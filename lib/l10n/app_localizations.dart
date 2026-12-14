@@ -14345,7 +14345,7 @@ abstract class AppLocalizations {
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network.
   ///
   /// In en, this message translates to:
-  /// **'Sending from the post-quantum vault later costs ~26 times more (~0.00265 ZEC/coin).'**
+  /// **'Sending from the post-quantum vault later costs more, especially when combining multiple deposits.'**
   String get quantumSafeBeforeFeeBody;
 
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off.

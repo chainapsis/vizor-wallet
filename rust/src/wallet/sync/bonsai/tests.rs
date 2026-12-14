@@ -455,6 +455,75 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
 }
 
 #[test]
+fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
+    let network = WalletNetwork::Main;
+    let _scope = crate::wallet::network::enter_pq_network(network);
+    let activation = BlockHeight::from_u32(3_685_000);
+    let seed = SecretVec::new(vec![0x42; 64]);
+    let fp = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret()).unwrap();
+    let account = zip32::AccountId::ZERO;
+    assert!(SeedPqSigner::new(&seed, &network, activation - 1).is_err());
+    let mut signer = SeedPqSigner::new(&seed, &network, activation).unwrap();
+    let key = signer
+        .keygen_public(
+            account,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+        )
+        .unwrap()
+        .remove(0);
+    let receiver = BonsaiReceiver::from_provisioned_key(&network, &key, activation).unwrap();
+    let address = receiver.address();
+    assert!(is_receiver(&address, network));
+    assert!(!is_receiver(&address, WalletNetwork::Test));
+    let height = activation + 10;
+    let to = Destination::from_payment_address(&network, height, &address)
+        .unwrap()
+        .unwrap();
+    // A synthetic, local input. Exercise the wallet's actual signature profile.
+    let inputs = [SelectedCoin::PqTransparent {
+        outpoint: OutPoint::new([7; 32], 0),
+        coin: PqTxOut::new(
+            Zatoshis::const_from_u64(1_000_000),
+            transparent::pq::ParameterSet::Bonsai,
+            *receiver.commitment(),
+        ),
+        public_key: key.public_key,
+        origin: pq_key_origin(&fp, account, &key),
+    }];
+    let rule = transparent_fee_rule(height, &inputs, &to).unwrap();
+    for amount in [
+        PaymentAmount::Max,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+    ] {
+        let quote = payment::propose(&network, height, &inputs, &to, amount, None, &rule).unwrap();
+        assert_eq!(quote.fee.into_u64(), 10_000);
+        assert_eq!(
+            quote.recipient_value.into_u64() + quote.change_value.into_u64(),
+            990_000
+        );
+        let mut pczt = Pczt::parse(&quote.pczt.serialize(), &network, height).unwrap();
+        pczt.finalize_io().unwrap();
+        pczt.sign_bonsai(|request| {
+            assert_eq!(request.public_key(), &key.public_key);
+            let sig = signer.sign(&[PqSignRequest {
+                origin: key.origin,
+                message: request.digest().to_vec(),
+                ctx: request.signing_context().into(),
+            }])?;
+            Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
+        })
+        .unwrap();
+        assert_eq!(pczt.fee().unwrap(), quote.fee);
+        let tx = pczt.finalize().unwrap().extract().unwrap();
+        assert_eq!(
+            tx.consensus_branch_id(),
+            zcash_protocol::consensus::BranchId::Nu8
+        );
+    }
+}
+
+#[test]
 fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();

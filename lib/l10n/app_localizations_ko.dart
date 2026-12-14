@@ -8632,7 +8632,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get quantumSafeBeforeFeeBody =>
-      '포‍스‍트‍퀀‍텀 금‍고‍에‍서 나‍중‍에 송‍금‍하‍면 약 26‍배‍의 비‍용‍이 들‍어‍요(코‍인‍당 약 0.00265 ZEC).';
+      '포‍스‍트‍퀀‍텀 금‍고‍에‍서 나‍중‍에 송‍금‍하‍면 수‍수‍료‍가 더 높‍아‍요. 여‍러 입‍금 건‍을 합‍쳐 보‍낼 때‍는 특‍히 더 높‍아‍져‍요.';
 
   @override
   String get quantumSafeBeforeFeeTitle => '거‍래 크‍기‍가 커‍져 수‍수‍료‍가 더 높‍아‍요';

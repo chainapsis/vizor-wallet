@@ -11176,7 +11176,7 @@
   "@profilePictureUpdateFailed": {
     "description": "Error in the profile picture picker when saving failed."
   },
-  "quantumSafeBeforeFeeBody": "Sending from the post-quantum vault later costs ~26 times more (~0.00265 ZEC/coin).",
+  "quantumSafeBeforeFeeBody": "Sending from the post-quantum vault later costs more, especially when combining multiple deposits.",
   "@quantumSafeBeforeFeeBody": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network."
   },

@@ -2362,7 +2362,7 @@
   "profilePictureName": "{id, select, p01{骑士} p02{维京人} p03{武士} p04{君主} p05{铁盔} p06{浪人} p07{骷髅骑士} p08{先知} p09{狂战士} p10{盗贼} p11{法师} p12{蒙面猫} p13{守卫} p14{青铜盔} p15{鱼骑士} other{}}",
   "profilePictureSelect": "选择头像",
   "profilePictureUpdateFailed": "无法更改头像。",
-  "quantumSafeBeforeFeeBody": "之后从后量子金库发送的费用约高 26 倍（每枚币约 0.00265 ZEC）。",
+  "quantumSafeBeforeFeeBody": "之后从后量子金库发送时，手续费更高，尤其是合并多笔存款发送时。",
   "quantumSafeBeforeFeeTitle": "交易体积更大，手续费更高",
   "quantumSafeBeforePublicBody": "后量子地址上的金额和付款对任何人永久可见。",
   "quantumSafeBeforePublicTitle": "你的资金将公开",
