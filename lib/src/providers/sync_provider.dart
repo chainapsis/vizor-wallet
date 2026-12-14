@@ -4692,7 +4692,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final epoch = _sensitiveStateEpoch;
     for (var attempt = 0; ; attempt++) {
       try {
-        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+        await ref
+            .read(quantumSafeDiscoveryProvider)
+            .refresh(accountUuid, allowLedgerPrompt: false);
         return;
       } catch (error) {
         if (attempt >= 3 || !_isDatabaseLockedError(error)) rethrow;

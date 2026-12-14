@@ -48,9 +48,9 @@ class QuantumSafeDiscovery {
   QuantumSafeDiscovery(this.ref);
 
   final Ref ref;
-  final _inFlight = <(String, int, String, String), Future<void>>{};
+  final _inFlight = <(String, int, String, String, bool), Future<void>>{};
 
-  Future<void> refresh(String accountUuid) {
+  Future<void> refresh(String accountUuid, {bool allowLedgerPrompt = true}) {
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
     final config = ref.read(rpcEndpointProvider);
@@ -59,19 +59,25 @@ class QuantumSafeDiscovery {
       generation,
       config.networkName,
       config.normalizedLightwalletdUrl,
+      allowLedgerPrompt ||
+          ref.read(accountProvider).value?.activeAccount?.isLedger != true,
     );
     return _inFlight.putIfAbsent(
       key,
       () => ref
           .read(quantumSafeOperationLifecycleProvider)
-          .run(() => _refresh(accountUuid, generation))
+          .run(() => _refresh(accountUuid, generation, allowLedgerPrompt))
           .whenComplete(() {
             _inFlight.remove(key);
           }),
     );
   }
 
-  Future<void> _refresh(String accountUuid, int generation) async {
+  Future<void> _refresh(
+    String accountUuid,
+    int generation,
+    bool allowLedgerPrompt,
+  ) async {
     final store = ref.read(linuxSecretOperationStoreProvider);
     bool current() =>
         ref.mounted &&
@@ -115,7 +121,8 @@ class QuantumSafeDiscovery {
     );
     checkEndpoint();
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
-      if (ready) return;
+      // Background discovery can consume stored public keys only.
+      if (ready || !allowLedgerPrompt) return;
       final appVersion = await ledgerBonsaiAppVersion(
         ref.read(ledgerAppReadinessStateProvider).version,
       );

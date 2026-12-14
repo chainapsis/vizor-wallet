@@ -6,7 +6,7 @@ pub(crate) const GET_VK_FIRST: u8 = 0x00;
 pub(crate) const GET_VK_CONTINUE: u8 = 0x80;
 pub(crate) const GET_VK_UFVK: u8 = 0x00;
 const RESPONSE_OK: u16 = 0x9000;
-const UFVK_RESPONSE_LIMIT: usize = 8 * 1024;
+pub(crate) const UFVK_RESPONSE_LIMIT: usize = 8 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ApduCommand {

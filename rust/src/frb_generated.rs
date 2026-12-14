@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1451825463;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1488561506;
 
 // Section: executor
 
@@ -7079,6 +7079,50 @@ fn wire__crate__api__ledger__ledger_export_account_impl(
         },
     )
 }
+fn wire__crate__api__ledger__ledger_export_account_with_receive_key_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ledger_export_account_with_receive_key",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_account_index = <u32>::sse_decode(&mut deserializer);
+            let api_network = <String>::sse_decode(&mut deserializer);
+            let api_app_version = <String>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::ledger::LedgerExportEvent,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::ledger::ledger_export_account_with_receive_key(
+                        api_account_index,
+                        api_network,
+                        api_app_version,
+                        api_sink,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__ledger__ledger_export_ufvk_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7303,47 +7347,6 @@ fn wire__crate__api__ledger__ledger_parse_mobile_ufvk_responses_impl(
                         api_account_index,
                         api_network,
                         api_responses,
-                    )?;
-                    Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__ledger__ledger_prepare_receive_key_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "ledger_prepare_receive_key",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_ufvk = <String>::sse_decode(&mut deserializer);
-            let api_account_index = <u32>::sse_decode(&mut deserializer);
-            let api_network = <String>::sse_decode(&mut deserializer);
-            let api_app_version = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| {
-                transform_result_sse::<_, String>((move || {
-                    let output_ok = crate::api::ledger::ledger_prepare_receive_key(
-                        api_ufvk,
-                        api_account_index,
-                        api_network,
-                        api_app_version,
                     )?;
                     Ok(output_ok)
                 })())
@@ -12541,6 +12544,19 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<
+        crate::api::ledger::LedgerExportEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
         crate::api::ledger::LedgerSigningEvent,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -14167,10 +14183,13 @@ impl SseDecode for zcash_voting::delegate::KeystoneSigningRequest {
 impl SseDecode for crate::api::ledger::LedgerAccountExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_receiveKey =
+            <Option<RustOpaqueMoi<HardwareReceiveKey>>>::sse_decode(deserializer);
         let mut var_ufvk = <String>::sse_decode(deserializer);
         let mut var_seedFingerprint = <Vec<u8>>::sse_decode(deserializer);
         let mut var_accountIndex = <u32>::sse_decode(deserializer);
         return crate::api::ledger::LedgerAccountExport {
+            receive_key: var_receiveKey,
             ufvk: var_ufvk,
             seed_fingerprint: var_seedFingerprint,
             account_index: var_accountIndex,
@@ -14264,6 +14283,17 @@ impl SseDecode for crate::api::ledger::LedgerDeviceApp {
         return crate::api::ledger::LedgerDeviceApp {
             app_name: var_appName,
             app_version: var_appVersion,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ledger::LedgerExportEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_account =
+            <Option<crate::api::ledger::LedgerAccountExport>>::sse_decode(deserializer);
+        return crate::api::ledger::LedgerExportEvent {
+            account: var_account,
         };
     }
 }
@@ -15972,6 +16002,19 @@ impl SseDecode for Option<zcash_voting::share_policy::ImmediateShareKey> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<zcash_voting::share_policy::ImmediateShareKey>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ledger::LedgerAccountExport> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ledger::LedgerAccountExport>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -18371,13 +18414,13 @@ fn pde_ffi_dispatcher_primary_impl(
 177 => wire__crate__api__ledger__ledger_checkpoint_signed_operation_batch_impl(port, ptr, rust_vec_len, data_len),
 178 => wire__crate__api__ledger__ledger_device_app_impl(port, ptr, rust_vec_len, data_len),
 179 => wire__crate__api__ledger__ledger_export_account_impl(port, ptr, rust_vec_len, data_len),
-180 => wire__crate__api__ledger__ledger_export_ufvk_impl(port, ptr, rust_vec_len, data_len),
-181 => wire__crate__api__ledger__ledger_finalize_mobile_pczt_full_signing_impl(port, ptr, rust_vec_len, data_len),
-182 => wire__crate__api__ledger__ledger_finalize_mobile_pczt_signing_impl(port, ptr, rust_vec_len, data_len),
-183 => wire__crate__api__ledger__ledger_list_signed_operations_impl(port, ptr, rust_vec_len, data_len),
-184 => wire__crate__api__ledger__ledger_open_zcash_app_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__ledger__ledger_parse_mobile_ufvk_responses_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__ledger__ledger_prepare_receive_key_impl(port, ptr, rust_vec_len, data_len),
+180 => wire__crate__api__ledger__ledger_export_account_with_receive_key_impl(port, ptr, rust_vec_len, data_len),
+181 => wire__crate__api__ledger__ledger_export_ufvk_impl(port, ptr, rust_vec_len, data_len),
+182 => wire__crate__api__ledger__ledger_finalize_mobile_pczt_full_signing_impl(port, ptr, rust_vec_len, data_len),
+183 => wire__crate__api__ledger__ledger_finalize_mobile_pczt_signing_impl(port, ptr, rust_vec_len, data_len),
+184 => wire__crate__api__ledger__ledger_list_signed_operations_impl(port, ptr, rust_vec_len, data_len),
+185 => wire__crate__api__ledger__ledger_open_zcash_app_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__ledger__ledger_parse_mobile_ufvk_responses_impl(port, ptr, rust_vec_len, data_len),
 187 => wire__crate__api__ledger__ledger_sign_pczt_impl(port, ptr, rust_vec_len, data_len),
 188 => wire__crate__api__ledger__ledger_sign_pczt_full_impl(port, ptr, rust_vec_len, data_len),
 189 => wire__crate__api__ledger__ledger_sign_with_progress_impl(port, ptr, rust_vec_len, data_len),
@@ -20921,6 +20964,7 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::delegate::Keysto
 impl flutter_rust_bridge::IntoDart for crate::api::ledger::LedgerAccountExport {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.receive_key.into_into_dart().into_dart(),
             self.ufvk.into_into_dart().into_dart(),
             self.seed_fingerprint.into_into_dart().into_dart(),
             self.account_index.into_into_dart().into_dart(),
@@ -21072,6 +21116,23 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ledger::LedgerDeviceApp>
     for crate::api::ledger::LedgerDeviceApp
 {
     fn into_into_dart(self) -> crate::api::ledger::LedgerDeviceApp {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ledger::LedgerExportEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.account.into_into_dart().into_dart()].into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ledger::LedgerExportEvent
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ledger::LedgerExportEvent>
+    for crate::api::ledger::LedgerExportEvent
+{
+    fn into_into_dart(self) -> crate::api::ledger::LedgerExportEvent {
         self
     }
 }
@@ -24259,6 +24320,18 @@ impl SseEncode
 
 impl SseEncode
     for StreamSink<
+        crate::api::ledger::LedgerExportEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
         crate::api::ledger::LedgerSigningEvent,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -25443,6 +25516,7 @@ impl SseEncode for zcash_voting::delegate::KeystoneSigningRequest {
 impl SseEncode for crate::api::ledger::LedgerAccountExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<RustOpaqueMoi<HardwareReceiveKey>>>::sse_encode(self.receive_key, serializer);
         <String>::sse_encode(self.ufvk, serializer);
         <Vec<u8>>::sse_encode(self.seed_fingerprint, serializer);
         <u32>::sse_encode(self.account_index, serializer);
@@ -25512,6 +25586,13 @@ impl SseEncode for crate::api::ledger::LedgerDeviceApp {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.app_name, serializer);
         <String>::sse_encode(self.app_version, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ledger::LedgerExportEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::ledger::LedgerAccountExport>>::sse_encode(self.account, serializer);
     }
 }
 
@@ -26784,6 +26865,16 @@ impl SseEncode for Option<zcash_voting::share_policy::ImmediateShareKey> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <zcash_voting::share_policy::ImmediateShareKey>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ledger::LedgerAccountExport> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ledger::LedgerAccountExport>::sse_encode(value, serializer);
         }
     }
 }

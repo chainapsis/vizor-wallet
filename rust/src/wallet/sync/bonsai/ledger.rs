@@ -71,34 +71,6 @@ pub(crate) async fn refresh(
     Ok(complete)
 }
 
-/// The approved viewing key identifies the account even if USB was reconnected.
-/// No wallet database or chain tip is needed while the device is connected.
-pub(crate) fn prepare_receive_key(
-    network: WalletNetwork,
-    ufvk: &str,
-    account_index: u32,
-    app_version: &str,
-) -> Result<keys::HardwareReceiveKey, String> {
-    if bonsai_activation(network).is_none() {
-        return Err("PQ transparent payments are not enabled on this network".into());
-    }
-    let viewing_key = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk)
-        .map_err(|_| "Invalid Ledger viewing key")?;
-    let public_key = keys::ledger_device_public_key(&viewing_key)?;
-    let device = DeviceAccountKey {
-        account_index,
-        coin_type: TESTNET_COIN_TYPE,
-        public_key,
-    };
-    let key = set_up_keys(&device, app_version, &[0])?
-        .pop()
-        .ok_or("Ledger did not return the receive key")?;
-    Ok(keys::HardwareReceiveKey {
-        ufvk: ufvk.into(),
-        material: keys::PreparedReceiveKey::Ledger(key),
-    })
-}
-
 pub(crate) fn ensure_import_table(path: &str) -> Result<(), String> {
     schema(&open_wallet_raw_conn_with_timeout(
         path,

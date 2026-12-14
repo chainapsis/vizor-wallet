@@ -92,6 +92,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_StreamSink_ledger_bonsai_payment_event_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<LedgerExportEvent>
+  dco_decode_StreamSink_ledger_export_event_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   dco_decode_StreamSink_ledger_signing_event_Sse(dynamic raw);
 
@@ -363,6 +367,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey dco_decode_box_autoadd_immediate_share_key(dynamic raw);
+
+  @protected
+  LedgerAccountExport dco_decode_box_autoadd_ledger_account_export(dynamic raw);
 
   @protected
   LedgerAppSupport dco_decode_box_autoadd_ledger_app_support(dynamic raw);
@@ -664,6 +671,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LedgerDeviceApp dco_decode_ledger_device_app(dynamic raw);
+
+  @protected
+  LedgerExportEvent dco_decode_ledger_export_event(dynamic raw);
 
   @protected
   LedgerPcztApduPlan dco_decode_ledger_pczt_apdu_plan(dynamic raw);
@@ -1115,6 +1125,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey? dco_decode_opt_box_autoadd_immediate_share_key(
+    dynamic raw,
+  );
+
+  @protected
+  LedgerAccountExport? dco_decode_opt_box_autoadd_ledger_account_export(
     dynamic raw,
   );
 
@@ -1638,6 +1653,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<LedgerExportEvent>
+  sse_decode_StreamSink_ledger_export_event_Sse(SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   sse_decode_StreamSink_ledger_signing_event_Sse(SseDeserializer deserializer);
 
@@ -1997,6 +2016,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey sse_decode_box_autoadd_immediate_share_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerAccountExport sse_decode_box_autoadd_ledger_account_export(
     SseDeserializer deserializer,
   );
 
@@ -2390,6 +2414,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LedgerDeviceApp sse_decode_ledger_device_app(SseDeserializer deserializer);
+
+  @protected
+  LedgerExportEvent sse_decode_ledger_export_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LedgerPcztApduPlan sse_decode_ledger_pczt_apdu_plan(
@@ -2959,6 +2988,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey? sse_decode_opt_box_autoadd_immediate_share_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerAccountExport? sse_decode_opt_box_autoadd_ledger_account_export(
     SseDeserializer deserializer,
   );
 
@@ -3628,6 +3662,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_ledger_export_event_Sse(
+    RustStreamSink<LedgerExportEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_ledger_signing_event_Sse(
     RustStreamSink<LedgerSigningEvent> self,
     SseSerializer serializer,
@@ -4065,6 +4105,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_immediate_share_key(
     ImmediateShareKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ledger_account_export(
+    LedgerAccountExport self,
     SseSerializer serializer,
   );
 
@@ -4545,6 +4591,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_ledger_device_app(
     LedgerDeviceApp self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_export_event(
+    LedgerExportEvent self,
     SseSerializer serializer,
   );
 
@@ -5229,6 +5281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_immediate_share_key(
     ImmediateShareKey? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ledger_account_export(
+    LedgerAccountExport? self,
     SseSerializer serializer,
   );
 

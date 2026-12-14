@@ -133,6 +133,67 @@ fn key_setup_streams_leaves_and_checks_the_tree() {
 }
 
 #[test]
+fn combined_account_export_checks_the_scope_and_streams_one_key() {
+    let key = synthetic_key(0);
+    let mut replies = setup_replies(&key);
+    let mut header = [1u32.to_be_bytes(), [0; 4], [0; 4]].concat();
+    header.extend([9; 16]);
+    header.extend(300u16.to_be_bytes());
+    header.extend([b'a'; 225]);
+    replies[0] = Ok(header);
+    replies.insert(1, Ok(vec![b'a'; 75]));
+    let device = ScriptedDevice::new(replies.clone());
+    let mut approvals = 0;
+    let (ufvk, actual) = read_account(&device, 0, 1, || {
+        approvals += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(approvals, 1);
+    assert_eq!(ufvk, "a".repeat(300));
+    assert_eq!(actual, key);
+    let sent = device.sent.borrow();
+    assert_eq!(sent.len(), 2 + LEAF_REPLIES + 1);
+    assert!(sent
+        .iter()
+        .enumerate()
+        .all(|(i, c)| c.0 == 0x50 && c.1 == if i == 0 { 0 } else { 0x80 } && c.2 == 2));
+    for (page, command) in sent.iter().enumerate().skip(1) {
+        assert_eq!(command.3[..16], [9; 16]);
+        assert_eq!(command.3[16], page as u8);
+    }
+    for (page, offset) in [
+        (0, 3),
+        (0, 7),
+        (0, 11),
+        (0, 28),
+        (2, 0),
+        (LEAF_REPLIES + 2, NODE),
+    ] {
+        let mut bad = replies.clone();
+        bad[page].as_mut().unwrap()[offset] ^= 1;
+        assert!(read_account(&ScriptedDevice::new(bad), 0, 1, || Ok(())).is_err());
+    }
+    for cut in [1, 2, 3, replies.len() - 1] {
+        assert!(
+            read_account(&ScriptedDevice::new(replies[..cut].to_vec()), 0, 1, || Ok(
+                ()
+            ))
+            .is_err()
+        );
+    }
+    for status in [0x6b00, 0x6985] {
+        let device = ScriptedDevice::new([Err(super::super::apdu::map_status_word(status))]);
+        let err = read_account(&device, 0, 1, || panic!("no approval")).unwrap_err();
+        assert_eq!(
+            err == "ledger_combined_export_unsupported",
+            status == 0x6b00
+        );
+        assert_eq!(device.sent.borrow().len(), 1);
+    }
+}
+
+#[test]
 fn whole_entries_share_packets_after_the_count() {
     let inputs = vec![vec![1u8; 162]; 3];
     let packets = pack_entries(&inputs).unwrap();

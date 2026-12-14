@@ -255,6 +255,7 @@ mod regtest_tests {
     #[cfg(feature = "bonsai-regtest")]
     #[test]
     fn testnet_bonsai_activates_only_when_configured() {
+        let main_before = WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8);
         let network = WalletNetwork::Test;
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu8),
@@ -271,7 +272,7 @@ mod regtest_tests {
         assert_eq!(bonsai_activation(WalletNetwork::Regtest), None);
         assert_eq!(
             WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8),
-            None
+            main_before
         );
 
         configure_testnet_bonsai(4_708_038).unwrap();
