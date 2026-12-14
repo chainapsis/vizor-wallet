@@ -108,6 +108,7 @@ final quantumVaultProposeMoveProvider =
     Provider<Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)>(
       (_) =>
           (ref, draft) => proposeSendTransfer(
+            prepareHardwareKeys: true,
             ref: ref,
             accountUuid: draft.accountUuid,
             sendFlowId: newSendFlowId(),

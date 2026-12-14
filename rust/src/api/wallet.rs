@@ -1608,6 +1608,25 @@ pub fn validate_mnemonic(mnemonic: String) -> bool {
     keys::mnemonic_to_seed(&mnemonic).is_ok()
 }
 
+/// On a receive cache miss, distinguish a stored key awaiting discovery
+/// from a missing key. This never connects to a device. Database errors propagate.
+pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result<bool, String> {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        catch(|| {
+            crate::wallet::sync::bonsai::ledger::has_receive_key(
+                &db_path,
+                keys::parse_account_uuid(&account_uuid)?,
+            )
+        })
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        let _ = (db_path, account_uuid);
+        Ok(false)
+    }
+}
+
 /// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
 pub fn get_cached_bonsai_receive_address(
     db_path: String,

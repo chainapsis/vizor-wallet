@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'dart:async';
 import 'dart:io';
@@ -56,6 +57,7 @@ void main() {
         ),
       ),
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      postQuantumActiveProvider.overrideWithValue(bonsai),
       bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       syncProvider.overrideWith(
         () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
@@ -415,6 +417,22 @@ void main() {
       },
     );
 
+    test('a stored key waits for discovery without another approval', () async {
+      api.storedKey = true;
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<HardwareAddressSyncPending>());
+      api.cachedAddress = 'issued-a';
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'issued-a');
+      expect(api.deviceReads, 0);
+      expect(api.refills, 0);
+    });
+
     test(
       'Receive and sync cannot prompt before or after a failed request',
       () async {
@@ -621,6 +639,7 @@ class _Api implements RustLibApi {
   bool connected = false;
   int calls = 0, secretCalls = 0, addressCalls = 0;
   final networks = <String>[];
+  bool storedKey = false;
   String? cachedAddress;
   int cachedReads = 0;
   bool failCachedRead = false;
@@ -634,6 +653,7 @@ class _Api implements RustLibApi {
   void reset() {
     deviceReads = refills = 0;
     connected = false;
+    storedKey = false;
     networks.clear();
     cachedAddress = null;
     cachedReads = 0;
@@ -689,6 +709,12 @@ class _Api implements RustLibApi {
     }
     return calls == 1 && gate != null ? gate!.future : !keysMissing;
   }
+
+  @override
+  Future<bool> crateApiWalletHasHardwareReceiveKey({
+    required String dbPath,
+    required String accountUuid,
+  }) async => storedKey;
 
   @override
   Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({

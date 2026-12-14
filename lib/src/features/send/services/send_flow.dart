@@ -453,6 +453,7 @@ String newSendFlowId() {
 /// the proposal from here: push it into review/broadcast or release it
 /// with [discardSendProposal].
 Future<SendReviewArgs> proposeSendTransfer({
+  bool prepareHardwareKeys = false,
   required WidgetRef ref,
   required String accountUuid,
   required String sendFlowId,
@@ -471,7 +472,7 @@ Future<SendReviewArgs> proposeSendTransfer({
 }) async {
   Future<SendReviewArgs> propose() => proposeSendTransferWith(
     syncNotifier: ref.read(syncProvider.notifier),
-    prepareHardwareKeys: true,
+    prepareHardwareKeys: prepareHardwareKeys,
     readEndpoint: () => ref.read(rpcEndpointProvider),
     accountUuid: accountUuid,
     sendFlowId: sendFlowId,
