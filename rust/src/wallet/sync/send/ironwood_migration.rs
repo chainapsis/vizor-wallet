@@ -897,13 +897,10 @@ pub(crate) async fn complete_orchard_migration_immediate_pczt(
     // SendTransaction is in flight. Retain the durable recovery row before
     // starting the RPC so restart recovery cannot release a possibly-spent
     // input.
-    input_lock.mark_broadcast_started()?;
-    let response = match crate::wallet::sync_engine::send_transaction_with_status(
-        &mut client,
-        &extracted.raw_tx,
-    )
-    .await
-    {
+    let submission = input_lock
+        .prepare_broadcast(&mut client, &extracted.raw_tx)
+        .await?;
+    let response = match submission.send().await {
         Ok(response) => response,
         Err(status) => {
             let storage_message = match decrypt_and_store_migration_tx(

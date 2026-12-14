@@ -36,7 +36,7 @@ fn legacy_quote(
         match payment::propose_on_branch(
             &bonsai_network(),
             height,
-            payment.branch(),
+            payment.selection(),
             &source.selected[..count],
             recipient,
             PaymentAmount::Max,
@@ -126,7 +126,7 @@ pub(crate) fn propose(
         } else {
             db.propose_ironwood_payment_on_branch(
                 id,
-                payment.branch(),
+                payment.selection(),
                 &shielded::tip(path, id)?,
                 &recipient,
                 PaymentAmount::Max,

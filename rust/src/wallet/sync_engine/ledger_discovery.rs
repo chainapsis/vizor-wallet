@@ -18,7 +18,6 @@ use zcash_keys::keys::{
     transparent::gap_limits::GapLimits, ReceiverRequirement::*, UnifiedAddressRequest,
 };
 use zcash_primitives::block::BlockHash;
-use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::{BlockHeight, BranchId};
 
 use super::enhancement::EnhancementPolicy;
@@ -758,7 +757,7 @@ async fn store_history(
             .ok()
             .filter(|h| *h > 0 && *h <= tip)
             .ok_or_else(|| SyncError::parse("Ledger history returned an invalid mined height"))?;
-        let tx = Transaction::read(
+        let tx = zcash_client_backend::data_api::read_history_transaction(
             &raw.data[..],
             BranchId::for_height(&network, BlockHeight::from_u32(height)),
         )
@@ -1236,6 +1235,52 @@ mod tests {
             expected.truncate(4);
             assert_eq!(next_candidates(&path, id, code, 1, 4).unwrap(), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn compatible_branch_payment_is_recorded_during_ledger_import() {
+        use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
+        let (_dir, path, id, mut db, ufvk) = ledger_fixture();
+        let address = ufvk
+            .transparent()
+            .unwrap()
+            .derive_external_ivk()
+            .unwrap()
+            .derive_address(NonHardenedChildIndex::from_index(0).unwrap())
+            .unwrap();
+        let (mut received, _) = payment(
+            transparent::bundle::OutPoint::new([42; 32], 0),
+            address,
+            2_000_000,
+        );
+        received.data[8..12].copy_from_slice(&0x01020304u32.to_le_bytes());
+        let txid =
+            zcash_client_backend::data_api::read_history_transaction(&received.data, BranchId::Nu5)
+                .unwrap()
+                .txid();
+        let mut history: History = Box::pin(stream::iter([Ok(received)]));
+        assert_eq!(
+            store_history(
+                &mut history,
+                &mut db,
+                WalletNetwork::Main,
+                2_000_000,
+                (id, 0, 0),
+                &|| false
+            )
+            .await
+            .unwrap(),
+            Some(true)
+        );
+        let conn = open_readonly_conn_with_timeout(&path, Some(SYNC_DB_BUSY_TIMEOUT)).unwrap();
+        let height: u32 = conn
+            .query_row(
+                "SELECT mined_height FROM transactions WHERE txid=?1",
+                [txid.as_ref()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(height, 2_000_000);
     }
 
     #[tokio::test]

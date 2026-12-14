@@ -1,7 +1,7 @@
 //! A request-recording lightwalletd for privacy-boundary tests.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc, Mutex,
 };
 
@@ -42,6 +42,9 @@ pub(crate) struct CapturingLwd {
     requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
     #[allow(dead_code)]
     pub(crate) branch: Arc<AtomicU32>,
+    /// Simulate a block arriving between the next tip and metadata reads.
+    #[allow(dead_code)]
+    pub(crate) next_tip: Arc<AtomicU64>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -274,6 +277,8 @@ impl CapturingLwd {
         let branch = Arc::new(AtomicU32::new(u32::from(
             zcash_protocol::consensus::BranchId::Nu8,
         )));
+        let next_tip = Arc::new(AtomicU64::new(tip_height));
+        let observed_tip = next_tip.clone();
         let offered = branch.clone();
         let response_gates = Arc::new(Mutex::new(std::collections::HashMap::<
             &'static str,
@@ -289,6 +294,7 @@ impl CapturingLwd {
                 let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
                 let utxos = served_utxos.clone();
+                let observed_tip = observed_tip.clone();
                 let offered = offered.clone();
                 let response_gates = server_gates.clone();
                 let on_request = on_request.clone();
@@ -299,6 +305,7 @@ impl CapturingLwd {
                 tokio::spawn(async move {
                     let service =
                         service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                            let observed_tip = observed_tip.clone();
                             let branch = offered.load(Ordering::Relaxed);
                             let path = request.uri().path().to_owned();
                             recorded.lock().unwrap().push((path.clone(), peer));
@@ -393,7 +400,7 @@ impl CapturingLwd {
                                         .body(Full::new(grpc_frame(&message)))
                                 } else if path.ends_with("/GetLatestBlock") {
                                     let message = BlockId {
-                                        height: tip_height,
+                                        height: observed_tip.swap(tip_height, Ordering::Relaxed),
                                         hash: tip_hash,
                                     };
                                     grpc.header("grpc-status", "0")
@@ -445,6 +452,7 @@ impl CapturingLwd {
             url,
             requests,
             branch,
+            next_tip,
             utxos,
             response_gates,
             server,

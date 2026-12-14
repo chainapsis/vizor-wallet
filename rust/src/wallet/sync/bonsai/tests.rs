@@ -808,11 +808,28 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
+    retry_signed_payment(None).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compatible_branch_retries_saved_payment_with_an_empty_cache() {
+    retry_signed_payment(Some(unfamiliar_branch())).await;
+}
+
+async fn retry_signed_payment(branch: Option<u32>) {
     let f = Fixture::new();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    if let Some(id) = branch {
+        server
+            .branch
+            .store(id, std::sync::atomic::Ordering::Relaxed);
+        crate::wallet::branch_discovery::resolve(f.path(), &server.url, bonsai_network(), 20)
+            .await
+            .unwrap();
+    }
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "stored").unwrap();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
-    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let result = execute(
         f.path(),
         &server.url,
@@ -833,6 +850,9 @@ async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
         .iter()
         .any(|p| p.ends_with("/SendTransaction")));
     conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    if branch.is_some() {
+        crate::wallet::branch_discovery::forget_snapshot(f.path());
+    }
     let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     rebroadcast_pending(
         f.path(),
@@ -1509,6 +1529,24 @@ fn unfamiliar_branch() -> u32 {
     std::iter::repeat_with(rand::random::<u32>)
         .find(|id| zcash_protocol::consensus::BranchId::try_from(*id).is_err())
         .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn payment_branch_refreshes_a_cached_tip_and_retries_an_advancing_tip() {
+    use crate::wallet::{branch_discovery, sync_engine::test_lwd::CapturingLwd};
+    let f = Fixture::new();
+    let server = CapturingLwd::start_for_bonsai(22).await;
+    server
+        .next_tip
+        .store(21, std::sync::atomic::Ordering::Relaxed);
+    let payment = branch_discovery::resolve(f.path(), &server.url, bonsai_network(), 20)
+        .await
+        .unwrap();
+    assert_eq!(payment.target(), BlockHeight::from_u32(23));
+    assert_eq!(server.count("/GetLatestBlock"), 2);
+    assert_eq!(server.count("/GetLightdInfo"), 2);
+    assert!(payment.for_proposal(21.into()).is_ok());
+    assert!(payment.for_proposal(24.into()).is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]

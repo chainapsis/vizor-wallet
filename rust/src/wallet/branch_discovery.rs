@@ -10,6 +10,7 @@ use tonic::transport::Channel;
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, Empty, LightdInfo,
 };
+use zcash_client_backend::proto::{service::BlockId, PaymentBranch};
 use zcash_primitives::transaction::TransactionBranch;
 use zcash_protocol::consensus::{BlockHeight, BranchId};
 
@@ -18,7 +19,7 @@ type Client = CompactTxStreamerClient<Channel>;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PaymentTarget {
     network: WalletNetwork,
-    branch: TransactionBranch,
+    selection: PaymentBranch,
     target: BlockHeight,
 }
 
@@ -34,7 +35,7 @@ impl PaymentTarget {
         Ok(Self { target, ..self })
     }
     pub fn require_device_support(self) -> Result<(), String> {
-        if BranchId::try_from(self.branch.raw()).is_err() {
+        if BranchId::try_from(self.branch().raw()).is_err() {
             return Err("Hardware signing requires a supported network upgrade.".into());
         }
         Ok(())
@@ -43,7 +44,19 @@ impl PaymentTarget {
         self.target
     }
     pub fn branch(self) -> TransactionBranch {
-        self.branch
+        self.selection.branch()
+    }
+    pub fn selection(self) -> PaymentBranch {
+        self.selection
+    }
+    pub fn checked_expiry(self, proposed: BlockHeight) -> Result<BlockHeight, String> {
+        let expiry = self.selection.cap_expiry(proposed);
+        if u32::from(expiry).saturating_sub(u32::from(self.target))
+            < super::network_upgrade::TX_EXPIRING_SOON_BLOCKS
+        {
+            return Err(super::network_upgrade::SEND_HOLD_MESSAGE.into());
+        }
+        Ok(expiry)
     }
 }
 
@@ -52,6 +65,11 @@ impl PaymentTarget {
 // after an endpoint change at the same height.
 static PROPOSALS: LazyLock<Mutex<HashMap<String, PaymentTarget>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[cfg(all(test, feature = "bonsai-regtest"))]
+pub(crate) fn forget_snapshot(path: &str) {
+    PROPOSALS.lock().unwrap().remove(path);
+}
 
 pub(crate) fn snapshot(
     path: &str,
@@ -67,7 +85,7 @@ pub(crate) fn snapshot(
     }
     Ok(PaymentTarget {
         network,
-        branch: BranchId::for_height(&network, target).into(),
+        selection: BranchId::for_height(&network, target).into(),
         target,
     })
 }
@@ -96,7 +114,37 @@ pub(crate) async fn resolve(
     let mut client = sync_engine::open_isolated_lwd_channel(url)
         .await
         .map_err(|e| e.to_string())?;
-    resolve_on(path, &mut client, network, tip).await
+    live_on(path, &mut client, network)
+        .await
+        .map(|(_, payment)| payment)
+}
+
+// Read both observations on the payment connection. If a block arrives
+// between them, retry the pair once before asking the user to sync.
+pub(crate) async fn live_on(
+    path: &str,
+    client: &mut Client,
+    network: WalletNetwork,
+) -> Result<(BlockId, PaymentTarget), String> {
+    let (block, info) = current_metadata(client).await?;
+    let tip = u32::try_from(block.height).map_err(|_| "Invalid network height")?;
+    let payment = from_info(path, network, tip, info)?;
+    Ok((block, payment))
+}
+
+async fn current_metadata(client: &mut Client) -> Result<(BlockId, LightdInfo), String> {
+    async fn observe(client: &mut Client) -> Result<(BlockId, LightdInfo), String> {
+        let block = sync_engine::get_latest_block(client)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok((block, metadata(client).await?))
+    }
+    let pair = observe(client).await?;
+    if pair.0.height == pair.1.block_height {
+        Ok(pair)
+    } else {
+        observe(client).await
+    }
 }
 
 pub(crate) async fn resolve_on(
@@ -109,24 +157,68 @@ pub(crate) async fn resolve_on(
     if BranchId::for_height(&network, tip.into()) != BranchId::Nu8 {
         return Ok(PaymentTarget {
             network,
-            branch: BranchId::for_height(&network, target).into(),
+            selection: BranchId::for_height(&network, target).into(),
             target,
         });
     }
-    let info = metadata(client).await?;
-    let branch = info
+    from_info(path, network, tip, metadata(client).await?)
+}
+
+fn from_info(
+    path: &str,
+    network: WalletNetwork,
+    tip: u32,
+    info: LightdInfo,
+) -> Result<PaymentTarget, String> {
+    let selection = info
         .payment_branch(&network, tip.into())
         .map_err(|e| e.to_string())?;
     let payment = PaymentTarget {
         network,
-        branch,
-        target,
+        selection,
+        target: tip.checked_add(1).ok_or("Invalid network height")?.into(),
     };
     PROPOSALS
         .lock()
         .map_err(|_| "Branch cache unavailable")?
         .insert(path.to_owned(), payment);
     Ok(payment)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_expiry_respects_the_relay_window_before_an_announced_upgrade() {
+        let network = WalletNetwork::Test;
+        let tip = 5_000_000u32;
+        let payment = |upgrade_height| {
+            from_info(
+                "test-upgrade-expiry",
+                network,
+                tip,
+                LightdInfo {
+                    chain_name: "test".into(),
+                    block_height: tip.into(),
+                    consensus_branch_id: "01020304".into(),
+                    upgrade_height,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            payment(5_000_005).checked_expiry(5_000_100.into()).unwrap(),
+            5_000_004.into()
+        );
+        assert_eq!(
+            payment(5_000_004)
+                .checked_expiry(5_000_100.into())
+                .unwrap_err(),
+            super::super::network_upgrade::SEND_HOLD_MESSAGE
+        );
+    }
 }
 
 /// Check the original signed bytes on the broadcast route, including retries.
@@ -139,18 +231,17 @@ pub(crate) async fn check_broadcast(client: &mut Client, raw: &[u8]) -> Result<(
     if BranchId::try_from(signed).is_ok() && signed != u32::from(BranchId::Nu8) {
         return Ok(());
     }
-    let info = metadata(client).await.map_err(tonic::Status::unavailable)?;
+    let (live, info) = current_metadata(client)
+        .await
+        .map_err(tonic::Status::unavailable)?;
     let network = WalletNetwork::from_str(&info.chain_name)
         .ok_or_else(|| tonic::Status::failed_precondition("Unknown broadcast network"))?;
-    let live = sync_engine::get_latest_block(client)
-        .await
-        .map_err(|e| tonic::Status::unavailable(e.to_string()))?;
     let tip = u32::try_from(live.height)
         .map_err(|_| tonic::Status::failed_precondition("Invalid broadcast height"))?;
     let current = info
         .payment_branch(&network, tip.into())
         .map_err(|e| tonic::Status::failed_precondition(e.to_string()))?;
-    if current.raw() != signed {
+    if current.branch().raw() != signed {
         return Err(tonic::Status::failed_precondition(
             "Network upgrade changed. Sync and review the payment again.",
         ));

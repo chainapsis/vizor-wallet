@@ -627,19 +627,39 @@ pub(crate) async fn send_transaction_with_status(
     client: &mut CompactTxStreamerClient<Channel>,
     data: &[u8],
 ) -> Result<SendResponse, Status> {
+    prepare_submission(client, data).await?.send().await
+}
+
+/// No transaction bytes have been submitted when this returns an error.
+/// Keep the preflight tied to the exact bytes and channel it checked.
+pub(crate) async fn prepare_submission<'a>(
+    client: &'a mut CompactTxStreamerClient<Channel>,
+    data: &'a [u8],
+) -> Result<Submission<'a>, Status> {
     crate::wallet::branch_discovery::check_broadcast(client, data).await?;
-    await_tonic_response(
-        "send_transaction",
-        LIGHTWALLETD_UNARY_RPC_TIMEOUT,
-        client.send_transaction(timed_request(
-            RawTransaction {
-                data: data.to_vec(),
-                height: 0,
-            },
+    Ok(Submission { client, data })
+}
+
+pub(crate) struct Submission<'a> {
+    client: &'a mut CompactTxStreamerClient<Channel>,
+    data: &'a [u8],
+}
+
+impl Submission<'_> {
+    pub(crate) async fn send(self) -> Result<SendResponse, Status> {
+        await_tonic_response(
+            "send_transaction",
             LIGHTWALLETD_UNARY_RPC_TIMEOUT,
-        )),
-    )
-    .await
+            self.client.send_transaction(timed_request(
+                RawTransaction {
+                    data: self.data.to_vec(),
+                    height: 0,
+                },
+                LIGHTWALLETD_UNARY_RPC_TIMEOUT,
+            )),
+        )
+        .await
+    }
 }
 
 /// Like [`send_transaction_with_status`], over `transport`, firing

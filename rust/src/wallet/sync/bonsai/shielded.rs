@@ -177,7 +177,7 @@ fn quote_payment(
             let q = match payment::propose_on_branch(
                 &bonsai_network(),
                 height,
-                payment.branch(),
+                payment.selection(),
                 &coins[..count],
                 &recipient,
                 amount,
@@ -243,7 +243,7 @@ pub(crate) fn propose(
         let (durable, q) = db
             .propose_ironwood_payment_on_branch(
                 id,
-                payment.branch(),
+                payment.selection(),
                 &tip(path, id)?,
                 &recipient,
                 PaymentAmount::Exact(Zatoshis::from_u64(amount).map_err(error)?),
@@ -388,7 +388,7 @@ pub(crate) fn shield(
             match payment::propose_on_branch(
                 &bonsai_network(),
                 height,
-                payment.branch(),
+                payment.selection(),
                 &selected[..count],
                 &recipient,
                 PaymentAmount::Max,

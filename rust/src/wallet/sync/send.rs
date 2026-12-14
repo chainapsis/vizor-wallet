@@ -218,13 +218,20 @@ pub(super) async fn live_payment(
         .await
         .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
     let tip = u32::try_from(tip.height).map_err(|_| "Live chain tip exceeds u32")?;
-    let expiry = send_expiry_height_for_live_tip(&network, min_target_height, tip)?;
     let payment =
         crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, tip).await?;
     if payment.branch() != stored.reviewed_branch {
         return Err("Network upgrade changed. Review the payment again.".to_string());
     }
-    Ok((expiry, payment.for_proposal(min_target_height)?))
+    let expiry = send_expiry_height_for_live_tip(
+        &network,
+        min_target_height,
+        u32::from(payment.target()) - 1,
+    )?;
+    Ok((
+        payment.checked_expiry(expiry)?,
+        payment.for_proposal(min_target_height)?,
+    ))
 }
 
 fn send_expiry_height_for_live_tip<P: Parameters>(
@@ -307,6 +314,18 @@ impl ImmediateMigrationInputLock {
             active: true,
             retain_on_drop: false,
         }
+    }
+
+    async fn prepare_broadcast<'a>(
+        &mut self,
+        client: &'a mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
+        bytes: &'a [u8],
+    ) -> Result<sync_engine::Submission<'a>, String> {
+        let submission = sync_engine::prepare_submission(client, bytes)
+            .await
+            .map_err(|e| format!("Immediate migration preflight failed: {e}"))?;
+        self.mark_broadcast_started()?;
+        Ok(submission)
     }
 
     fn mark_broadcast_started(&mut self) -> Result<(), String> {
@@ -1679,6 +1698,7 @@ pub(crate) async fn shield_transparent_balance(
     let payment =
         crate::wallet::branch_discovery::resolve(db_path, lightwalletd_url, network, live_tip)
             .await?;
+    let live_tip = u32::from(payment.target()) - 1;
     let (txids, fee_zatoshi, shielded_zatoshi) = with_wallet_db_write_lock(
         "send.shield_transparent_balance.create_transactions",
         move || {
@@ -1715,12 +1735,13 @@ pub(crate) async fn shield_transparent_balance(
                 BlockHeight::from(proposal.min_target_height()),
                 live_tip,
             )?;
+            let expiry_height = payment.checked_expiry(expiry_height)?;
             let payment = payment.for_proposal(proposal.min_target_height().into())?;
             let txids =
                 create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                     &mut db,
                     &network,
-                    payment.branch(),
+                    payment.selection(),
                     &spend_prover,
                     &output_prover,
                     &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1941,7 +1962,7 @@ async fn execute_stored_proposal(
                     create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &network,
-                        payment.branch(),
+                        payment.selection(),
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1957,7 +1978,7 @@ async fn execute_stored_proposal(
                     create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &network,
-                        payment.branch(),
+                        payment.selection(),
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -2523,16 +2544,12 @@ pub(crate) async fn migrate_orchard_to_ironwood_immediately(
     let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
         .await
         .map_err(|e| format!("Connect to lightwalletd for Immediate migration failed: {e}"))?;
-    // From this point a cancelled future or terminated process cannot prove
-    // that lightwalletd rejected the transaction. Persist the conservative
-    // restart policy before starting SendTransaction.
-    input_lock.mark_broadcast_started()?;
-    let response = match crate::wallet::sync_engine::send_transaction_with_status(
-        &mut client,
-        &extracted.raw_tx,
-    )
-    .await
-    {
+    // A failed preflight drops the input lock. Retain it only when the
+    // following submission could have reached the server.
+    let submission = input_lock
+        .prepare_broadcast(&mut client, &extracted.raw_tx)
+        .await?;
+    let response = match submission.send().await {
         Ok(response) => response,
         // A gRPC status after SendTransaction starts is ambiguous: the server
         // may have accepted and relayed the transaction before the response

@@ -88,8 +88,8 @@ pub(crate) use lwd::{
     open_background_direct_lwd_channel, open_background_direct_lwd_transport,
     open_isolated_lwd_channel, open_isolated_lwd_transport, open_lwd_channel,
     open_lwd_channel_with_cancel, open_lwd_transport, open_lwd_transport_with_cancel,
-    send_transaction, send_transaction_signalling, send_transaction_with_status,
-    transparent_lookup::TransparentLookupGate,
+    prepare_submission, send_transaction, send_transaction_signalling,
+    send_transaction_with_status, transparent_lookup::TransparentLookupGate, Submission,
 };
 use lwd::{
     download_blocks, get_tree_state, get_tree_state_for_block, open_block_download_lwd_transport,

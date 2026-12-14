@@ -476,7 +476,9 @@ fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
     );
     assert_eq!(
         network_upgrade::hold_heights(&network, activation).map(|h| h.next_activation_height),
-        network.activation_height(consensus::NetworkUpgrade::Nu8).map(u32::from)
+        network
+            .activation_height(consensus::NetworkUpgrade::Nu8)
+            .map(u32::from)
     );
 }
 
@@ -521,6 +523,34 @@ fn immediate_migration_lock_matches_zip318_transaction_expiry() {
                     + zcash_primitives::transaction::builder::PRE_NU7_DEFAULT_TX_EXPIRY_DELTA
         );
     }
+}
+
+#[tokio::test]
+async fn migration_branch_refusal_precedes_input_retention_and_submission() {
+    let mut server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(2_000_000).await;
+    let temp_dir = tempfile::tempdir().unwrap();
+    let path = temp_dir.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    let owner = LockOwner::new([7; 32]);
+    let output = OutputRef::new(TxId::from_bytes([9; 32]), PoolType::ORCHARD, 0);
+    super::super::proposal_locks::persist(path, owner, &[output], 100.into()).unwrap();
+    let mut lock = ImmediateMigrationInputLock::new(path, WalletNetwork::Main, owner, vec![]);
+    // The test server is on a pre-NU8 Mainnet height.
+    let header = [6, 0, 0, 128, 0, 0, 0, 0, 4, 3, 2, 1];
+    let result = lock.prepare_broadcast(&mut server.client, &header).await;
+    assert!(matches!(result, Err(ref message) if message.contains("preflight failed")));
+    drop(result);
+    assert!(!lock.retain_on_drop);
+    assert_eq!(server.count("/SendTransaction"), 0);
+    let conn = Connection::open(path).unwrap();
+    let retained: bool = conn
+        .query_row(
+            "SELECT retain_until_expiry FROM vizor_send_proposal_locks WHERE owner=?1",
+            params![owner.as_bytes().as_slice()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!retained);
 }
 
 #[test]

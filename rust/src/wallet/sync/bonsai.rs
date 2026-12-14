@@ -665,15 +665,13 @@ async fn rebroadcast_pending(
         if require_live_index(path, id, &live).is_err() {
             continue;
         }
-        let raw = match checked_for_broadcast(path, id, proposal, channel).await {
+        let (raw, branch) = match checked_for_broadcast(path, id, proposal, channel).await {
             Ok(raw) => raw,
             Err(e) => {
                 log::warn!("Quantum-Safe: payment not rebroadcast: {e}");
                 continue;
             }
         };
-        let branch =
-            crate::wallet::branch_discovery::snapshot(path, bonsai_network(), tip + 1)?.branch();
         let tx = Transaction::read_for_branch(raw.as_slice(), branch).map_err(error)?;
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
         conn.execute(
@@ -1084,7 +1082,7 @@ fn plan(
             payment::propose_on_branch(
                 &bonsai_network(),
                 height,
-                payment.branch(),
+                payment.selection(),
                 selected,
                 &recipient,
                 amount,
@@ -1310,23 +1308,16 @@ async fn checked_for_broadcast(
     account: AccountUuid,
     proposal: Uuid,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, zcash_primitives::transaction::TransactionBranch), String> {
     let deadline = tokio::time::Instant::now() + BROADCAST_CHECK_WAIT;
     loop {
-        let before = crate::wallet::sync_engine::get_latest_block(client)
-            .await
-            .map_err(error)?;
-        let target = u32::try_from(before.height)
-            .map_err(error)?
-            .checked_add(1)
-            .ok_or("Invalid broadcast height")?;
-        let payment =
-            crate::wallet::branch_discovery::snapshot(path, bonsai_network(), target.into())?;
+        let (before, payment) =
+            crate::wallet::branch_discovery::live_on(path, client, bonsai_network()).await?;
         let failure = match open_wallet_db_for_read(path, bonsai_network())?
             .pq_transparent_payment_for_broadcast_on_branch(proposal, payment.branch(), client)
             .await
         {
-            Ok(raw) => return Ok(raw),
+            Ok(raw) => return Ok((raw, payment.branch())),
             Err(e) => error(e),
         };
         let mut live = crate::wallet::sync_engine::get_latest_block(client)
@@ -1511,23 +1502,18 @@ async fn authorize(
     )
     .await
     .map_err(error)?;
-    let live = crate::wallet::sync_engine::get_latest_block(&mut client)
-        .await
-        .map_err(error)?;
-    let payment = crate::wallet::branch_discovery::resolve_on(
-        path,
-        &mut client,
-        bonsai_network(),
-        u32::try_from(live.height).map_err(error)?,
-    )
-    .await?;
-    Pczt::parse_on_branch(
+    let (live, payment) =
+        crate::wallet::branch_discovery::live_on(path, &mut client, bonsai_network()).await?;
+    let reviewed = Pczt::parse_on_branch(
         &r.envelope,
         &bonsai_network(),
         payment.target(),
         payment.branch(),
     )
     .map_err(|_| "Network upgrade changed. Review the payment again.")?;
+    if payment.checked_expiry(reviewed.expiry_height())? != reviewed.expiry_height() {
+        return Err("Network upgrade changed. Review the payment again.".into());
+    }
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
     let (signed, durable) = tokio::task::block_in_place(|| {
