@@ -796,8 +796,41 @@ mod tests {
     }
 
     #[test]
-    fn mainnet_statelessly_activates_allowlisted_nu8() {
-        let network = WalletNetwork::Main;
+    fn public_networks_use_compiled_nu8_without_rpc_agreement() {
+        for (network, height) in [
+            (WalletNetwork::Main, 3_685_000),
+            (WalletNetwork::Test, 4_726_000),
+        ] {
+            assert!(unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST).is_empty());
+            let resolved = base_resolved(network, u64::from(height - 1u32)).unwrap();
+            assert_eq!(
+                BranchId::for_height(&resolved.network, (height - 1).into()),
+                BranchId::Nu7
+            );
+            assert_eq!(
+                BranchId::for_height(&resolved.network, height.into()),
+                BranchId::Nu8
+            );
+            #[cfg(feature = "bonsai-regtest")]
+            assert_eq!(
+                crate::wallet::network::bonsai_activation(network),
+                Some(height.into())
+            );
+        }
+    }
+
+    #[test]
+    fn unscheduled_network_statelessly_activates_allowlisted_nu8() {
+        use crate::wallet::network::{
+            configure_regtest_nu6_3_activation_height, configure_regtest_nu7_activation_height,
+        };
+        configure_regtest_nu6_3_activation_height(2).unwrap();
+        configure_regtest_nu7_activation_height(3).unwrap();
+        let network = WalletNetwork::Regtest;
+        let info = |tip, branch, name: &str, height| LightdInfo {
+            chain_name: "regtest".into(),
+            ..info(tip, branch, name, height)
+        };
         let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
         assert_eq!(eligible, vec![NetworkUpgrade::Nu8]);
         assert_eq!(u32::from(BranchId::Nu8), 0x42e1_3092);

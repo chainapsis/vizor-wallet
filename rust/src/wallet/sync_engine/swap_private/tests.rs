@@ -230,7 +230,7 @@ fn now() -> i64 {
 
 /// Builds, broadcasts and stores a proposal with the app's send path, against a
 /// lightwalletd that reports `tip` and accepts the broadcast.
-/// Mainnet send resolution reads the live tip with its upgrade metadata.
+/// With NU8 scheduled, mainnet reads the live tip directly before loading the seed.
 fn execute(wallet: &Wallet, account: &fixture::Account, proposal: u64, flow: &str, tip: u32) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let lwd = runtime.block_on(
@@ -245,7 +245,7 @@ fn execute(wallet: &Wallet, account: &fixture::Account, proposal: u64, flow: &st
             |network, account_id| {
                 assert_eq!(network, NETWORK);
                 assert_eq!(account_id, account.id);
-                assert_eq!(lwd.count("/GetLightdInfo"), 1);
+                assert_eq!(lwd.count("/GetLatestBlock"), 1);
                 Ok(account.seed())
             },
             None,
@@ -298,7 +298,7 @@ fn send_seed_loading_failure_follows_tip_and_releases_inputs() {
         |network, account_id| {
             assert_eq!(network, NETWORK);
             assert_eq!(account_id, account.id);
-            assert_eq!(lwd.count("/GetLightdInfo"), 1);
+            assert_eq!(lwd.count("/GetLatestBlock"), 1);
             Err("synthetic seed loading failure".into())
         },
         None,
@@ -345,12 +345,13 @@ fn send_tip_failure_skips_seed_loading_and_releases_inputs() {
     match result {
         Err(error) => assert_eq!(
             error,
-            "Read live chain tip before transaction construction: parse: GetLightdInfo blockHeight exceeds u32".into()
+            "Read live chain tip before transaction construction: parse: chain tip exceeds u32"
+                .into()
         ),
         Ok(_) => panic!("an invalid live tip must reject the send"),
     }
     assert!(!loaded.get());
-    assert_eq!(lwd.count("/GetLightdInfo"), 1);
+    assert_eq!(lwd.count("/GetLatestBlock"), 1);
     assert_eq!(lwd.count("/SendTransaction"), 0);
     let retry = seed_loading_proposal(&wallet, &account, "tip-retry");
     crate::wallet::sync::discard_proposal(retry, "tip-retry").unwrap();
@@ -372,7 +373,7 @@ fn send_cancelled_during_tip_skips_seed_loading_and_releases_inputs() {
             Vec::new(),
             u64::from(chain.tip()),
             move |rpc| {
-                if rpc.ends_with("/GetLightdInfo") {
+                if rpc.ends_with("/GetLatestBlock") {
                     crate::wallet::sync::discard_proposal(proposal, "cancel-tip").unwrap();
                 }
             },
@@ -396,7 +397,7 @@ fn send_cancelled_during_tip_skips_seed_loading_and_releases_inputs() {
         Ok(_) => panic!("a cancelled proposal must reject the send"),
     }
     assert!(!loaded.get());
-    assert_eq!(lwd.count("/GetLightdInfo"), 1);
+    assert_eq!(lwd.count("/GetLatestBlock"), 1);
     assert_eq!(lwd.count("/SendTransaction"), 0);
     let retry = seed_loading_proposal(&wallet, &account, "cancel-retry");
     crate::wallet::sync::discard_proposal(retry, "cancel-retry").unwrap();

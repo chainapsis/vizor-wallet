@@ -447,11 +447,27 @@ fn send_checks_by_tip_around_the_upgrade() {
 
 #[test]
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
-    let network = WalletNetwork::Test;
+    for network in [WalletNetwork::Main, WalletNetwork::Test] {
+        check_upgrade_holds(network);
+    }
+}
+
+fn check_upgrade_holds(network: WalletNetwork) {
     let activation = network
         .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
+    let window = network_upgrade::hold_heights(&network, activation - 30).unwrap();
+    assert_eq!(window.migration_hold_from_tip, activation - 11);
+    assert_eq!(window.send_hold_from_tip, activation - 4);
+    assert!(window.holds_migrations_at(activation - 1));
+    assert!(!window.holds_migrations_at(activation));
+    let old_target = BlockHeight::from_u32(activation - 5);
+    assert_eq!(
+        send_expiry_height_for_live_tip(&network, old_target, activation - 5).unwrap(),
+        BlockHeight::from_u32(activation - 1)
+    );
+    assert!(send_expiry_height_for_live_tip(&network, old_target, activation - 1).is_err());
     for tip in activation - 30..activation + 5 {
         let heights = network_upgrade::hold_heights(&network, tip);
         let before_upgrade = |from: fn(&network_upgrade::HoldHeights) -> u32| {

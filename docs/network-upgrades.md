@@ -3,8 +3,22 @@
 A transaction commits to the consensus branch at its target height. One signed
 before an upgrade can only be mined before it activates; from the activation
 block the network rejects it. Vizor's rules for the blocks around an upgrade
-follow from that, and they apply to any upgrade Common schedules. NU7 also
+follow from that, and they apply to any upgrade `WalletNetwork` schedules. NU7 also
 changes the block spacing, which only NU7 code handles.
+
+## NU8 on mainnet
+
+The pinned Common revision predates the [ZIP 280](https://zips.z.cash/zip-0280)
+mainnet schedule. `WalletNetwork::Main` supplies the missing height. Once the
+pinned SDK includes it, verify the height matches and remove the mainnet
+override. Keep the activation boundary tests. The wallet reads the live tip
+directly for scheduled upgrades and reserves RPC agreement for unscheduled
+upgrades on the allowlist.
+
+The Post-quantum UI and automatic receipt discovery use the current tip.
+A transaction can target the activation block one block earlier. Discovery
+requires public queries and a server with a PQ index. With Private queries
+enabled, the wallet skips automatic PQ discovery and continues regular sync.
 
 ## Fee policy
 
@@ -60,7 +74,7 @@ Other layers read these rules rather than restating them:
 - The iOS preparation tracker hands a wave to the foreground when a
   transaction it saw before the upgrade stays unknown to the server after it.
 - Both find the upgrade with `zcash_next_upgrade_activation_height`, so they
-  follow any upgrade Common schedules.
+  follow any upgrade `WalletNetwork` schedules.
 - `upgrade_hold_heights_match_the_send_and_migration_refusals` checks
   `hold_heights` against the refusals tip by tip.
 
@@ -217,8 +231,8 @@ with no account born before activation skip it.
 
 ## When the next upgrade is scheduled
 
-The hold, stop, expiry cap and copy follow from Common's activation heights
-and need no change. Check the rest:
+The hold, stop, expiry cap and copy use the activation heights from
+`WalletNetwork` in `rust/src/wallet/network.rs`. Check the rest:
 
 - **Block spacing or ZIP 318 parameters.** If they change again, update
   `block_times.rs`, Dart `BlockSpacing` and the iOS outbox cadence, which
