@@ -76,17 +76,14 @@ pub(super) fn tip(
 }
 
 /// Read-only note selection and witnesses. No keys, input locks, or change are issued.
-fn ironwood_coins(path: &str, id: AccountUuid) -> Result<(Vec<SelectedCoin>, Change), String> {
-    let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
-        path,
-        bonsai_network(),
-        READ_DB_BUSY_TIMEOUT,
-    )?;
-    account(&db, id)?;
-    let height = target(&db)?;
-    require_index(path, id, height)?;
+fn ironwood_coins(
+    db: &mut WalletDatabase,
+    id: AccountUuid,
+    height: BlockHeight,
+) -> Result<(Vec<SelectedCoin>, Change), String> {
+    account(db, id)?;
     let policy = crate::wallet::confirmations_policy();
-    let fvk = fvk(&db, id)?;
+    let fvk = fvk(db, id)?;
     let notes = db
         .select_spendable_notes(
             id,
@@ -144,7 +141,7 @@ pub(crate) fn quote(
     amount: Option<u64>,
 ) -> Result<(u64, u64), String> {
     let id = keys::parse_account_uuid(uuid)?;
-    let db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
+    let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
         path,
         bonsai_network(),
         READ_DB_BUSY_TIMEOUT,
@@ -154,7 +151,9 @@ pub(crate) fn quote(
     if !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Ironwood funding requires a Quantum-Safe recipient".into());
     }
-    let (coins, change) = ironwood_coins(path, id)?;
+    // Only Ironwood notes fund this quote. Proposals still require a current
+    // PQ index before checking ownership and reserving any inputs.
+    let (coins, change) = ironwood_coins(&mut db, id, height)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)

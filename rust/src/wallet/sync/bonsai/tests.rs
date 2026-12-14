@@ -167,13 +167,22 @@ impl Fixture {
 }
 
 #[test]
-fn has_pq_keys_finds_provisioned_accounts_only() {
+fn automatic_pq_refresh_only_runs_for_provisioned_software_accounts() {
     let f = Fixture::new();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
     let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
-    assert!(has_pq_keys(&conn, provisioned).unwrap());
-    assert!(!has_pq_keys(&conn, unknown).unwrap());
+    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
+    assert!(!should_refresh_pq_account(&conn, unknown).unwrap());
+
+    for source in ["vizor.hardware.keystone.v1", "vizor.hardware.ledger.v1"] {
+        conn.execute("UPDATE accounts SET key_source=?1", [source])
+            .unwrap();
+        assert!(!should_refresh_pq_account(&conn, provisioned).unwrap());
+    }
+    conn.execute("UPDATE accounts SET key_source=NULL", [])
+        .unwrap();
+    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
 }
 
 /// The sync refreshes an inactive account only while this holds, so it must find

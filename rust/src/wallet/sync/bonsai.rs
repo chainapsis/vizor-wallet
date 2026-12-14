@@ -49,16 +49,23 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Whether `account` has any Quantum-Safe keys provisioned.
-pub(crate) fn has_pq_keys(
+/// An experimental build may have stored hardware PQ keys. Skip those accounts
+/// here so that refusing hardware discovery never interrupts ordinary sync.
+pub(crate) fn should_refresh_pq_account(
     conn: &rusqlite::Connection,
     account: AccountUuid,
 ) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.key_index=0)",
+        "SELECT a.key_source FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
+         WHERE a.uuid=?1 AND k.scope=0 AND k.key_index=0",
         [account.expose_uuid()],
-        |r| r.get(0),
+        |row| {
+            let source: Option<String> = row.get(0)?;
+            Ok(keys::HardwareSignerKind::from_key_source(source.as_deref()).is_none())
+        },
     )
+    .optional()
+    .map(|supported| supported.unwrap_or(false))
 }
 
 /// Account `?1`'s signed payments that can still be mined after block `?2`, were

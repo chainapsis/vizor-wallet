@@ -109,6 +109,11 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    `SYNC_RUNNING` guard end only after the follow-ups (and the deferred
    inactive-account UTXO refresh) finish.
 
+Before reporting completion, Rust refreshes post-quantum keys after NU8 when
+public transparent lookups are allowed. Only provisioned software accounts
+participate. Hardware accounts with keys left over from experimental builds
+continue ordinary sync without attempting post-quantum discovery.
+
 Single DB connection reused across entire sync (opened once, passed to all operations).
 
 Private swap receiver recovery is not part of this pipeline. A separate bounded worker (`sync_engine/swap_private.rs`, see `docs/near-swap-receiving.md`) runs it over receiver PIR without occupying `SYNC_RUNNING`. It never adds scan keys, retains compact blocks or delays block sync.
@@ -208,6 +213,11 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   and otherwise use the current endpoint's activation status. If that check,
   discovery, or the follow-up balance read fails, completion keeps any valid
   first balance read subject to the usual account and freshness checks.
+- Fee and Max estimates funded exclusively by Ironwood use ordinary spendable
+  balance checks and read shielded notes without refreshing the PQ index. Vault
+  deposit Max can reuse the account's cached receiver. Preparing a missing
+  receiver, spending PQ funds and creating a proposal for a PQ recipient still
+  require discovery.
 
 **Progress of a new sync job:** a new job shows 0% through its preparation phases (preflight, setup, active UTXO, chain prepare). Once scanning reports progress, the percentage is the job's share of scan work shown as 1-99% (`syncDisplayPercentageProvider`): a scanning job shows at least 1%, since the whole-percent label would round about the first minute of a full restore's scan to 0%. Checking keeps its own fraction, and only a completion shows 100%. A resumed job (relaunch, retry, endpoint fallback, unlock) keeps showing its stored percentage through preparation, including a job whose scan finished before the attempt could complete. After a wallet reset the next wallet's first sync is a new job. The status reads "N% Syncing…"; screen readers announce the same words without the ellipsis.
 

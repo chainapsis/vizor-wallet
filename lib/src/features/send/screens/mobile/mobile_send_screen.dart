@@ -1570,6 +1570,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             quantumSafe: ref
                 .read(syncProvider.notifier)
                 .requiresQuantumSafeReadiness(
+                  quoteOnly: true,
                   accountUuid: accountUuid,
                   addressType: _addressType,
                   fundingPool: _fundingPool,
@@ -1748,6 +1749,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             quantumSafe: ref
                 .read(syncProvider.notifier)
                 .requiresQuantumSafeReadiness(
+                  quoteOnly: true,
                   accountUuid: accountUuid,
                   addressType: _addressType,
                   fundingPool: _fundingPool,
@@ -1971,6 +1973,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             quantumSafe: ref
                 .read(syncProvider.notifier)
                 .requiresQuantumSafeReadiness(
+                  quoteOnly: true,
                   accountUuid: accountUuid,
                   addressType: _addressType,
                   fundingPool: _fundingPool,

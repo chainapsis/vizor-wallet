@@ -5148,7 +5148,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required String accountUuid,
     required String addressType,
     String? fundingPool,
+    bool quoteOnly = false,
   }) {
+    // Ironwood quotes need only shielded notes. Review must still discover
+    // PQ keys before reserving those notes for a payment to a PQ receiver.
+    if (quoteOnly && fundingPool == 'ironwood') return false;
     if (addressType == 'quantum_safe' ||
         fundingPool == 'quantum_safe' ||
         fundingPool == 'quantum_safe_only') {

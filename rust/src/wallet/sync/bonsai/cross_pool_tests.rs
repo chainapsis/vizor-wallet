@@ -143,6 +143,24 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
 }
 
 #[test]
+fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
+    let f = ironwood_fixture();
+    let quote = |amount| shielded::quote(f.path(), &f.uuid, &f.address, amount).unwrap();
+    let exact = quote(Some(300_000));
+    let max = quote(None);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
+        .unwrap();
+    assert_eq!(quote(Some(300_000)), exact);
+    assert_eq!(quote(None), max);
+    let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
+        panic!("Proposal must still require complete PQ discovery");
+    };
+    assert_eq!(e, SYNC_REQUIRED);
+    assert!(super::quote(f.path(), &f.uuid, &f.address, None).is_err());
+}
+
+#[test]
 fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
     let f = ironwood_fixture();
     let conn = open_readonly_conn(f.path()).unwrap();
