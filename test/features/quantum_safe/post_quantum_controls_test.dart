@@ -10,6 +10,8 @@ import '../../support/app_test_fonts.dart';
 import 'vault_dialog_checks.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_surface_card.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_app.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_scenarios.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -33,6 +35,71 @@ class _PickerPrivacy extends PrivacyModeNotifier {
 
 void postQuantumControlTests() {
   setUpAll(loadAppTestFonts);
+  for (final about in [false, true]) {
+    testWidgets(
+      'vault education keeps its heading and actions (about=$about)',
+      (tester) async {
+        const mobile = kAppFormFactor == AppFormFactor.mobile;
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1080, 720),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          FigmaCompareApp(
+            scenario: figmaCompareScenarios.firstWhere(
+              (s) => s.id == (about ? 'pq-about' : 'pq-intro'),
+            ),
+            themeMode: ThemeMode.light,
+            captureBoundaryKey: GlobalKey(),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        final artwork = find.byKey(const ValueKey('home_nu8_background'));
+        expect(tester.getTopLeft(artwork), Offset.zero);
+        final title = about ? 'Post-quantum vault' : 'Zcash Bonsai Update';
+        if (mobile) {
+          expect(
+            tester.widget<MobileTopNav>(find.byType(MobileTopNav)).title,
+            title,
+          );
+        }
+        expect(find.text('How it works?'), findsOneWidget);
+        final protection = find.text('Protected against quantum computers');
+        expect(protection, findsOneWidget);
+        expect(tester.getSize(protection).height, lessThan(24));
+        final card = find.ancestor(
+          of: protection,
+          matching: find.byType(MobileSurfaceCard),
+        );
+        expect(card, about ? findsNothing : findsOneWidget);
+        if (!about) {
+          final cta = find.widgetWithText(AppButton, 'Get Started');
+          expect(tester.getSize(cta).width, mobile ? 361 : 160);
+          expect(
+            tester.widget<AppButton>(cta).trailing,
+            mobile ? isA<AppIcon>() : isNull,
+          );
+          await tester.binding.setSurfaceSize(
+            mobile ? const Size(320, 568) : const Size(900, 520),
+          );
+          await tester.pumpAndSettle();
+          // Capture scenarios suppress pointer events. Check the docked
+          // buttons against the actual viewport after shrinking the window.
+          final viewport = tester.getRect(find.byType(FigmaCompareApp));
+          for (final button in [
+            cta,
+            find.widgetWithText(AppButton, 'How it works?'),
+          ]) {
+            final bounds = tester.getRect(button);
+            expect(viewport.intersect(bounds), bounds);
+            expect(tester.widget<AppButton>(button).onPressed, isNotNull);
+          }
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   for (final hasFunds in [false, true]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets('vault pair surfaces and taps ($hasFunds, $theme)', (
