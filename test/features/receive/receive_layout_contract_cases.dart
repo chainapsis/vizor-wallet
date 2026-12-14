@@ -114,6 +114,27 @@ void receiveLayoutContractTests() {
           }))!;
         }
 
+        final landing = find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              (w.semanticsLabel?.contains('lands in your Post-quantum') ??
+                  false),
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: landing, matching: find.byType(RichText)),
+        );
+        final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+        final start = text.indexOf('Post');
+        final end = text.indexOf('quantum') + 'quantum'.length;
+        expect(start, isNonNegative);
+        expect(
+          text.substring(start, end).replaceAll('\u2060', ''),
+          'Post-quantum',
+        );
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: start, extentOffset: end),
+        );
+        expect(boxes.map((box) => box.top).toSet(), hasLength(1));
         final paddingBefore = await paddingPixel();
         final initialNameTop = tester
             .getTopLeft(find.text('Account Name').last)
@@ -142,11 +163,6 @@ void receiveLayoutContractTests() {
         expect(
           tester.getTopLeft(find.text('Account Name').last).dy,
           initialNameTop,
-        );
-        final landing = find.byWidgetPredicate(
-          (w) =>
-              w is Text &&
-              (w.data?.contains('lands in your Post-quantum') ?? false),
         );
         expect(landing, findsOneWidget);
         final landingOpacity = find

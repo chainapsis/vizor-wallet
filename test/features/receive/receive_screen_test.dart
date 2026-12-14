@@ -180,12 +180,21 @@ void main() {
       _findAddressRichText('u1testshielde ... 00000000000'),
     );
     final shieldedSpan = shieldedRichText.text as TextSpan;
-    expect(shieldedRichText.overflow, TextOverflow.clip);
+    expect(
+      find.ancestor(
+        of: _findAddressRichText('u1testshielde ... 00000000000'),
+        matching: find.byType(FittedBox),
+      ),
+      findsOneWidget,
+    );
     expect(shieldedSpan.style?.fontFamily, 'Geist');
-    expect(shieldedSpan.style?.fontWeight, FontWeight.w500);
-    expect(shieldedSpan.style?.fontSize, 14);
-    expect(shieldedSpan.style?.height, 16 / 14);
-    expect(shieldedSpan.style?.letterSpacing, -0.06);
+    expect(shieldedSpan.style?.fontWeight, FontWeight.w600);
+    expect(shieldedSpan.style?.fontSize, AppTypography.bodyLarge.fontSize);
+    expect(shieldedSpan.style?.height, AppTypography.bodyLarge.height);
+    expect(
+      shieldedSpan.style?.letterSpacing,
+      AppTypography.bodyLarge.letterSpacing,
+    );
     expect('...'.allMatches(shieldedSpan.toPlainText()).length, 1);
     expect(shieldedSpan.children, hasLength(1));
     expect((shieldedSpan.children!.single as TextSpan).style?.color, isNull);

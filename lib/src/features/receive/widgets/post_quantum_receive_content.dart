@@ -66,6 +66,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ? shieldedAddress
         : transparentAddress;
     final pq = type == ReceiveAddressType.transparent && quantumSafe;
+    final addressStyle = mobile
+        ? AppTypography.labelLarge
+        : AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w600);
+    final addressHeight = addressStyle.fontSize! * addressStyle.height!;
     final identity = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -92,9 +96,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: mobile ? AppSpacing.s : AppSpacing.xs),
         if (address.isEmpty)
-          const SizedBox(height: 24)
+          SizedBox(height: addressHeight)
         else
           ReceiveAddressLine(
             key: ValueKey(
@@ -103,23 +107,27 @@ class PostQuantumReceiveContent extends StatelessWidget {
             type: type,
             address: address,
             onShowHelp: onAbout,
-            scaleToFit: mobile,
+            scaleToFit: true,
             showHelp: false,
-            textStyle: AppTypography.labelLarge.copyWith(
-              fontWeight: FontWeight.w500,
-              letterSpacing: -.06,
-            ),
+            height: addressHeight,
+            textStyle: addressStyle,
           ),
       ],
     );
     final description = Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(
+        top: mobile ? AppSpacing.s : AppSpacing.xs,
+      ),
       child: SizedBox(
-        width: mobile ? 276 : 250,
+        width: mobile ? 246 : 190,
         child: Text(
-          l.receiveQuantumSafeLanding,
+          // Keep the hyphenated term together even with larger text or a
+          // different font. Preserve the original spoken label.
+          l.receiveQuantumSafeLanding.replaceAll('-', '-\u2060'),
+          semanticsLabel: l.receiveQuantumSafeLanding,
           textAlign: TextAlign.center,
-          style: AppTypography.bodySmall.copyWith(color: c.text.secondary),
+          style: (mobile ? AppTypography.bodyMedium : AppTypography.bodySmall)
+              .copyWith(color: c.text.secondary),
         ),
       ),
     );
@@ -242,7 +250,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
               padding: EdgeInsets.only(
                 left: mobile ? 16 : 12,
                 right: mobile ? 16 : 12,
-                top: mobile ? 12 : 16,
+                top: mobile ? AppSpacing.s : AppSpacing.md,
                 bottom: mobile ? 0 : 16,
               ),
               child: SizedBox(
@@ -260,7 +268,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                           color: c.text.accent,
                         ),
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: AppSpacing.md),
                     ],
                     AnimatedBuilder(
                       animation: controller,
