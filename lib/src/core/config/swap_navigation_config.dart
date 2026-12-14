@@ -3,8 +3,6 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/swap_storefront_allowlist_provider.dart';
-import '../../services/ios_storefront.dart';
 import '../layout/app_form_factor.dart';
 import 'swap_feature_config.dart';
 
@@ -27,7 +25,7 @@ bool shouldRestrictIosSwapNavigation({
     isIOS &&
     formFactor == AppFormFactor.mobile;
 
-final iosSwapStorefrontRestrictionProvider = Provider<bool>((ref) {
+final iosSwapNavigationRestrictedProvider = Provider<bool>((ref) {
   return shouldRestrictIosSwapNavigation(
     forceDisableDefine: kVizorForceDisableIosMobileSwap,
     isDebug: kDebugMode,
@@ -36,17 +34,10 @@ final iosSwapStorefrontRestrictionProvider = Provider<bool>((ref) {
   );
 });
 
-final iosStorefrontCountryCodeProvider = StreamProvider.autoDispose<String?>(
-  (ref) => IosStorefront.changes,
-);
-
 /// Only controls the ordinary Swap navigation entries. Pay, activity receipts
 /// and restarting an expired swap retain the existing network-only policy.
-final swapNavigationVisibleProvider = Provider<bool>((ref) {
-  if (!ref.watch(swapFeatureEnabledProvider)) return false;
-  if (!ref.watch(iosSwapStorefrontRestrictionProvider)) return true;
-  final storefront = ref.watch(iosStorefrontCountryCodeProvider);
-  // Inspect the current state, without reusing previous data during a refresh.
-  if (storefront.isLoading || storefront.hasError) return false;
-  return ref.watch(swapStorefrontAllowlistProvider).contains(storefront.value);
-});
+final swapNavigationVisibleProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(swapFeatureEnabledProvider) &&
+      !ref.watch(iosSwapNavigationRestrictedProvider),
+);

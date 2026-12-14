@@ -1384,10 +1384,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                             ),
                           ),
                         ),
-                        // The Pay entry follows the swap feature flag: pay
-                        // rides the swap engine, so a server-side swap disable
-                        // hides the button, mirroring desktop's `onPay == null`
-                        // gating.
+                        // Pay uses the mainnet Swap engine even when iOS
+                        // hides the Swap navigation entries.
                         if (showPayEntry) ...[
                           const SizedBox(width: AppSpacing.xs),
                           Expanded(
