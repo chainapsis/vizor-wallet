@@ -68,6 +68,21 @@ Future<void> _view(WidgetTester tester, Size size) async {
 
 void main() {
   setUpAll(loadFigmaCompareFonts);
+  testWidgets('large copy label leaves space for the options button', (
+    tester,
+  ) async {
+    await _view(tester, const Size(568, 320));
+    await tester.pumpWidget(_app(textScale: 2));
+    await _settle(tester);
+    final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+    final options = find.byKey(const ValueKey('receive_options'));
+    await tester.ensureVisible(copy);
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(copy).right, lessThan(tester.getRect(options).left));
+    expect(copy.hitTestable(), findsOneWidget);
+    expect(options.hitTestable(), findsOneWidget);
+  });
   for (final pool in ['shielded', 'transparent']) {
     testWidgets(
       'Duo $pool actions fit one line and retain their accessible pool',

@@ -145,28 +145,35 @@ class PostQuantumReceiveContent extends StatelessWidget {
             quantumSafe: quantumSafe,
           )
         else
-          AppButton(
-            key: const ValueKey('mobile_receive_copy'),
-            height: 44,
-            onPressed: address.isEmpty ? null : onCopy,
-            leading: AppIcon(
-              type == ReceiveAddressType.shielded
-                  ? AppIcons.shieldKeyhole
-                  : quantumSafe
-                  ? AppIcons.postQuantum
-                  : AppIcons.transparentBalance,
-              size: 16,
-            ),
-            child: Text(
-              l.commonCopyAddress,
-              semanticsLabel: type == ReceiveAddressType.shielded
-                  ? l.commonCopyShieldedAddress
-                  : quantumSafe
-                  ? l.receiveCopyPostQuantumAddress
-                  : l.receiveCopyTransparentAddress,
+          Flexible(
+            child: IntrinsicWidth(
+              child: AppButton(
+                constrainContent: true,
+                growWithContent: true,
+                key: const ValueKey('mobile_receive_copy'),
+                height: 44,
+                onPressed: address.isEmpty ? null : onCopy,
+                leading: AppIcon(
+                  type == ReceiveAddressType.shielded
+                      ? AppIcons.shieldKeyhole
+                      : quantumSafe
+                      ? AppIcons.postQuantum
+                      : AppIcons.transparentBalance,
+                  size: 16,
+                ),
+                child: Text(
+                  l.commonCopyAddress,
+                  textAlign: TextAlign.center,
+                  semanticsLabel: type == ReceiveAddressType.shielded
+                      ? l.commonCopyShieldedAddress
+                      : quantumSafe
+                      ? l.receiveCopyPostQuantumAddress
+                      : l.receiveCopyTransparentAddress,
+                ),
+              ),
             ),
           ),
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.xs),
         _ReceiveOptions(
           address: address,
           poolName: type == ReceiveAddressType.shielded
