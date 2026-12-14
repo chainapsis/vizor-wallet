@@ -217,9 +217,122 @@ pub(super) fn set_up_key(
         "key setup",
         device.exchange(INS_BONSAI_KEY_SETUP, 0, 0, request)?,
     )?;
+    read_key(account, index, |last| {
+        device.exchange(
+            if last {
+                INS_BONSAI_KEY
+            } else {
+                INS_BONSAI_TOP_LEAVES
+            },
+            0,
+            0,
+            Vec::new(),
+        )
+    })
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(crate) fn export_account(
+    network: crate::wallet::network::WalletNetwork,
+    account: u32,
+    coin: u32,
+    version: &str,
+    approved: impl FnOnce() -> Result<(), String>,
+) -> Result<crate::wallet::keys::HardwareReceiveKey, String> {
+    use super::device_account::DeviceAccountKey;
+    use crate::wallet::keys;
+    let operation = super::lock_operation()?;
+    let device = super::transport::LedgerTransport::connect_ufvk(operation.context())?;
+    super::require_readiness_app(&device.current_app()?, version)?;
+    // Read the public account identifier before review. No commands may
+    // interrupt the approved stream or follow its final status screen.
+    let command = DeviceAccountKey::request_for(account, coin)?;
+    let identity = Device::exchange(&device, command.ins, command.p1, command.p2, command.data)?;
+    let (ufvk, key) = match read_account(&device, account, coin, approved) {
+        Ok(export) => export,
+        Err(error) => {
+            device.end_account_export();
+            return Err(error);
+        }
+    };
+    let viewing_key = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
+        .map_err(|_| "Invalid Ledger viewing key")?;
+    super::device_account::verify_public_key(
+        &keys::ledger_device_public_key(&viewing_key)?,
+        &identity,
+    )?;
+    operation.context().check()?;
+    Ok(keys::HardwareReceiveKey {
+        ufvk,
+        material: keys::PreparedReceiveKey::Ledger(key),
+    })
+}
+
+#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn read_account(
+    device: &impl Device,
+    account: u32,
+    coin: u32,
+    approved: impl FnOnce() -> Result<(), String>,
+) -> Result<(String, LedgerBonsaiKey), String> {
+    use super::apdu;
+    const ACCOUNT_EXPORT: u8 = 2;
+    let (first, next) = apdu::ufvk_commands(account, coin)?;
+    let mut header = device
+        .exchange(first.ins, first.p1, ACCOUNT_EXPORT, first.data)
+        .map_err(|error| {
+            if ledger_status_word(&error) == Some(0x6b00) {
+                "ledger_combined_export_unsupported".to_owned()
+            } else {
+                error
+            }
+        })?;
+    let expected = [
+        coin.to_be_bytes(),
+        account.to_be_bytes(),
+        0u32.to_be_bytes(),
+    ]
+    .concat();
+    if !header.starts_with(&expected) || header.len() < 30 || header.len() > 255 {
+        return Err("Invalid Ledger account export header".into());
+    }
+    approved()?;
+    let mut bytes = header.split_off(28);
+    let length = usize::from(u16::from_be_bytes([bytes[0], bytes[1]])) + 2;
+    if length <= 2 || length > apdu::UFVK_RESPONSE_LIMIT {
+        return Err("Invalid Ledger viewing key length".into());
+    }
+    let mut page = 0u8;
+    let mut more = || {
+        page = page.checked_add(1).ok_or("Too many Ledger account pages")?;
+        let mut data = header[12..28].to_vec();
+        data.push(page);
+        device.exchange(next.ins, next.p1, ACCOUNT_EXPORT, data)
+    };
+    while bytes.len() < length {
+        let chunk = more()?;
+        if chunk.len() != (length - bytes.len()).min(255) {
+            return Err("Invalid Ledger viewing key chunk".into());
+        }
+        bytes.extend(chunk);
+    }
+    let ufvk = apdu::decode_ufvk_chunks(&[bytes])?;
+    let key = read_key(account, 0, |_| more())?;
+    Ok((ufvk, key))
+}
+
+fn read_key(
+    account: u32,
+    index: u32,
+    mut read: impl FnMut(bool) -> Result<Vec<u8>, String>,
+) -> Result<LedgerBonsaiKey, String> {
     let mut tree = Vec::with_capacity(TREE);
     for _ in 0..LEAF_REPLIES {
-        tree.extend(device.exchange(INS_BONSAI_TOP_LEAVES, 0, 0, Vec::new())?);
+        let page = read(false)?;
+        if page.len() != (LIVE_LEAVES * NODE - tree.len()).min(12 * NODE) {
+            return Err("Invalid Ledger top-tree leaf page".into());
+        }
+        tree.extend(page);
     }
     if tree.len() != LIVE_LEAVES * NODE {
         return Err(format!(
@@ -228,7 +341,7 @@ pub(super) fn set_up_key(
             LIVE_LEAVES * NODE
         ));
     }
-    let reply = device.exchange(INS_BONSAI_KEY, 0, 0, Vec::new())?;
+    let reply = read(true)?;
     if reply.len() != PUBLIC_KEY + UPPER_SIBLINGS * NODE + TAG {
         return Err(format!("Ledger Bonsai key reply has {} bytes", reply.len()));
     }
@@ -361,9 +474,8 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
                         .iter()
                         .find(|key| key.account == account && key.index == index)
                         .ok_or("The payment's change goes to a key this Ledger has not set up")?;
-                    let commitment =
-                        single_key::commitment(ParameterSet::Bonsai, &key.public_key)
-                            .map_err(debug)?;
+                    let commitment = single_key::commitment(ParameterSet::Bonsai, &key.public_key)
+                        .map_err(debug)?;
                     if *output.txout().commitment() != commitment {
                         return Err("The payment's change does not pay its Ledger key".into());
                     }

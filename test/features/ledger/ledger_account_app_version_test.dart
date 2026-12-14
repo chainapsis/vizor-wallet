@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_account_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
@@ -16,18 +18,24 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 const _device = LedgerBleDevice(id: 'device', name: 'Ledger', model: 'Flex');
 
+class _Key extends Fake implements HardwareReceiveKey {}
+
 void main() {
   final api = _Api();
   setUpAll(() => RustLib.initMock(api: api));
   setUp(api.reset);
 
-  ProviderContainer containerFor(String appVersion) {
+  ProviderContainer containerFor(String appVersion, {bool combined = false}) {
     final container = ProviderContainer(
       overrides: [
         ledgerStaticCapabilityProvider.overrideWithValue(
           const LedgerCapability.supported(),
         ),
-        ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.android),
+        ledgerTargetPlatformProvider.overrideWithValue(
+          combined ? TargetPlatform.macOS : TargetPlatform.android,
+        ),
+        bonsaiConfiguredProvider.overrideWithValue(combined),
+        bonsaiHardwareEnabledProvider.overrideWithValue(combined),
         rpcEndpointProvider.overrideWith(_Endpoint.new),
         ledgerMobileBleServiceProvider.overrideWithValue(_Mobile()),
         for (final transport in LedgerConnectionTransport.values)
@@ -51,6 +59,52 @@ void main() {
     container.read(ledgerDeviceRequestsProvider).cancel();
     api.completePlan();
     await settled;
+  }
+
+  for (final outcome in ['done', 'cancelled', 'unsupported', 'truncated']) {
+    test(
+      'combined export $outcome never falls back to a viewing key request',
+      () async {
+        final container = containerFor('3.13.0', combined: true);
+        final prepared = Completer<void>();
+        container.listen(ledgerPreparingAddressProvider, (_, next) {
+          if (next) prepared.complete();
+        });
+        final result = container.read(ledgerAccountConnectorProvider)(0);
+        final checked = outcome == 'done'
+            ? null
+            : expectLater(result, throwsA(anything));
+        if (outcome == 'unsupported') {
+          api.events.addError('ledger_combined_export_unsupported');
+        } else {
+          api.events.add(const LedgerExportEvent());
+          await prepared.future.timeout(const Duration(seconds: 3));
+          if (outcome == 'cancelled') {
+            container.read(ledgerDeviceRequestsProvider).cancel();
+          }
+          if (outcome != 'truncated') {
+            api.events.add(
+              LedgerExportEvent(
+                account: LedgerAccountExport(
+                  ufvk: 'approved',
+                  seedFingerprint: Uint8List(32),
+                  accountIndex: 0,
+                  receiveKey: _Key(),
+                ),
+              ),
+            );
+          }
+        }
+        await api.events.close();
+        if (checked != null) {
+          await checked;
+        } else {
+          expect((await result).receiveKey, isA<_Key>());
+        }
+        expect(api.exportedAppVersion, isNull);
+        expect(container.read(ledgerPreparingAddressProvider), isFalse);
+      },
+    );
   }
 
   // 3.9.2 is already refused by readiness, which names the signing minimum.
@@ -121,7 +175,17 @@ class _Api extends RustLibApi {
   late Completer<LedgerUfvkApduPlan> _plan;
   String? exportedAppVersion;
 
+  late StreamController<LedgerExportEvent> events;
+
+  @override
+  Stream<LedgerExportEvent> crateApiLedgerLedgerExportAccountWithReceiveKey({
+    required int accountIndex,
+    required String network,
+    required String appVersion,
+  }) => events.stream;
+
   void reset() {
+    events = StreamController<LedgerExportEvent>();
     planRequested = Completer<void>();
     _plan = Completer<LedgerUfvkApduPlan>();
     exportedAppVersion = null;

@@ -190,6 +190,18 @@ impl LedgerTransport {
         Ok(())
     }
 
+    /// GET_VERSION interrupts any unfinished export without asking for more
+    /// account data. Keep the USB lock through this best-effort cleanup.
+    #[cfg(feature = "bonsai-hardware")]
+    pub(super) fn end_account_export(mut self) {
+        let cleanup = OperationContext {
+            generation: u64::MAX,
+            deadline: std::time::Instant::now() + std::time::Duration::from_millis(500),
+        };
+        self.operation = cleanup;
+        let _ = self.exchange(0xc4, 0, 0, Vec::new());
+    }
+
     pub(super) fn verify_account(
         &self,
         account_key: &super::device_account::DeviceAccountKey,

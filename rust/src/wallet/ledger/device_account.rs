@@ -16,8 +16,12 @@ pub(crate) struct DeviceAccountKey {
 
 impl DeviceAccountKey {
     pub fn request(&self) -> Result<ApduCommand, String> {
+        Self::request_for(self.account_index, self.coin_type)
+    }
+
+    pub(super) fn request_for(account_index: u32, coin_type: u32) -> Result<ApduCommand, String> {
         const HARDENED: u32 = 1 << 31;
-        if self.account_index >= HARDENED || self.coin_type >= HARDENED {
+        if account_index >= HARDENED || coin_type >= HARDENED {
             return Err("Ledger account and coin type must be below 2^31".into());
         }
         Ok(ApduCommand {
@@ -27,8 +31,8 @@ impl DeviceAccountKey {
             p2: 0,
             data: pack_derivation_path(&[
                 HARDENED | 44,
-                HARDENED | self.coin_type,
-                HARDENED | self.account_index,
+                HARDENED | coin_type,
+                HARDENED | account_index,
                 0,
                 0,
             ])?,

@@ -56,6 +56,12 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   Object error, {
   LedgerRequestKind requestKind = LedgerRequestKind.send,
 }) {
+  if (error.toString().contains('ledger_combined_export_unsupported')) {
+    return LedgerFailureGuidance(
+      l10n.ledgerFailureTitleUpdateZcash,
+      retryable: false,
+    );
+  }
   if (isLedgerMemoHashUnsupported(error)) {
     return LedgerFailureGuidance(l10n.ledgerFailureMsgMemoHashUnsupported);
   }
