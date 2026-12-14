@@ -8,6 +8,7 @@ class ActivityRowData {
     required this.leadingBackgroundColor,
     required this.leadingIconColor,
     this.leadingProgressValue,
+    this.labelMaxLines = 1,
     this.subtitle,
     this.subtitleIconName,
     this.subtitleIconSemanticLabel,
@@ -35,6 +36,9 @@ class ActivityRowData {
   final Color leadingBackgroundColor;
   final Color leadingIconColor;
   final double? leadingProgressValue;
+
+  /// Allow long transfer directions to wrap in narrow activity rows.
+  final int labelMaxLines;
   final String? subtitle;
   final String? subtitleIconName;
 

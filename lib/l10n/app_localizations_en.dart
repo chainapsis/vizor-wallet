@@ -263,7 +263,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityBalanceFromOrchard => 'From Orchard balance';
 
   @override
+  String get activityBalanceFromShielded => 'From shielded balance';
+
+  @override
   String get activityBalanceFromTransparent => 'From transparent balance';
+
+  @override
+  String get activityBalanceFromVault => 'From Post-quantum vault';
 
   @override
   String get activityBalanceIronwood => 'Ironwood balance';
@@ -669,6 +675,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get activityToastHashCopiedMobile => 'Transaction Hash Copied';
+
+  @override
+  String get activityVaultDepositFailed => 'Deposit failed';
+
+  @override
+  String get activityVaultDepositReceipt => 'Deposited to Post-quantum vault';
+
+  @override
+  String get activityVaultDeposited => 'Deposited to vault';
+
+  @override
+  String get activityVaultDepositing => 'Depositing to vault...';
+
+  @override
+  String get activityVaultWithdrawalFailed => 'Withdrawal failed';
+
+  @override
+  String get activityVaultWithdrawalReceipt =>
+      'Withdrawn from Post-quantum vault';
+
+  @override
+  String get activityVaultWithdrawing => 'Withdrawing from vault...';
+
+  @override
+  String get activityVaultWithdrawn => 'Withdrawn from vault';
 
   @override
   String get addressBookAddContact => 'Add contact';
@@ -9577,6 +9608,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendPaymentRequestYourAccount => 'Your account';
 
   @override
+  String get sendPostQuantumUnavailable =>
+      'Post-quantum transfers are unavailable.';
+
+  @override
   String get sendQrScannerOpenFailed =>
       'Couldn\'t open the QR scanner. Try again.';
 
@@ -9586,17 +9621,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendQuantumSafeMemoUnsupported =>
       'Messages aren’t supported for this Post-quantum transfer.';
-
-  @override
-  String get sendVaultTexUnsupported => 'For TEX, withdraw to Shielded first.';
-
-  @override
-  String get sendVaultUnsupported =>
-      'This address can’t receive funds from the vault.';
-
-  @override
-  String get sendPostQuantumUnavailable =>
-      'Post-quantum transfers are unavailable.';
 
   @override
   String get sendRecentsSection => 'Recents';
@@ -9852,6 +9876,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendUseMaxSemanticsShort => 'Use maximum spendable balance';
+
+  @override
+  String get sendVaultTexUnsupported => 'For TEX, withdraw to Shielded first.';
+
+  @override
+  String get sendVaultUnsupported =>
+      'This address can’t receive funds from the vault.';
 
   @override
   String sendVerifyAddressPreviousTransactions(int count) {

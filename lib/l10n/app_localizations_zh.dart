@@ -234,7 +234,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceFromOrchard => '来自 Orchard 余额';
 
   @override
+  String get activityBalanceFromShielded => '来自隐私余额';
+
+  @override
   String get activityBalanceFromTransparent => '来自公开余额';
+
+  @override
+  String get activityBalanceFromVault => '来自后量子金库';
 
   @override
   String get activityBalanceIronwood => 'Ironwood 余额';
@@ -630,6 +636,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get activityToastHashCopiedMobile => '交易哈希已复制';
+
+  @override
+  String get activityVaultDepositFailed => '存入失败';
+
+  @override
+  String get activityVaultDepositReceipt => '已存入后量子金库';
+
+  @override
+  String get activityVaultDeposited => '已存入金库';
+
+  @override
+  String get activityVaultDepositing => '正在存入金库...';
+
+  @override
+  String get activityVaultWithdrawalFailed => '提取失败';
+
+  @override
+  String get activityVaultWithdrawalReceipt => '已从后量子金库提取';
+
+  @override
+  String get activityVaultWithdrawing => '正在从金库提取...';
+
+  @override
+  String get activityVaultWithdrawn => '已从金库提取';
 
   @override
   String get addressBookAddContact => '添加联系人';
@@ -8841,6 +8871,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendPaymentRequestYourAccount => '你的账户';
 
   @override
+  String get sendPostQuantumUnavailable => '暂时无法进行 Post-quantum 转账。';
+
+  @override
   String get sendQrScannerOpenFailed => '无法打开二维码扫描器，请重试。';
 
   @override
@@ -8848,15 +8881,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendQuantumSafeMemoUnsupported => '此 Post-quantum 转账不支持消息。';
-
-  @override
-  String get sendVaultTexUnsupported => '请先提取到隐私余额，再向 TEX 地址转账。';
-
-  @override
-  String get sendVaultUnsupported => '无法从金库向此地址转账。';
-
-  @override
-  String get sendPostQuantumUnavailable => '暂时无法进行 Post-quantum 转账。';
 
   @override
   String get sendRecentsSection => '最近';
@@ -9087,6 +9111,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendUseMaxSemanticsShort => '使用最大可用余额';
+
+  @override
+  String get sendVaultTexUnsupported => '请先提取到隐私余额，再向 TEX 地址转账。';
+
+  @override
+  String get sendVaultUnsupported => '无法从金库向此地址转账。';
 
   @override
   String sendVerifyAddressPreviousTransactions(int count) {

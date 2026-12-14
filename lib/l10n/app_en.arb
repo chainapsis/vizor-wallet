@@ -304,9 +304,17 @@
   "@activityBalanceFromOrchard": {
     "description": "Sub-line under the amount of an Ironwood migration receipt: the funds came from the Orchard balance."
   },
+  "activityBalanceFromShielded": "From shielded balance",
+  "@activityBalanceFromShielded": {
+    "description": "Activity. Desktop deposit receipt, source under the amount."
+  },
   "activityBalanceFromTransparent": "From transparent balance",
   "@activityBalanceFromTransparent": {
     "description": "Sub-line under the amount of a shielding receipt: the funds came from the transparent balance."
+  },
+  "activityBalanceFromVault": "From Post-quantum vault",
+  "@activityBalanceFromVault": {
+    "description": "Activity. Desktop withdrawal receipt, source under the amount."
   },
   "activityBalanceIronwood": "Ironwood balance",
   "@activityBalanceIronwood": {
@@ -881,6 +889,38 @@
   "activityToastHashCopiedMobile": "Transaction Hash Copied",
   "@activityToastHashCopiedMobile": {
     "description": "Toast on the mobile receipt after the transaction hash was copied."
+  },
+  "activityVaultDepositFailed": "Deposit failed",
+  "@activityVaultDepositFailed": {
+    "description": "Activity. Failed vault deposit title."
+  },
+  "activityVaultDepositReceipt": "Deposited to Post-quantum vault",
+  "@activityVaultDepositReceipt": {
+    "description": "Activity. Completed internal deposit receipt title."
+  },
+  "activityVaultDeposited": "Deposited to vault",
+  "@activityVaultDeposited": {
+    "description": "Activity. Short completed deposit title in the activity list."
+  },
+  "activityVaultDepositing": "Depositing to vault...",
+  "@activityVaultDepositing": {
+    "description": "Activity. Pending vault deposit title."
+  },
+  "activityVaultWithdrawalFailed": "Withdrawal failed",
+  "@activityVaultWithdrawalFailed": {
+    "description": "Activity. Failed vault withdrawal title."
+  },
+  "activityVaultWithdrawalReceipt": "Withdrawn from Post-quantum vault",
+  "@activityVaultWithdrawalReceipt": {
+    "description": "Activity. Completed internal withdrawal receipt title."
+  },
+  "activityVaultWithdrawing": "Withdrawing from vault...",
+  "@activityVaultWithdrawing": {
+    "description": "Activity. Pending vault withdrawal title."
+  },
+  "activityVaultWithdrawn": "Withdrawn from vault",
+  "@activityVaultWithdrawn": {
+    "description": "Activity. Short completed withdrawal title in the activity list."
   },
   "addressBookAddContact": "Add contact",
   "@addressBookAddContact": {
@@ -12177,6 +12217,10 @@
   "@sendPaymentRequestYourAccount": {
     "description": "Sub-label shown when the recipient address of a request belongs to one of the user's own accounts."
   },
+  "sendPostQuantumUnavailable": "Post-quantum transfers are unavailable.",
+  "@sendPostQuantumUnavailable": {
+    "description": "The active network or hardware account cannot make a Post-quantum payment."
+  },
   "sendQrScannerOpenFailed": "Couldn't open the QR scanner. Try again.",
   "@sendQrScannerOpenFailed": {
     "description": "Toast shown when the payment-request QR scanner could not be opened."
@@ -12188,18 +12232,6 @@
   "sendQuantumSafeMemoUnsupported": "Messages aren’t supported for this Post-quantum transfer.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
-  },
-  "sendVaultTexUnsupported": "For TEX, withdraw to Shielded first.",
-  "@sendVaultTexUnsupported": {
-    "description": "Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send."
-  },
-  "sendVaultUnsupported": "This address can’t receive funds from the vault.",
-  "@sendVaultUnsupported": {
-    "description": "Valid recipient without an output supported by Post-quantum vault Send."
-  },
-  "sendPostQuantumUnavailable": "Post-quantum transfers are unavailable.",
-  "@sendPostQuantumUnavailable": {
-    "description": "The active network or hardware account cannot make a Post-quantum payment."
   },
   "sendRecentsSection": "Recents",
   "@sendRecentsSection": {
@@ -12529,6 +12561,14 @@
   "sendUseMaxSemanticsShort": "Use maximum spendable balance",
   "@sendUseMaxSemanticsShort": {
     "description": "Accessibility label of the Max button on the mobile amount step."
+  },
+  "sendVaultTexUnsupported": "For TEX, withdraw to Shielded first.",
+  "@sendVaultTexUnsupported": {
+    "description": "Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send."
+  },
+  "sendVaultUnsupported": "This address can’t receive funds from the vault.",
+  "@sendVaultUnsupported": {
+    "description": "Valid recipient without an output supported by Post-quantum vault Send."
   },
   "sendVerifyAddressPreviousTransactions": "{count, plural, =1{1 previous transaction} other{{count} previous transactions}}",
   "@sendVerifyAddressPreviousTransactions": {

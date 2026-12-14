@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart' show MaterialApp, ThemeMode;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
@@ -12,7 +13,56 @@ import 'package:zcash_wallet/src/features/activity/models/activity_row_data.dart
 import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/app_test_fonts.dart';
+
 void main() {
+  setUpAll(loadAppTestFonts);
+
+  testWidgets(
+    'vault directions stay readable in narrow Home and Activity rows',
+    (tester) async {
+      const title = 'Withdrawn from vault';
+      const direction = 'Post-quantum → Transparent';
+      for (final width in [358.0, 328.0]) {
+        for (final homeStyle in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              home: AppTheme(
+                data: AppThemeData.light,
+                child: Center(
+                  child: SizedBox(
+                    width: width,
+                    child: ActivityFeedRow(
+                      homeStyle: homeStyle,
+                      row: _row(
+                        title: title,
+                        subtitle: direction,
+                        leadingIconName: AppIcons.postQuantum,
+                        labelMaxLines: 2,
+                        amountText: '1.99947 TAZ',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          for (final label in [title, direction]) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.text(label),
+            );
+            expect(
+              paragraph.didExceedMaxLines,
+              isFalse,
+              reason: '$width, home=$homeStyle, $label',
+            );
+          }
+        }
+      }
+    },
+  );
+
   for (final theme in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('Home pool badge colors stay isolated from Activity ($theme)', (
       tester,
@@ -188,17 +238,20 @@ Future<void> _pumpActivityFeed(
 ActivityRowData _row({
   required String title,
   String leadingIconName = AppIcons.plane,
+  int labelMaxLines = 1,
+  String? amountText,
   String? subtitle,
   String? subtitleIconName,
 }) {
   return ActivityRowData(
     title: title,
+    labelMaxLines: labelMaxLines,
     leadingIconName: leadingIconName,
     leadingBackgroundColor: const Color(0xFFE1E1E1),
     leadingIconColor: const Color(0xFF4D5252),
     subtitle: subtitle,
     subtitleIconName: subtitleIconName,
-    amountText: '1.00 $kZcashDefaultCurrencyTicker',
+    amountText: amountText ?? '1.00 $kZcashDefaultCurrencyTicker',
     statusText: 'Completed',
     statusIsRoutine: true,
     timestampText: 'Today, 13:11',
