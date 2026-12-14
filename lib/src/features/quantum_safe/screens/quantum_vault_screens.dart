@@ -230,16 +230,14 @@ class QuantumVaultReceiveView extends StatelessWidget {
 }
 
 /// Which balance the move-in amount is taken from.
-enum QuantumVaultSource { shielded, transparent, entireBalance }
+enum QuantumVaultSource { shielded, transparent }
 
-/// 2 · Move in: Pay's amount card with a Shielded / Transparent source switch,
-/// plus a separate Move all.
+/// 2 · Move in: Pay's amount card with a Shielded / Transparent source switch.
 class QuantumVaultMoveInView extends StatefulWidget {
   const QuantumVaultMoveInView({
     required this.source,
     required this.shieldedText,
     required this.transparentText,
-    required this.totalText,
     required this.amountText,
     required this.fiatText,
     required this.vaultAddress,
@@ -248,7 +246,6 @@ class QuantumVaultMoveInView extends StatefulWidget {
     this.focusNode,
     this.onSourceChanged,
     this.onMax,
-    this.onMoveAll,
     this.onContinue,
     this.status,
     this.statusBusy = false,
@@ -260,9 +257,6 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final FocusNode? focusNode;
   final ValueChanged<QuantumVaultSource>? onSourceChanged;
   final VoidCallback? onMax;
-
-  /// Moves both balances; the button is hidden when null.
-  final VoidCallback? onMoveAll;
   final VoidCallback? onContinue;
 
   /// A line under the title (sync, errors), with a spinner when [statusBusy].
@@ -271,7 +265,6 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final QuantumVaultSource source;
   final String shieldedText;
   final String transparentText;
-  final String totalText;
 
   /// The typed amount shown in the input.
   final String amountText;
@@ -301,12 +294,10 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
     final sourceLabel = switch (widget.source) {
       QuantumVaultSource.shielded => l.poolShielded,
       QuantumVaultSource.transparent => l.poolTransparent,
-      QuantumVaultSource.entireBalance => l.postQuantumEntireBalance,
     };
     final available = switch (widget.source) {
       QuantumVaultSource.shielded => widget.shieldedText,
       QuantumVaultSource.transparent => widget.transparentText,
-      QuantumVaultSource.entireBalance => widget.totalText,
     };
     return PostQuantumAmountView(
       title: l.quantumSafeMoveInTitle,
@@ -329,7 +320,6 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
           selected: widget.source,
           shielded: '${widget.shieldedText} $_ticker',
           transparent: '${widget.transparentText} $_ticker',
-          entire: '${widget.totalText} $_ticker',
         );
         if (mounted && source != null) widget.onSourceChanged?.call(source);
       },

@@ -8069,7 +8069,6 @@ Widget buildQuantumVaultMoveInUseCase(
     source: source,
     shieldedText: '12.00',
     transparentText: '0.45',
-    totalText: '12.45',
     amountText: source == QuantumVaultSource.shielded ? '12.00' : '0.45',
     fiatText: source == QuantumVaultSource.shielded ? r'$3,961.56' : r'$148.56',
     vaultAddress: _vaultAddress,

@@ -24,6 +24,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_background.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 class _PickerPrivacy extends PrivacyModeNotifier {
@@ -445,7 +446,19 @@ void postQuantumControlTests() {
     );
   }
 
-  testWidgets('Entire balance stays visible and cannot replace the source', (
+  test('Deposit maps each source to its own funding pool', () {
+    String pool(QuantumVaultSource source) => QuantumVaultMoveDraft(
+      accountUuid: 'account-1',
+      source: source,
+      address: 'vault',
+      amountZatoshi: BigInt.one,
+    ).fundingPool;
+
+    expect(pool(QuantumVaultSource.shielded), 'ironwood');
+    expect(pool(QuantumVaultSource.transparent), 'transparent');
+  });
+
+  testWidgets('Deposit offers only Shielded and Transparent sources', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(
@@ -473,7 +486,6 @@ void postQuantumControlTests() {
                     selected: QuantumVaultSource.transparent,
                     shielded: '1 ZEC',
                     transparent: '2 ZEC',
-                    entire: '3 ZEC',
                   );
                 },
                 child: const Text('Open picker'),
@@ -485,11 +497,10 @@ void postQuantumControlTests() {
     );
     await tester.tap(find.text('Open picker'));
     await tester.pumpAndSettle();
-    final entire = find.ancestor(
-      of: find.textContaining('Entire balance:'),
-      matching: find.byType(MobileRadioCard),
-    );
-    expect(entire, findsOneWidget);
+    expect(find.byType(MobileRadioCard), findsNWidgets(2));
+    expect(find.textContaining('Entire balance'), findsNothing);
+    expect(find.text('Shielded: 1 ZEC'), findsOneWidget);
+    expect(find.text('Transparent: 2 ZEC'), findsOneWidget);
     expectVaultDialogText(
       tester,
       find.byType(
@@ -498,17 +509,16 @@ void postQuantumControlTests() {
             : AppModalCard,
       ),
     );
-    expect(tester.widget<MobileRadioCard>(entire).enabled, isFalse);
-    expect(find.textContaining('2 ZEC'), findsOneWidget);
     privacy.hide();
     await tester.pump();
+    expect(find.textContaining('1 ZEC'), findsNothing);
     expect(find.textContaining('2 ZEC'), findsNothing);
-    expect(find.textContaining('••••••'), findsNWidgets(3));
-    await tester.tap(entire, warnIfMissed: false);
+    expect(find.textContaining('••••••'), findsNWidgets(2));
+    await tester.tap(find.textContaining('Shielded:'));
     await tester.pump();
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
-    expect(result, QuantumVaultSource.transparent);
+    expect(result, QuantumVaultSource.shielded);
   });
 }
 

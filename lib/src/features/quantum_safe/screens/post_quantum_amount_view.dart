@@ -396,13 +396,11 @@ Future<QuantumVaultSource?> choosePostQuantumSource(
   required QuantumVaultSource selected,
   required String shielded,
   required String transparent,
-  required String entire,
 }) {
   final picker = _SourcePicker(
     selected: selected,
     shielded: shielded,
     transparent: transparent,
-    entire: entire,
   );
   if (_mobile) {
     return showAppMobileSheet<QuantumVaultSource>(
@@ -425,10 +423,9 @@ class _SourcePicker extends ConsumerStatefulWidget {
     required this.selected,
     required this.shielded,
     required this.transparent,
-    required this.entire,
   });
   final QuantumVaultSource selected;
-  final String shielded, transparent, entire;
+  final String shielded, transparent;
   @override
   ConsumerState<_SourcePicker> createState() => _PickerState();
 }
@@ -439,9 +436,7 @@ class _PickerState extends ConsumerState<_SourcePicker> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     void cancel() => Navigator.of(context).pop();
-    final confirm = _value == QuantumVaultSource.entireBalance
-        ? null
-        : () => Navigator.of(context).pop(_value);
+    void confirm() => Navigator.of(context).pop(_value);
     // A mobile flip can hide holdings while this modal is already open.
     final hidden = ref.watch(privacyModeProvider);
     String balance(String value) =>
@@ -458,19 +453,13 @@ class _PickerState extends ConsumerState<_SourcePicker> {
                 '${l.poolShielded}: ${balance(widget.shielded)}',
               QuantumVaultSource.transparent =>
                 '${l.poolTransparent}: ${balance(widget.transparent)}',
-              QuantumVaultSource.entireBalance =>
-                '${l.postQuantumEntireBalance}: ${balance(widget.entire)}',
             },
             iconName: switch (source) {
               QuantumVaultSource.shielded => AppIcons.shieldKeyhole,
               QuantumVaultSource.transparent => AppIcons.transparentBalance,
-              QuantumVaultSource.entireBalance => AppIcons.wallet,
             },
-            enabled: source != QuantumVaultSource.entireBalance,
             selected: _value == source,
-            onTap: source == QuantumVaultSource.entireBalance
-                ? null
-                : () => setState(() => _value = source),
+            onTap: () => setState(() => _value = source),
           ),
       ],
     );
