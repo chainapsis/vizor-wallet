@@ -1,7 +1,7 @@
 # Common 7 compatibility snapshots
 
 The app's Bonsai Regtest paths require wallet-libraries
-`3abe973b3c790376b4056b60781de78a3a7389a3` and Common
+`29e00939c25407eb7e1026fbb9c5c19f400de9b0` and Common
 `44bc8ab1626d06a4c4fea10373bb11109f5a6f50` (7.0.0-alpha.8 with wallet-selected branch IDs, ZIP 317 revision 3, S.4b, the Testnet NU8 height, the PQ script limits, the BLAKE2b output commitment, ZIP 233, bare PQ signatures and the ZIP 374 PCZT v3 format with explicit PQ key paths).
 Upstream voting does not yet publish a matching dependency family. These local
 Cargo patches keep one cryptographic type family throughout the app, including
