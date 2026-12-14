@@ -39,6 +39,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_HardwareReceiveKeyPtr =>
+      wire._rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKeyPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_VotingRoundSessionPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSessionPtr;
 
@@ -56,6 +60,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     dynamic raw,
   );
+
+  @protected
+  HardwareReceiveKey dco_decode_RustOpaque_HardwareReceiveKey(dynamic raw);
 
   @protected
   VotingRoundSession
@@ -272,6 +279,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  HardwareReceiveKey dco_decode_box_autoadd_RustOpaque_HardwareReceiveKey(
+    dynamic raw,
+  );
 
   @protected
   ApiAppliedTransparentPolicy
@@ -1036,6 +1048,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  HardwareReceiveKey? dco_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
+    dynamic raw,
+  );
+
+  @protected
   ApiAppliedTransparentPolicy?
   dco_decode_opt_box_autoadd_api_applied_transparent_policy(dynamic raw);
 
@@ -1594,6 +1611,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  HardwareReceiveKey sse_decode_RustOpaque_HardwareReceiveKey(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VotingRoundSession
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     SseDeserializer deserializer,
@@ -1890,6 +1912,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  HardwareReceiveKey sse_decode_box_autoadd_RustOpaque_HardwareReceiveKey(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ApiAppliedTransparentPolicy
@@ -2860,6 +2887,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  HardwareReceiveKey? sse_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiAppliedTransparentPolicy?
   sse_decode_opt_box_autoadd_api_applied_transparent_policy(
     SseDeserializer deserializer,
@@ -3579,6 +3611,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_RustOpaque_HardwareReceiveKey(
+    HardwareReceiveKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     VotingRoundSession self,
@@ -3944,6 +3982,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_RustOpaque_HardwareReceiveKey(
+    HardwareReceiveKey self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_api_applied_transparent_policy(
@@ -5122,6 +5166,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
+    HardwareReceiveKey? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_api_applied_transparent_policy(
     ApiAppliedTransparentPolicy? self,
     SseSerializer serializer,
@@ -5969,6 +6019,34 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey(ptr);
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKeyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey =
+      _rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKeyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey(ptr);
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKeyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey =
+      _rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKeyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(

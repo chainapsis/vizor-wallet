@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'ledger.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `accounts_within_used_batches`, `block_height_from_u64`, `catch`, `discover_privately`, `discover_software_account_at_index`, `discover_used_software_accounts`, `discovery_error`, `discovery_start_height`, `import_discovered_software_wallet_accounts`, `import_gate`, `is_ironwood_active_at_height`, `network_name`, `nu6_3_activation_height`, `parse_network_and_migrate`, `preview_transparent_balance_for_addresses`, `restored_birthday`
@@ -358,6 +359,7 @@ Future<AccountCreationResult> importHardwareAccount({
   required int zip32Index,
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
+  HardwareReceiveKey? hardwareReceiveKey,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -367,6 +369,7 @@ Future<AccountCreationResult> importHardwareAccount({
   zip32Index: zip32Index,
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
+  hardwareReceiveKey: hardwareReceiveKey,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer

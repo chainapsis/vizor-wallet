@@ -154,6 +154,7 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
         export.account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let plan = ledger_build_pczt_full_signing_apdu_plan(
@@ -301,6 +302,7 @@ fn prepare_fixture_wallet(
         account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(ufvk, seed_fingerprint)?;
     let mut db = WalletDb::for_path(db_path, WalletNetwork::Main, SystemClock, OsRng)
@@ -456,6 +458,7 @@ fn run_smoke(config: Config) -> Result<(), String> {
         export.account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let plan = ledger_build_pczt_full_signing_apdu_plan(

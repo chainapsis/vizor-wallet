@@ -1,5 +1,7 @@
 //! Flutter Rust Bridge surface for the experimental Ledger integration.
 
+use crate::frb_generated::RustOpaque;
+pub use crate::wallet::keys::HardwareReceiveKey;
 use crate::wallet::ledger;
 pub use crate::wallet::ledger::LedgerAppSupport;
 use sha2::{Digest, Sha256};
@@ -317,6 +319,32 @@ pub fn ledger_export_account(
         ufvk,
         account_index,
     })
+}
+
+/// Prepare the first PQ transparent key while the approved Ledger is still connected.
+/// Dart carries only an opaque handle until the account is saved or setup is cancelled.
+pub fn ledger_prepare_receive_key(
+    ufvk: String,
+    account_index: u32,
+    network: String,
+    app_version: String,
+) -> Result<RustOpaque<HardwareReceiveKey>, String> {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        let network = crate::wallet::keys::parse_network(&network)?;
+        crate::wallet::sync::bonsai::ledger::prepare_receive_key(
+            network,
+            &ufvk,
+            account_index,
+            &app_version,
+        )
+        .map(RustOpaque::new)
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        let _ = (ufvk, account_index, network, app_version);
+        Err("Ledger PQ transparent support is disabled".into())
+    }
 }
 
 /// Build the Zcash app's UFVK request without opening a desktop transport.

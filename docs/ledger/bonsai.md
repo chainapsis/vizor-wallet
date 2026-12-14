@@ -45,8 +45,12 @@ Bonsai only on desktop, where a Ledger connects over USB.
 
 ## How it works
 
-- **Keys.** Discovery asks the device to set up each Bonsai key it needs. The
-  device returns the public key, a tag and its 512 top-tree leaves, which takes
+- **Keys.** After viewing key approval, desktop USB onboarding asks the Ledger
+  for external index 0. Vizor checks the connected account and saves the key
+  with the account in one transaction. Cancelling before import discards
+  the prepared key. Sync can check this address after disconnection. It may
+  still need the device if a settled payment extends the recovery window.
+  The device returns the public key, a tag and its 512 top-tree leaves, which takes
   about 11 seconds per key on a Nano S Plus. Vizor checks the leaves against
   the public key's root and keeps them in `ext_vizor_ledger_bonsai_keys`,
   because every signature needs a path through them. The SDK then provisions

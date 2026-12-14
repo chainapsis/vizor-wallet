@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/bonsai_regtest.dart';
 import '../../../providers/account_provider.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../ledger_capability.dart';
@@ -17,6 +19,7 @@ class LedgerDeviceAccount {
     required this.appVersion,
     this.transport = LedgerConnectionTransport.usb,
     this.device,
+    this.receiveKey,
   });
 
   final String ufvk;
@@ -25,7 +28,41 @@ class LedgerDeviceAccount {
   final String appVersion;
   final LedgerConnectionTransport transport;
   final LedgerBleDevice? device;
+  final rust_ledger.HardwareReceiveKey? receiveKey;
+
+  LedgerDeviceAccount withReceiveKey(rust_ledger.HardwareReceiveKey key) =>
+      LedgerDeviceAccount(
+        ufvk: ufvk,
+        seedFingerprint: seedFingerprint,
+        accountIndex: accountIndex,
+        appVersion: appVersion,
+        transport: transport,
+        device: device,
+        receiveKey: key,
+      );
 }
+
+typedef LedgerReceiveKeyLoader =
+    Future<rust_ledger.HardwareReceiveKey> Function(
+      LedgerDeviceAccount account,
+    );
+
+/// Only desktop USB onboarding prepares a key. Pairing an existing account
+/// must never start a new key request.
+final ledgerReceiveKeyLoaderProvider = Provider<LedgerReceiveKeyLoader?>((ref) {
+  if (!ref.watch(bonsaiConfiguredProvider) ||
+      !ref.watch(bonsaiHardwareEnabledProvider) ||
+      !ledgerSupportsUsb(ref.watch(ledgerTargetPlatformProvider))) {
+    return null;
+  }
+  final network = ref.watch(rpcEndpointProvider.select((s) => s.networkName));
+  return (account) => rust_ledger.ledgerPrepareReceiveKey(
+    ufvk: account.ufvk,
+    accountIndex: account.accountIndex,
+    network: network,
+    appVersion: account.appVersion,
+  );
+});
 
 typedef LedgerAccountConnector =
     Future<LedgerDeviceAccount> Function(int accountIndex);
@@ -181,6 +218,7 @@ final ledgerAccountImporterProvider = Provider<LedgerAccountImporter>((ref) {
           zip32Index: account.accountIndex,
           birthdayHeight: birthdayHeight,
           profilePictureId: profilePictureId,
+          hardwareReceiveKey: account.receiveKey,
           connectionTransport: account.transport,
           ledgerDeviceId: account.device?.id,
           ledgerDeviceName: account.device?.name,

@@ -71,6 +71,60 @@ pub(crate) async fn refresh(
     Ok(complete)
 }
 
+/// The approved viewing key identifies the account even if USB was reconnected.
+/// No wallet database or chain tip is needed while the device is connected.
+pub(crate) fn prepare_receive_key(
+    network: WalletNetwork,
+    ufvk: &str,
+    account_index: u32,
+    app_version: &str,
+) -> Result<keys::HardwareReceiveKey, String> {
+    if bonsai_activation(network).is_none() {
+        return Err("PQ transparent payments are not enabled on this network".into());
+    }
+    let viewing_key = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk)
+        .map_err(|_| "Invalid Ledger viewing key")?;
+    let public_key = keys::ledger_device_public_key(&viewing_key)?;
+    let device = DeviceAccountKey {
+        account_index,
+        coin_type: TESTNET_COIN_TYPE,
+        public_key,
+    };
+    let key = set_up_keys(&device, app_version, &[0])?
+        .pop()
+        .ok_or("Ledger did not return the receive key")?;
+    Ok(keys::HardwareReceiveKey {
+        ufvk: ufvk.into(),
+        material: keys::PreparedReceiveKey::Ledger(key),
+    })
+}
+
+pub(crate) fn ensure_import_table(path: &str) -> Result<(), String> {
+    schema(&open_wallet_raw_conn_with_timeout(
+        path,
+        READ_DB_BUSY_TIMEOUT,
+    )?)
+}
+
+pub(crate) fn store_import_key(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+    id: AccountUuid,
+    key: &LedgerBonsaiKey,
+) -> rusqlite::Result<()> {
+    ext.execute(
+        "INSERT INTO ext_vizor_ledger_bonsai_keys
+         (account_uuid, key_index, public_key, tag, tree) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            id.expose_uuid(),
+            key.index,
+            key.public_key,
+            key.tag,
+            key.tree()
+        ],
+    )?;
+    Ok(())
+}
+
 fn schema(conn: &rusqlite::Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS ext_vizor_ledger_bonsai_keys (
@@ -159,17 +213,23 @@ pub(super) fn provision(
     db: &mut WalletDatabase,
     id: AccountUuid,
     range: Range<PqKeyIndex>,
-    app_version: &str,
-) -> Result<(), String> {
-    let stored = stored_keys(path, id)?;
+    app_version: Option<&str>,
+) -> Result<bool, String> {
+    let Some(account) = account_index(db, id)? else {
+        return Ok(false);
+    };
+    let mut stored = stored_keys(path, id)?;
     let missing = (range.start.index()..range.end.index())
         .filter(|index| !stored.iter().any(|key| key.index == *index))
         .collect::<Vec<_>>();
     if !missing.is_empty() {
+        let Some(app_version) = app_version else {
+            return Ok(false);
+        };
         let new = set_up_keys(&device_account(path, id)?, app_version, &missing)?;
         store(path, id, &new)?;
+        stored.extend(new);
     }
-    let account = account_index(db, id)?.ok_or("Not a Ledger account")?;
     let fingerprint = db
         .get_account(id)
         .map_err(error)?
@@ -177,7 +237,7 @@ pub(super) fn provision(
         .ok_or("Ledger account derivation metadata is unavailable")?;
     let mut signer = SetUpKeys {
         fingerprint,
-        records: stored_keys(path, id)?
+        records: stored
             .into_iter()
             .map(|key| {
                 Ok(PqPublicKeyRecord {
@@ -196,6 +256,7 @@ pub(super) fn provision(
     with_wallet_db_write_lock("bonsai.ledger_provision", || {
         proposal_locks::require_active_session()?;
         db.provision_pq_transparent_keys(id, &mut signer, range)
+            .map(|()| true)
             .map_err(error)
     })
 }

@@ -107,6 +107,20 @@ Future<LedgerAccountExport> ledgerExportAccount({
   appVersion: appVersion,
 );
 
+/// Prepare the first PQ transparent key while the approved Ledger is still connected.
+/// Dart carries only an opaque handle until the account is saved or setup is cancelled.
+Future<HardwareReceiveKey> ledgerPrepareReceiveKey({
+  required String ufvk,
+  required int accountIndex,
+  required String network,
+  required String appVersion,
+}) => RustLib.instance.api.crateApiLedgerLedgerPrepareReceiveKey(
+  ufvk: ufvk,
+  accountIndex: accountIndex,
+  network: network,
+  appVersion: appVersion,
+);
+
 /// Build the Zcash app's UFVK request without opening a desktop transport.
 Future<LedgerUfvkApduPlan> ledgerBuildUfvkApduPlan({
   required int accountIndex,
@@ -347,6 +361,9 @@ Stream<LedgerSigningEvent> ledgerSignWithProgress({
   appSupport: appSupport,
   appVersion: appVersion,
 );
+
+// Rust type: RustOpaqueMoi<HardwareReceiveKey>
+abstract class HardwareReceiveKey implements RustOpaqueInterface {}
 
 /// Public account material approved by the user on the Ledger device.
 class LedgerAccountExport {

@@ -610,6 +610,58 @@ pub fn add_account_at_index(
     import_ufvk_account(db_path, network, name, seed, birthday_height, account_index)
 }
 
+/// Keep device-specific public material in Rust until the account transaction commits.
+pub struct HardwareReceiveKey {
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) ufvk: String,
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) material: PreparedReceiveKey,
+}
+
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) enum PreparedReceiveKey {
+    Ledger(crate::wallet::ledger::bonsai::LedgerBonsaiKey),
+}
+
+#[cfg(feature = "bonsai-hardware")]
+impl HardwareReceiveKey {
+    fn prepare_import(
+        &self,
+        path: &str,
+        network: WalletNetwork,
+        kind: HardwareSignerKind,
+        ufvk: &str,
+        account_index: u32,
+    ) -> Result<(), String> {
+        if self.ufvk != ufvk || crate::wallet::network::bonsai_activation(network).is_none() {
+            return Err("Prepared receive key does not match this account".into());
+        }
+        match &self.material {
+            PreparedReceiveKey::Ledger(key) => {
+                if kind != HardwareSignerKind::Ledger
+                    || key.account != account_index
+                    || key.index != 0
+                {
+                    return Err("Prepared receive key does not match this Ledger account".into());
+                }
+                crate::wallet::sync::bonsai::ledger::ensure_import_table(path)
+            }
+        }
+    }
+
+    fn store(
+        &self,
+        ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+        id: AccountUuid,
+    ) -> rusqlite::Result<()> {
+        match &self.material {
+            PreparedReceiveKey::Ledger(key) => {
+                crate::wallet::sync::bonsai::ledger::store_import_key(ext, id, key)
+            }
+        }
+    }
+}
+
 /// Import a hardware wallet account using a UFVK string (no seed/mnemonic needed).
 /// The UFVK is obtained from the hardware device. Seed fingerprint and zip32 index
 /// are provided by the device for Zip32Derivation metadata.
@@ -628,6 +680,34 @@ pub fn import_hardware_account(
     birthday_height: Option<u64>,
     hardware_signer_kind: HardwareSignerKind,
 ) -> Result<(String, String), String> {
+    import_hardware_account_with_key(
+        db_path,
+        network,
+        name,
+        ufvk_string,
+        seed_fingerprint_bytes,
+        zip32_index,
+        birthday_height,
+        hardware_signer_kind,
+        None,
+    )
+}
+
+pub(crate) fn import_hardware_account_with_key(
+    db_path: &str,
+    network: WalletNetwork,
+    name: &str,
+    ufvk_string: &str,
+    seed_fingerprint_bytes: &[u8],
+    zip32_index: u32,
+    birthday_height: Option<u64>,
+    hardware_signer_kind: HardwareSignerKind,
+    hardware_receive_key: Option<&HardwareReceiveKey>,
+) -> Result<(String, String), String> {
+    #[cfg(not(feature = "bonsai-hardware"))]
+    if hardware_receive_key.is_some() {
+        return Err("Ledger PQ transparent support is disabled".into());
+    }
     let birthday = make_birthday(network, birthday_height)?;
 
     // Ensure DB is initialized (without seed — hardware wallet has no local seed)
@@ -654,6 +734,16 @@ pub fn import_hardware_account(
 
     let account_id = with_wallet_db_write_lock("keys.import_hardware_account", || {
         addresses::ensure_receive_table(db_path)?;
+        #[cfg(feature = "bonsai-hardware")]
+        if let Some(key) = hardware_receive_key {
+            key.prepare_import(
+                db_path,
+                network,
+                hardware_signer_kind,
+                ufvk_string,
+                zip32_index,
+            )?;
+        }
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
 
         db.transactionally_with_extension(|db, ext| {
@@ -665,6 +755,10 @@ pub fn import_hardware_account(
                 Some(hardware_signer_kind.key_source()),
             )?;
             addresses::record_current_receive(ext, account.id(), &addr_str)?;
+            #[cfg(feature = "bonsai-hardware")]
+            if let Some(key) = hardware_receive_key {
+                key.store(ext, account.id())?;
+            }
             Ok::<_, SqliteClientError>(account.id())
         })
         .map_err(|e| {
@@ -1049,6 +1143,18 @@ pub fn get_account_export_metadata(
     })
 }
 
+pub(crate) fn ledger_device_public_key(ufvk: &UnifiedFullViewingKey) -> Result<[u8; 33], String> {
+    Ok(ufvk
+        .p2pkh()
+        .ok_or("Ledger account has no transparent viewing key")?
+        .derive_address_pubkey(
+            transparent::keys::TransparentKeyScope::EXTERNAL,
+            NonHardenedChildIndex::ZERO,
+        )
+        .map_err(|e| format!("Derive Ledger account public key: {e}"))?
+        .serialize())
+}
+
 pub(crate) fn get_ledger_account_signing_metadata(
     db_path: &str,
     network: WalletNetwork,
@@ -1072,16 +1178,8 @@ pub(crate) fn get_ledger_account_signing_metadata(
         .key_derivation()
         .ok_or("Ledger account derivation metadata is unavailable")?;
 
-    let device_public_key = account
-        .ufvk()
-        .and_then(|ufvk| ufvk.transparent())
-        .ok_or("Ledger account has no transparent viewing key")?
-        .derive_address_pubkey(
-            transparent::keys::TransparentKeyScope::EXTERNAL,
-            NonHardenedChildIndex::ZERO,
-        )
-        .map_err(|e| format!("Derive Ledger account public key: {e}"))?
-        .serialize();
+    let device_public_key =
+        ledger_device_public_key(account.ufvk().ok_or("Ledger account has no viewing key")?)?;
     Ok(LedgerAccountSigningMetadata {
         account_index: u32::from(derivation.account_index()),
         seed_fingerprint: derivation.seed_fingerprint().to_bytes(),
