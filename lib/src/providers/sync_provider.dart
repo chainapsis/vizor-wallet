@@ -4696,8 +4696,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   bool _canDiscoverQuantumSafeAt(int height) {
     try {
+      // The SDK cannot discover PQ receipts through private queries.
       return ref.read(bonsaiConfiguredProvider) &&
-          ref.read(postQuantumActiveAtHeightProvider)(height);
+          ref.read(postQuantumActiveAtHeightProvider)(height) &&
+          !ref.read(enhancePirProvider);
     } catch (e) {
       // The ordinary balance and history refresh can still proceed.
       log('SyncNotifier: Post-quantum activation unavailable: $e');

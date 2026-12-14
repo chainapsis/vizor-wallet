@@ -3982,6 +3982,20 @@ async fn run_payment_link_claim_sync_once(
     }
 }
 
+/// The SDK's PQ index requires public queries. Skip it when withheld or
+/// after a rewind below activation so normal sync can still complete.
+#[cfg(feature = "bonsai-regtest")]
+fn can_discover_bonsai(
+    network: WalletNetwork,
+    tip: u64,
+    policy: enhancement::EnhancementPolicy,
+    db: &WalletDatabase,
+) -> Result<bool, SyncError> {
+    Ok(crate::wallet::network::bonsai_activation(network)
+        .is_some_and(|height| tip >= u64::from(u32::from(height)))
+        && policy.public_transparent_lookups(db)?.is_allowed())
+}
+
 /// Runs Quantum-Safe discovery for one account over the sync's channel and logs
 /// how long it took. Cancelling the sync stops it. A failure is returned for the
 /// sync hook to handle like a failed transparent UTXO refresh.
@@ -6221,7 +6235,7 @@ async fn run_sync_impl(
     // to be rebroadcast, since only that account's discovery retries it.
     // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
-    if crate::wallet::network::bonsai_activation(network).is_some() {
+    if can_discover_bonsai(network, final_tip_height, enhancement.policy(), &db)? {
         let active = current_active_sync_account(active_account_target);
         let tip = db.chain_height().unwrap_or_else(|e| {
             log::warn!("Quantum-Safe rebroadcast check failed: {e}");
@@ -6802,6 +6816,24 @@ mod tests {
     /// `SANDBLASTING_RANGE`), where the mobile byte budget comes from.
     const SANDBLASTING_START: u32 = 1_710_000;
     const SANDBLASTING_END: u32 = 2_050_000;
+
+    #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn mainnet_bonsai_discovery_requires_an_active_tip_and_public_lookups() {
+        use crate::wallet::{keys, sync_engine::enhancement::EnhancementPolicy};
+        let network = WalletNetwork::Main;
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        keys::init_db_and_create_account(path, network, &seed, None, "Mainnet").unwrap();
+        let mut db = sync::open_wallet_db_for_read(path, network).unwrap();
+        let public = EnhancementPolicy::for_preference(network, false);
+        let private = EnhancementPolicy::for_preference(network, true);
+        public.configure_db(&mut db);
+        assert!(!can_discover_bonsai(network, 3_684_999, public, &db).unwrap());
+        assert!(can_discover_bonsai(network, 3_685_000, public, &db).unwrap());
+        assert!(!can_discover_bonsai(network, 3_685_000, private, &db).unwrap());
+    }
 
     #[cfg(feature = "bonsai-regtest")]
     #[tokio::test]

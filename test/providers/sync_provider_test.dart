@@ -43,6 +43,7 @@ void main() {
       int? activation = 100,
       int height = 99,
       bool failSchedule = false,
+      bool privateQueries = false,
     }) async {
       cache = _TestBalanceCacheStore();
       notifier = _BalanceRefreshTestSyncNotifier(
@@ -59,6 +60,8 @@ void main() {
           accountProvider.overrideWith(_ExistingAccountNotifier.new),
           syncProvider.overrideWith(() => notifier),
           walletBalanceCacheProvider.overrideWithValue(cache),
+          if (privateQueries)
+            enhancePirProvider.overrideWith(_PrivateQueries.new),
           if (failSchedule)
             postQuantumScheduleProvider.overrideWith(
               (_) => throw StateError('schedule unavailable'),
@@ -98,6 +101,21 @@ void main() {
       );
       notifier.stopTipChecksForTesting();
     }
+
+    testWidgets('private queries skip public PQ discovery after NU8', (
+      tester,
+    ) async {
+      await start(privateQueries: true);
+      await progress(100);
+      await tester.pump(Duration.zero);
+      expect(container.read(postQuantumActiveProvider), isTrue);
+      expect(discovery.accounts, isEmpty);
+      expect(container.read(syncProvider).requireValue.isSyncComplete, isTrue);
+      expect(
+        container.read(syncProvider).requireValue.orchardBalance,
+        BigInt.from(456),
+      );
+    });
 
     testWidgets('new transactions update balances without starting discovery', (
       tester,
@@ -2559,6 +2577,11 @@ class _TipUpgradeNotifier extends ChainUpgradeStatusNotifier {
       ChainUpgradeStatusState.cachedActive(defaultRpcEndpointConfig('main'));
   @override
   Future<void> refreshAtTip(BigInt tipHeight) async {}
+}
+
+class _PrivateQueries extends EnhancePirNotifier {
+  @override
+  bool build() => true;
 }
 
 class _NoPrivateQueries extends EnhancePirNotifier {
