@@ -27,16 +27,16 @@ flutter_rust_bridge = { version = "=2.11.1", default-features = false, features 
 ] }
 
 # Common 5 uses the Zakura script fork; keep the upstream lib name.
-zcash_script = { package = "zakura-zcash-script", version = "=0.0.4-rc.1" }
+zcash_script = { package = "zakura-zcash-script", version = "=0.0.4-alpha.8" }
 voting-crypto-deps = "=0.5.0"
-sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.0-rc.1", default-features = false, features = ["circuit"] }
+sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.0-alpha.8", default-features = false, features = ["circuit"] }
 uuid = "1.1"
 zip32 = "0.2"
-pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.0-rc.1" }
+pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.0-alpha.8" }
 ff = "0.14"
 # Required by no-op Sapling prover trait impls
-jubjub = { package = "zakura-jubjub", version = "=7.0.0-rc.1" }
-bls12_381 = { package = "zakura-bls12-381", version = "=7.0.0-rc.1" }
+jubjub = { package = "zakura-jubjub", version = "=7.0.0-alpha.8" }
+bls12_381 = { package = "zakura-bls12-381", version = "=7.0.0-alpha.8" }
 rand_core = "0.6"
 secp256k1 = "0.33"
 
@@ -119,25 +119,25 @@ tendermint-light-client-verifier = "0.40.4"
 # `use orchard` / `use zcash_client_backend` keep working.
 [dependencies.zcash_primitives]
 package = "zakura-primitives"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 features = ["non-standard-fees"]
 
 [dependencies.zcash_address]
 package = "zakura-address"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 
 [dependencies.zcash_keys]
 package = "zakura-keys"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 features = ["orchard"]
 
 [dependencies.zcash_protocol]
 package = "zakura-protocol"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 
 [dependencies.transparent]
 package = "zakura-transparent"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 
 [dependencies.zcash_client_backend]
 git = "https://github.com/zakura-core/wallet-libraries.git"
@@ -166,13 +166,13 @@ version = "=5.4.1"
 
 [dependencies.orchard]
 package = "zakura-orchard"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 # Cargo unifies this feature with wallet-library Orchard and Ironwood tree hashing.
 features = ["weighted-merkle"]
 
 [dependencies.zcash_proofs]
 package = "zakura-proofs"
-version = "=7.0.0-rc.1"
+version = "=7.0.0-alpha.8"
 features = ["local-prover"]
 
 [dependencies.pczt]
