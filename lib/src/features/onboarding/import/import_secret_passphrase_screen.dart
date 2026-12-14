@@ -957,9 +957,7 @@ class _Bip39PassphraseModal extends StatelessWidget {
               clearButtonSemanticLabel:
                   context.l10n.onboardingBip39PassphraseClear,
               inputFormatters: [
-                LengthLimitingTextInputFormatter(
-                  kBip39PassphraseMaxCharacters,
-                ),
+                LengthLimitingTextInputFormatter(kBip39PassphraseMaxCharacters),
               ],
               onChanged: onChanged,
               onClear: () => onChanged(''),
