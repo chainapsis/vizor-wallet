@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/app_test_fonts.dart';
+import 'vault_dialog_checks.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_app.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_scenarios.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -15,6 +17,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tappable.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
@@ -382,6 +385,14 @@ void postQuantumControlTests() {
       matching: find.byType(MobileRadioCard),
     );
     expect(entire, findsOneWidget);
+    expectVaultDialogText(
+      tester,
+      find.byType(
+        kAppFormFactor == AppFormFactor.mobile
+            ? MobileModalScaffold
+            : AppModalCard,
+      ),
+    );
     expect(tester.widget<MobileRadioCard>(entire).enabled, isFalse);
     expect(find.textContaining('2 ZEC'), findsOneWidget);
     privacy.hide();

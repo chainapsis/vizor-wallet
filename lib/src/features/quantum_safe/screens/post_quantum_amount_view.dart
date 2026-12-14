@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart'
-    show TextField, InputDecoration, TextInputType, showDialog;
+    show TextField, InputDecoration, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +9,6 @@ import '../../../core/config/network_config.dart';
 import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
-import '../../../core/layout/content_overlay_inset.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
@@ -413,21 +412,10 @@ Future<QuantumVaultSource?> choosePostQuantumSource(
   }
   // The desktop dialog uses the root navigator, outside nested account scopes.
   final container = ProviderScope.containerOf(context, listen: false);
-  return showDialog<QuantumVaultSource>(
+  return showPostQuantumMoveDialog<QuantumVaultSource>(
     context: context,
-    barrierColor: context.colors.background.neutralScrim,
-    builder: (_) => Padding(
-      padding: contentOverlayInsets.value,
-      child: Center(
-        child: SingleChildScrollView(
-          child: AppModalCard(
-            child: UncontrolledProviderScope(
-              container: container,
-              child: picker,
-            ),
-          ),
-        ),
-      ),
+    builder: (_) => AppModalCard(
+      child: UncontrolledProviderScope(container: container, child: picker),
     ),
   );
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show Material, MaterialType, showDialog;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/l10n/l10n.dart';
@@ -6,6 +7,7 @@ import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/layout/app_pane_floating_bar.dart';
 import '../../../core/layout/app_pane_scroll_scaffold.dart';
+import '../../../core/layout/content_overlay_inset.dart';
 import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
@@ -14,6 +16,27 @@ import '../../pay/widgets/pay_wizard_stepper.dart';
 import 'post_quantum_vault_views.dart';
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
+
+/// Desktop dialogs open above the page Scaffold. Give both the source picker
+/// and address preview a Material text style without painting another surface.
+Future<T?> showPostQuantumMoveDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) => showDialog<T>(
+  context: context,
+  barrierColor: context.colors.background.neutralScrim,
+  builder: (_) => Padding(
+    padding: contentOverlayInsets.value,
+    child: Center(
+      child: SingleChildScrollView(
+        child: Material(
+          type: MaterialType.transparency,
+          child: Builder(builder: builder),
+        ),
+      ),
+    ),
+  ),
+);
 
 /// Deposit has three steps on desktop. Withdrawal goes directly to review.
 class PostQuantumMovePage extends StatelessWidget {

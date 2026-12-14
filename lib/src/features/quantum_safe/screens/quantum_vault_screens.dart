@@ -2,14 +2,12 @@
 /// Wallet state and navigation live in `quantum_vault_flow.dart`.
 library;
 
-import 'package:flutter/material.dart' show showDialog;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/config/network_config.dart';
 import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
-import '../../../core/layout/content_overlay_inset.dart';
 import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../core/profile_pictures.dart';
 import '../../../core/theme/app_theme.dart';
@@ -711,23 +709,15 @@ class _MoveReview extends StatelessWidget {
       );
       return;
     }
-    showDialog<void>(
+    showPostQuantumMoveDialog<void>(
       context: context,
-      barrierColor: context.colors.background.neutralScrim,
-      builder: (dialog) => Padding(
-        padding: contentOverlayInsets.value,
-        child: Center(
-          child: SingleChildScrollView(
-            child: VerifyAddressModal(
-              variant: VerifyAddressModalVariant.unknown,
-              address: address,
-              unknownAddressKind: withdrawing
-                  ? VerifyAddressModalAddressKind.shielded
-                  : VerifyAddressModalAddressKind.quantumSafe,
-              onClose: () => Navigator.of(dialog).pop(),
-            ),
-          ),
-        ),
+      builder: (dialog) => VerifyAddressModal(
+        variant: VerifyAddressModalVariant.unknown,
+        address: address,
+        unknownAddressKind: withdrawing
+            ? VerifyAddressModalAddressKind.shielded
+            : VerifyAddressModalAddressKind.quantumSafe,
+        onClose: () => Navigator.of(dialog).pop(),
       ),
     );
   }

@@ -22,6 +22,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
+import 'vault_dialog_checks.dart';
 
 class _Accounts extends AccountNotifier {
   @override
@@ -213,6 +214,7 @@ void withdrawTests() {
       mobile ? MobileAddressVerifySheet : VerifyAddressModal,
     );
     expect(modal, findsOneWidget);
+    expectVaultDialogText(tester, modal);
     expect(
       mobile
           ? tester.widget<MobileAddressVerifySheet>(modal).address

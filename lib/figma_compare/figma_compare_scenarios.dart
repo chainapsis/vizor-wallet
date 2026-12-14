@@ -3705,6 +3705,9 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'pq-picker',
+    // The desktop harness has its own Navigator. An extra Scaffold masks
+    // missing Material text styles in its root dialogs.
+    outsideScaffold: kAppFormFactor == AppFormFactor.desktop,
     description: 'Post-quantum deposit funding pool selection',
     builder: buildPostQuantumPickerCapture,
     mobile: true,
@@ -3776,6 +3779,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-review-shielded',
+    outsideScaffold: kAppFormFactor == AppFormFactor.desktop,
     mobile: true,
     description: 'Quantum vault v2: Review, shielded only',
     builder: buildQuantumVaultReviewShieldedUseCase,
@@ -3783,6 +3787,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-review-transparent',
+    outsideScaffold: kAppFormFactor == AppFormFactor.desktop,
     mobile: true,
     description: 'Quantum vault v2: Review, transparent only',
     builder: buildQuantumVaultReviewTransparentUseCase,
@@ -3790,6 +3795,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-review-all',
+    outsideScaffold: kAppFormFactor == AppFormFactor.desktop,
     mobile: true,
     description: 'Quantum vault v2: Review, move all',
     builder: buildQuantumVaultReviewAllUseCase,
@@ -3809,6 +3815,7 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-move-out',
+    outsideScaffold: kAppFormFactor == AppFormFactor.desktop,
     mobile: true,
     description: 'Quantum vault v2: Move out to shielded review',
     builder: buildQuantumVaultMoveOutUseCase,
