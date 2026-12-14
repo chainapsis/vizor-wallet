@@ -778,6 +778,44 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
 }
 
 #[test]
+fn ordinary_and_pq_receipts_are_not_vault_moves_without_ownership_evidence() {
+    let f = Fixture::new();
+    let pq = history::rows(f.path(), &f.uuid).unwrap().remove(0);
+    let mut ordinary = pq.clone();
+    ordinary.display_pool = "ironwood".into();
+    ordinary.activity_pool = Some("ironwood".into());
+    ordinary.display_amount = 100_000;
+    ordinary.account_balance_delta = 100_000;
+    let combined = history::combine(vec![ordinary.clone()], vec![pq.clone()], None).unwrap();
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].tx_kind, "received");
+    assert_eq!(combined[0].display_amount, 1_100_000);
+    assert!(!combined[0].amount_includes_fee);
+    assert!(!combined[0].provisional);
+
+    // A credit with an unexplained offsetting debit is not a confirmed receive.
+    let mut partial = ordinary.clone();
+    partial.tx_kind = "sent".into();
+    partial.account_balance_delta = -100_000;
+    let unverified = history::combine(vec![partial], vec![pq.clone()], None).unwrap();
+    assert_eq!(unverified[0].tx_kind, "unknown");
+    assert_eq!(unverified[0].display_amount, 900_000);
+    assert!(unverified[0].amount_includes_fee);
+
+    // A PQ debit and a shielded credit do not by themselves identify a withdrawal.
+    let mut debit = pq;
+    debit.tx_kind = "sent".into();
+    debit.fee_state = super::super::transactions::TransactionFeeState::Unknown;
+    debit.account_balance_delta = -110_000;
+    let combined = history::combine(vec![ordinary], vec![debit], None).unwrap();
+    assert_eq!(combined[0].display_amount, 10_000);
+    assert!(combined[0].amount_includes_fee);
+    assert!(combined[0].provisional);
+    assert_ne!(combined[0].tx_kind, "shielded");
+    assert_ne!(combined[0].tx_kind, "vault_withdrawal");
+}
+
+#[test]
 fn activity_snapshot_rejects_changed_quantum_safe_effects() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -895,7 +933,34 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             tx.pq_parts().unwrap().inputs().len(),
             usize::from(!legacy_only && !explicit_transparent)
         );
+        let txid = hex::encode(tx.txid().as_ref());
+        let check_history = || {
+            let rows = history::rows(f.path(), &f.uuid).unwrap();
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.display_amount, amount);
+            if explicit_transparent || legacy_only {
+                assert_eq!(row.tx_kind, "vault_deposit");
+                assert_eq!(row.activity_pool.as_deref(), Some("transparent"));
+                assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+            } else {
+                assert_eq!(row.tx_kind, "sent");
+            }
+        };
+        check_history();
         if explicit_transparent {
+            let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+            zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+                &WalletNetwork::Regtest,
+                &mut db,
+                &tx,
+                Some(20.into()),
+            )
+            .unwrap();
+            let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+            write
+                .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+                .unwrap();
+            check_history();
             assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
             assert_eq!(tx.transparent_bundle().unwrap().vout.len(), 1);
             assert_eq!(

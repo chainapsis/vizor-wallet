@@ -319,6 +319,11 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             .into_iter()
             .find(|r| r.txid_hex == storage_txid)
             .unwrap();
+        assert_eq!(info.tx_kind, if owned { "vault_deposit" } else { "sent" });
+        assert_eq!(
+            info.activity_pool.as_deref(),
+            Some(if owned { "ironwood" } else { "quantum_safe" })
+        );
         assert_eq!(info.display_pool, "quantum_safe");
         assert_eq!(info.display_amount, 300_000);
         assert_eq!(
@@ -476,7 +481,9 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
     assert!(!detail.provisional);
     let rows = history::rows(f.path(), &f.uuid).unwrap();
     let row = rows.iter().find(|r| r.txid_hex == detail.txid_hex).unwrap();
-    assert_eq!(row.tx_kind, "shielded");
+    assert_eq!(row.tx_kind, "vault_withdrawal");
+    assert_eq!(row.activity_pool.as_deref(), Some("ironwood"));
+    assert_eq!(detail.tx_kind, row.tx_kind);
     assert!(row.details_complete);
     assert!(!row.provisional);
     assert_eq!(row.display_amount, amount);
@@ -486,4 +493,103 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
     assert!(history::detail(f.path(), &f.uuid, &detail.txid_hex)
         .unwrap()
         .is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() {
+    use zcash_client_backend::wallet::WalletTransparentOutput;
+    use zcash_keys::address::Address;
+    for pool in ["transparent", "ironwood"] {
+        let f = Fixture::new();
+        let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+        let id = keys::parse_account_uuid(&f.uuid).unwrap();
+        let to = if pool == "transparent" {
+            let receiver = *db
+                .get_transparent_receivers(id, true, false)
+                .unwrap()
+                .keys()
+                .next()
+                .unwrap();
+            Address::Transparent(receiver)
+                .to_zcash_address(&WalletNetwork::Regtest)
+                .to_string()
+        } else {
+            let address = shielded::fvk(&db, id)
+                .unwrap()
+                .address_at(0u32, orchard::keys::Scope::External);
+            zcash_keys::address::UnifiedAddress::from_receivers(
+                Some(address),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string()
+        };
+        let proposal = propose_pq(f.path(), &f.uuid, &to, 200_000, "partial").unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        execute(
+            f.path(),
+            &server.url,
+            proposal.proposal_id,
+            "partial",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await
+        .unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let txid = hex::encode(tx.txid().as_ref());
+        assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+        let check = || {
+            let rows = history::rows(f.path(), &f.uuid).unwrap();
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.tx_kind, "vault_withdrawal", "{pool}");
+            assert_eq!(row.display_pool, pool);
+            assert_eq!(row.display_amount, 200_000);
+            assert_eq!(row.account_balance_delta, -(proposal.fee_zatoshi as i64));
+            let detail = history::detail(f.path(), &f.uuid, &txid).unwrap().unwrap();
+            assert_eq!(detail.source_pool.as_deref(), Some("quantum_safe"));
+            assert_eq!(detail.outputs.len(), 1);
+            assert_eq!(detail.outputs[0].amount_zatoshi, 200_000);
+            assert_eq!(detail.outputs[0].pool, pool);
+        };
+        check();
+        zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+            &WalletNetwork::Regtest,
+            &mut db,
+            &tx,
+            Some(20.into()),
+        )
+        .unwrap();
+        if pool == "transparent" {
+            let output = tx.transparent_bundle().unwrap().vout[0].clone();
+            let coin = WalletTransparentOutput::from_parts(
+                OutPoint::new(*tx.txid().as_ref(), 0),
+                output,
+                Some(20.into()),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            db.put_received_transparent_utxo(&coin).unwrap();
+        }
+        conn.execute(
+            "UPDATE pq_transparent_receipts SET spent_by=?1",
+            [tx.txid().as_ref()],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        check();
+    }
 }
