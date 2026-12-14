@@ -149,7 +149,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('Messages aren’t supported for this Post-quantum transfer.'),
+      find.text('Messages aren’t supported for this post-quantum transfer.'),
       findsOneWidget,
     );
     expect(rustApi.proposeSendCalls, 0);
@@ -171,7 +171,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(_editableIn('send_amount_field'), '1');
     await tester.pumpAndSettle();
-    expect(find.text('Insufficient Post-quantum balance'), findsOneWidget);
+    expect(find.text('Insufficient post-quantum balance'), findsOneWidget);
     expect(rustApi.proposeSendCalls, 0);
   });
 

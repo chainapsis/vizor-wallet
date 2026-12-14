@@ -537,8 +537,8 @@ void main() {
       expect(
         find.text(
           moveIn
-              ? 'Deposited to\nPost-quantum vault'
-              : 'Withdrawn from\nPost-quantum vault',
+              ? 'Deposited to\npost-quantum vault'
+              : 'Withdrawn from\npost-quantum vault',
         ),
         findsOneWidget,
       );

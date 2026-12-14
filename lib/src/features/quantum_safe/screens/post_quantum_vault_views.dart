@@ -405,7 +405,7 @@ class PostQuantumVaultContent extends StatelessWidget {
             // Distribute spare room around it; extra text/run height consumes that
             // space first, then the page grows naturally into its scroll view.
             const coreHeight = _mobile ? 227.0 : 228.0;
-            const infoHeight = _mobile ? 74.0 : 58.0;
+            const infoHeight = _mobile ? 99.0 : 58.0;
             const footerGap = _mobile ? 37.0 : 16.0;
             final canvasHeight =
                 box.maxHeight + viewportTopInset + viewportBottomInset;

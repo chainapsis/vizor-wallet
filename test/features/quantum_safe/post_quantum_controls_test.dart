@@ -300,7 +300,10 @@ void postQuantumControlTests() {
         lessThanOrEqualTo(mobile ? 17.1 : 16.1),
       );
       final info = within(
-        find.text('Protected by Bonsai keys\nVisible on-chain'),
+        find.text(
+          'Protected by Bonsai keys\n'
+          'Assets in the post-quantum vault are not shielded, and are visible onchain',
+        ),
       );
       final body = tester.getRect(content);
       expect(

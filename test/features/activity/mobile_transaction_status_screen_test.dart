@@ -874,14 +874,14 @@ void main() {
       (
         'vault_deposit',
         'transparent',
-        'Deposited to Post-quantum vault',
+        'Deposited to post-quantum vault',
         'Transparent balance',
         'Post-quantum vault',
       ),
       (
         'vault_withdrawal',
         'ironwood',
-        'Withdrawn from Post-quantum vault',
+        'Withdrawn from post-quantum vault',
         'Post-quantum vault',
         'Shielded balance',
       ),

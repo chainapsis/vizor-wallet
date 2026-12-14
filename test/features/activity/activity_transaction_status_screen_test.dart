@@ -1039,15 +1039,15 @@ void main() {
       (
         'vault_deposit',
         'ironwood',
-        'Deposited to Post-quantum vault',
+        'Deposited to post-quantum vault',
         'From shielded balance',
         'Post-quantum vault',
       ),
       (
         'vault_withdrawal',
         'transparent',
-        'Withdrawn from Post-quantum vault',
-        'From Post-quantum vault',
+        'Withdrawn from post-quantum vault',
+        'From post-quantum vault',
         'Transparent balance',
       ),
     ]) {

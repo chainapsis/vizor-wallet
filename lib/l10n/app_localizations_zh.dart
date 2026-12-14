@@ -8023,10 +8023,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumGetStarted => '开始使用';
 
   @override
-  String get postQuantumLive => '后量子已上线';
+  String get postQuantumLive => '后量子金库已上线';
 
   @override
-  String get postQuantumLiveBody => '您的余额，抵御量子威胁。';
+  String get postQuantumLiveBody => '让 Zcash 抵御量子威胁';
 
   @override
   String get postQuantumNav => '后量子';
@@ -8052,7 +8052,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
-  String get postQuantumVisible => '链上公开';
+  String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
 
   @override
   String get postQuantumWithdrawMobileTitle => '从后量子金库提取';
@@ -8109,10 +8109,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '之后从后量子金库发送的费用约高 26 倍（每枚币约 0.00265 ZEC）。';
 
   @override
-  String get quantumSafeBeforeFeeTitle => '费用差异';
+  String get quantumSafeBeforeFeeTitle => '交易体积更大，手续费更高';
 
   @override
-  String get quantumSafeBeforePublicBody => 'Post-quantum 地址上的金额和付款对任何人永久可见。';
+  String get quantumSafeBeforePublicBody => '后量子地址上的金额和付款对任何人永久可见。';
 
   @override
   String get quantumSafeBeforePublicTitle => '你的资金将公开';
@@ -8145,13 +8145,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeStorageTitle => '后量子金库';
 
   @override
-  String get quantumSafeStorageUnavailable => '此账户无法使用量子金库。';
+  String get quantumSafeStorageUnavailable => '此账户无法使用后量子金库。';
 
   @override
-  String get quantumVaultBeforeWalletsBody => '许多钱包和交易所尚无法向此地址发送。';
+  String get quantumVaultBeforeWalletsBody => '部分钱包和交易所可能不支持后量子地址。';
 
   @override
-  String get quantumVaultBeforeWalletsTitle => '其他钱包可能暂不支持';
+  String get quantumVaultBeforeWalletsTitle => '部分钱包可能暂不支持';
 
   @override
   String get quantumVaultCoins => '币数';
@@ -8166,15 +8166,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumVaultDoneNotice => '约 1 次确认后即可使用。';
 
   @override
-  String get quantumVaultDoneTitle => '已移入你的量子金库';
+  String get quantumVaultDoneTitle => '已移入你的后量子金库';
 
   @override
-  String get quantumVaultEmptyBody =>
-      '钱包中用 Bonsai 密钥持有 ZEC 的位置。Bonsai 是基于后量子密码学的新型 Zcash 密钥。';
+  String get quantumVaultEmptyBody => '使用基于哈希的密钥持有 ZEC，可抵御未来的量子攻击。';
 
   @override
   String get quantumVaultEmptyProtected =>
-      '即使未来的量子计算机能破解今天的密钥，移到这里的 ZEC 仍然受到保护。';
+      '作为安全的临时存储而设计，以便在完整的后量子资金池上线后将 ZEC 移入其中。';
 
   @override
   String get quantumVaultEmptyPublic => '这里的资金是公开的。';
@@ -8203,7 +8202,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumVaultProgressTitle => '正在移动资金';
 
   @override
-  String get quantumVaultReceiveNote => '发送到此 tu1 地址的 ZEC 会进入你的量子金库，而不是隐私余额。';
+  String get quantumVaultReceiveNote => '发送到此地址的 ZEC 会进入你的后量子金库，而不是隐私余额。';
 
   @override
   String get quantumVaultReviewNote => '此操作无法撤销。之后移回隐私余额需要更高的手续费。';
@@ -8874,16 +8873,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendPaymentRequestYourAccount => '你的账户';
 
   @override
-  String get sendPostQuantumUnavailable => '暂时无法进行 Post-quantum 转账。';
+  String get sendPostQuantumUnavailable => '暂时无法进行后量子转账。';
 
   @override
   String get sendQrScannerOpenFailed => '无法打开二维码扫描器，请重试。';
 
   @override
-  String get sendQuantumSafeInsufficient => 'Post-quantum 余额不足';
+  String get sendQuantumSafeInsufficient => '后量子余额不足';
 
   @override
-  String get sendQuantumSafeMemoUnsupported => '此 Post-quantum 转账不支持消息。';
+  String get sendQuantumSafeMemoUnsupported => '此后量子转账不支持消息。';
 
   @override
   String get sendRecentsSection => '最近';
@@ -11313,7 +11312,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get txFeeInfoTitle => '交易手续费';
 
   @override
-  String get unknownQuantumSafeAddress => '未知的 Post-quantum 地址';
+  String get unknownQuantumSafeAddress => '未知的后量子地址';
 
   @override
   String get updateFailedMessage => '无法完成更新。请重试。';

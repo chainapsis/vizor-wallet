@@ -117,19 +117,19 @@ void receiveLayoutContractTests() {
         final landing = find.byWidgetPredicate(
           (w) =>
               w is Text &&
-              (w.semanticsLabel?.contains('lands in your Post-quantum') ??
+              (w.semanticsLabel?.contains('lands in your post-quantum') ??
                   false),
         );
         final paragraph = tester.renderObject<RenderParagraph>(
           find.descendant(of: landing, matching: find.byType(RichText)),
         );
         final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
-        final start = text.indexOf('Post');
+        final start = text.indexOf('post');
         final end = text.indexOf('quantum') + 'quantum'.length;
         expect(start, isNonNegative);
         expect(
           text.substring(start, end).replaceAll('\u2060', ''),
-          'Post-quantum',
+          'post-quantum',
         );
         final boxes = paragraph.getBoxesForSelection(
           TextSelection(baseOffset: start, extentOffset: end),

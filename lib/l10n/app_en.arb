@@ -312,7 +312,7 @@
   "@activityBalanceFromTransparent": {
     "description": "Sub-line under the amount of a shielding receipt: the funds came from the transparent balance."
   },
-  "activityBalanceFromVault": "From Post-quantum vault",
+  "activityBalanceFromVault": "From post-quantum vault",
   "@activityBalanceFromVault": {
     "description": "Activity. Desktop withdrawal receipt, source under the amount."
   },
@@ -894,7 +894,7 @@
   "@activityVaultDepositFailed": {
     "description": "Activity. Failed vault deposit title."
   },
-  "activityVaultDepositReceipt": "Deposited to Post-quantum vault",
+  "activityVaultDepositReceipt": "Deposited to post-quantum vault",
   "@activityVaultDepositReceipt": {
     "description": "Activity. Completed internal deposit receipt title."
   },
@@ -910,7 +910,7 @@
   "@activityVaultWithdrawalFailed": {
     "description": "Activity. Failed vault withdrawal title."
   },
-  "activityVaultWithdrawalReceipt": "Withdrawn from Post-quantum vault",
+  "activityVaultWithdrawalReceipt": "Withdrawn from post-quantum vault",
   "@activityVaultWithdrawalReceipt": {
     "description": "Activity. Completed internal withdrawal receipt title."
   },
@@ -11065,7 +11065,7 @@
   "@postQuantumDepositFrom": {
     "description": "Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy."
   },
-  "postQuantumDeposited": "Deposited to\nPost-quantum vault",
+  "postQuantumDeposited": "Deposited to\npost-quantum vault",
   "@postQuantumDeposited": {
     "description": "Mobile success heading after a vault deposit is broadcast."
   },
@@ -11086,11 +11086,11 @@
   "@postQuantumGetStarted": {
     "description": "Post-quantum vault: postQuantumGetStarted. Figma-authored UI copy."
   },
-  "postQuantumLive": "Post-quantum is live",
+  "postQuantumLive": "Post-quantum vault is live",
   "@postQuantumLive": {
     "description": "Post-quantum vault: postQuantumLive. Figma-authored UI copy."
   },
-  "postQuantumLiveBody": "Your balance, quantum-resistant.",
+  "postQuantumLiveBody": "Your Zcash, quantum-resistant",
   "@postQuantumLiveBody": {
     "description": "Post-quantum vault: postQuantumLiveBody. Figma-authored UI copy."
   },
@@ -11127,19 +11127,19 @@
   "@postQuantumUpgrade": {
     "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
   },
-  "postQuantumVisible": "Visible on-chain",
+  "postQuantumVisible": "Assets in the post-quantum vault are not shielded, and are visible onchain",
   "@postQuantumVisible": {
     "description": "Post-quantum vault: postQuantumVisible. Figma-authored UI copy."
   },
-  "postQuantumWithdrawMobileTitle": "Withdraw from Post-quantum",
+  "postQuantumWithdrawMobileTitle": "Withdraw from post-quantum",
   "@postQuantumWithdrawMobileTitle": {
     "description": "Compact title on the mobile vault withdrawal page."
   },
-  "postQuantumWithdrawTitle": "Withdraw from Post-quantum vault",
+  "postQuantumWithdrawTitle": "Withdraw from post-quantum vault",
   "@postQuantumWithdrawTitle": {
     "description": "Post-quantum flow: postQuantumWithdrawTitle. Figma-authored copy."
   },
-  "postQuantumWithdrawn": "Withdrawn from\nPost-quantum vault",
+  "postQuantumWithdrawn": "Withdrawn from\npost-quantum vault",
   "@postQuantumWithdrawn": {
     "description": "Mobile success heading after a vault withdrawal is broadcast."
   },
@@ -11180,11 +11180,11 @@
   "@quantumSafeBeforeFeeBody": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network."
   },
-  "quantumSafeBeforeFeeTitle": "Cost difference",
+  "quantumSafeBeforeFeeTitle": "Higher fees due to bigger transactions",
   "@quantumSafeBeforeFeeTitle": {
     "description": "Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off."
   },
-  "quantumSafeBeforePublicBody": "Amounts and payments on a Post-quantum address are visible to anyone, forever.",
+  "quantumSafeBeforePublicBody": "Amounts and payments on a post-quantum address are visible to anyone, forever.",
   "@quantumSafeBeforePublicBody": {
     "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off."
   },
@@ -11208,7 +11208,7 @@
   "@quantumSafeMoveInSyncing": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled."
   },
-  "quantumSafeMoveInTitle": "Deposit to Post-quantum vault",
+  "quantumSafeMoveInTitle": "Deposit to post-quantum vault",
   "@quantumSafeMoveInTitle": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Page title."
   },
@@ -11228,15 +11228,15 @@
   "@quantumSafeStorageTitle": {
     "description": "Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only)."
   },
-  "quantumSafeStorageUnavailable": "The Post-quantum vault isn't available for this account.",
+  "quantumSafeStorageUnavailable": "The post-quantum vault isn't available for this account.",
   "@quantumSafeStorageUnavailable": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support."
   },
-  "quantumVaultBeforeWalletsBody": "Many wallets and exchanges can’t send to this address yet.",
+  "quantumVaultBeforeWalletsBody": "Some wallets and exchanges may not support post-quantum addresses.",
   "@quantumVaultBeforeWalletsBody": {
     "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets."
   },
-  "quantumVaultBeforeWalletsTitle": "Other wallets may not support it yet",
+  "quantumVaultBeforeWalletsTitle": "Some wallets may not support it yet",
   "@quantumVaultBeforeWalletsTitle": {
     "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Title of the trade-off about other wallets."
   },
@@ -11256,15 +11256,15 @@
   "@quantumVaultDoneNotice": {
     "description": "Move-in result of the quantum vault (Bonsai Regtest). Note under the completed move."
   },
-  "quantumVaultDoneTitle": "Moved to your Post-quantum vault",
+  "quantumVaultDoneTitle": "Moved to your post-quantum vault",
   "@quantumVaultDoneTitle": {
     "description": "Move-in result of the quantum vault (Bonsai Regtest). Page title when the move succeeded."
   },
-  "quantumVaultEmptyBody": "A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.",
+  "quantumVaultEmptyBody": "Holds your ZEC under hash-based keys designed to resist future quantum attacks.",
   "@quantumVaultEmptyBody": {
     "description": "Quantum vault first visit (Bonsai Regtest). First paragraph explaining what the vault is."
   },
-  "quantumVaultEmptyProtected": "ZEC you move here stays protected even if future quantum computers can break today's keys.",
+  "quantumVaultEmptyProtected": "Built as secure, temporary storage so you can move your ZEC into a full post-quantum pool once it’s live.",
   "@quantumVaultEmptyProtected": {
     "description": "Quantum vault first visit (Bonsai Regtest). Second paragraph: the benefit."
   },
@@ -11272,7 +11272,7 @@
   "@quantumVaultEmptyPublic": {
     "description": "[security] Quantum vault first visit (Bonsai Regtest). Note that vault funds are public."
   },
-  "quantumVaultEmptyTitle": "What’s a Post-quantum vault?",
+  "quantumVaultEmptyTitle": "What’s a post-quantum vault?",
   "@quantumVaultEmptyTitle": {
     "description": "Quantum vault first visit (Bonsai Regtest). Heading above the explanation."
   },
@@ -11305,7 +11305,7 @@
   "@quantumVaultProgressTitle": {
     "description": "Move-in progress of the quantum vault (Bonsai Regtest). Page title while the move is being sent."
   },
-  "quantumVaultReceiveNote": "ZEC sent to this tu1 address lands in your Post-quantum vault, not your shielded balance.",
+  "quantumVaultReceiveNote": "ZEC sent to this address lands in your post-quantum vault, not your shielded balance.",
   "@quantumVaultReceiveNote": {
     "description": "Receive page, Transparent tab, Quantum-Safe option (Bonsai Regtest). Note under the address."
   },
@@ -11338,7 +11338,7 @@
       }
     }
   },
-  "receiveAboutPostQuantumVault": "About Post-quantum vault",
+  "receiveAboutPostQuantumVault": "About post-quantum vault",
   "@receiveAboutPostQuantumVault": {
     "description": "Receive overflow menu: opens the Post-quantum vault explanation."
   },
@@ -11354,7 +11354,7 @@
   "@receiveBonsaiTransparent": {
     "description": "Regtest receive option for a transparent address secured by Bonsai."
   },
-  "receiveCopyPostQuantumAddress": "Copy Post-quantum address",
+  "receiveCopyPostQuantumAddress": "Copy post-quantum address",
   "@receiveCopyPostQuantumAddress": {
     "description": "Receive: accessibility label of Copy address when Post-quantum is selected."
   },
@@ -11440,7 +11440,7 @@
   "@receiveQrUnavailable": {
     "description": "Placeholder shown where a QR code would be when it cannot be drawn."
   },
-  "receiveQuantumSafeLanding": "ZEC sent to this address lands in your Post-quantum vault.",
+  "receiveQuantumSafeLanding": "ZEC sent to this address lands in your post-quantum vault.",
   "@receiveQuantumSafeLanding": {
     "description": "Receive: receiveQuantumSafeLanding label or explanation."
   },
@@ -11533,7 +11533,7 @@
   "@receiveShareFailed": {
     "description": "Toast on the Receive screen when the system share sheet fails for an address."
   },
-  "receiveSharePostQuantumAddress": "Share Post-quantum address",
+  "receiveSharePostQuantumAddress": "Share post-quantum address",
   "@receiveSharePostQuantumAddress": {
     "description": "Mobile Receive address options: share the selected Post-quantum address through the system share sheet."
   },
@@ -12229,11 +12229,11 @@
   "@sendQrScannerOpenFailed": {
     "description": "Toast shown when the payment-request QR scanner could not be opened."
   },
-  "sendQuantumSafeInsufficient": "Insufficient Post-quantum balance",
+  "sendQuantumSafeInsufficient": "Insufficient post-quantum balance",
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
   },
-  "sendQuantumSafeMemoUnsupported": "Messages aren’t supported for this Post-quantum transfer.",
+  "sendQuantumSafeMemoUnsupported": "Messages aren’t supported for this post-quantum transfer.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
   },
@@ -15649,7 +15649,7 @@
   "@txFeeInfoTitle": {
     "description": "Title of the transaction fee info sheet. Shared by: activity, swap, tx."
   },
-  "unknownQuantumSafeAddress": "Unknown Post-quantum address",
+  "unknownQuantumSafeAddress": "Unknown post-quantum address",
   "@unknownQuantumSafeAddress": {
     "description": "Unknown recipient title in the Send full-address verification dialog."
   },

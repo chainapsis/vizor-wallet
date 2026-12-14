@@ -1097,7 +1097,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Messages aren’t supported for this Post-quantum transfer.'),
+        find.text('Messages aren’t supported for this post-quantum transfer.'),
         findsOneWidget,
       );
       expect(_lastProposalPool, isNull);
