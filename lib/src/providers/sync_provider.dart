@@ -4206,8 +4206,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             _getActiveAccountUuid() == accountUuid &&
             ref.read(accountProvider).value?.activeAccount?.isHardware ==
                 false &&
-            ref.read(bonsaiConfiguredProvider) &&
-            ref.read(postQuantumActiveAtHeightProvider)(
+            _canDiscoverQuantumSafeAt(
               math.max(event.chainTipHeight, event.scannedHeight),
             )) {
           try {
@@ -4218,11 +4217,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 _getActiveAccountUuid() != accountUuid) {
               return;
             }
-            balance = await readWalletBalance(
+            final refreshed = await readWalletBalance(
               dbPath: dbPath,
               network: network,
               accountUuid: accountUuid,
             );
+            // A temporary failure of the optional second read must not
+            // discard an available summary from this same completion.
+            if (refreshed.availability ==
+                rust_sync.WalletBalanceAvailability.available) {
+              balance = refreshed;
+            }
           } catch (e) {
             log('SyncNotifier: Quantum-Safe discovery pending: $e');
           }
@@ -4689,6 +4694,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return refresh;
   }
 
+  bool _canDiscoverQuantumSafeAt(int height) {
+    try {
+      return ref.read(bonsaiConfiguredProvider) &&
+          ref.read(postQuantumActiveAtHeightProvider)(height);
+    } catch (e) {
+      // The ordinary balance and history refresh can still proceed.
+      log('SyncNotifier: Post-quantum activation unavailable: $e');
+      return false;
+    }
+  }
+
   // An account switch can overlap the last block write. Without a retry the
   // newly selected account can stay unknown until another block arrives.
   Future<void> _discoverWithLockRetry(String accountUuid) async {
@@ -4724,10 +4740,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       current?.chainTipHeight ?? 0,
       current?.scannedHeight ?? 0,
     );
-    if (!ref.read(bonsaiConfiguredProvider) ||
-        !ref.read(postQuantumActiveAtHeightProvider)(tip)) {
-      return;
-    }
+    if (!_canDiscoverQuantumSafeAt(tip)) return;
     final accountUuid = account.uuid;
     unawaited(() async {
       try {

@@ -39,7 +39,11 @@ void main() {
     late _TestBalanceCacheStore cache;
     late _TestDiscovery discovery;
 
-    Future<void> start({int? activation = 100, int height = 99}) async {
+    Future<void> start({
+      int? activation = 100,
+      int height = 99,
+      bool failSchedule = false,
+    }) async {
       cache = _TestBalanceCacheStore();
       notifier = _BalanceRefreshTestSyncNotifier(
         () async => 'wallet.db',
@@ -55,7 +59,12 @@ void main() {
           accountProvider.overrideWith(_ExistingAccountNotifier.new),
           syncProvider.overrideWith(() => notifier),
           walletBalanceCacheProvider.overrideWithValue(cache),
-          postQuantumScheduleProvider.overrideWithValue(activation),
+          if (failSchedule)
+            postQuantumScheduleProvider.overrideWith(
+              (_) => throw StateError('schedule unavailable'),
+            )
+          else
+            postQuantumScheduleProvider.overrideWithValue(activation),
           postQuantumRuntimeActiveProvider.overrideWith((_) async => true),
           quantumSafeDiscoveryProvider.overrideWith(_TestDiscovery.new),
         ],
@@ -65,6 +74,7 @@ void main() {
       await container.read(syncProvider.future);
       discovery =
           container.read(quantumSafeDiscoveryProvider) as _TestDiscovery;
+      if (failSchedule) return;
       // Keep the real UI subscription alive during sync and account changes.
       container.listen(
         postQuantumActiveProvider,
@@ -132,6 +142,45 @@ void main() {
         BigInt.from(456),
       );
     });
+
+    testWidgets(
+      'a failed activation check leaves balance refreshes independent',
+      (tester) async {
+        await start(height: 100, failSchedule: true);
+        await progress(100);
+        expect(cache.saved.single.orchard, BigInt.from(456));
+        notifier.balance = _availableBalance(BigInt.from(678));
+        await notifier.refreshAfterAccountSwitch();
+        await tester.pump(Duration.zero);
+        expect(discovery.accounts, isEmpty);
+        expect(
+          container.read(syncProvider).requireValue.orchardBalance,
+          BigInt.from(678),
+        );
+      },
+    );
+
+    for (final failDiscovery in [true, false]) {
+      testWidgets(
+        'keep the first balance if discovery or its reread fails (discovery=$failDiscovery)',
+        (tester) async {
+          await start(height: 100);
+          discovery.onRefresh = () {
+            if (failDiscovery) throw StateError('discovery unavailable');
+            notifier.balance = _unavailableBalance;
+          };
+          await progress(100);
+          await tester.pump(Duration.zero);
+          expect(discovery.accounts, [_accountUuid]);
+          expect(notifier.balanceReadCount, failDiscovery ? 1 : 2);
+          expect(
+            container.read(syncProvider).requireValue.orchardBalance,
+            BigInt.from(456),
+          );
+          expect(cache.saved.single.orchard, BigInt.from(456));
+        },
+      );
+    }
 
     testWidgets('an unscheduled network uses the runtime activation result', (
       tester,
@@ -2253,11 +2302,13 @@ class _LifecycleTestSyncNotifier extends SyncNotifier {
 
 class _TestDiscovery extends QuantumSafeDiscovery {
   _TestDiscovery(super.ref);
+  void Function()? onRefresh;
   final accounts = <String>[];
 
   @override
   Future<void> refresh(String accountUuid) async {
     accounts.add(accountUuid);
+    onRefresh?.call();
   }
 }
 
