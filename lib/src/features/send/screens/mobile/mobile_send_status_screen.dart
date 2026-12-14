@@ -20,6 +20,9 @@ import 'mobile_send_screen.dart' show MobileSaplingParamsSheet;
 enum _MobileSendStatusPhase { sending, pendingBroadcast, succeeded, failed }
 
 const _statusSubtitleWidth = 223.0;
+// The vault receipt centers its badge 163.5 below the nav in the 701-high
+// content area. Keep that anchor while the title and action count change.
+const _vaultBadgeCenter = 163.5 / 701;
 
 typedef MobileSendBroadcastRunner =
     Future<SendBroadcastOutcome> Function({
@@ -341,14 +344,14 @@ class _MobileSendStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    final vault =
+        widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut;
     return MobileSidebarExitScope(
       canNavigate: _routePopAllowed,
       canSwitchAccount: _routePopAllowed,
       onExit: () => _discardProposalIfNeeded('MobileSendStatus(sidebar)'),
-      child:
-          _phase == _MobileSendStatusPhase.succeeded &&
-              (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
-                  widget.args.flowKind == SendFlowKind.quantumSafeMoveOut)
+      child: _phase == _MobileSendStatusPhase.succeeded && vault
           ? buildMobileVaultSuccess(
               context,
               withdrawing:
@@ -358,6 +361,10 @@ class _MobileSendStatusScreenState
             )
           : MobileTransactionProgressScreen(
               phase: _presentationPhase,
+              badgeCenterFraction:
+                  vault && _phase == _MobileSendStatusPhase.sending
+                  ? _vaultBadgeCenter
+                  : null,
               title: _title,
               body: _subtitle,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
@@ -401,6 +408,7 @@ MobileTransactionProgressScreen buildMobileVaultSuccess(
   required VoidCallback onDone,
   required VoidCallback onActivity,
 }) => MobileTransactionProgressScreen(
+  badgeCenterFraction: _vaultBadgeCenter,
   phase: MobileTransactionProgressPhase.succeeded,
   title: withdrawing
       ? context.l10n.postQuantumWithdrawn

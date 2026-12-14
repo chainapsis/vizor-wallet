@@ -155,20 +155,21 @@ Future<void> _openRequest(
   WidgetTester tester, {
   double keyboardInset = 332.0889,
 }) async {
-  final requestEntry = find.byKey(const ValueKey('mobile_receive_request'));
-  await tester.scrollUntilVisible(
-    requestEntry,
-    120,
-    scrollable: find
-        .descendant(
-          of: find.byType(MobileReceiveScreen),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
+  final options = find.byKey(const ValueKey('receive_options'));
+  await tester.ensureVisible(options);
   await _settle(tester);
-  await tester.tap(requestEntry);
+  await tester.tap(options);
+  final request = find
+      .byKey(const ValueKey('receive_request_button'))
+      .hitTestable();
+  // The iOS sheet starts its entrance after measuring its contents.
+  for (var i = 0; i < 30 && request.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 40));
+  }
   await _settle(tester);
+  await tester.tap(request);
+  await _settle(tester); // Dismiss the sheet.
+  await _settle(tester); // Push the request page.
   await tester.enterText(
     find.byKey(const ValueKey('request_amount_input')),
     '1',

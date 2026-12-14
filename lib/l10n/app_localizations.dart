@@ -14768,6 +14768,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
+  /// Mobile Receive address options: share the selected Post-quantum address through the system share sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Post-quantum address'**
+  String get receiveSharePostQuantumAddress;
+
   /// Tooltip and accessibility label of the button that shares the shielded address.
   ///
   /// In en, this message translates to:

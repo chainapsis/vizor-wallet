@@ -8340,6 +8340,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveShareFailed => '无法分享此地址。请改为复制。';
 
   @override
+  String get receiveSharePostQuantumAddress => '分享后量子地址';
+
+  @override
   String get receiveShareShieldedAddress => '分享隐私地址';
 
   @override

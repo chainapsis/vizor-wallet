@@ -75,6 +75,14 @@ void postQuantumControlTests() {
         if (!about) {
           final cta = find.widgetWithText(AppButton, 'Get Started');
           expect(tester.getSize(cta).width, mobile ? 361 : 160);
+          if (mobile) {
+            tester.view.padding = FakeViewPadding(
+              bottom: 34 * tester.view.devicePixelRatio,
+            );
+            addTearDown(tester.view.resetPadding);
+            await tester.pump();
+            expect(tester.getTopLeft(cta).dy, 692);
+          }
           expect(
             tester.widget<AppButton>(cta).trailing,
             mobile ? isA<AppIcon>() : isNull,
@@ -445,7 +453,7 @@ void postQuantumControlTests() {
     );
   }
 
-  testWidgets('Entire balance stays visible and cannot replace the source', (
+  testWidgets('Entire balance is omitted on mobile and disabled on desktop', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(
@@ -489,7 +497,10 @@ void postQuantumControlTests() {
       of: find.textContaining('Entire balance:'),
       matching: find.byType(MobileRadioCard),
     );
-    expect(entire, findsOneWidget);
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    expect(entire, mobile ? findsNothing : findsOneWidget);
+    expect(find.textContaining('Shielded: 1 ZEC'), findsOneWidget);
+    expect(find.textContaining('Transparent: 2 ZEC'), findsOneWidget);
     expectVaultDialogText(
       tester,
       find.byType(
@@ -498,13 +509,15 @@ void postQuantumControlTests() {
             : AppModalCard,
       ),
     );
-    expect(tester.widget<MobileRadioCard>(entire).enabled, isFalse);
+    if (!mobile) {
+      expect(tester.widget<MobileRadioCard>(entire).enabled, isFalse);
+    }
     expect(find.textContaining('2 ZEC'), findsOneWidget);
     privacy.hide();
     await tester.pump();
     expect(find.textContaining('2 ZEC'), findsNothing);
-    expect(find.textContaining('••••••'), findsNWidgets(3));
-    await tester.tap(entire, warnIfMissed: false);
+    expect(find.textContaining('••••••'), findsNWidgets(mobile ? 2 : 3));
+    if (!mobile) await tester.tap(entire, warnIfMissed: false);
     await tester.pump();
     await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();

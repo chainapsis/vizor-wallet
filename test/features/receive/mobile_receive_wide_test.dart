@@ -96,9 +96,6 @@ void main() {
             await tester.tap(find.text('Transparent'));
             await _settle(tester);
           }
-          // Share is an icon in the top nav; it keeps its pool in the
-          // accessible label.
-          expect(find.bySemanticsLabel('Share $pool address'), findsOneWidget);
           for (final action in ['Copy']) {
             final label = find.text('$action address');
             final paragraph = tester.renderObject<RenderParagraph>(
@@ -123,9 +120,12 @@ void main() {
                     ),
                   )
                   .height,
-              50,
+              44,
             );
           }
+          await tester.tap(find.byKey(const ValueKey('receive_options')));
+          await _settle(tester);
+          expect(find.bySemanticsLabel('Share $pool address'), findsOneWidget);
           expect(tester.takeException(), isNull);
         } finally {
           semantics.dispose();
@@ -206,12 +206,21 @@ void main() {
             final surface = tester.widget<ReceiveQrSurface>(
               find.byType(ReceiveQrSurface),
             );
-            expect(surface.size, 228);
-            expect(surface.paddingX, 16);
-            expect(surface.paddingY, 24);
+            // The joined card owns the quiet zone outside the QR surface.
+            expect(surface.size, 248);
             expect(surface.scanOptimized, keystone);
-            for (final name in ['copy', 'share', 'request']) {
-              final action = find.byKey(ValueKey('mobile_receive_$name'));
+            final card = tester.getRect(
+              find.byKey(const ValueKey('receive_plain_qr_card')),
+            );
+            final qr = tester.getRect(find.byType(ReceiveQrSurface));
+            expect(qr.left - card.left, 16);
+            expect(qr.top - card.top, 24);
+            final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+            final options = find.byKey(const ValueKey('receive_options'));
+            if (entry.value.split) {
+              expect(tester.getRect(copy).left, greaterThan(card.right));
+            }
+            for (final action in [copy, options]) {
               await tester.ensureVisible(action);
               await _settle(tester);
               final scroll = tester.getRect(
@@ -220,14 +229,18 @@ void main() {
               final bounds = tester.getRect(action);
               expect(bounds.top, greaterThanOrEqualTo(scroll.top - 1));
               expect(bounds.bottom, lessThanOrEqualTo(scroll.bottom + 1));
-              // Share is the top nav's icon button; the others are buttons
-              // in the actions column.
-              final onPressed = name == 'share'
-                  ? tester.widget<GestureDetector>(action).onTap
-                  : tester.widget<AppButton>(action).onPressed;
-              expect(onPressed, isNotNull);
-              expect(tester.takeException(), isNull);
+              expect(tester.widget<AppButton>(action).onPressed, isNotNull);
+              expect(action.hitTestable(), findsOneWidget);
             }
+            await tester.tap(options);
+            await _settle(tester);
+            for (final name in ['share', 'request', 'about']) {
+              final action = find.byKey(ValueKey('receive_${name}_button'));
+              await tester.ensureVisible(action);
+              await _settle(tester);
+              expect(action.hitTestable(), findsOneWidget);
+            }
+            expect(tester.takeException(), isNull);
           },
         );
       }
@@ -340,10 +353,13 @@ void main() {
     await tester.tap(copy);
     await _settle(tester);
     expect(copied.single, startsWith('u1'));
-    final request = find.byKey(const ValueKey('mobile_receive_request'));
+    await tester.tap(find.byKey(const ValueKey('receive_options')));
+    await _settle(tester);
+    final request = find.byKey(const ValueKey('receive_request_button'));
     await tester.ensureVisible(request);
     await _settle(tester);
     await tester.tap(request);
+    await _settle(tester); // Dismiss the sheet before the push.
     await _settle(tester);
     expect(find.textContaining('request route u1'), findsOneWidget);
     expect(tester.takeException(), isNull);

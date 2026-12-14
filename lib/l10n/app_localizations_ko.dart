@@ -8887,6 +8887,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveShareFailed => '이 주‍소‍를 공‍유‍하‍지 못‍했‍어‍요. 대‍신 복‍사‍해 주‍세‍요.';
 
   @override
+  String get receiveSharePostQuantumAddress => '포‍스‍트‍퀀‍텀 주‍소 공‍유';
+
+  @override
   String get receiveShareShieldedAddress => '비‍공‍개 주‍소 공‍유';
 
   @override

@@ -501,6 +501,7 @@ void main() {
     testWidgets('vault success presents its own receipt (deposit=$moveIn)', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(360, 800);
       final outcome = Completer<SendBroadcastOutcome>();
       await tester.pumpWidget(
         _app(
@@ -522,6 +523,9 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Go to activity'), findsNothing);
+      final loadingCenter = tester.getCenter(
+        find.byKey(const ValueKey('mobile_send_status_icon_loader')),
+      );
       outcome.complete(
         const SendBroadcastOutcome(
           phase: SendBroadcastPhase.succeeded,
@@ -537,6 +541,12 @@ void main() {
               : 'Withdrawn from\nPost-quantum vault',
         ),
         findsOneWidget,
+      );
+      expect(
+        tester.getCenter(
+          find.byKey(const ValueKey('mobile_send_status_icon_success')),
+        ),
+        loadingCenter,
       );
       expect(find.text('Go to activity'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);

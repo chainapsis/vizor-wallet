@@ -156,6 +156,13 @@ String _amount(BigInt? value, bool hidden) => value == null
         privacyModeEnabled: hidden,
       );
 
+bool _waitingForPrice(WidgetRef ref) =>
+    kAppFormFactor == AppFormFactor.mobile &&
+    ref.watch(zecHomeUsdUnitPriceProvider) == null &&
+    ref.watch(
+      zecHomeMarketDataStateProvider.select((state) => state.isLoading),
+    );
+
 String _fiat(WidgetRef ref, BigInt? value, bool hidden) {
   if (value == null || hidden) return '';
   return fiatTextForZatoshi(
@@ -473,6 +480,7 @@ class _QuantumVaultMoveInRouteState
       totalText: _amount(entire, hidden),
       amountText: '',
       fiatText: _fiat(ref, amount, false),
+      priceLoading: _waitingForPrice(ref),
       vaultAddress:
           _preparedReceiver ??
           (account == null
@@ -933,6 +941,7 @@ class _QuantumVaultMoveOutRouteState
           sourceIcon: AppIcons.postQuantum,
           controller: _amountController,
           fiatText: _fiat(ref, value, false),
+          priceLoading: _waitingForPrice(ref),
           availableText: _balance(available, hidden),
           destinationBalance: _balance(shielded, hidden),
           destinationLabel: kAppFormFactor == AppFormFactor.mobile

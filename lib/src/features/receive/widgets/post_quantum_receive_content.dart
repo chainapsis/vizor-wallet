@@ -39,10 +39,16 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.legacyTransparentAddress,
     this.postQuantumAddress,
     required this.onCopy,
-    required this.onRequest,
+    this.scrollingHeader,
+    this.onMobileOptions,
+    this.onRequest,
     required this.onAbout,
     super.key,
-  });
+  }) : assert(
+         kAppFormFactor == AppFormFactor.mobile
+             ? onMobileOptions != null
+             : onRequest != null,
+       );
   final ReceiveAddressType type;
   final PageController controller;
   final ValueChanged<ReceiveAddressType> onTypeChanged;
@@ -57,7 +63,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
       renewing;
   final TransparentReceiveSelector? transparentSelector;
   final VoidCallback? onRenew;
-  final VoidCallback onCopy, onRequest, onAbout;
+  final VoidCallback onCopy, onAbout;
+  final VoidCallback? onRequest;
+  final ValueChanged<BuildContext>? onMobileOptions;
+  final Widget? scrollingHeader;
   @override
   Widget build(BuildContext context) {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
@@ -146,45 +155,68 @@ class PostQuantumReceiveContent extends StatelessWidget {
           )
         else
           Flexible(
-            child: IntrinsicWidth(
-              child: AppButton(
-                constrainContent: true,
-                growWithContent: true,
-                key: const ValueKey('mobile_receive_copy'),
-                height: 44,
-                onPressed: address.isEmpty ? null : onCopy,
-                leading: AppIcon(
-                  type == ReceiveAddressType.shielded
-                      ? AppIcons.shieldKeyhole
-                      : quantumSafe
-                      ? AppIcons.postQuantum
-                      : AppIcons.transparentBalance,
-                  size: 16,
-                ),
-                child: Text(
-                  l.commonCopyAddress,
-                  textAlign: TextAlign.center,
-                  semanticsLabel: type == ReceiveAddressType.shielded
-                      ? l.commonCopyShieldedAddress
-                      : quantumSafe
-                      ? l.receiveCopyPostQuantumAddress
-                      : l.receiveCopyTransparentAddress,
+            child: LayoutBuilder(
+              builder: (context, constraints) => IntrinsicWidth(
+                child: AppButton(
+                  constrainContent: true,
+                  growWithContent: true,
+                  key: const ValueKey('mobile_receive_copy'),
+                  contentPadding: constraints.maxWidth < 180
+                      ? const EdgeInsets.symmetric(horizontal: AppSpacing.xs)
+                      : null,
+                  height: 44,
+                  onPressed: address.isEmpty ? null : onCopy,
+                  leading: AppIcon(
+                    type == ReceiveAddressType.shielded
+                        ? AppIcons.shieldKeyhole
+                        : quantumSafe
+                        ? AppIcons.postQuantum
+                        : AppIcons.transparentBalance,
+                    size: 16,
+                  ),
+                  child: Text(
+                    l.commonCopyAddress,
+                    textAlign: TextAlign.center,
+                    semanticsLabel: type == ReceiveAddressType.shielded
+                        ? l.commonCopyShieldedAddress
+                        : quantumSafe
+                        ? l.receiveCopyPostQuantumAddress
+                        : l.receiveCopyTransparentAddress,
+                  ),
                 ),
               ),
             ),
           ),
         const SizedBox(width: AppSpacing.xs),
-        _ReceiveOptions(
-          address: address,
-          poolName: type == ReceiveAddressType.shielded
-              ? l.poolShielded
-              : quantumSafe
-              ? l.poolQuantumSafe
-              : l.poolTransparent,
-          quantumSafe: quantumSafe,
-          onRequest: onRequest,
-          onAbout: onAbout,
-        ),
+        if (mobile)
+          Builder(
+            builder: (anchor) => AppButton(
+              key: const ValueKey('receive_options'),
+              variant: AppButtonVariant.secondary,
+              height: 44,
+              minWidth: 44,
+              contentPadding: EdgeInsets.zero,
+              onPressed: address.isEmpty
+                  ? null
+                  : () => onMobileOptions!(anchor),
+              child: const RotatedBox(
+                quarterTurns: 1,
+                child: AppIcon(AppIcons.options),
+              ),
+            ),
+          )
+        else
+          _ReceiveOptions(
+            address: address,
+            poolName: type == ReceiveAddressType.shielded
+                ? l.poolShielded
+                : quantumSafe
+                ? l.poolQuantumSafe
+                : l.poolTransparent,
+            quantumSafe: quantumSafe,
+            onRequest: onRequest!,
+            onAbout: onAbout,
+          ),
       ],
     );
     // Reserve the same information and action slots for all three receivers.
@@ -249,106 +281,161 @@ class PostQuantumReceiveContent extends StatelessWidget {
       ),
     );
     return LayoutBuilder(
-      builder: (context, box) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight),
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: mobile ? 16 : 12,
-                right: mobile ? 16 : 12,
-                top: mobile ? AppSpacing.s : AppSpacing.md,
-                bottom: mobile ? 0 : 16,
+      builder: (context, box) {
+        final split = mobile && box.maxWidth >= 560;
+        const pagerWidth = 304.0;
+        final pager = SizedBox(
+          height: ReceiveQrCard.stageHeight(
+            context,
+            transparentSelector != null,
+          ),
+          child: _ReceivePagerFade(
+            child: PageView(
+              key: ValueKey(
+                mobile ? 'mobile_receive_qr_pager' : 'receive_qr_pager',
               ),
-              child: SizedBox(
-                width: mobile ? 361 : 396,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (mobile)
-                      const SizedBox(height: 15.5)
-                    else ...[
-                      Text(
-                        l.receiveTitle(kZcashDefaultCurrencyTicker),
-                        style: AppTypography.headlineLarge.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: c.text.accent,
+              controller: controller,
+              onPageChanged: onPageChanged,
+              allowImplicitScrolling: true,
+              clipBehavior: split ? Clip.hardEdge : Clip.none,
+              children: [
+                for (final pool in ReceiveAddressType.values)
+                  AnimatedBuilder(
+                    animation: controller,
+                    builder: (context, child) {
+                      if (!split) return child!;
+                      final page =
+                          controller.hasClients &&
+                              controller.position.haveDimensions
+                          ? controller.page ?? type.index.toDouble()
+                          : type.index.toDouble();
+                      return Opacity(
+                        opacity: (1 - (page - pool.index).abs()).clamp(
+                          0.0,
+                          1.0,
                         ),
+                        child: child,
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        '${mobile ? 'mobile_receive_qr_' : 'receive_qr_'}${pool.name}',
                       ),
-                      const SizedBox(height: AppSpacing.md),
-                    ],
-                    AnimatedBuilder(
-                      animation: controller,
-                      builder: (context, _) => ReceiveTabs(
-                        selectedType: type,
-                        onChanged: onTypeChanged,
-                        width: mobile ? 284 : 244,
-                        height: mobile ? 44 : 38,
-                        themeSelection: true,
-                        labelStyle: AppTypography.labelLarge,
-                        labelFontWeight: FontWeight.w500,
-                        position:
-                            controller.hasClients &&
-                                controller.position.haveDimensions
-                            ? controller.page
-                            : type.index.toDouble(),
+                      child: ReceiveQrCard(
+                        address: pool == ReceiveAddressType.shielded
+                            ? shieldedAddress
+                            : transparentAddress,
+                        type: pool,
+                        loading: pool == ReceiveAddressType.shielded
+                            ? loadingShielded
+                            : loadingTransparent,
+                        quantumSafe: quantumSafe,
+                        scanOptimized: scanOptimized,
+                        legacyTransparentAddress: legacyTransparentAddress,
+                        postQuantumAddress: postQuantumAddress,
+                        selector: transparentSelector,
+                        renewing: renewing,
+                        onRenew: onRenew,
                       ),
                     ),
-                    SizedBox(height: mobile ? 16 : 24),
-                    SizedBox(
-                      height: ReceiveQrCard.stageHeight(
-                        context,
-                        transparentSelector != null,
-                      ),
-                      child: _ReceivePagerFade(
-                        child: PageView(
-                          key: ValueKey(
-                            mobile
-                                ? 'mobile_receive_qr_pager'
-                                : 'receive_qr_pager',
-                          ),
-                          controller: controller,
-                          onPageChanged: onPageChanged,
-                          allowImplicitScrolling: true,
-                          clipBehavior: Clip.none,
-                          children: [
-                            for (final pool in ReceiveAddressType.values)
-                              KeyedSubtree(
-                                key: ValueKey(
-                                  '${mobile ? 'mobile_receive_qr_' : 'receive_qr_'}${pool.name}',
-                                ),
-                                child: ReceiveQrCard(
-                                  address: pool == ReceiveAddressType.shielded
-                                      ? shieldedAddress
-                                      : transparentAddress,
-                                  type: pool,
-                                  loading: pool == ReceiveAddressType.shielded
-                                      ? loadingShielded
-                                      : loadingTransparent,
-                                  quantumSafe: quantumSafe,
-                                  scanOptimized: scanOptimized,
-                                  legacyTransparentAddress:
-                                      legacyTransparentAddress,
-                                  postQuantumAddress: postQuantumAddress,
-                                  selector: transparentSelector,
-                                  renewing: renewing,
-                                  onRenew: onRenew,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: mobile ? 16 : 24),
-                    bottom,
-                    SizedBox(height: mobile ? 15.5 : 8),
-                  ],
-                ),
-              ),
+                  ),
+              ],
             ),
           ),
-        ),
-      ),
+        );
+        return SingleChildScrollView(
+          key: mobile ? const ValueKey('mobile_receive_wide_scroll') : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?scrollingHeader,
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: mobile ? 16 : 12,
+                      right: mobile ? 16 : 12,
+                      top: mobile ? AppSpacing.s : AppSpacing.md,
+                      bottom: mobile ? 0 : 16,
+                    ),
+                    child: SizedBox(
+                      width: split
+                          ? double.infinity
+                          : mobile
+                          ? 361
+                          : 396,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (mobile)
+                            const SizedBox(height: 15.5)
+                          else ...[
+                            Text(
+                              l.receiveTitle(kZcashDefaultCurrencyTicker),
+                              style: AppTypography.headlineLarge.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: c.text.accent,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          AnimatedBuilder(
+                            animation: controller,
+                            builder: (context, _) => ReceiveTabs(
+                              selectedType: type,
+                              onChanged: onTypeChanged,
+                              width: mobile ? 284 : 244,
+                              height: mobile ? 44 : 38,
+                              themeSelection: true,
+                              labelStyle: AppTypography.labelLarge,
+                              labelFontWeight: FontWeight.w500,
+                              position:
+                                  controller.hasClients &&
+                                      controller.position.haveDimensions
+                                  ? controller.page
+                                  : type.index.toDouble(),
+                            ),
+                          ),
+                          SizedBox(height: mobile ? 16 : 24),
+                          // Keep the pager mounted across changes in window width.
+                          Flex(
+                            direction: split ? Axis.horizontal : Axis.vertical,
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: mobile ? AppSpacing.sm : AppSpacing.md,
+                            children: [
+                              SizedBox(
+                                width: split ? pagerWidth : double.infinity,
+                                child: pager,
+                              ),
+                              SizedBox(
+                                key: mobile
+                                    ? ValueKey(
+                                        split
+                                            ? 'mobile_receive_split'
+                                            : 'mobile_receive_stacked',
+                                      )
+                                    : null,
+                                width: split
+                                    ? box.maxWidth -
+                                          3 * AppSpacing.sm -
+                                          pagerWidth
+                                    : double.infinity,
+                                child: bottom,
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: mobile ? 15.5 : 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -419,7 +506,7 @@ class _OptionsState extends State<_ReceiveOptions> {
                 children: [
                   AppContextMenuItem(
                     key: const ValueKey('receive_show_address_button'),
-                    height: kAppFormFactor == AppFormFactor.mobile ? 44 : 26,
+                    height: 26,
                     iconName: AppIcons.qr,
                     label: context.l10n.receiveShowPoolAddress(widget.poolName),
                     onTap: () => _action(
@@ -440,7 +527,7 @@ class _OptionsState extends State<_ReceiveOptions> {
                   ),
                   AppContextMenuItem(
                     key: const ValueKey('receive_request_button'),
-                    height: kAppFormFactor == AppFormFactor.mobile ? 44 : 26,
+                    height: 26,
                     iconName: AppIcons.coins,
                     label: context.l10n.receiveRequestPoolZec(
                       widget.poolName,
@@ -450,7 +537,7 @@ class _OptionsState extends State<_ReceiveOptions> {
                   ),
                   AppContextMenuItem(
                     key: const ValueKey('receive_about_button'),
-                    height: kAppFormFactor == AppFormFactor.mobile ? 44 : 26,
+                    height: 26,
                     iconName: AppIcons.help,
                     label: widget.quantumSafe
                         ? context.l10n.receiveAboutPostQuantumVault
@@ -467,8 +554,8 @@ class _OptionsState extends State<_ReceiveOptions> {
         child: AppButton(
           key: const ValueKey('receive_options'),
           variant: AppButtonVariant.secondary,
-          height: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
-          minWidth: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
+          height: 36,
+          minWidth: 36,
           contentPadding: EdgeInsets.zero,
           onPressed: widget.address.isEmpty ? null : _toggle,
           child: const RotatedBox(

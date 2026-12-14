@@ -208,7 +208,14 @@ class PostQuantumIntroView extends StatelessWidget {
         ? AppButtonSize.large
         : AppButtonSize.mediumLarge;
     return Padding(
-      padding: const EdgeInsets.only(bottom: _mobile ? AppSpacing.md : 28),
+      // The mobile design reserves 48 including the system bottom inset.
+      padding: EdgeInsets.only(
+        bottom: _mobile
+            ? (AppSpacing.lg - MediaQuery.paddingOf(context).bottom)
+                  .clamp(AppSpacing.s, AppSpacing.md)
+                  .toDouble()
+            : 28,
+      ),
       child: SizedBox(
         width: _mobile ? 361 : 160,
         child: Column(
