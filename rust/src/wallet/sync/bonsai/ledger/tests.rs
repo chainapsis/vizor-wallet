@@ -275,11 +275,13 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
         .hardware_ufvk
         .unwrap();
     let device = device_account(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+    // The signing mock stores placeholder trees. Import needs a tree
+    // whose root matches the exported public key even after a cold start.
+    let key = device::synthetic_key(0);
+    let expected = receiver(network, &key).unwrap();
     let prepared = keys::HardwareReceiveKey {
         ufvk: ufvk.clone(),
-        material: keys::PreparedReceiveKey::Ledger(
-            set_up_keys(&device, "test", &[0]).unwrap().pop().unwrap(),
-        ),
+        material: keys::PreparedReceiveKey::Ledger(key),
     };
     LEDGERS.lock().unwrap().remove(&device.public_key);
 
@@ -310,7 +312,26 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     .unwrap();
     assert!(import(0, ledger).unwrap_err().contains("key write failed"));
     assert!(keys::list_accounts(path, network).unwrap().is_empty());
-    conn.execute_batch("DROP TRIGGER reject_key").unwrap();
+    conn.execute_batch(
+        "DROP TRIGGER reject_key;
+         CREATE TRIGGER reject_address BEFORE INSERT ON ext_vizor_bonsai_receive
+         BEGIN SELECT RAISE(ABORT,'address write failed'); END",
+    )
+    .unwrap();
+    assert!(import(0, ledger)
+        .unwrap_err()
+        .contains("address write failed"));
+    assert!(keys::list_accounts(path, network).unwrap().is_empty());
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM ext_vizor_ledger_bonsai_keys",
+            [],
+            |row| row.get::<_, u32>(0)
+        )
+        .unwrap(),
+        0
+    );
+    conn.execute_batch("DROP TRIGGER reject_address").unwrap();
     let (uuid, _) = import(0, ledger).unwrap();
     let id = keys::parse_account_uuid(&uuid).unwrap();
     assert!(has_receive_key(path, id).unwrap());
@@ -318,6 +339,33 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     let stored = stored_keys(path, id).unwrap();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].index, 0);
+    // No chain tip, network, or device. A new reader must see the import immediately.
+    let cached = || {
+        keys::cached_bonsai_receive_address(path, network, &uuid)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(cached(), expected.address());
+    assert_eq!(
+        conn.query_row("SELECT address FROM ext_vizor_bonsai_receive", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap(),
+        expected.address()
+    );
+    assert_eq!(super::super::balance(path, &uuid).unwrap(), None);
+    // Earlier imports have the key but no address cache.
+    conn.execute_batch("DROP TABLE ext_vizor_bonsai_receive")
+        .unwrap();
+    assert_eq!(cached(), expected.address());
+    conn.execute_batch("UPDATE ext_vizor_ledger_bonsai_keys SET tree=zeroblob(length(tree))")
+        .unwrap();
+    assert!(keys::cached_bonsai_receive_address(path, network, &uuid).is_err());
+    conn.execute(
+        "UPDATE ext_vizor_ledger_bonsai_keys SET tree=?1",
+        [stored[0].tree()],
+    )
+    .unwrap();
     let mut db = open_wallet_db_for_read(path, network).unwrap();
     db.update_chain_tip(20.into()).unwrap();
     assert!(has_pq_keys(&conn, id).unwrap());
@@ -325,12 +373,8 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     drop(conn);
 
     // Reopen without a signer and discover a new payment to the imported receiver.
-    let raw = open_readonly_conn(f.path())
-        .unwrap()
-        .query_row("SELECT raw FROM pq_transparent_transactions", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let mut raw = Vec::new();
+    Fixture::funding(&expected, 1).write(&mut raw).unwrap();
     let server =
         crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_receipt(raw, 20).await;
     assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
@@ -342,7 +386,7 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     let address = keys::cached_bonsai_receive_address(path, network, &uuid)
         .unwrap()
         .unwrap();
-    assert_eq!(address, f.address);
+    assert_eq!(address, expected.address());
     let next = PqKeyIndex::new(1).unwrap();
     assert!(!provision(path, &mut db, id, next..next.saturating_add(1), None).unwrap());
 }

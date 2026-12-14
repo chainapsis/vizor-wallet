@@ -671,7 +671,7 @@ impl HardwareReceiveKey {
         kind: HardwareSignerKind,
         ufvk: &str,
         account_index: u32,
-    ) -> Result<(), String> {
+    ) -> Result<zcash_client_backend::pq_transparent::PqTransparentReceiver, String> {
         if self.ufvk != ufvk || crate::wallet::network::bonsai_activation(network).is_none() {
             return Err("Prepared receive key does not match this account".into());
         }
@@ -683,7 +683,13 @@ impl HardwareReceiveKey {
                 {
                     return Err("Prepared receive key does not match this Ledger account".into());
                 }
-                crate::wallet::sync::bonsai::ledger::ensure_import_table(path)
+                let receiver = crate::wallet::sync::bonsai::ledger::receiver(network, key)?;
+                crate::wallet::sync::bonsai::ledger::ensure_import_table(path)?;
+                bonsai::ensure_receive_table(&open_wallet_raw_conn_with_timeout(
+                    path,
+                    READ_DB_BUSY_TIMEOUT,
+                )?)?;
+                Ok(receiver)
             }
         }
     }
@@ -774,15 +780,18 @@ pub(crate) fn import_hardware_account_with_key(
     let account_id = with_wallet_db_write_lock("keys.import_hardware_account", || {
         addresses::ensure_receive_table(db_path)?;
         #[cfg(feature = "bonsai-hardware")]
-        if let Some(key) = hardware_receive_key {
-            key.prepare_import(
-                db_path,
-                network,
-                hardware_signer_kind,
-                ufvk_string,
-                zip32_index,
-            )?;
-        }
+        let prepared = hardware_receive_key
+            .map(|key| {
+                key.prepare_import(
+                    db_path,
+                    network,
+                    hardware_signer_kind,
+                    ufvk_string,
+                    zip32_index,
+                )
+                .map(|receiver| (key, receiver))
+            })
+            .transpose()?;
         let mut db = open_wallet_db_for_mutation(db_path, network)?;
 
         db.transactionally_with_extension(|db, ext| {
@@ -795,8 +804,9 @@ pub(crate) fn import_hardware_account_with_key(
             )?;
             addresses::record_current_receive(ext, account.id(), &addr_str)?;
             #[cfg(feature = "bonsai-hardware")]
-            if let Some(key) = hardware_receive_key {
+            if let Some((key, receiver)) = &prepared {
                 key.store(ext, account.id())?;
+                bonsai::record_import(ext, account.id(), network, receiver)?;
             }
             Ok::<_, SqliteClientError>(account.id())
         })

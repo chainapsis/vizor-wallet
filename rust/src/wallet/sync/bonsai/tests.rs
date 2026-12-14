@@ -28,6 +28,44 @@ pub(super) struct Fixture {
     pub(super) address: String,
 }
 impl Fixture {
+    pub(super) fn funding(receiver: &BonsaiReceiver, coins: u32) -> Transaction {
+        // A synthetic ancestor: the spent output is fully encoded and checked. Its earlier
+        // input's consensus validity belongs to the node, outside these wallet unit tests.
+        TransactionData::<Authorized>::from_parts_v7_with_pq(
+            zcash_protocol::consensus::BranchId::Nu8,
+            0,
+            0.into(),
+            Some(transparent::bundle::Bundle {
+                vin: vec![transparent::bundle::TxIn::from_parts(
+                    OutPoint::new([7; 32], 0),
+                    transparent::address::Script::default(),
+                    u32::MAX,
+                )],
+                vout: vec![],
+                authorization: transparent::bundle::Authorized,
+            }),
+            None,
+            None,
+            None,
+            V7Fields::default(),
+            Some(PqParts::from_parts(
+                vec![],
+                (0..coins)
+                    .map(|_| {
+                        PqTxOut::new(
+                            Zatoshis::const_from_u64(1_000_000),
+                            transparent::pq::ParameterSet::Bonsai,
+                            *receiver.commitment(),
+                        )
+                    })
+                    .collect(),
+            )),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap()
+    }
+
     pub(super) fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
@@ -181,41 +219,7 @@ impl Fixture {
         let receiver =
             BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &keys[0], 21.into())
                 .unwrap();
-        // A synthetic ancestor: the spent output is fully encoded and checked. Its earlier
-        // input's consensus validity belongs to the node, outside these wallet unit tests.
-        let funding = TransactionData::<Authorized>::from_parts_v7_with_pq(
-            zcash_protocol::consensus::BranchId::Nu8,
-            0,
-            0.into(),
-            Some(transparent::bundle::Bundle {
-                vin: vec![transparent::bundle::TxIn::from_parts(
-                    OutPoint::new([7; 32], 0),
-                    transparent::address::Script::default(),
-                    u32::MAX,
-                )],
-                vout: vec![],
-                authorization: transparent::bundle::Authorized,
-            }),
-            None,
-            None,
-            None,
-            V7Fields::default(),
-            Some(PqParts::from_parts(
-                vec![],
-                (0..coins)
-                    .map(|_| {
-                        PqTxOut::new(
-                            Zatoshis::const_from_u64(1_000_000),
-                            transparent::pq::ParameterSet::Bonsai,
-                            *receiver.commitment(),
-                        )
-                    })
-                    .collect(),
-            )),
-        )
-        .unwrap()
-        .freeze()
-        .unwrap();
+        let funding = Self::funding(&receiver, coins);
         let mut raw = vec![];
         funding.write(&mut raw).unwrap();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();

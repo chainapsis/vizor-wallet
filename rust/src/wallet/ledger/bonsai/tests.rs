@@ -14,7 +14,7 @@ fn tree_hash_is_bonsai_h() {
 }
 
 /// A key whose tree is made up, with the root hashed into its public key.
-fn synthetic_key(seed: u8) -> LedgerBonsaiKey {
+pub(crate) fn synthetic_key(seed: u8) -> LedgerBonsaiKey {
     let tree = (0..TREE)
         .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
         .collect::<Vec<_>>();

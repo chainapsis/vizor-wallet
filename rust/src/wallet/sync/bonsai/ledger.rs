@@ -111,17 +111,67 @@ fn schema(conn: &rusqlite::Connection) -> Result<(), String> {
     .map_err(error)
 }
 
-/// The first receive key can be stored before discovery issues its address.
-pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
-    let conn = open_readonly_conn(path)?;
-    let exists: bool = conn
+fn has_key_table(conn: &rusqlite::Connection) -> Result<bool, String> {
+    conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ext_vizor_ledger_bonsai_keys')",
             [],
             |row| row.get(0),
         )
-        .map_err(error)?;
-    if !exists {
+        .map_err(error)
+}
+
+/// Derive the fixed external receiver without assuming a scanned chain tip.
+/// The activation height selects the configured rules, not a wallet sync height.
+pub(crate) fn receiver(
+    network: WalletNetwork,
+    key: &LedgerBonsaiKey,
+) -> Result<BonsaiReceiver, String> {
+    if key.index != 0 {
+        return Err("Expected the first Ledger receive key".into());
+    }
+    let account = zip32::AccountId::try_from(key.account).map_err(|_| "Invalid Ledger account")?;
+    let record = public_record(network, account, key)?;
+    BonsaiReceiver::from_provisioned_key(
+        &network,
+        &record,
+        bonsai_activation(network).ok_or("Bonsai is not configured")?,
+    )
+    .map_err(|_| "Invalid Ledger receive key for this network".to_owned())
+}
+
+/// Before first discovery the wallet may have only the device export.
+/// Validate it again on reopen, including for imports made before address caching.
+pub(crate) fn imported_address(
+    conn: &rusqlite::Connection,
+    network: WalletNetwork,
+    id: AccountUuid,
+) -> Result<Option<String>, String> {
+    if !has_key_table(conn)? {
+        return Ok(None);
+    }
+    let row = conn.query_row(
+        "SELECT a.hd_account_index, k.public_key, k.tag, k.tree, sdk.public_key
+         FROM ext_vizor_ledger_bonsai_keys k JOIN accounts a ON a.uuid=k.account_uuid
+         LEFT JOIN pq_transparent_keys sdk ON sdk.account_id=a.id AND sdk.scope=0 AND sdk.key_index=0
+         WHERE a.uuid=?1 AND a.key_source=?2 AND k.key_index=0",
+        params![id.expose_uuid(), keys::KEY_SOURCE_LEDGER],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, Option<[u8; 40]>>(4)?)),
+    ).optional().map_err(error)?;
+    let Some((account, public_key, tag, tree, sdk_key)) = row else {
+        return Ok(None);
+    };
+    if sdk_key.is_some_and(|stored| stored != public_key) {
+        return Err("Ledger receive key does not match the provisioned key".into());
+    }
+    let key = LedgerBonsaiKey::new(account, 0, public_key, tag, tree)?;
+    Ok(Some(receiver(network, &key)?.address()))
+}
+
+/// The first receive key can be stored before discovery issues its address.
+pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
+    let conn = open_readonly_conn(path)?;
+    if !has_key_table(&conn)? {
         return Ok(false);
     }
     conn.query_row(
@@ -232,18 +282,7 @@ pub(super) fn provision(
         fingerprint,
         records: stored
             .into_iter()
-            .map(|key| {
-                Ok(PqPublicKeyRecord {
-                    origin: PqKeyOrigin {
-                        network: bonsai_network().network_type(),
-                        account,
-                        policy: PqKeyPolicy::first_slice(),
-                        scope: PqKeyScope::External,
-                        index: PqKeyIndex::new(key.index).ok_or("Invalid key index")?,
-                    },
-                    public_key: key.public_key,
-                })
-            })
+            .map(|key| public_record(bonsai_network(), account, &key))
             .collect::<Result<_, String>>()?,
     };
     with_wallet_db_write_lock("bonsai.ledger_provision", || {
@@ -251,6 +290,23 @@ pub(super) fn provision(
         db.provision_pq_transparent_keys(id, &mut signer, range)
             .map(|()| true)
             .map_err(error)
+    })
+}
+
+fn public_record(
+    network: WalletNetwork,
+    account: zip32::AccountId,
+    key: &LedgerBonsaiKey,
+) -> Result<PqPublicKeyRecord, String> {
+    Ok(PqPublicKeyRecord {
+        origin: PqKeyOrigin {
+            network: network.network_type(),
+            account,
+            policy: PqKeyPolicy::first_slice(),
+            scope: PqKeyScope::External,
+            index: PqKeyIndex::new(key.index).ok_or("Invalid key index")?,
+        },
+        public_key: key.public_key,
     })
 }
 
