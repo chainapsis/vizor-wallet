@@ -116,6 +116,20 @@ plainly expired and the payment can be rebuilt on the new branch.
 shielding, swap, Pay and Gift Card screens, including signing screens that
 receive it as an `expired` result.
 
+### Pending upgrades without a compiled height
+
+For an allowlisted pending upgrade on a public mainnet endpoint, the wallet can
+keep the compiled schedule without probing peers when the server reports the
+expected current branch and the transaction stays on it with a finite expiry
+strictly before activation. This does not install or persist the announcement.
+An active upgrade or a transaction reaching activation still needs agreement
+from two independent reviewed operators. Pinned server policy is unchanged.
+
+Sends use the later of the live target and the proposal target. Shielding
+checks the wallet and live targets before probing peers, then rechecks the
+actual proposal under the wallet lock. Signed PCZTs use the actual branch and
+expiry of every unmined round, checked again as the first submission leaves.
+
 ## Swaps and Gift Cards
 
 Both have side effects before Rust builds the transaction, so they check
