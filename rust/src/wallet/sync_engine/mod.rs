@@ -6259,9 +6259,10 @@ async fn run_sync_impl(
             if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
-            let has_keys =
-                sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
-            if has_keys && !should_exit() {
+            if !should_exit()
+                && sync::bonsai::should_refresh_pq_account(conn, id)
+                    .map_err(|e| SyncError::db(e.to_string()))?
+            {
                 let refreshed = refresh_bonsai_account(
                     network,
                     db_data_path,

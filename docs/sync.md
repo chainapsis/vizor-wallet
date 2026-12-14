@@ -109,6 +109,11 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    `SYNC_RUNNING` guard end only after the follow-ups (and the deferred
    inactive-account UTXO refresh) finish.
 
+Before reporting completion, Rust refreshes post-quantum keys after NU8 when
+public transparent lookups are allowed. Only provisioned software accounts
+participate. Hardware accounts with keys left over from experimental builds
+continue ordinary sync without attempting post-quantum discovery.
+
 Single DB connection reused across entire sync (opened once, passed to all operations).
 
 Private swap receiver recovery is not part of this pipeline. A separate bounded worker (`sync_engine/swap_private.rs`, see `docs/near-swap-receiving.md`) runs it over receiver PIR without occupying `SYNC_RUNNING`. It never adds scan keys, retains compact blocks or delays block sync.

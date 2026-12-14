@@ -78,6 +78,14 @@ impl HardwareSignerKind {
         }
     }
 
+    pub(crate) fn from_key_source(source: Option<&str>) -> Option<Self> {
+        match source {
+            Some(KEY_SOURCE_KEYSTONE) => Some(Self::Keystone),
+            Some(KEY_SOURCE_LEDGER) => Some(Self::Ledger),
+            _ => None,
+        }
+    }
+
     fn key_source(self) -> &'static str {
         match self {
             Self::Keystone => KEY_SOURCE_KEYSTONE,
@@ -87,11 +95,7 @@ impl HardwareSignerKind {
 }
 
 pub(crate) fn hardware_signer_kind(source: &AccountSource) -> Option<HardwareSignerKind> {
-    match source.key_source() {
-        Some(KEY_SOURCE_KEYSTONE) => Some(HardwareSignerKind::Keystone),
-        Some(KEY_SOURCE_LEDGER) => Some(HardwareSignerKind::Ledger),
-        _ => None,
-    }
+    HardwareSignerKind::from_key_source(source.key_source())
 }
 
 fn map_account_import_error(
@@ -877,11 +881,7 @@ pub fn list_accounts(db_path: &str, _network: WalletNetwork) -> Result<Vec<Accou
         .query_map([], |row| {
             let uuid: Vec<u8> = row.get(0)?;
             let key_source: Option<String> = row.get(4)?;
-            let signer = match key_source.as_deref() {
-                Some(KEY_SOURCE_KEYSTONE) => Some(HardwareSignerKind::Keystone),
-                Some(KEY_SOURCE_LEDGER) => Some(HardwareSignerKind::Ledger),
-                _ => None,
-            };
+            let signer = HardwareSignerKind::from_key_source(key_source.as_deref());
             Ok((
                 uuid,
                 row.get::<_, Option<String>>(1)?,
