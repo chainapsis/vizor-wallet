@@ -147,6 +147,7 @@ struct BackgroundMigrationOutboxReceipt: Codable, Equatable {
 
 struct BackgroundMigrationOutboxSelection: Equatable {
   let batchId: String
+  let network: String
   let accountUuid: String
   let scopeKey: String
   let lightwalletdUrl: String
@@ -860,6 +861,7 @@ struct BackgroundMigrationOutboxSnapshot: Codable, Equatable {
     lastAttemptedScopeKey = selectedScope
     return BackgroundMigrationOutboxSelection(
       batchId: batch.batchId,
+      network: batch.network,
       accountUuid: batch.accountUuid,
       scopeKey: batch.scopeKey,
       lightwalletdUrl: batch.lightwalletdUrl,

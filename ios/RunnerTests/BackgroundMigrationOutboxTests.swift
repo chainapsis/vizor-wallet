@@ -840,7 +840,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
       now: now,
       dependencies: BackgroundMigrationOutboxRunnerDependencies(
         latestBlockHeight: { _, _ in .success(activation - 5) },
-        sendTransaction: { _, _, _ in
+        sendTransaction: { _, _, _, _, _ in
           XCTFail("A held part must not be sent")
           return .success(NativeLightwalletdSendResponse(errorCode: 0, errorMessage: ""))
         }
@@ -926,7 +926,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
         now: now,
         dependencies: BackgroundMigrationOutboxRunnerDependencies(
           latestBlockHeight: { _, _ in .success(remoteHeight) },
-          sendTransaction: { _, _, _ in
+          sendTransaction: { _, _, _, _, _ in
             XCTFail("A part the upgrade stopped must not be sent")
             return .success(NativeLightwalletdSendResponse(errorCode: 0, errorMessage: ""))
           }
@@ -1017,7 +1017,8 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     var sentPayloads: [Data] = []
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, payload, _ in
+      sendTransaction: { _, _, payload, _, begin in
+        XCTAssertTrue(begin())
         sentPayloads.append(payload)
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1124,8 +1125,9 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in
-        .success(
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
+        return .success(
           NativeLightwalletdSendResponse(
             errorCode: 1,
             errorMessage: "already in mempool"
@@ -1159,8 +1161,9 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in
-        .success(
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
+        return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
         )
       }
@@ -1187,8 +1190,9 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in
-        .success(
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
+        return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
         )
       }
@@ -1248,7 +1252,8 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
         tipQueryCount += 1
         return .success(200)
       },
-      sendTransaction: { _, payload, _ in
+      sendTransaction: { _, _, payload, _, begin in
+        XCTAssertTrue(begin())
         sendCount += 1
         XCTAssertEqual(payload, batch.items[0].rawTransaction)
         return .success(
@@ -1292,7 +1297,8 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     var sendCount = 0
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
         sendCount += 1
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1340,7 +1346,8 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     var sendCount = 0
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(34_560) },
-      sendTransaction: { _, _, _ in
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
         sendCount += 1
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1381,7 +1388,8 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     var sendCount = 0
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(288) },
-      sendTransaction: { _, _, _ in
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
         sendCount += 1
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1454,7 +1462,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(288) },
-      sendTransaction: { _, _, _ in
+      sendTransaction: { _, _, _, _, _ in
         XCTFail("A proof watch must not submit a transaction")
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1519,7 +1527,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
       store: harness.store,
       dependencies: BackgroundMigrationOutboxRunnerDependencies(
         latestBlockHeight: { _, _ in .success(288) },
-        sendTransaction: { _, _, _ in
+        sendTransaction: { _, _, _, _, _ in
           XCTFail("A proof watch must not submit a transaction")
           return .success(
             NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1576,7 +1584,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in
+      sendTransaction: { _, _, _, _, _ in
         XCTFail("A proof watch must not submit a transaction")
         return .success(
           NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1641,6 +1649,32 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     )
   }
 
+  func testBranchPreflightFailureLeavesTheItemUnattempted() throws {
+    let harness = try makeStoreHarness()
+    defer { harness.cleanup() }
+    let batch = makeBatch(batchId: "batch-a", account: "account-a", heights: [100])
+    try stageAndArm(batch, in: harness.store)
+    let dependencies = BackgroundMigrationOutboxRunnerDependencies(
+      latestBlockHeight: { _, _ in .success(200) },
+      sendTransaction: { _, network, _, _, _ in
+        XCTAssertEqual(network, batch.network)
+        return .failure(.transport("Branch changed"))
+      }
+    )
+    let outcome = BackgroundMigrationOutboxRunner.runOnce(
+      store: harness.store,
+      cancellation: BackgroundMigrationCancellation(),
+      now: now,
+      dependencies: dependencies
+    )
+    XCTAssertEqual(outcome.transport, .temporarilyUnavailable)
+    let item = try XCTUnwrap(try harness.store.read().batches.first?.items.first)
+    XCTAssertEqual(item.status, .armed)
+    XCTAssertNil(item.attemptStartedAt)
+    XCTAssertNil(item.attemptId)
+    XCTAssertNil(item.nextAttemptAt)
+  }
+
   func testRunnerKeepsExactTransactionAfterTransportFailure() throws {
     let harness = try makeStoreHarness()
     defer { harness.cleanup() }
@@ -1652,7 +1686,10 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     try stageAndArm(batch, in: harness.store)
     let dependencies = BackgroundMigrationOutboxRunnerDependencies(
       latestBlockHeight: { _, _ in .success(200) },
-      sendTransaction: { _, _, _ in .failure(.timedOut) }
+      sendTransaction: { _, _, _, _, begin in
+        XCTAssertTrue(begin())
+        return .failure(.timedOut)
+      }
     )
 
     let outcome = BackgroundMigrationOutboxRunner.runOnce(
@@ -1883,7 +1920,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
       requiresPreparationProofVerification: true,
       dependencies: BackgroundMigrationOutboxRunnerDependencies(
         latestBlockHeight: { _, _ in .success(288) },
-        sendTransaction: { _, _, _ in
+        sendTransaction: { _, _, _, _, _ in
           XCTFail("a proof watch must not submit a transaction")
           return .success(
             NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")
@@ -1938,7 +1975,7 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
       requiresPreparationProofVerification: true,
       dependencies: BackgroundMigrationOutboxRunnerDependencies(
         latestBlockHeight: { _, _ in .success(288) },
-        sendTransaction: { _, _, _ in
+        sendTransaction: { _, _, _, _, _ in
           XCTFail("a proof watch must not submit a transaction")
           return .success(
             NativeLightwalletdSendResponse(errorCode: 0, errorMessage: "")

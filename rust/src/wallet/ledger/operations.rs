@@ -1725,6 +1725,50 @@ mod tests {
         assert!(terminal);
         assert!(list(db_path, WalletNetwork::Main, None).unwrap().is_empty());
     }
+    #[cfg(feature = "bonsai-regtest")]
+    #[tokio::test]
+    async fn changed_branch_does_not_store_an_unsent_hardware_payment() {
+        use crate::wallet::{keys, network::*, sync_engine::test_lwd::CapturingLwd};
+        configure_regtest_nu6_3_activation_height(2).unwrap();
+        configure_regtest_nu7_activation_height(2).unwrap();
+        configure_bonsai(2, 5).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        keys::init_db_and_create_account(path, WalletNetwork::Regtest, &seed, Some(1), "Ledger")
+            .unwrap();
+        let (proof, signature, _) = signed_pczt(200);
+        let server = CapturingLwd::start_for_bonsai(200).await;
+        server
+            .branch
+            .store(0x01020304, std::sync::atomic::Ordering::Relaxed);
+        let result = crate::wallet::sync::store_and_broadcast_signed_pczts(
+            path,
+            &server.url,
+            WalletNetwork::Regtest,
+            &[proof],
+            &[signature],
+            None,
+            None,
+        )
+        .await;
+        assert!(
+            matches!(result, Err(ref e) if e.message.contains("Network upgrade changed")),
+            "{:?}",
+            result.err()
+        );
+        assert_eq!(server.count("/SendTransaction"), 0);
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM transactions WHERE raw IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
     #[tokio::test]
     async fn ledger_recovery_child() {
         let Ok(path) = std::env::var("VIZOR_TEST_LEDGER_DB") else {

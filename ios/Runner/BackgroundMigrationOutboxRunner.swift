@@ -9,8 +9,10 @@ struct BackgroundMigrationOutboxRunnerDependencies {
   var sendTransaction:
     (
       String,
+      String,
       Data,
-      BackgroundMigrationCancellation
+      BackgroundMigrationCancellation,
+      @escaping () -> Bool
     ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError>
 
   static let live = BackgroundMigrationOutboxRunnerDependencies(
@@ -20,11 +22,13 @@ struct BackgroundMigrationOutboxRunnerDependencies {
         cancellation: cancellation
       )
     },
-    sendTransaction: { endpoint, rawTransaction, cancellation in
+    sendTransaction: { endpoint, network, rawTransaction, cancellation, begin in
       NativeLightwalletdClient.sendTransaction(
         endpoint: endpoint,
+        network: network,
         rawTransaction: rawTransaction,
-        cancellation: cancellation
+        cancellation: cancellation,
+        beginSubmission: begin
       )
     }
   )
@@ -147,11 +151,6 @@ enum BackgroundMigrationOutboxRunner {
             itemId: selected.item.itemId,
             remoteHeight: remoteHeight
           )
-          try snapshot.beginSubmission(
-            itemId: selected.item.itemId,
-            attemptId: UUID().uuidString,
-            at: now
-          )
         }
       }
       guard let selected else {
@@ -233,11 +232,6 @@ enum BackgroundMigrationOutboxRunner {
     }
 
     if cancellation.isCancelled {
-      recordCancelledBeforeSubmission(
-        store: store,
-        itemId: selection.item.itemId,
-        error: "Background execution expired before submission."
-      )
       return BackgroundMigrationOutboxRunResult(
         transport: .cancelled,
         proofReady: proofReady,
@@ -246,18 +240,45 @@ enum BackgroundMigrationOutboxRunner {
       )
     }
 
-    switch dependencies.sendTransaction(
+    var beganSubmission = false
+    let response = dependencies.sendTransaction(
       selection.lightwalletdUrl,
+      selection.network,
       selection.item.rawTransaction,
       cancellation
     ) {
+      guard !cancellation.isCancelled else { return false }
+      do {
+        _ = try store.update { snapshot in
+          guard snapshot.batches.contains(where: {
+            $0.batchId == selection.batchId && $0.armedAt != nil
+              && $0.network == selection.network && $0.lightwalletdUrl == selection.lightwalletdUrl
+              && $0.items.contains(selection.item)
+          }) else {
+            throw BackgroundMigrationOutboxError.invalidTransition
+          }
+          try snapshot.beginSubmission(
+            itemId: selection.item.itemId,
+            attemptId: UUID().uuidString,
+            at: now
+          )
+        }
+        beganSubmission = true
+        return true
+      } catch {
+        return false
+      }
+    }
+    switch response {
     case .failure(let error):
-      recordUncertain(
-        store: store,
-        itemId: selection.item.itemId,
-        error: String(describing: error),
-        at: now
-      )
+      if beganSubmission {
+        recordUncertain(
+          store: store,
+          itemId: selection.item.itemId,
+          error: String(describing: error),
+          at: now
+        )
+      }
       return BackgroundMigrationOutboxRunResult(
         transport: error == .cancelled ? .cancelled : .temporarilyUnavailable,
         proofReady: proofReady,
@@ -359,13 +380,4 @@ enum BackgroundMigrationOutboxRunner {
     }
   }
 
-  private static func recordCancelledBeforeSubmission(
-    store: BackgroundMigrationOutboxStore,
-    itemId: String,
-    error: String
-  ) {
-    _ = try? store.update { snapshot in
-      try snapshot.recordCancelledBeforeSubmission(itemId: itemId, error: error)
-    }
-  }
 }

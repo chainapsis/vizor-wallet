@@ -679,7 +679,13 @@ async fn rebroadcast_pending(
             params![proposal,hex::encode(tx.txid().as_ref())],
         )
         .map_err(error)?;
-        match crate::wallet::sync_engine::send_transaction_with_status(channel, &raw).await {
+        match crate::wallet::sync_engine::send_transaction_with_status(
+            channel,
+            bonsai_network(),
+            &raw,
+        )
+        .await
+        {
             Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
                 None => {
                     conn.execute(
@@ -1612,8 +1618,12 @@ async fn authorize(
     // Recheck session/account after signing and before the first network submission.
     proposal_locks::require_active_session()?;
     account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
-    let response =
-        crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
+    let response = crate::wallet::sync_engine::send_transaction_with_status(
+        &mut client,
+        bonsai_network(),
+        &raw,
+    )
+    .await;
     // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
     // transit. Either way the payment stays pending and is rebroadcast until it expires.
     let (message, failure_kind) = match response {

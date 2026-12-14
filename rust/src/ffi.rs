@@ -446,8 +446,11 @@ mod test_hooks {
 #[no_mangle]
 pub extern "C" fn zcash_lightwalletd_send_transaction(
     lightwalletd_url: *const c_char,
+    network: *const c_char,
     raw_transaction: *const u8,
     raw_transaction_len: usize,
+    begin_submission: Option<extern "C" fn(*mut std::ffi::c_void) -> i32>,
+    context: *mut std::ffi::c_void,
     response_error_code: *mut i32,
     response_error_message: *mut c_char,
     response_error_message_capacity: usize,
@@ -455,6 +458,10 @@ pub extern "C" fn zcash_lightwalletd_send_transaction(
 ) -> i32 {
     let result = std::panic::catch_unwind(|| {
         let Some(lightwalletd_url) = (unsafe { c_str_to_str(lightwalletd_url) }) else {
+            return 1;
+        };
+        let Some(network) = (unsafe { c_str_to_str(network) }).and_then(WalletNetwork::from_str)
+        else {
             return 1;
         };
         if raw_transaction.is_null() || raw_transaction_len == 0 {
@@ -484,12 +491,19 @@ pub extern "C" fn zcash_lightwalletd_send_transaction(
                 )
                 .await
                 .map_err(|error| error.to_string())?;
-                crate::wallet::sync_engine::send_transaction_with_status(
+                let submission = crate::wallet::sync_engine::prepare_submission(
                     &mut client,
+                    network,
                     &raw_transaction,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+                // The caller owns the callback for this synchronous FFI call.
+                // Persist the attempt only once the exact bytes pass preflight.
+                if !begin_submission.is_some_and(|begin| begin(context) == 1) {
+                    return Err("Background submission was not authorized".to_string());
+                }
+                submission.send().await.map_err(|error| error.to_string())
             },
         )) {
             Err(()) => LIGHTWALLETD_RESULT_CANCELLED,

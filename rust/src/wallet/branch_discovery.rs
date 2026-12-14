@@ -4,13 +4,12 @@ use super::{network::WalletNetwork, sync_engine};
 use std::{
     collections::HashMap,
     sync::{LazyLock, Mutex},
-    time::Duration,
 };
 use tonic::transport::Channel;
-use zcash_client_backend::proto::service::{
-    compact_tx_streamer_client::CompactTxStreamerClient, Empty, LightdInfo,
+use zcash_client_backend::proto::{
+    service::{compact_tx_streamer_client::CompactTxStreamerClient, BlockId},
+    BranchError, PaymentBranch,
 };
-use zcash_client_backend::proto::{service::BlockId, PaymentBranch};
 use zcash_primitives::transaction::TransactionBranch;
 use zcash_protocol::consensus::{BlockHeight, BranchId};
 
@@ -35,10 +34,9 @@ impl PaymentTarget {
         Ok(Self { target, ..self })
     }
     pub fn require_device_support(self) -> Result<(), String> {
-        if BranchId::try_from(self.branch().raw()).is_err() {
-            return Err("Hardware signing requires a supported network upgrade.".into());
-        }
-        Ok(())
+        self.selection
+            .require_device_support()
+            .map_err(|e| e.to_string())
     }
     pub fn target(self) -> BlockHeight {
         self.target
@@ -50,13 +48,12 @@ impl PaymentTarget {
         self.selection
     }
     pub fn checked_expiry(self, proposed: BlockHeight) -> Result<BlockHeight, String> {
-        let expiry = self.selection.cap_expiry(proposed);
-        if u32::from(expiry).saturating_sub(u32::from(self.target))
-            < super::network_upgrade::TX_EXPIRING_SOON_BLOCKS
-        {
-            return Err(super::network_upgrade::SEND_HOLD_MESSAGE.into());
-        }
-        Ok(expiry)
+        self.selection
+            .checked_expiry(self.target, proposed)
+            .map_err(|e| match e {
+                BranchError::ExpiringSoon => super::network_upgrade::SEND_HOLD_MESSAGE.into(),
+                _ => e.to_string(),
+            })
     }
 }
 
@@ -90,14 +87,6 @@ pub(crate) fn snapshot(
     })
 }
 
-async fn metadata(client: &mut Client) -> Result<LightdInfo, String> {
-    tokio::time::timeout(Duration::from_secs(10), client.get_lightd_info(Empty {}))
-        .await
-        .map_err(|_| "Network upgrade metadata timed out")?
-        .map_err(|e| e.to_string())
-        .map(|v| v.into_inner())
-}
-
 pub(crate) async fn resolve(
     path: &str,
     url: &str,
@@ -119,32 +108,17 @@ pub(crate) async fn resolve(
         .map(|(_, payment)| payment)
 }
 
-// Read both observations on the payment connection. If a block arrives
-// between them, retry the pair once before asking the user to sync.
 pub(crate) async fn live_on(
     path: &str,
     client: &mut Client,
     network: WalletNetwork,
 ) -> Result<(BlockId, PaymentTarget), String> {
-    let (block, info) = current_metadata(client).await?;
-    let tip = u32::try_from(block.height).map_err(|_| "Invalid network height")?;
-    let payment = from_info(path, network, tip, info)?;
-    Ok((block, payment))
-}
-
-async fn current_metadata(client: &mut Client) -> Result<(BlockId, LightdInfo), String> {
-    async fn observe(client: &mut Client) -> Result<(BlockId, LightdInfo), String> {
-        let block = sync_engine::get_latest_block(client)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok((block, metadata(client).await?))
-    }
-    let pair = observe(client).await?;
-    if pair.0.height == pair.1.block_height {
-        Ok(pair)
-    } else {
-        observe(client).await
-    }
+    let live = client
+        .fetch_payment_branch(&network)
+        .await
+        .map_err(|e| e.to_string())?;
+    let payment = remember(path, network, live.target_height(), live.selection())?;
+    Ok((live.tip().clone(), payment))
 }
 
 pub(crate) async fn resolve_on(
@@ -153,30 +127,28 @@ pub(crate) async fn resolve_on(
     network: WalletNetwork,
     tip: u32,
 ) -> Result<PaymentTarget, String> {
-    let target = tip.checked_add(1).ok_or("Invalid network height")?.into();
-    if BranchId::for_height(&network, tip.into()) != BranchId::Nu8 {
-        return Ok(PaymentTarget {
-            network,
-            selection: BranchId::for_height(&network, target).into(),
-            target,
-        });
-    }
-    from_info(path, network, tip, metadata(client).await?)
+    let selection = client
+        .fetch_payment_branch_at_tip(&network, tip.into())
+        .await
+        .map_err(|e| e.to_string())?;
+    remember(
+        path,
+        network,
+        tip.checked_add(1).ok_or("Invalid network height")?.into(),
+        selection,
+    )
 }
 
-fn from_info(
+fn remember(
     path: &str,
     network: WalletNetwork,
-    tip: u32,
-    info: LightdInfo,
+    target: BlockHeight,
+    selection: PaymentBranch,
 ) -> Result<PaymentTarget, String> {
-    let selection = info
-        .payment_branch(&network, tip.into())
-        .map_err(|e| e.to_string())?;
     let payment = PaymentTarget {
         network,
         selection,
-        target: tip.checked_add(1).ok_or("Invalid network height")?.into(),
+        target,
     };
     PROPOSALS
         .lock()
@@ -188,25 +160,23 @@ fn from_info(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zcash_client_backend::proto::service::LightdInfo;
 
     #[test]
     fn branch_expiry_respects_the_relay_window_before_an_announced_upgrade() {
         let network = WalletNetwork::Test;
         let tip = 5_000_000u32;
         let payment = |upgrade_height| {
-            from_info(
-                "test-upgrade-expiry",
-                network,
-                tip,
-                LightdInfo {
-                    chain_name: "test".into(),
-                    block_height: tip.into(),
-                    consensus_branch_id: "01020304".into(),
-                    upgrade_height,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
+            let selection = LightdInfo {
+                chain_name: "test".into(),
+                block_height: tip.into(),
+                consensus_branch_id: "01020304".into(),
+                upgrade_height,
+                ..Default::default()
+            }
+            .payment_branch(&network, tip.into())
+            .unwrap();
+            remember("test-upgrade-expiry", network, (tip + 1).into(), selection).unwrap()
         };
         assert_eq!(
             payment(5_000_005).checked_expiry(5_000_100.into()).unwrap(),
@@ -219,32 +189,4 @@ mod tests {
             super::super::network_upgrade::SEND_HOLD_MESSAGE
         );
     }
-}
-
-/// Check the original signed bytes on the broadcast route, including retries.
-/// A new branch requires a new payment review, never an automatic re-sign.
-pub(crate) async fn check_broadcast(client: &mut Client, raw: &[u8]) -> Result<(), tonic::Status> {
-    let Some([5..=7, 0, 0, 128, _, _, _, _, a, b, c, d]) = raw.get(..12) else {
-        return Ok(());
-    };
-    let signed = u32::from_le_bytes([*a, *b, *c, *d]);
-    if BranchId::try_from(signed).is_ok() && signed != u32::from(BranchId::Nu8) {
-        return Ok(());
-    }
-    let (live, info) = current_metadata(client)
-        .await
-        .map_err(tonic::Status::unavailable)?;
-    let network = WalletNetwork::from_str(&info.chain_name)
-        .ok_or_else(|| tonic::Status::failed_precondition("Unknown broadcast network"))?;
-    let tip = u32::try_from(live.height)
-        .map_err(|_| tonic::Status::failed_precondition("Invalid broadcast height"))?;
-    let current = info
-        .payment_branch(&network, tip.into())
-        .map_err(|e| tonic::Status::failed_precondition(e.to_string()))?;
-    if current.branch().raw() != signed {
-        return Err(tonic::Status::failed_precondition(
-            "Network upgrade changed. Sync and review the payment again.",
-        ));
-    }
-    Ok(())
 }

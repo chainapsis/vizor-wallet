@@ -1892,8 +1892,21 @@ async fn store_and_broadcast_pczts_inner(
                     .await
                     .map(|transport| (transport, scope))
             };
-            let (transport, tip_scope) = match transport {
-                Ok(transport) => transport,
+            let submission = match transport {
+                Ok((transport, scope)) => {
+                    crate::wallet::sync_engine::SignallingSubmission::prepare(
+                        transport,
+                        network,
+                        &item.extracted.raw_tx,
+                    )
+                    .await
+                    .map(|checked| (checked, scope))
+                    .map_err(|error| error.to_string())
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            let (submission, tip_scope) = match submission {
+                Ok(checked) => checked,
                 Err(error) => {
                     match pczt_broadcast_step(
                         index,
@@ -1966,7 +1979,7 @@ async fn store_and_broadcast_pczts_inner(
                 |dispatched| async move {
                     if first_submission {
                         ensure_pczt_submission_unexpired(
-                            &transport,
+                            submission.transport(),
                             lightwalletd_url,
                             network,
                             tip_scope,
@@ -1974,13 +1987,10 @@ async fn store_and_broadcast_pczts_inner(
                         )
                         .await?;
                     }
-                    crate::wallet::sync_engine::send_transaction_signalling(
-                        transport,
-                        &item.extracted.raw_tx,
-                        dispatched,
-                    )
-                    .await
-                    .map_err(PcztSubmissionError::Transport)
+                    submission
+                        .send(dispatched)
+                        .await
+                        .map_err(PcztSubmissionError::Transport)
                 },
             )
             .await

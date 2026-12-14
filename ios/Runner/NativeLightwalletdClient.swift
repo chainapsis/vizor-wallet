@@ -280,8 +280,10 @@ enum NativeLightwalletdClient {
 
   static func sendTransaction(
     endpoint: String,
+    network: String,
     rawTransaction: Data,
-    cancellation: BackgroundMigrationCancellation
+    cancellation: BackgroundMigrationCancellation,
+    beginSubmission: @escaping () -> Bool
   ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> {
     guard !rawTransaction.isEmpty,
       rpcURL(endpoint: endpoint, methodPath: sendTransactionPath) != nil
@@ -293,18 +295,30 @@ enum NativeLightwalletdClient {
     }
     var responseErrorCode: Int32 = 0
     var responseErrorMessage = [CChar](repeating: 0, count: 4096)
-    let code = endpoint.withCString { endpointPointer in
-      rawTransaction.withUnsafeBytes { transactionPointer in
-        responseErrorMessage.withUnsafeMutableBufferPointer { messagePointer in
-          zcash_lightwalletd_send_transaction(
-            endpointPointer,
-            transactionPointer.bindMemory(to: UInt8.self).baseAddress,
-            UInt(rawTransaction.count),
-            &responseErrorCode,
-            messagePointer.baseAddress,
-            UInt(messagePointer.count),
-            cancellation.lightwalletdCancellationHandle
-          )
+    // Rust invokes this synchronously after checking the branch and before sending.
+    var begin = beginSubmission
+    let code = withUnsafeMutablePointer(to: &begin) { context in
+      endpoint.withCString { endpointPointer in
+        network.withCString { networkPointer in
+          rawTransaction.withUnsafeBytes { transactionPointer in
+            responseErrorMessage.withUnsafeMutableBufferPointer { messagePointer in
+              zcash_lightwalletd_send_transaction(
+                endpointPointer,
+                networkPointer,
+                transactionPointer.bindMemory(to: UInt8.self).baseAddress,
+                UInt(rawTransaction.count),
+                { pointer in
+                  guard let pointer else { return 0 }
+                  return pointer.assumingMemoryBound(to: (() -> Bool).self).pointee() ? 1 : 0
+                },
+                context,
+                &responseErrorCode,
+                messagePointer.baseAddress,
+                UInt(messagePointer.count),
+                cancellation.lightwalletdCancellationHandle
+              )
+            }
+          }
         }
       }
     }

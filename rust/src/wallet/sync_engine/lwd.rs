@@ -625,18 +625,31 @@ async fn request_tree_state(
 /// Submit a raw transaction with a bounded response wait.
 pub(crate) async fn send_transaction_with_status(
     client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
     data: &[u8],
 ) -> Result<SendResponse, Status> {
-    prepare_submission(client, data).await?.send().await
+    prepare_submission(client, network, data)
+        .await?
+        .send()
+        .await
 }
 
 /// No transaction bytes have been submitted when this returns an error.
 /// Keep the preflight tied to the exact bytes and channel it checked.
 pub(crate) async fn prepare_submission<'a>(
     client: &'a mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
     data: &'a [u8],
 ) -> Result<Submission<'a>, Status> {
-    crate::wallet::branch_discovery::check_broadcast(client, data).await?;
+    client
+        .check_transaction_branch(&network, data)
+        .await
+        .map_err(|error| match error {
+            zcash_client_backend::proto::BranchFetchError::Rpc(status) => *status,
+            zcash_client_backend::proto::BranchFetchError::Branch(error) => {
+                Status::failed_precondition(error.to_string())
+            }
+        })?;
     Ok(Submission { client, data })
 }
 
@@ -662,15 +675,41 @@ impl Submission<'_> {
     }
 }
 
-/// Like [`send_transaction_with_status`], over `transport`, firing
-/// `dispatched` once the request body has been handed to the connection.
+/// Keep branch discovery outside the transparent-input writer reservation.
+/// The checked bytes can only leave on the transport that passed preflight.
+pub(crate) struct SignallingSubmission<'a> {
+    transport: Channel,
+    data: &'a [u8],
+}
+
+impl<'a> SignallingSubmission<'a> {
+    pub(crate) async fn prepare(
+        transport: Channel,
+        network: WalletNetwork,
+        data: &'a [u8],
+    ) -> Result<Self, zcash_client_backend::proto::BranchFetchError> {
+        let mut observer = CompactTxStreamerClient::new(transport.clone());
+        observer.check_transaction_branch(&network, data).await?;
+        Ok(Self { transport, data })
+    }
+
+    pub(crate) fn transport(&self) -> &Channel {
+        &self.transport
+    }
+
+    pub(crate) async fn send(
+        self,
+        dispatched: dispatch_signal::Dispatched,
+    ) -> Result<SendResponse, Status> {
+        send_transaction_signalling(self.transport, self.data, dispatched).await
+    }
+}
+
 pub(crate) async fn send_transaction_signalling(
     transport: Channel,
     data: &[u8],
     dispatched: dispatch_signal::Dispatched,
 ) -> Result<SendResponse, Status> {
-    let mut observer = CompactTxStreamerClient::new(transport.clone());
-    crate::wallet::branch_discovery::check_broadcast(&mut observer, data).await?;
     let mut client = CompactTxStreamerClient::new(dispatch_signal::DispatchSignalService::new(
         transport, dispatched,
     ));
@@ -692,9 +731,10 @@ pub(crate) async fn send_transaction_signalling(
 /// errors into the sync error taxonomy.
 pub(crate) async fn send_transaction(
     client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
     data: &[u8],
 ) -> Result<SendResponse, SyncError> {
-    send_transaction_with_status(client, data)
+    send_transaction_with_status(client, network, data)
         .await
         .map_err(|e| status_to_network_error("send_transaction", e))
 }

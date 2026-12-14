@@ -466,6 +466,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     }
     for exclusions in [HashSet::new(), HashSet::from([fake_txid(0xff).to_vec()])] {
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
@@ -490,6 +491,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     ] {
         complete_verified_recovery_statuses(path, &ready, relation).unwrap();
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
@@ -506,6 +508,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     assert!(has_recovered_status_work(&conn, &txids[0]).unwrap());
     complete_verified_recovery_statuses(path, &ready, RefreshedTipRelation::Unchanged).unwrap();
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
@@ -519,6 +522,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     conn.execute("DROP TABLE orchard_received_notes", [])
         .unwrap();
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
@@ -661,6 +665,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
     // The next startup pass must still suppress this transaction even though
     // status resolution preceded the unverified tip and no scan ranges remain.
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
@@ -767,6 +772,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
         assert!(requests.lock().unwrap().is_empty());
         assert_eq!(*calls.lock().unwrap(), vec!["tip"]);
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
@@ -802,6 +808,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
     assert_eq!(*calls.lock().unwrap(), vec!["tip"]);
     assert!(requests.lock().unwrap().is_empty());
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,

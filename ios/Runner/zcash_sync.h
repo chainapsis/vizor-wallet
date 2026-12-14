@@ -52,8 +52,11 @@ int32_t zcash_lightwalletd_observe_transaction(
 
 int32_t zcash_lightwalletd_send_transaction(
     const char* lightwalletd_url,
+    const char* network,
     const uint8_t* raw_transaction,
     uintptr_t raw_transaction_len,
+    int32_t (*begin_submission)(void*),
+    void* context,
     int32_t* response_error_code,
     char* response_error_message,
     uintptr_t response_error_message_capacity,

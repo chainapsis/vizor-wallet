@@ -1613,7 +1613,7 @@ async fn unknown_upgrade_signs_a_software_payment() {
         std::sync::atomic::Ordering::Relaxed,
     );
     let refusal =
-        crate::wallet::sync_engine::send_transaction_with_status(&mut server.client, &raw)
+        crate::wallet::sync_engine::send_transaction_with_status(&mut server.client, network, &raw)
             .await
             .unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);
@@ -1705,15 +1705,8 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
     let initial = sync_engine::get_latest_block(&mut client).await.unwrap();
     if initial.height == 1 {
         scan(path).await;
-        let before = client
-            .get_lightd_info(zcash_client_backend::proto::service::Empty {})
-            .await
-            .unwrap()
-            .into_inner();
-        assert_eq!(
-            before.payment_branch(&NETWORK, 1.into()).unwrap(),
-            BranchId::Nu8.into()
-        );
+        let before = client.fetch_payment_branch(&NETWORK).await.unwrap();
+        assert_eq!(before.branch(), BranchId::Nu8.into());
         // Cross activation with this wallet still running and mature the funding outputs.
         for _ in 0..10 {
             mine().await;
@@ -1765,10 +1758,32 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
             .to_zcash_address(NETWORK.network_type())
             .to_string()
     };
+    // Start a second wallet with its own keys and sync state. The first
+    // payment exercises incoming discovery without any local sender record.
+    let receiver_file = tempfile::NamedTempFile::new().unwrap();
+    let receiver_path = receiver_file.path().to_str().unwrap();
+    let receiver_seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+    let (receiver_id, _) =
+        keys::init_db_and_create_account(receiver_path, NETWORK, &receiver_seed, None, "Recipient")
+            .unwrap();
+    scan(receiver_path).await;
+    assert!(refresh_at(
+        receiver_path,
+        URL,
+        &receiver_id,
+        Some(SecretVec::new(receiver_seed.expose_secret().to_vec()))
+    )
+    .await
+    .unwrap());
+    let recipient = keys::receive_bonsai_address(receiver_path, NETWORK, &receiver_id, None)
+        .unwrap()
+        .unwrap();
+    assert_ne!(recipient, address);
+
     // Move most of the original 10M zatoshis to a legacy receiver. The next
     // payment can only succeed by spending both kinds of transparent input.
     for (flow, to, value) in [
-        ("pq", &address, 100_000),
+        ("pq", &recipient, 100_000),
         ("transparent", &public, 8_000_000),
         ("mixed", &address, 9_000_000),
         ("ironwood", &ironwood, 500_000),
@@ -1808,6 +1823,20 @@ async fn mine_and_reconcile_an_unfamiliar_branch_payment() {
         let mut stored = hex::decode(received.txid_hex).unwrap();
         stored.reverse();
         assert_eq!(hex::encode(stored), sent.txids);
+        if flow == "pq" {
+            scan(receiver_path).await;
+            assert!(refresh_at(receiver_path, URL, &receiver_id, None)
+                .await
+                .unwrap());
+            let incoming = history::rows(receiver_path, &receiver_id)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.txid_hex == received.txid_hex)
+                .expect("recipient found the mined payment");
+            assert_eq!(incoming.tx_kind, "received");
+            assert_eq!(incoming.display_amount, value);
+            assert_eq!(incoming.mined_height, received.mined_height);
+        }
         eprintln!(
             "Mined and reconciled {flow} at height {}",
             received.mined_height

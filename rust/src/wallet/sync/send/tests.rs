@@ -525,6 +525,41 @@ fn immediate_migration_lock_matches_zip318_transaction_expiry() {
     }
 }
 
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn hardware_shielding_refuses_an_unknown_branch_before_opening_the_wallet() {
+    use crate::wallet::network::{
+        configure_bonsai, configure_regtest_nu6_3_activation_height,
+        configure_regtest_nu7_activation_height,
+    };
+    configure_regtest_nu6_3_activation_height(2).unwrap();
+    configure_regtest_nu7_activation_height(2).unwrap();
+    configure_bonsai(2, 5).unwrap();
+    let server = sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    server
+        .branch
+        .store(0x01020304, std::sync::atomic::Ordering::Relaxed);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.db");
+    let error = create_shield_transparent_pczt(
+        path.to_str().unwrap(),
+        &server.url,
+        WalletNetwork::Regtest,
+        "unused",
+        "shield",
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(
+        error.message.contains("Hardware signing requires"),
+        "{}",
+        error.message
+    );
+    assert!(!path.exists());
+    assert_eq!(server.count("/SendTransaction"), 0);
+}
+
 #[tokio::test]
 async fn migration_branch_refusal_precedes_input_retention_and_submission() {
     let mut server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(2_000_000).await;

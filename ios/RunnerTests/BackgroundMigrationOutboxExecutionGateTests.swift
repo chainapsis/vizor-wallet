@@ -125,7 +125,8 @@ final class BackgroundMigrationOutboxExecutionGateTests: XCTestCase {
         store: store, cancellation: BackgroundMigrationCancellation(),
         dependencies: BackgroundMigrationOutboxRunnerDependencies(
           latestBlockHeight: { _, _ in .success(100) },
-          sendTransaction: { _, _, cancellation in
+          sendTransaction: { _, _, _, cancellation, begin in
+            XCTAssertTrue(begin())
             sendStarted.signal()
             guard releaseSend.wait(timeout: .now() + 5) == .success else {
               XCTFail("Test did not release the broadcast")
@@ -151,7 +152,7 @@ final class BackgroundMigrationOutboxExecutionGateTests: XCTestCase {
       store: store, cancellation: BackgroundMigrationCancellation(),
       dependencies: BackgroundMigrationOutboxRunnerDependencies(
         latestBlockHeight: { _, _ in XCTFail("A paused runner contacted the network"); return .success(100) },
-        sendTransaction: { _, _, _ in XCTFail("A paused runner broadcast"); return .failure(.timedOut) }
+        sendTransaction: { _, _, _, _, _ in XCTFail("A paused runner broadcast"); return .failure(.timedOut) }
       )
     )
     XCTAssertEqual(blocked.transport, .temporarilyUnavailable)

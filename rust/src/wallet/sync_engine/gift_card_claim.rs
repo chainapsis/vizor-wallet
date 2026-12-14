@@ -407,6 +407,13 @@ async fn run_inner(
     db.update_chain_tip(BlockHeight::from_u32(tip))
         .map_err(|e| e.to_string())?;
     crate::wallet::sync::recover_orphaned_send_locks(path, network)?;
+    // This observer has its own sync loop. Keep inspection available when
+    // metadata fails. Signing always checks the selected endpoint again.
+    if let Err(error) =
+        crate::wallet::branch_discovery::resolve_on(path, &mut client, network, tip).await
+    {
+        log::warn!("Gift Card payment branch unavailable: {error}");
+    }
 
     c.execute("UPDATE vizor_giftcard_check SET complete=0", [])
         .map_err(|e| e.to_string())?;
@@ -805,9 +812,14 @@ async fn run_inner(
     if allow_resubmit && !funding_spends_settled(&c, &state)? {
         check_cancel(&cancel)?;
         let candidates = recovery::resubmittable_claims(path, network, &c, &state)?;
-        crate::wallet::sync::resubmit_transactions(url, &mut client, tip, candidates, || {
-            cancel.load(Ordering::Relaxed)
-        })
+        crate::wallet::sync::resubmit_transactions(
+            network,
+            url,
+            &mut client,
+            tip,
+            candidates,
+            || cancel.load(Ordering::Relaxed),
+        )
         .await;
     }
     check_cancel(&cancel)?;
