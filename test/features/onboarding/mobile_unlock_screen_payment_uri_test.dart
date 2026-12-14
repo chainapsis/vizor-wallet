@@ -131,6 +131,7 @@ PaymentRequestPrecheck _stubPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => throw UnimplementedError('not reached'),
   discardProposal:
       ({

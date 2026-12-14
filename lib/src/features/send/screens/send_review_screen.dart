@@ -1,10 +1,10 @@
-import '../widgets/quantum_safe_funding_control.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
@@ -803,12 +803,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   void _handleCancel() => unawaited(
     _leaveReview(
-      () => context.go(switch (_reviewArgs.flowKind) {
-        SendFlowKind.donation => '/donation',
-        SendFlowKind.quantumSafeMoveIn || SendFlowKind.quantumSafeMoveOut =>
-          sendFlowExitLocation(_reviewArgs.flowKind),
-        SendFlowKind.send => '/send',
-      }),
+      () => _reviewArgs.fromVault
+          ? returnToQuantumSafeStorage(context)
+          : context.go(switch (_reviewArgs.flowKind) {
+              SendFlowKind.donation => '/donation',
+              SendFlowKind.quantumSafeMoveIn ||
+              SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
+                _reviewArgs.flowKind,
+              ),
+              SendFlowKind.send => '/send',
+            }),
     ),
   );
 
@@ -1074,6 +1078,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         requestedBy: previous.requestedBy,
         requestedAmountZatoshi: previous.requestedAmountZatoshi,
         flowKind: previous.flowKind,
+        fundingPool: previous.fundingPool,
       );
       if (!mounted) {
         await discardSendProposal(
@@ -1100,7 +1105,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(context.l10n, error.toString()),
+        friendlyProposeSendError(
+          context.l10n,
+          error.toString(),
+          fromVault: previous.fromVault,
+        ),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
@@ -1204,6 +1213,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final hasMemo = memo != null && memo.isNotEmpty;
     final requestedAmountZatoshi = _reviewArgs.differingRequestedAmountZatoshi;
     final backTarget = AppBackResolver.resolve(context);
+    final backToVault = _reviewArgs.fromVault && !context.canPop();
+    void goBack() {
+      if (backToVault) {
+        returnToQuantumSafeStorage(context);
+      } else {
+        backTarget.navigate(context);
+      }
+    }
 
     return PopScope<Object?>(
       canPop:
@@ -1218,7 +1235,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         } else if (keystonePhase != null) {
           unawaited(_cancelSigningAndRefreshReview());
         } else if (_proposalAbandoned) {
-          unawaited(_leaveReview(() => backTarget.navigate(context)));
+          unawaited(_leaveReview(goBack));
         }
       },
       child: AppDesktopShell(
@@ -1240,15 +1257,15 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           onTap: _handleDonationBack,
                         )
                       : AppBackLink(
-                          label: backTarget.label,
+                          label: backToVault
+                              ? context.l10n.commonBack
+                              : backTarget.label,
                           minWidth: 60,
                           onTap: () => _ledgerPhase != null
                               ? _dismissLedgerSigningModal()
                               : keystonePhase != null
                               ? _cancelSigningAndRefreshReview()
-                              : _leaveReview(
-                                  () => backTarget.navigate(context),
-                                ),
+                              : _leaveReview(goBack),
                         ),
                   backLinkMinWidth: 60,
                 ),
@@ -1280,12 +1297,11 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             : () => unawaited(_handleSend()),
                       )
                     : SendReviewContentView(
-                        fundingSource: _reviewArgs.fundingPool == null
-                            ? null
-                            : fundingPoolLabel(
-                                context,
-                                _reviewArgs.fundingPool!,
-                              ),
+                        fundingSource: reviewFundingSource(
+                          context.l10n,
+                          _reviewArgs.flowKind,
+                          _reviewArgs.fundingPool,
+                        ),
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null

@@ -15086,13 +15086,7 @@ abstract class AppLocalizations {
   /// **'Finishing wallet sync.'**
   String get sendFinishingSync;
 
-  /// Public input funding source in Send; includes legacy transparent coins as well as Quantum-Safe coins.
-  ///
-  /// In en, this message translates to:
-  /// **'Post-quantum / Transparent'**
-  String get sendFundingPublic;
-
-  /// Label above the mutually exclusive Shielded and public input funding selector in Send.
+  /// Source label on the Post-quantum vault Send review.
   ///
   /// In en, this message translates to:
   /// **'From'**
@@ -15707,14 +15701,32 @@ abstract class AppLocalizations {
   /// Send composer error when the selected Quantum-Safe funding route cannot cover a payment.
   ///
   /// In en, this message translates to:
-  /// **'Not enough Post-quantum or transparent funds.'**
+  /// **'Insufficient Post-quantum balance'**
   String get sendQuantumSafeInsufficient;
 
   /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
   ///
   /// In en, this message translates to:
-  /// **'Messages are not supported for this Post-quantum transfer. Remove the message or choose Shielded funds.'**
+  /// **'Messages aren’t supported for this Post-quantum transfer.'**
   String get sendQuantumSafeMemoUnsupported;
+
+  /// Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send.
+  ///
+  /// In en, this message translates to:
+  /// **'For TEX, withdraw to Shielded first.'**
+  String get sendVaultTexUnsupported;
+
+  /// Valid recipient without an output supported by Post-quantum vault Send.
+  ///
+  /// In en, this message translates to:
+  /// **'This address can’t receive funds from the vault.'**
+  String get sendVaultUnsupported;
+
+  /// The active network or hardware account cannot make a Post-quantum payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum transfers are unavailable.'**
+  String get sendPostQuantumUnavailable;
 
   /// Section header above recently used recipients on the mobile recipient step.
   ///

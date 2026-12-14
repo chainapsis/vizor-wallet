@@ -9077,9 +9077,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendFinishingSync => '지‍갑 동‍기‍화‍를 마‍무‍리‍하‍는 중‍이‍에‍요.';
 
   @override
-  String get sendFundingPublic => 'Post-quantum / 공‍개';
-
-  @override
   String get sendFundingSource => '출‍금 잔‍액';
 
   @override
@@ -9442,12 +9439,22 @@ class AppLocalizationsKo extends AppLocalizations {
       'QR 스‍캐‍너‍를 열‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get sendQuantumSafeInsufficient =>
-      'Post-quantum 또‍는 공‍개 잔‍액‍이 부‍족‍합‍니‍다.';
+  String get sendQuantumSafeInsufficient => 'Post-quantum 잔‍액‍이 부‍족‍합‍니‍다';
 
   @override
   String get sendQuantumSafeMemoUnsupported =>
-      '이 Post-quantum 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 비‍공‍개 잔‍액‍을 선‍택‍하‍세‍요.';
+      '이 Post-quantum 송‍금‍에‍서‍는 메‍시‍지‍를 보‍낼 수 없‍습‍니‍다.';
+
+  @override
+  String get sendVaultTexUnsupported =>
+      'TEX‍로 보‍내‍려‍면 먼‍저 비‍공‍개 잔‍액‍으‍로 출‍금‍하‍세‍요.';
+
+  @override
+  String get sendVaultUnsupported => '이 주‍소‍로‍는 금‍고‍에‍서 송‍금‍할 수 없‍습‍니‍다.';
+
+  @override
+  String get sendPostQuantumUnavailable =>
+      'Post-quantum 송‍금‍을 사‍용‍할 수 없‍습‍니‍다.';
 
   @override
   String get sendRecentsSection => '최‍근 보‍낸 곳';

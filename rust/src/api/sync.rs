@@ -997,12 +997,16 @@ pub struct BlockMetaInfo {
 /// the kind it decoded to, but its encoding belongs to a network other than
 /// the one this build talks to. For input that is not an address we can send
 /// to at all, `address_type` is `"invalid"` and `wrong_network` is false.
+#[frb]
 pub struct AddressValidationResult {
     pub is_valid: bool,
     pub address_type: String,
     pub wrong_network: bool,
     /// Equivalent TEX address for a valid P2PKH recipient; absent for every other kind.
     pub tex_address: Option<String>,
+    /// This recipient cannot be paid from a Post-quantum vault.
+    #[frb(default = false)]
+    pub vault_unsupported: bool,
 }
 
 // ======================== Panic Guard ========================
@@ -1304,11 +1308,13 @@ pub fn validate_address(
             Ok(wallet_sync::AddressValidation::Valid {
                 address_type,
                 tex_address,
+                vault_unsupported,
             }) => Ok(AddressValidationResult {
                 is_valid: true,
                 address_type,
                 wrong_network: false,
                 tex_address,
+                vault_unsupported,
             }),
             Ok(wallet_sync::AddressValidation::WrongNetwork { address_type }) => {
                 Ok(AddressValidationResult {
@@ -1316,6 +1322,7 @@ pub fn validate_address(
                     address_type,
                     wrong_network: true,
                     tex_address: None,
+                    vault_unsupported: true,
                 })
             }
             Err(_) => Ok(AddressValidationResult {
@@ -1323,6 +1330,7 @@ pub fn validate_address(
                 address_type: "invalid".into(),
                 wrong_network: false,
                 tex_address: None,
+                vault_unsupported: true,
             }),
         }
     })

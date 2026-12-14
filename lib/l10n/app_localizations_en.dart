@@ -9205,9 +9205,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendFinishingSync => 'Finishing wallet sync.';
 
   @override
-  String get sendFundingPublic => 'Post-quantum / Transparent';
-
-  @override
   String get sendFundingSource => 'From';
 
   @override
@@ -9584,12 +9581,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t open the QR scanner. Try again.';
 
   @override
-  String get sendQuantumSafeInsufficient =>
-      'Not enough Post-quantum or transparent funds.';
+  String get sendQuantumSafeInsufficient => 'Insufficient Post-quantum balance';
 
   @override
   String get sendQuantumSafeMemoUnsupported =>
-      'Messages are not supported for this Post-quantum transfer. Remove the message or choose Shielded funds.';
+      'Messages aren’t supported for this Post-quantum transfer.';
+
+  @override
+  String get sendVaultTexUnsupported => 'For TEX, withdraw to Shielded first.';
+
+  @override
+  String get sendVaultUnsupported =>
+      'This address can’t receive funds from the vault.';
+
+  @override
+  String get sendPostQuantumUnavailable =>
+      'Post-quantum transfers are unavailable.';
 
   @override
   String get sendRecentsSection => 'Recents';

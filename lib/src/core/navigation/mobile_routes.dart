@@ -56,6 +56,7 @@ import '../../features/send/services/send_flow.dart'
         LedgerBroadcastArgs,
         SendReviewArgs,
         sanitisePaymentRequestLabel;
+import '../../features/send/models/send_funding.dart';
 import '../../features/send/models/send_prefill_args.dart';
 import '../../features/send/screens/mobile/mobile_send_screen.dart';
 import '../../features/send/screens/mobile/mobile_send_status_screen.dart';
@@ -317,8 +318,8 @@ List<RouteBase> _walletRoutes() {
           key: payloadScopedPageKey(state, prefill?.id),
           child: MobileSendScreen(
             useRouteSteps: true,
-            initialFundingPool: prefill?.source == 'post-quantum-vault'
-                ? 'quantum_safe_only'
+            initialFundingPool: prefill?.fromVault == true
+                ? SendFunding.vault.pool
                 : null,
             initialRecipient:
                 prefill?.address ?? (extra is String ? extra : null),

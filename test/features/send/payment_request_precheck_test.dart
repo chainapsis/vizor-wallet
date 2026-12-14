@@ -85,6 +85,7 @@ class FakeSendApi {
     bool isPaymentRequest = false,
     String? requestedBy,
     BigInt? requestedAmountZatoshi,
+    required String fundingPool,
   }) async {
     proposeCalls++;
     lastProposedMemo = memo;
@@ -92,6 +93,7 @@ class FakeSendApi {
     final failure = proposeThrows;
     if (failure != null) throw failure;
     return SendReviewArgs(
+      fundingPool: fundingPool,
       proposalId: BigInt.from(7),
       sendFlowId: sendFlowId,
       proposalAccountUuid: accountUuid,
@@ -121,7 +123,7 @@ class FakeSendApi {
   PaymentRequestPrecheck get precheck => PaymentRequestPrecheck(
     isLedgerAccount: (_) => isLedger,
     spendableIsAuthoritativeNow: () => spendableIsAuthoritativeNow,
-    spendableBalanceNow: () => spendableBalanceNow ?? BigInt.zero,
+    spendableBalanceNow: (_) => spendableBalanceNow ?? BigInt.zero,
     validateAddress: validateAddress,
     readNetworkName: () => networkName,
     proposeTransfer: proposeTransfer,
@@ -164,6 +166,42 @@ Future<PaymentRequestPrecheckResult> run(
 }
 
 void main() {
+  test('a memo on a vault request is never silently dropped', () async {
+    final api = FakeSendApi();
+    final request = prefill(
+      memoText: 'invoice',
+    ).withRequestSource(PaymentRequestSource.pastedLink, fromVault: true);
+    final failed =
+        await run(api, request: request) as PaymentRequestPrecheckFailed;
+    expect(failed.issue, PaymentRequestCheckIssue.unsupportedMemo);
+    expect(api.proposeCalls, 0);
+  });
+  test(
+    'scans retain the originating pool through validation and proposal',
+    () async {
+      final api = FakeSendApi();
+      final vault = prefill().withRequestSource(
+        PaymentRequestSource.qrCode,
+        fromVault: true,
+      );
+      expect(vault.fingerprint, isNot(prefill().fingerprint));
+      final ready =
+          await run(api, request: vault) as PaymentRequestPrecheckReady;
+      expect(ready.reviewArgs?.fundingPool, 'quantum_safe_only');
+      api.addressType = 'tex';
+      final blocked =
+          await run(api, request: vault)
+              as PaymentRequestPrecheckInvalidAddress;
+      expect(blocked.issue, PaymentRequestCheckIssue.vaultTex);
+      expect(api.proposeCalls, 1);
+      final ordinary = await run(api) as PaymentRequestPrecheckReady;
+      expect(ordinary.reviewArgs?.fundingPool, 'shielded_only');
+      api.addressType = 'quantum_safe';
+      final pq = await run(api) as PaymentRequestPrecheckReady;
+      expect(pq.reviewArgs?.fundingPool, 'ironwood');
+    },
+  );
+
   test('a payable request proposes and hands back a live proposal', () async {
     final api = FakeSendApi();
     final result = await run(api);

@@ -95,6 +95,7 @@ String? _lastEstimateSendMaxToAddress;
 String? _lastEstimateSendMaxMemo;
 String? _lastProposeToAddress;
 String? _lastFeePool;
+String? _lastMaxPool;
 String? _lastProposalPool;
 String? _lastProposeAccountUuid;
 String? _lastProposeMemo;
@@ -197,6 +198,7 @@ class _RustApiFake implements RustLibApi {
     String? fundingPool,
   }) async {
     _estimateSendMaxCalls++;
+    _lastMaxPool = fundingPool;
     _lastEstimateSendMaxToAddress = toAddress;
     _lastEstimateSendMaxMemo = memo;
     final builder = _sendMaxEstimateBuilder;
@@ -296,6 +298,19 @@ class _FakeSyncNotifier extends SyncNotifier {
 }
 
 class _FundingSyncNotifier extends _FakeSyncNotifier {
+  @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+  }) {
+    if (quantumSafe) return operation();
+    return super.runWithAuthoritativeSpendable(
+      accountUuid: accountUuid,
+      operation: operation,
+    );
+  }
+
   void keepOnlyDisplayedNotes() {
     state = AsyncData(
       state.requireValue.copyWith(
@@ -307,7 +322,12 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
   }
 
   void setPqBalance(BigInt value) {
-    state = AsyncData(state.requireValue.copyWith(quantumSafeBalance: value));
+    state = AsyncData(
+      state.requireValue.copyWith(
+        quantumSafeBalance: value,
+        hasQuantumSafeBalanceData: true,
+      ),
+    );
   }
 }
 
@@ -532,6 +552,9 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  String? initialAddressType,
+  bool initialMaxMode = false,
+  String? initialFundingPool,
   bool refreshReviewFeeOnInit = false,
   bool? postQuantumActive,
   bool initialReview = false,
@@ -571,6 +594,9 @@ Widget _app({
       GoRoute(
         path: '/send',
         builder: (_, _) => MobileSendScreen(
+          initialFundingPool: initialFundingPool,
+          initialAddressType: initialAddressType,
+          initialMaxMode: initialMaxMode,
           loadWalletDbPath: () async => '/tmp/zcash-test',
           openScanner:
               openScanner ?? (_, {required String networkName}) async => null,
@@ -1022,6 +1048,7 @@ void main() {
     _lastEstimateSendMaxMemo = null;
     _lastProposeToAddress = null;
     _lastFeePool = null;
+    _lastMaxPool = null;
     _lastProposalPool = null;
     _lastProposeAccountUuid = null;
     _lastProposeMemo = null;
@@ -1032,31 +1059,112 @@ void main() {
       ..devicePixelRatio = 1.0;
   });
 
+  testWidgets('Ordinary Send never offers public inputs', (tester) async {
+    final sync = _FundingSyncNotifier();
+    await tester.pumpWidget(
+      _app(postQuantumActive: true, syncNotifier: () => sync),
+    );
+    await tester.pumpAndSettle();
+    await _enterAddress(tester, _shieldedAddress);
+    final selector = find.byKey(const ValueKey('send_funding_pool'));
+    expect(selector, findsNothing);
+    sync.setPqBalance(BigInt.from(100000000));
+    await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+    sync.setPqBalance(BigInt.zero);
+    await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+    sync.setPqBalance(BigInt.from(100000000));
+    await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+    sync.keepOnlyDisplayedNotes();
+    await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+  });
+
   testWidgets(
-    'Send tracks public funds independently of the shielded balance',
+    'editing a vault request with a memo stays on the recipient step',
     (tester) async {
-      final sync = _FundingSyncNotifier();
       await tester.pumpWidget(
-        _app(postQuantumActive: true, syncNotifier: () => sync),
+        _app(
+          initialFundingPool: 'quantum_safe_only',
+          initialRecipient: _shieldedAddress,
+          initialAmount: '1',
+          isPaymentRequest: true,
+          initialMemo: 'invoice',
+          postQuantumActive: true,
+        ),
       );
       await tester.pumpAndSettle();
-      await _enterAddress(tester, _shieldedAddress);
-      final selector = find.byKey(const ValueKey('send_funding_pool'));
-      expect(selector, findsNothing);
-      sync.setPqBalance(BigInt.from(100000000));
-      await tester.pumpAndSettle();
-      expect(selector, findsOneWidget);
-      sync.setPqBalance(BigInt.zero);
-      await tester.pumpAndSettle();
-      expect(selector, findsNothing);
-      sync.setPqBalance(BigInt.from(100000000));
-      await tester.pumpAndSettle();
-      expect(selector, findsOneWidget);
-      sync.keepOnlyDisplayedNotes();
-      await tester.pumpAndSettle();
-      expect(selector, findsNothing);
+      expect(
+        find.text('Messages aren’t supported for this Post-quantum transfer.'),
+        findsOneWidget,
+      );
+      expect(_lastProposalPool, isNull);
     },
   );
+
+  testWidgets(
+    'explicit legacy deposit keeps its own source through Max and confirmation',
+    (tester) async {
+      _proposeSendSucceeds = true;
+      await tester.pumpWidget(
+        _app(
+          initialFundingPool: 'transparent',
+          initialRecipient: 'pq-test',
+          initialAddressType: 'quantum_safe',
+          initialAmount: '4.9999',
+          initialReview: true,
+          refreshReviewFeeOnInit: true,
+          initialMaxMode: true,
+          initialFeeZatoshi: BigInt.from(10000),
+          flowKind: SendFlowKind.quantumSafeMoveIn,
+          postQuantumActive: true,
+          syncNotifier: _FundingSyncNotifier.new,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Transparent'), findsOneWidget);
+      expect(_lastMaxPool, 'transparent');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_lastProposalPool, 'transparent');
+    },
+  );
+
+  testWidgets('Vault Send always quotes and proposes with PQ inputs', (
+    tester,
+  ) async {
+    _proposeSendSucceeds = true;
+    final sync = _FundingSyncNotifier();
+    SendReviewArgs? submitted;
+    await tester.pumpWidget(
+      _app(
+        initialFundingPool: 'quantum_safe_only',
+        initialRecipient: _transparentAddress,
+        postQuantumActive: true,
+        syncNotifier: () => sync,
+        onStatusRoute: (args) => submitted = args,
+      ),
+    );
+    await tester.pumpAndSettle();
+    sync.setPqBalance(BigInt.from(300000000));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+    await tester.pumpAndSettle();
+    await _enterAmount(tester, '1');
+    expect(_lastFeePool, 'quantum_safe_only');
+    await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+    await tester.pumpAndSettle();
+    expect(_lastProposalPool, 'quantum_safe_only');
+    expect(submitted?.fromVault, isTrue);
+  });
 
   testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
@@ -1122,6 +1230,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
         await tester.pumpAndSettle();
         expect(_lastProposeToAddress, _texAddress);
+        expect(_lastProposalPool, 'shielded_only');
         expect(submitted?.address, _transparentAddress);
         expect(submitted?.requiresTransparentInputs, isTrue);
       } finally {
@@ -6349,6 +6458,7 @@ PaymentRequestPrecheck _readyPaymentRequestPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => SendReviewArgs(
         proposalId: BigInt.from(77),
         sendFlowId: sendFlowId,

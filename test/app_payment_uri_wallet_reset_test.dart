@@ -492,6 +492,7 @@ PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => SendReviewArgs(
         proposalId: BigInt.one,
         sendFlowId: sendFlowId,

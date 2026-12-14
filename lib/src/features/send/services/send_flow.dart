@@ -26,7 +26,7 @@ import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
-import '../../../core/zcash/send_funding.dart';
+import '../models/send_funding.dart';
 import '../../../core/zcash/transparent_ledger_errors.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../core/zcash/zip321_payment_request.dart'
@@ -90,6 +90,21 @@ enum SendFlowKind {
   quantumSafeMoveOut,
 }
 
+/// Only show a source on Vault sends and explicit moves between balances.
+String? reviewFundingSource(
+  AppLocalizations l10n,
+  SendFlowKind kind,
+  String? pool,
+) {
+  if (pool == SendFunding.vault.pool) return l10n.poolQuantumSafe;
+  if (kind != SendFlowKind.quantumSafeMoveIn) return null;
+  return switch (pool) {
+    'transparent' => l10n.poolTransparent,
+    'ironwood' => l10n.poolShielded,
+    _ => null,
+  };
+}
+
 /// Where a send flow returns when it ends; ordinary sends go Home.
 String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
   SendFlowKind.send => '/home',
@@ -141,6 +156,8 @@ class SendReviewArgs {
   final String? memo;
   final String? fundingPool;
   final SendFlowKind flowKind;
+  bool get fromVault =>
+      flowKind == SendFlowKind.send && fundingPool == SendFunding.vault.pool;
 
   /// This send answers a ZIP-321 payment request rather than being composed
   /// from scratch. The review framing reads it, and a completed broadcast
@@ -490,10 +507,17 @@ Future<SendReviewArgs> proposeSendTransferWith({
     texAddress: texAddress,
     requiresTransparentInputs: requiresTransparentInputs,
   );
-  // Donation also comes through here when a hardware review is retried.
-  final nativeFundingPool = flowKind == SendFlowKind.donation
-      ? kShieldedOnlyFundingPool
-      : fundingPool;
+  // Re-resolve at the shared boundary, including review retries. Only the
+  // explicit Vault deposit/withdraw flows may choose their own input pools.
+  final nativeFundingPool = switch (flowKind) {
+    SendFlowKind.donation => SendFunding.shielded.pool,
+    SendFlowKind.send => SendFunding.resolve(
+      fromVault: fundingPool == SendFunding.vault.pool,
+      addressType: addressType,
+    ).pool,
+    SendFlowKind.quantumSafeMoveIn ||
+    SendFlowKind.quantumSafeMoveOut => fundingPool,
+  };
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: accountUuid,
@@ -529,7 +553,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
     feeZatoshi: proposal.feeZatoshi,
     memo: (memo != null && memo.isNotEmpty) ? memo : null,
     needsSaplingParams: proposal.needsSaplingParams,
-    fundingPool: fundingPool,
+    fundingPool: nativeFundingPool,
     isPaymentRequest: isPaymentRequest,
     requestedBy: sanitisePaymentRequestLabel(requestedBy),
     requestedAmountZatoshi: requestedAmountZatoshi,
@@ -624,10 +648,14 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
+bool isSendShortfall(String lower) =>
+    lower.contains('insufficient') || lower.contains('not enough');
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   String raw, {
   SendFlowKind flowKind = SendFlowKind.send,
+  bool fromVault = false,
 }) {
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
@@ -644,8 +672,10 @@ String friendlyProposeSendError(
       lower.contains('wallet must sync')) {
     return l10n.sendErrorSyncFinishing;
   }
-  if (lower.contains('insufficientfunds') || lower.contains('insufficient')) {
-    return l10n.sendErrorInsufficientShielded;
+  if (isSendShortfall(lower)) {
+    return fromVault
+        ? l10n.sendQuantumSafeInsufficient
+        : l10n.sendErrorInsufficientShielded;
   }
   if (lower.contains('grpc connect failed') ||
       lower.contains('connection refused') ||
@@ -669,12 +699,18 @@ String friendlyProposeSendError(
       : l10n.sendErrorSendFailed;
 }
 
-String friendlyBroadcastError(AppLocalizations l10n, String raw) {
+String friendlyBroadcastError(
+  AppLocalizations l10n,
+  String raw, {
+  bool fromVault = false,
+}) {
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   final lower = raw.toLowerCase();
-  if (lower.contains('insufficientfunds') || lower.contains('insufficient')) {
-    return l10n.sendErrorInsufficientShielded;
+  if (isSendShortfall(lower)) {
+    return fromVault
+        ? l10n.sendQuantumSafeInsufficient
+        : l10n.sendErrorInsufficientShielded;
   }
   if (lower.contains('grpc connect failed') ||
       lower.contains('connection refused') ||
@@ -839,7 +875,11 @@ Future<SendBroadcastOutcome> runSendBroadcast({
       return SendBroadcastOutcome(
         phase: SendBroadcastPhase.failed,
         proposalConsumed: false,
-        error: friendlyBroadcastError(l10n, error.toString()),
+        error: friendlyBroadcastError(
+          l10n,
+          error.toString(),
+          fromVault: args.fromVault,
+        ),
       );
     }
   }
@@ -850,7 +890,11 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: true,
-      error: friendlyBroadcastError(l10n, error.toString()),
+      error: friendlyBroadcastError(
+        l10n,
+        error.toString(),
+        fromVault: args.fromVault,
+      ),
     );
   }
 }
@@ -1316,7 +1360,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     final message = canRetryBroadcast
         ? l10n.sendStatusRetryAfterSync
         : saplingRecipientClosedMessage(l10n, e) ??
-              friendlyBroadcastError(l10n, e.toString());
+              friendlyBroadcastError(
+                l10n,
+                e.toString(),
+                fromVault: args.fromVault,
+              );
     if (canRetryBroadcast) return await retainedForRetry(message);
     if (await abortRequested()) return aborted();
     if (!proposalReleased) {
