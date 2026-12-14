@@ -1,4 +1,7 @@
 import 'dart:ui' as ui;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/features/pay/widgets/pay_wizard_stepper.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -17,6 +20,13 @@ import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amou
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_background.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
+
+class _PickerPrivacy extends PrivacyModeNotifier {
+  @override
+  bool build() => false;
+
+  void hide() => state = true;
+}
 
 void postQuantumControlTests() {
   setUpAll(loadAppTestFonts);
@@ -231,6 +241,81 @@ void postQuantumControlTests() {
     }
   });
 
+  for (final deposit in [true, false]) {
+    testWidgets(
+      'Vault amount input keeps Pay editing behavior (deposit=$deposit)',
+      (tester) async {
+        const mobile = kAppFormFactor == AppFormFactor.mobile;
+        await tester.binding.setSurfaceSize(
+          mobile ? const Size(393, 852) : const Size(1080, 720),
+        );
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          FigmaCompareApp(
+            scenario: figmaCompareScenarios.firstWhere(
+              (s) => s.id == (deposit ? 'pq-deposit' : 'pq-withdraw'),
+            ),
+            themeMode: ThemeMode.light,
+            captureBoundaryKey: GlobalKey(),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final input = find.byType(TextField);
+        final field = tester.widget<TextField>(input);
+        final controller = field.controller!;
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+        expect(field.cursorWidth, 3);
+        expect(
+          find.byType(PayWizardStepper),
+          deposit && !mobile ? findsOneWidget : findsNothing,
+        );
+        await tester.enterText(input, ',5');
+        await tester.pump();
+        expect(controller.text, '0.5');
+        expect(controller.selection.extentOffset, 3);
+        await tester.enterText(input, '1.23456789');
+        await tester.enterText(input, '1.234567890');
+        await tester.pump();
+        expect(controller.text, '1.23456789');
+        expect(controller.selection.extentOffset, 10);
+        final view = tester.widget<PostQuantumAmountView>(
+          find.byType(PostQuantumAmountView),
+        );
+        expect(view.destinationAddress, isNotEmpty);
+        expect(view.onContinue, isNotNull);
+        if (mobile) {
+          expect(
+            tester
+                .getSize(
+                  find.ancestor(
+                    of: find.text('Continue'),
+                    matching: find.byType(AppButton),
+                  ),
+                )
+                .width,
+            361,
+          );
+          await tester.binding.setSurfaceSize(const Size(320, 640));
+          tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+          addTearDown(tester.view.resetViewInsets);
+        }
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        await tester.enterText(input, '21000000.00000001');
+        await tester.pump();
+        expect(controller.text, '21000000.00000001');
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('Entire balance stays visible and cannot replace the source', (
     tester,
   ) async {
@@ -241,25 +326,29 @@ void postQuantumControlTests() {
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
     QuantumVaultSource? result;
+    final privacy = _PickerPrivacy();
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: appSupportedLocales(),
-        builder: (context, child) =>
-            AppThemeHost(themeMode: ThemeMode.light, child: child!),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () async {
-                result = await choosePostQuantumSource(
-                  context,
-                  selected: QuantumVaultSource.transparent,
-                  shielded: '1 ZEC',
-                  transparent: '2 ZEC',
-                  entire: '3 ZEC',
-                );
-              },
-              child: const Text('Open picker'),
+      ProviderScope(
+        overrides: [privacyModeProvider.overrideWith(() => privacy)],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: appSupportedLocales(),
+          builder: (context, child) =>
+              AppThemeHost(themeMode: ThemeMode.light, child: child!),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await choosePostQuantumSource(
+                    context,
+                    selected: QuantumVaultSource.transparent,
+                    shielded: '1 ZEC',
+                    transparent: '2 ZEC',
+                    entire: '3 ZEC',
+                  );
+                },
+                child: const Text('Open picker'),
+              ),
             ),
           ),
         ),
@@ -273,6 +362,11 @@ void postQuantumControlTests() {
     );
     expect(entire, findsOneWidget);
     expect(tester.widget<MobileRadioCard>(entire).enabled, isFalse);
+    expect(find.textContaining('2 ZEC'), findsOneWidget);
+    privacy.hide();
+    await tester.pump();
+    expect(find.textContaining('2 ZEC'), findsNothing);
+    expect(find.textContaining('••••••'), findsNWidgets(3));
     await tester.tap(entire, warnIfMissed: false);
     await tester.pump();
     await tester.tap(find.text('Confirm'));

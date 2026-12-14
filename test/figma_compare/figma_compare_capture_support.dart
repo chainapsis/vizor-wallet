@@ -17,6 +17,7 @@ import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widget
 import 'figma_compare_font_loader.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_background.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 const _windowAppearanceChannel = MethodChannel(
   'com.zcash.wallet/window_appearance',
@@ -163,15 +164,18 @@ void runFigmaCompareCaptureTest({
         await tester.runAsync(PostQuantumVaultBackground.loadProgram);
         await tester.pump();
       }
+      // Capture the expanding success ripple as in the two vault frames.
+      final vaultSuccess =
+          scenario.id == 'pq-deposited' || scenario.id == 'pq-withdrawn';
       // Route- and provider-driven modal scenarios are presented after the
       // first frame. Advance the standard Material sheet transition to its
       // resting state without using pumpAndSettle, which would hang on the
       // intentionally looping home-screen illustration motion.
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(Duration(milliseconds: vaultSuccess ? 252 : 400));
       // Prepared iOS sheets first lay out offstage for native corners, then
       // start their entrance on a post-frame callback. Advance that entrance
       // too; a single pump may capture its first, almost invisible frame.
-      await tester.pump(const Duration(milliseconds: 400));
+      if (!vaultSuccess) await tester.pump(const Duration(milliseconds: 400));
 
       if (scenario.id == 'mobile-home-receive-options-sheet') {
         await tester.tap(find.byKey(const ValueKey('mobile_home_receive')));
@@ -322,12 +326,12 @@ void runFigmaCompareCaptureTest({
           );
         }
       }
-      if (scenario.id == 'pq-deposit' || scenario.id == 'pq-withdraw') {
-        await tester.enterText(
-          find.byType(TextField),
-          scenario.id == 'pq-deposit' ? '12.00' : '1.23',
-        );
-        FocusManager.instance.primaryFocus?.unfocus();
+      if (const {
+        'pq-deposit',
+        'pq-picker',
+        'pq-withdraw',
+      }.contains(scenario.id)) {
+        await tester.enterText(find.byType(TextField), '12');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         // The valid input must drive the production route's enabled state.
@@ -336,8 +340,23 @@ void runFigmaCompareCaptureTest({
         );
         expect(view.onContinue, isNotNull);
         if (scenario.id == 'pq-deposit') {
-          expect(view.destinationAddress, isEmpty);
+          expect(view.destinationAddress, isNotEmpty);
         }
+        if (scenario.id == 'pq-picker') {
+          view.onChooseSource!();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 550));
+          await tester.pump();
+        }
+      }
+      if (scenario.id == 'pq-before-move') {
+        tester
+            .widget<QuantumVaultBeforeMoveView>(
+              find.byType(QuantumVaultBeforeMoveView),
+            )
+            .onUnderstoodChanged!();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
       }
       if (beforeCapture != null) await beforeCapture(tester);
       expect(tester.takeException(), isNull);

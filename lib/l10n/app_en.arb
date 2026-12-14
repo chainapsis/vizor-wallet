@@ -11025,9 +11025,22 @@
   "@postQuantumDepositFrom": {
     "description": "Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy."
   },
+  "postQuantumDeposited": "Deposited to\nPost-quantum vault",
+  "@postQuantumDeposited": {
+    "description": "Mobile success heading after a vault deposit is broadcast."
+  },
   "postQuantumEntireBalance": "Entire balance",
   "@postQuantumEntireBalance": {
     "description": "Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy."
+  },
+  "postQuantumFromPool": "From {pool}",
+  "@postQuantumFromPool": {
+    "description": "Source above the amount on a vault transfer review.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "postQuantumGetStarted": "Get Started",
   "@postQuantumGetStarted": {
@@ -11061,6 +11074,15 @@
   "@postQuantumProtectedTitle": {
     "description": "Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy."
   },
+  "postQuantumToPool": "To {pool}",
+  "@postQuantumToPool": {
+    "description": "Destination in the vault amount card.",
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
   "postQuantumUpgrade": "Zcash Bonsai Update",
   "@postQuantumUpgrade": {
     "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
@@ -11069,9 +11091,17 @@
   "@postQuantumVisible": {
     "description": "Post-quantum vault: postQuantumVisible. Figma-authored UI copy."
   },
+  "postQuantumWithdrawMobileTitle": "Withdraw from Post-quantum",
+  "@postQuantumWithdrawMobileTitle": {
+    "description": "Compact title on the mobile vault withdrawal page."
+  },
   "postQuantumWithdrawTitle": "Withdraw from Post-quantum vault",
   "@postQuantumWithdrawTitle": {
     "description": "Post-quantum flow: postQuantumWithdrawTitle. Figma-authored copy."
+  },
+  "postQuantumWithdrawn": "Withdrawn from\nPost-quantum vault",
+  "@postQuantumWithdrawn": {
+    "description": "Mobile success heading after a vault withdrawal is broadcast."
   },
   "privacyBalanceHiddenSaveFailed": "Balance hidden, but the setting couldn't be saved.",
   "@privacyBalanceHiddenSaveFailed": {
@@ -11174,7 +11204,7 @@
   "@quantumVaultCoins": {
     "description": "Move-out review of the quantum vault (Bonsai Regtest). Row label: how many coins (notes) the move spends."
   },
-  "quantumVaultConfirmMove": "Confirm & move",
+  "quantumVaultConfirmMove": "Confirm & deposit",
   "@quantumVaultConfirmMove": {
     "description": "Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move."
   },

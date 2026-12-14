@@ -497,6 +497,52 @@ void main() {
     expect(find.text('Sent!'), findsOneWidget);
   });
 
+  for (final moveIn in [true, false]) {
+    testWidgets('vault success presents its own receipt (deposit=$moveIn)', (
+      tester,
+    ) async {
+      final outcome = Completer<SendBroadcastOutcome>();
+      await tester.pumpWidget(
+        _app(
+          args: SendReviewArgs(
+            proposalId: BigInt.one,
+            sendFlowId: 'vault-flow',
+            proposalAccountUuid: 'account-1',
+            address: _address,
+            addressType: 'unified',
+            amountZatoshi: BigInt.one,
+            feeZatoshi: BigInt.one,
+            needsSaplingParams: false,
+            flowKind: moveIn
+                ? SendFlowKind.quantumSafeMoveIn
+                : SendFlowKind.quantumSafeMoveOut,
+          ),
+          broadcastRunner: _runner(outcome.future),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Go to activity'), findsNothing);
+      outcome.complete(
+        const SendBroadcastOutcome(
+          phase: SendBroadcastPhase.succeeded,
+          proposalConsumed: true,
+          txid: 'txid-1',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          moveIn
+              ? 'Deposited to\nPost-quantum vault'
+              : 'Withdrawn from\nPost-quantum vault',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Go to activity'), findsOneWidget);
+      expect(find.text('Done'), findsOneWidget);
+    });
+  }
+
   testWidgets('broadcast success shows the complete state with custom haptic', (
     tester,
   ) async {

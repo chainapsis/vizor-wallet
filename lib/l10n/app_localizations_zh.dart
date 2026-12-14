@@ -7979,7 +7979,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumDepositFrom => '存入来源';
 
   @override
+  String get postQuantumDeposited => '已存入后量子金库';
+
+  @override
   String get postQuantumEntireBalance => '全部余额';
+
+  @override
+  String postQuantumFromPool(String pool) {
+    return '来自$pool';
+  }
 
   @override
   String get postQuantumGetStarted => '开始使用';
@@ -8006,13 +8014,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
+  String postQuantumToPool(String pool) {
+    return '转至$pool';
+  }
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
   String get postQuantumVisible => '链上公开';
 
   @override
+  String get postQuantumWithdrawMobileTitle => '从后量子金库提取';
+
+  @override
   String get postQuantumWithdrawTitle => '从后量子金库提取';
+
+  @override
+  String get postQuantumWithdrawn => '已从后量子金库提取';
 
   @override
   String get privacyBalanceHiddenSaveFailed => '余额已隐藏，但无法保存设置。';
@@ -8108,7 +8127,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumVaultCoins => '币数';
 
   @override
-  String get quantumVaultConfirmMove => '确认并移入';
+  String get quantumVaultConfirmMove => '确认并存入';
 
   @override
   String get quantumVaultConfirmMoveOut => '确认并提取';

@@ -29,6 +29,8 @@ const _pages = [
   'receive-desktop-legacy',
   'receive-desktop-live-shielded',
   'desktop-home-quantum-safe',
+  'pq-picker',
+  'qv-move-out',
 ];
 
 void main() {
@@ -38,8 +40,22 @@ void main() {
   for (final (index, id) in _pages.indexed) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       final number = '${index + 1}'.padLeft(2, '0');
-      final size = id.startsWith('pq-vault') ? const Size(1080, 720) : viewport;
+      final size =
+          id.startsWith('pq-vault') ||
+              const {
+                'pq-deposit',
+                'pq-picker',
+                'pq-withdraw',
+                'pq-before-move',
+                'qv-review-shielded',
+                'qv-move-out',
+                'pq-deposited',
+                'pq-withdrawn',
+              }.contains(id)
+          ? const Size(1080, 720)
+          : viewport;
       runFigmaCompareCaptureTest(
+        captureRootOverlay: id == 'pq-picker',
         expectedFormFactor: AppFormFactor.desktop,
         defaultLogicalSize: viewport,
         defaultPixelRatio: 2,

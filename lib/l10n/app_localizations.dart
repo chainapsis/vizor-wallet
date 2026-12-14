@@ -14138,11 +14138,23 @@ abstract class AppLocalizations {
   /// **'Deposit from'**
   String get postQuantumDepositFrom;
 
+  /// Mobile success heading after a vault deposit is broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposited to\nPost-quantum vault'**
+  String get postQuantumDeposited;
+
   /// Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
   /// **'Entire balance'**
   String get postQuantumEntireBalance;
+
+  /// Source above the amount on a vault transfer review.
+  ///
+  /// In en, this message translates to:
+  /// **'From {pool}'**
+  String postQuantumFromPool(String pool);
 
   /// Post-quantum vault: postQuantumGetStarted. Figma-authored UI copy.
   ///
@@ -14192,6 +14204,12 @@ abstract class AppLocalizations {
   /// **'Protected against quantum computers'**
   String get postQuantumProtectedTitle;
 
+  /// Destination in the vault amount card.
+  ///
+  /// In en, this message translates to:
+  /// **'To {pool}'**
+  String postQuantumToPool(String pool);
+
   /// Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
@@ -14204,11 +14222,23 @@ abstract class AppLocalizations {
   /// **'Visible on-chain'**
   String get postQuantumVisible;
 
+  /// Compact title on the mobile vault withdrawal page.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw from Post-quantum'**
+  String get postQuantumWithdrawMobileTitle;
+
   /// Post-quantum flow: postQuantumWithdrawTitle. Figma-authored copy.
   ///
   /// In en, this message translates to:
   /// **'Withdraw from Post-quantum vault'**
   String get postQuantumWithdrawTitle;
+
+  /// Mobile success heading after a vault withdrawal is broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawn from\nPost-quantum vault'**
+  String get postQuantumWithdrawn;
 
   /// [security] Mobile flip-to-hide error toast: amounts are hidden for this session, but persisting that choice failed.
   ///
@@ -14357,7 +14387,7 @@ abstract class AppLocalizations {
   /// Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move.
   ///
   /// In en, this message translates to:
-  /// **'Confirm & move'**
+  /// **'Confirm & deposit'**
   String get quantumVaultConfirmMove;
 
   /// Move-out review of the quantum vault (Bonsai Regtest). Primary button that sends the move out.

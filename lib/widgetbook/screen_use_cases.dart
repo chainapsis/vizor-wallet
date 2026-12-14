@@ -6,6 +6,7 @@ import '../src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import '../src/features/quantum_safe/quantum_safe_move_in.dart';
 import '../src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_screens.dart';
+import '../src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import '../src/features/home/widgets/desktop_home_setup_carousel.dart'
     show quantumVaultNoticeProvider;
 import '../src/core/formatting/address_display.dart' show truncatedAddress;
@@ -7886,6 +7887,9 @@ Widget _buildQuantumSafeUseCase(
 }) => ProviderScope(
   overrides: [
     postQuantumActiveProvider.overrideWithValue(true),
+    vaultCachedReceiverProvider.overrideWith(
+      (ref, account) async => _vaultAddress,
+    ),
     postQuantumWithdrawReceiverProvider.overrideWithValue(
       (ref, account) async => _accountsDesignState.activeAddress!,
     ),
@@ -8095,8 +8099,8 @@ Widget _vaultReview(QuantumVaultMoveKind kind) {
       shieldedText: '12.00',
       transparentText: '0.45',
       feeText: fee,
-      vaultAddressText: truncatedAddress(_vaultAddress),
-      onCopyAddress: () {},
+      vaultAddressText: _vaultAddress,
+      pictureId: _accountsDesignState.activeAccount?.profilePictureId,
       onConfirm: () {},
       onCancel: () {},
     ),
@@ -8131,12 +8135,15 @@ Widget buildQuantumVaultDoneUseCase(BuildContext context) =>
     _vaultStatus(completed: true);
 
 Widget buildQuantumVaultMoveOutUseCase(BuildContext context) => _vaultPage(
-  const QuantumVaultMoveOutView(
+  QuantumVaultMoveOutView(
     amountText: '1.20',
     fiatText: r'$396.00',
-    coins: 2,
+    address: _accountsDesignState.activeAddress!,
+    pictureId: _accountsDesignState.activeAccount?.profilePictureId,
+    onConfirm: () {},
+    onCancel: () {},
     feeText: '0.0053',
-    receiveText: '1.1947',
+    receiveText: '1.20',
   ),
   funded: true,
 );
@@ -8196,6 +8203,25 @@ Widget buildPostQuantumVaultEmptyCapture(BuildContext context) =>
       ),
       mobile: kAppFormFactor == AppFormFactor.mobile,
     );
+Widget buildPostQuantumDepositedCapture(BuildContext context) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(disableAnimations: false),
+  child: buildMobileVaultSuccess(
+    context,
+    withdrawing: false,
+    onDone: () {},
+    onActivity: () {},
+  ),
+);
+Widget buildPostQuantumWithdrawnCapture(BuildContext context) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(disableAnimations: false),
+  child: buildMobileVaultSuccess(
+    context,
+    withdrawing: true,
+    onDone: () {},
+    onActivity: () {},
+  ),
+);
+
 Widget buildPostQuantumWithdrawCapture(BuildContext context) =>
     _buildQuantumSafeUseCase(
       kQuantumVaultMoveOutRoute,
@@ -8209,16 +8235,26 @@ Widget buildPostQuantumWithdrawCapture(BuildContext context) =>
           ),
     );
 
-Widget buildPostQuantumDepositCapture(BuildContext context) =>
-    _buildQuantumSafeUseCase(
-      kQuantumSafeMoveInRoute,
-      const QuantumVaultMoveInRoute(),
-      mobile: kAppFormFactor == AppFormFactor.mobile,
-      syncState: _homeSyncedState(
-        ironwoodBalance: BigInt.from(1200000000),
-        transparentBalance: BigInt.from(45000000),
+Widget buildPostQuantumPickerCapture(BuildContext context) =>
+    buildPostQuantumDepositCapture(context, picker: true);
+
+Widget buildPostQuantumDepositCapture(
+  BuildContext context, {
+  bool picker = false,
+}) => _buildQuantumSafeUseCase(
+  kQuantumSafeMoveInRoute,
+  const QuantumVaultMoveInRoute(),
+  mobile: kAppFormFactor == AppFormFactor.mobile,
+  syncState:
+      _homeSyncedState(
+        ironwoodBalance: picker ? BigInt.from(12333000000) : BigInt.zero,
+        transparentBalance: BigInt.from(picker ? 123000000 : 1312331200),
+      ).copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        hasQuantumSafeBalanceData: true,
       ),
-    );
+);
 
 Widget buildPostQuantumBeforeMoveCapture(BuildContext context) =>
     _buildQuantumSafeUseCase(

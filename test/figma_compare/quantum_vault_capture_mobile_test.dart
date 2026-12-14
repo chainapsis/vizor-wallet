@@ -25,12 +25,28 @@ void main() {
     'mobile-receive-legacy',
     'mobile-receive-shielded',
     'mobile-home-quantum-safe',
+    'pq-picker',
+    'qv-move-out',
+    'pq-deposited',
+    'pq-withdrawn',
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       runFigmaCompareCaptureTest(
+        captureRootOverlay: id == 'pq-picker',
         expectedFormFactor: AppFormFactor.mobile,
         // Match the Vault reference's frame; retain device insets elsewhere.
-        logicalSafeInsets: id.startsWith('pq-vault')
+        logicalSafeInsets:
+            id.startsWith('pq-vault') ||
+                const {
+                  'pq-deposit',
+                  'pq-picker',
+                  'pq-withdraw',
+                  'pq-before-move',
+                  'qv-review-shielded',
+                  'qv-move-out',
+                  'pq-deposited',
+                  'pq-withdrawn',
+                }.contains(id)
             ? const EdgeInsets.only(top: 55, bottom: 24)
             : const EdgeInsets.only(top: 59, bottom: 34),
         defaultLogicalSize: viewport,

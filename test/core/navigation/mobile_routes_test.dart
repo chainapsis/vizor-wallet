@@ -236,6 +236,10 @@ class _SeenPostQuantumIntro extends PostQuantumIntro {
 
 class _PostQuantumReceiveFixture implements ReceiveAddressService {
   @override
+  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) async =>
+      'cached-$accountUuid';
+
+  @override
   Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
       throw StateError('Synchronous receive fixture failure');
   @override
@@ -295,7 +299,7 @@ void main() {
         ),
       );
       await _settlePostQuantumNavigation(tester);
-      await tester.tap(find.text('Open vault'));
+      await tester.tap(find.text('Open'));
       await _settlePostQuantumNavigation(tester);
       expect(find.byType(PostQuantumVaultView), findsOneWidget);
       expect(find.byType(AppMobileTabBar), findsNothing);
@@ -341,6 +345,10 @@ void main() {
       await _settlePostQuantumNavigation(tester);
       final deposit = find.byType(QuantumVaultMoveInView);
       expect(deposit, findsOneWidget);
+      expect(
+        tester.widget<QuantumVaultMoveInView>(deposit).vaultAddress,
+        'cached-account-1',
+      );
       await tester.tap(find.text('Transparent'));
       await _settlePostQuantumNavigation(tester);
       await tester.tap(find.textContaining('Entire balance'));

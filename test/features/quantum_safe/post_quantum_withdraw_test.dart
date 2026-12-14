@@ -1,4 +1,6 @@
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_address_verify_sheet.dart';
+import 'package:zcash_wallet/src/features/send/widgets/verify_address_modal.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -189,6 +191,10 @@ void withdrawTests() {
     amountView(tester).onMax!();
     await tester.pumpAndSettle();
     expect(amountView(tester).controller.text, '0.99725');
+    expect(
+      amountView(tester).controller.selection,
+      const TextSelection.collapsed(offset: 7),
+    );
     amountView(tester).controller.text = '0.3';
     await tester.pump();
     amountView(tester).onContinue!();
@@ -200,6 +206,22 @@ void withdrawTests() {
     expect(review.amountText, '0.30');
     expect(review.receiveText, '0.30');
     expect(review.feeText, '0.00275');
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    await tester.tap(find.text(mobile ? 'Full address' : 'Show full address'));
+    await tester.pumpAndSettle();
+    final modal = find.byType(
+      mobile ? MobileAddressVerifySheet : VerifyAddressModal,
+    );
+    expect(modal, findsOneWidget);
+    expect(
+      mobile
+          ? tester.widget<MobileAddressVerifySheet>(modal).address
+          : tester.widget<VerifyAddressModal>(modal).address,
+      'native-a',
+    );
+    Navigator.of(tester.element(modal)).pop();
+    await tester.pumpAndSettle();
+    expect(cleanup.released, isEmpty);
     review.onCancel!();
     await tester.pumpAndSettle();
     expect(cleanup.released, hasLength(1));

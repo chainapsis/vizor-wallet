@@ -8628,7 +8628,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumDepositFrom => 'Deposit from';
 
   @override
+  String get postQuantumDeposited => 'Deposited to\nPost-quantum vault';
+
+  @override
   String get postQuantumEntireBalance => 'Entire balance';
+
+  @override
+  String postQuantumFromPool(String pool) {
+    return 'From $pool';
+  }
 
   @override
   String get postQuantumGetStarted => 'Get Started';
@@ -8655,13 +8663,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumProtectedTitle => 'Protected against quantum computers';
 
   @override
+  String postQuantumToPool(String pool) {
+    return 'To $pool';
+  }
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai Update';
 
   @override
   String get postQuantumVisible => 'Visible on-chain';
 
   @override
+  String get postQuantumWithdrawMobileTitle => 'Withdraw from Post-quantum';
+
+  @override
   String get postQuantumWithdrawTitle => 'Withdraw from Post-quantum vault';
+
+  @override
+  String get postQuantumWithdrawn => 'Withdrawn from\nPost-quantum vault';
 
   @override
   String get privacyBalanceHiddenSaveFailed =>
@@ -8767,7 +8786,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quantumVaultCoins => 'Coins';
 
   @override
-  String get quantumVaultConfirmMove => 'Confirm & move';
+  String get quantumVaultConfirmMove => 'Confirm & deposit';
 
   @override
   String get quantumVaultConfirmMoveOut => 'Confirm & withdraw';

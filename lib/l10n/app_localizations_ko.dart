@@ -8501,7 +8501,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumDepositFrom => '입‍금 자‍금‍원';
 
   @override
+  String get postQuantumDeposited => '포‍스‍트‍퀀‍텀 금‍고‍에 입‍금‍했‍어‍요';
+
+  @override
   String get postQuantumEntireBalance => '전‍체 잔‍액';
+
+  @override
+  String postQuantumFromPool(String pool) {
+    return '$pool‍에‍서';
+  }
 
   @override
   String get postQuantumGetStarted => '시‍작‍하‍기';
@@ -8528,13 +8536,24 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumProtectedTitle => '양‍자 컴‍퓨‍터‍로‍부‍터 보‍호';
 
   @override
+  String postQuantumToPool(String pool) {
+    return '받‍는 곳 · $pool';
+  }
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai 업‍데‍이‍트';
 
   @override
   String get postQuantumVisible => '온‍체‍인‍에 공‍개';
 
   @override
+  String get postQuantumWithdrawMobileTitle => '포‍스‍트‍퀀‍텀‍에‍서 출‍금';
+
+  @override
   String get postQuantumWithdrawTitle => '포‍스‍트‍퀀‍텀 금‍고‍에‍서 출‍금';
+
+  @override
+  String get postQuantumWithdrawn => '포‍스‍트‍퀀‍텀 금‍고‍에‍서 출‍금‍했‍어‍요';
 
   @override
   String get privacyBalanceHiddenSaveFailed =>
@@ -8640,7 +8659,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quantumVaultCoins => '코‍인';
 
   @override
-  String get quantumVaultConfirmMove => '확‍인‍하‍고 옮‍기‍기';
+  String get quantumVaultConfirmMove => '확‍인‍하‍고 입‍금‍하‍기';
 
   @override
   String get quantumVaultConfirmMoveOut => '확‍인 후 출‍금';

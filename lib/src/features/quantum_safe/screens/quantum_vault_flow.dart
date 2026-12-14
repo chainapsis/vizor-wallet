@@ -10,13 +10,13 @@ import '../../send/models/send_prefill_args.dart';
 
 import 'dart:async';
 
-import 'package:flutter/services.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/feedback/app_haptics.dart';
-import '../../../core/formatting/address_display.dart';
+import '../../../core/config/network_config.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
@@ -183,10 +183,26 @@ bool _ready(WidgetRef ref) {
 /// Blocks a catch-up sync may trail the tip while the vault stays usable.
 const _kTipSlackBlocks = 2;
 
-void _copy(BuildContext context, String address) {
-  unawaited(Clipboard.setData(ClipboardData(text: address)));
-  unawaited(AppHaptics.copy());
-  showAppToast(context, context.l10n.commonAddressCopied);
+// Only read the persisted receiver here. Discovery, refill and the authoritative
+// choice of receiver stay on the Max/Continue path.
+final vaultCachedReceiverProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, account) {
+      ref.watch(quantumSafeDiscoveryRevisionProvider);
+      return ref
+          .watch(receiveAddressServiceProvider)
+          .readCachedBonsaiReceiveAddress(account);
+    });
+
+String _balance(BigInt? value, bool hidden) => value == null
+    ? '—'
+    : '${_amount(value, hidden)} $kZcashDefaultCurrencyTicker';
+
+void _fillMax(TextEditingController controller, BigInt value) {
+  final text = ZecAmount.fromZatoshi(value).activityDetail.amountText;
+  controller.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
 }
 
 /// Settings › Quantum vault: first visit when empty, otherwise the vault.
@@ -266,13 +282,14 @@ class QuantumVaultMoveInRoute extends ConsumerStatefulWidget {
 
 class _QuantumVaultMoveInRouteState
     extends ConsumerState<QuantumVaultMoveInRoute> {
-  final _controller = TextEditingController();
+  final _controller = VaultAmountController();
   final _focusNode = FocusNode();
   QuantumVaultSource? _source;
 
   /// Discovery, then this account's Quantum-Safe address, started lazily by
   /// Max or Continue so preparing the wallet never holds up the amount form.
   Future<String>? _address;
+  String? _preparedReceiver;
   Object? _error;
   bool _busy = false;
   String? _account;
@@ -297,8 +314,7 @@ class _QuantumVaultMoveInRouteState
     _error = null;
     _controller.clear();
     _address = null;
-    if (account == null) return;
-    // Defer discovery and key issuance until Max or Continue is requested.
+    _preparedReceiver = null;
   }
 
   @override
@@ -339,6 +355,7 @@ class _QuantumVaultMoveInRouteState
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
+      setState(() => _preparedReceiver = receiver);
       await action(receiver);
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -354,6 +371,8 @@ class _QuantumVaultMoveInRouteState
 
   Future<void> _max(String account, QuantumVaultSource source) {
     final generation = _accountGeneration;
+    final originalText = _controller.text;
+    _source = source;
     return _run((address) async {
       final estimate = await ref
           .read(syncProvider.notifier)
@@ -375,10 +394,9 @@ class _QuantumVaultMoveInRouteState
       if (mounted &&
           _accountGeneration == generation &&
           _account == account &&
+          _controller.text == originalText &&
           (_source ?? source) == source) {
-        _controller.text = ZecAmount.fromZatoshi(
-          estimate.amountZatoshi,
-        ).activityDetail.amountText;
+        _fillMax(_controller, estimate.amountZatoshi);
       }
     });
   }
@@ -455,10 +473,17 @@ class _QuantumVaultMoveInRouteState
       totalText: _amount(entire, hidden),
       amountText: '',
       fiatText: _fiat(ref, amount, false),
-      vaultAddress: '',
+      vaultAddress:
+          _preparedReceiver ??
+          (account == null
+              ? null
+              : ref.watch(vaultCachedReceiverProvider(account)).value) ??
+          '',
+      vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
       status: status,
       statusBusy: status != null && _error == null,
       onSourceChanged: (value) {
+        if (_account != account || value == source) return;
         unawaited(AppHaptics.selection());
         setState(() {
           _source = value;
@@ -571,7 +596,6 @@ class _QuantumVaultBeforeMoveRouteState
             setState(() => _understood = !_understood);
           },
     onContinue: _proposing ? null : _continue,
-    onBack: () => context.pop(),
   );
 }
 
@@ -709,8 +733,12 @@ class _QuantumVaultReviewRouteState
         shieldedText: '',
         transparentText: '',
         feeText: _amount(args.feeZatoshi, false),
-        vaultAddressText: truncatedAddress(args.address),
-        onCopyAddress: () => _copy(context, args.address),
+        vaultAddressText: args.address,
+        pictureId: ref
+            .watch(accountProvider)
+            .value
+            ?.activeAccount
+            ?.profilePictureId,
         cancelling: _cancelling,
         onConfirm: canConfirm ? confirm : null,
         onCancel: _cancelling ? null : () => unawaited(cancel()),
@@ -739,7 +767,7 @@ class _QuantumVaultMoveOutRouteState
   int _generation = 0;
   Future<String>? _receiver;
   String? _address;
-  final _amountController = TextEditingController();
+  final _amountController = VaultAmountController();
 
   @override
   SendReviewArgs? get proposal => _args;
@@ -842,9 +870,7 @@ class _QuantumVaultMoveOutRouteState
               _current(account, generation) &&
               ModalRoute.of(context)?.isCurrent != false &&
               _amountController.text == originalText) {
-            _amountController.text = ZecAmount.fromZatoshi(
-              max,
-            ).activityDetail.amountText;
+            _fillMax(_amountController, max);
           }
         } else {
           await _cleanup.trackCreation(account, () async {
@@ -889,20 +915,31 @@ class _QuantumVaultMoveOutRouteState
         homeQuantumSafeTotal(ref),
       );
       final account = ref.watch(accountProvider).value?.activeAccountUuid;
+      final sync = ref.watch(syncProvider).value;
+      final shielded =
+          account != null &&
+              sync != null &&
+              sync.accountUuid == account &&
+              sync.hasDisplayBalance
+          ? sync.displayShieldedBalance
+          : null;
       final value = parseZecAmount(_amountController.text);
       return guardReview(
         PostQuantumAmountView(
-          title: l10n.postQuantumWithdrawTitle,
-          sourceLabel: l10n.poolQuantumSafe,
+          title: kAppFormFactor == AppFormFactor.mobile
+              ? l10n.postQuantumWithdrawMobileTitle
+              : l10n.postQuantumWithdrawTitle,
+          sourceLabel: l10n.quantumSafeStorageTitle,
           sourceIcon: AppIcons.postQuantum,
           controller: _amountController,
           fiatText: _fiat(ref, value, false),
-          availableText: l10n.homeQuantumSafeAvailable(
-            _amount(available, hidden),
-          ),
-          destinationLabel: l10n.commonShieldedBalance,
+          availableText: _balance(available, hidden),
+          destinationBalance: _balance(shielded, hidden),
+          destinationLabel: kAppFormFactor == AppFormFactor.mobile
+              ? l10n.poolShielded
+              : l10n.commonShieldedBalance,
           destinationIcon: AppIcons.shieldKeyhole,
-          destinationAddress: truncatedAddress(_address ?? ''),
+          destinationAddress: _address ?? '',
           onMax: account != null && !_busy && canConfirm
               ? () => unawaited(_run(account))
               : null,
@@ -927,7 +964,12 @@ class _QuantumVaultMoveOutRouteState
       QuantumVaultMoveOutView(
         amountText: _amount(amount, false),
         fiatText: _fiat(ref, amount, false),
-        coins: null,
+        address: args.address,
+        pictureId: ref
+            .watch(accountProvider)
+            .value
+            ?.activeAccount
+            ?.profilePictureId,
         feeText: _amount(fee, false),
         receiveText: _amount(amount, false),
         status: switch (null) {

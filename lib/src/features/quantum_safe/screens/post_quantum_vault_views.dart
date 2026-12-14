@@ -24,10 +24,12 @@ class PostQuantumPageShell extends StatelessWidget {
     required this.child,
     this.title = '',
     this.background,
+    this.mobileTopInset = 0,
     super.key,
   });
   final Widget child;
   final Widget? background;
+  final double mobileTopInset;
   final String title;
   @override
   Widget build(BuildContext context) {
@@ -45,6 +47,7 @@ class PostQuantumPageShell extends StatelessWidget {
           SafeArea(
             child: Column(
               children: [
+                if (mobileTopInset > 0) SizedBox(height: mobileTopInset),
                 MobileTopNav.back(title: title, onBack: back),
                 Expanded(child: child),
               ],

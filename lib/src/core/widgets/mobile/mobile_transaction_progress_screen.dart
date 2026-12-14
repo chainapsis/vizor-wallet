@@ -41,6 +41,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
     this.secondaryActionLabel,
     this.onSecondaryAction,
     this.bodyMaxWidth = 223,
+    this.titleStyle,
     this.titleKey,
     this.bodyKey,
     this.statusBadgeKey,
@@ -64,6 +65,7 @@ class MobileTransactionProgressScreen extends StatelessWidget {
   final String? secondaryActionLabel;
   final VoidCallback? onSecondaryAction;
   final double? bodyMaxWidth;
+  final TextStyle? titleStyle;
   final Key? titleKey;
   final Key? bodyKey;
   final Key? statusBadgeKey;
@@ -148,8 +150,10 @@ class MobileTransactionProgressScreen extends StatelessWidget {
                                         title,
                                         key: titleKey,
                                         textAlign: TextAlign.center,
-                                        style: AppTypography.displayLarge
-                                            .copyWith(color: titleColor),
+                                        style:
+                                            (titleStyle ??
+                                                    AppTypography.displayLarge)
+                                                .copyWith(color: titleColor),
                                       ),
                                       const SizedBox(height: AppSpacing.s),
                                       LayoutBuilder(
@@ -263,6 +267,8 @@ class MobileTransactionProgressBadge extends StatefulWidget {
     this.successIconKey,
     this.failureIconKey,
     this.successRippleKey,
+    this.successCircleColor,
+    this.successRippleOpacity = 0.6,
     this.inProgressCircleColor,
     this.inProgressIconColor,
     this.terminalAnimationEnabled = true,
@@ -275,6 +281,8 @@ class MobileTransactionProgressBadge extends StatefulWidget {
   final Key? successIconKey;
   final Key? failureIconKey;
   final Key? successRippleKey;
+  final Color? successCircleColor;
+  final double successRippleOpacity;
   final Color? inProgressCircleColor;
   final Color? inProgressIconColor;
 
@@ -392,7 +400,8 @@ class _MobileTransactionProgressBadgeState
       MobileTransactionProgressPhase.inProgress ||
       MobileTransactionProgressPhase.pending =>
         widget.inProgressCircleColor ?? _sendingCircleColor,
-      MobileTransactionProgressPhase.succeeded => _successCircleColor,
+      MobileTransactionProgressPhase.succeeded =>
+        widget.successCircleColor ?? _successCircleColor,
       MobileTransactionProgressPhase.failed => _failureCircleColor,
     };
     final icon = switch (widget.phase) {
@@ -452,7 +461,7 @@ class _MobileTransactionProgressBadgeState
                         'mobile_transaction_progress_success_ripple',
                       ),
                   size: pulseSize,
-                  opacity: 1 - t,
+                  opacity: (1 - t) * widget.successRippleOpacity,
                 ),
               );
             },
@@ -507,7 +516,7 @@ class _RippleCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Opacity(
-      opacity: (opacity * 0.6).clamp(0.0, 1.0),
+      opacity: opacity.clamp(0.0, 1.0),
       child: OverflowBox(
         minWidth: size,
         maxWidth: size,
