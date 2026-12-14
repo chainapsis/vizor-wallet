@@ -422,6 +422,59 @@ void main() {
     );
   });
 
+  for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('home secondary actions brighten on hover and press ($theme)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          themeMode: theme,
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            orchardBalance: BigInt.from(100000000),
+            spendableBalance: BigInt.from(100000000),
+            totalBalance: BigInt.from(100000000),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      for (final action in ['receive', 'pay']) {
+        final button = find.byKey(ValueKey('home_desktop_${action}_button'));
+        final pill = find.descendant(
+          of: button,
+          matching: find.byType(AnimatedContainer),
+        );
+        Color fill() {
+          final box = tester.widget<AnimatedContainer>(pill);
+          return (box.decoration! as ShapeDecoration).color!;
+        }
+
+        final idle = fill();
+        expect(
+          idle,
+          AppThemeData.dark.colors.text.homeCard.withValues(alpha: 0.08),
+        );
+        final center = tester.getCenter(button);
+        await mouse.moveTo(center);
+        await tester.pumpAndSettle();
+        final hover = fill();
+        expect(hover.a, greaterThan(idle.a));
+        await mouse.down(center);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(fill().a, greaterThan(hover.a));
+        await mouse.moveTo(Offset.zero);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(fill(), idle);
+      }
+    });
+  }
+
   testWidgets('home desktop receive action opens receive screen', (
     tester,
   ) async {

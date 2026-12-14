@@ -1792,7 +1792,6 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                 ),
               ),
               if (widget.onPay != null) ...[
-                // Icon-only pay entry — Figma 5407:152492: fixed 60px pill.
                 SizedBox(
                   width: 90 * actionScale,
                   child: _HomeDesktopActionButton(
@@ -2167,7 +2166,7 @@ class _HomeDesktopMigrationCtaButton extends StatelessWidget {
     return _HomeDesktopInteractiveTarget(
       semanticsLabel: label,
       onTap: onTap,
-      builder: (context, hovered, focused) => SizedBox(
+      builder: (hovered, focused, _) => SizedBox(
         key: const ValueKey('home_desktop_ironwood_migration_cta_button'),
         width: double.infinity,
         height: 52,
@@ -2309,18 +2308,18 @@ class _HomeDesktopActionButton extends StatelessWidget {
     final colors = context.colors;
     final enabled = onTap != null;
 
-    Widget buildButton(bool hovered, bool focused) {
-      final bg = primary
-          ? !enabled
-                ? colors.button.disabled.bg
-                : hovered
-                ? colors.button.primary.bgHover
-                : colors.button.primary.bg
-          : !enabled
-          ? colors.button.disabled.bg
-          : hovered
-          ? colors.button.secondary.bgHover
-          : colors.button.secondary.bg;
+    Widget buildButton(bool hovered, bool focused, bool pressed) {
+      // The actions inherit the dark theme on both card surfaces. A translucent
+      // fill keeps the secondary pills distinct even on the lighter card.
+      final Color bg;
+      if (!enabled) {
+        bg = colors.button.disabled.bg;
+      } else if (primary) {
+        bg = hovered ? colors.button.primary.bgHover : colors.button.primary.bg;
+      } else {
+        final opacity = pressed ? 0.16 : (hovered ? 0.12 : 0.08);
+        bg = colors.text.homeCard.withValues(alpha: opacity);
+      }
       final focusRingColor = primary
           ? hovered
                 ? colors.button.primary.bgHover
@@ -2394,14 +2393,14 @@ class _HomeDesktopActionButton extends StatelessWidget {
         button: true,
         enabled: false,
         label: label,
-        child: buildButton(false, false),
+        child: buildButton(false, false, false),
       );
     }
 
     return _HomeDesktopInteractiveTarget(
       semanticsLabel: label,
       onTap: onTap!,
-      builder: (context, hovered, focused) => buildButton(hovered, focused),
+      builder: buildButton,
     );
   }
 }
@@ -2423,7 +2422,7 @@ class _HomeDesktopPrivacyButton extends StatelessWidget {
           ? context.l10n.sidebarShowBalance
           : context.l10n.sidebarHideBalance,
       onTap: onTap,
-      builder: (context, hovered, focused) {
+      builder: (hovered, focused, _) {
         return SizedBox(
           key: const ValueKey('home_desktop_privacy_button'),
           width: 32,
@@ -2487,8 +2486,7 @@ class _HomeDesktopInteractiveTarget extends StatefulWidget {
 
   final VoidCallback onTap;
   final String? semanticsLabel;
-  final Widget Function(BuildContext context, bool hovered, bool focused)
-  builder;
+  final Widget Function(bool hovered, bool focused, bool pressed) builder;
 
   @override
   State<_HomeDesktopInteractiveTarget> createState() =>
@@ -2499,6 +2497,11 @@ class _HomeDesktopInteractiveTargetState
     extends State<_HomeDesktopInteractiveTarget> {
   bool _hovered = false;
   bool _focused = false;
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value) setState(() => _pressed = value);
+  }
 
   void _setHovered(bool value) {
     if (_hovered != value) setState(() => _hovered = value);
@@ -2536,8 +2539,11 @@ class _HomeDesktopInteractiveTargetState
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => _setPressed(true),
+            onTapUp: (_) => _setPressed(false),
+            onTapCancel: () => _setPressed(false),
             onTap: _activate,
-            child: widget.builder(context, _hovered, _focused),
+            child: widget.builder(_hovered, _focused, _pressed),
           ),
         ),
       ),

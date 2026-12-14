@@ -191,6 +191,44 @@ void postQuantumControlTests() {
     }
   }
 
+  testWidgets('deposit warnings keep the icon column and acknowledgement gap', (
+    tester,
+  ) async {
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    await tester.binding.setSurfaceSize(
+      mobile ? const Size(393, 852) : const Size(1080, 720),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      FigmaCompareApp(
+        scenario: figmaCompareScenarios.firstWhere(
+          (s) => s.id == 'pq-before-move',
+        ),
+        themeMode: ThemeMode.light,
+        captureBoundaryKey: GlobalKey(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    final card = find.byType(MobileSurfaceCard);
+    final warning = find.descendant(
+      of: card,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is AppIcon && widget.name == AppIcons.warningCircle,
+      ),
+    );
+    expect(tester.getSize(warning), const Size.square(16));
+    final cardRect = tester.getRect(card);
+    expect(tester.getCenter(warning).dx - cardRect.left, 26);
+    final acknowledgement = find.ancestor(
+      of: find.textContaining('I understand that my funds'),
+      matching: find.byType(AppTappable),
+    );
+    expect(
+      tester.getTopLeft(acknowledgement).dy - cardRect.bottom,
+      mobile ? 28 : 24,
+    );
+  });
+
   testWidgets('Withdraw is enabled for a funded vault', (tester) async {
     await tester.binding.setSurfaceSize(
       kAppFormFactor == AppFormFactor.mobile

@@ -18,7 +18,6 @@ import '../../../core/widgets/app_loading_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/mobile/mobile_address_verify_sheet.dart';
-import '../../../core/widgets/mobile/mobile_section.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/review_list_row.dart';
@@ -420,10 +419,11 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: _mobile ? AppSpacing.s : 0,
+          padding: const EdgeInsets.only(
+            top: _mobile ? AppSpacing.md + AppSpacing.xxs : AppSpacing.md,
+            left: _mobile ? AppSpacing.s : 0,
+            right: _mobile ? AppSpacing.s : 0,
           ),
           child: Semantics(
             checked: understood,
@@ -918,9 +918,9 @@ class _RowsCard extends StatelessWidget {
       children: [
         for (final (i, row) in rows.indexed) ...[
           if (i > 0)
-            const Padding(
-              padding: EdgeInsets.only(left: _mobile ? 0 : AppSpacing.base),
-              child: MobileSectionDivider(),
+            Padding(
+              padding: const EdgeInsets.only(left: AppSpacing.md),
+              child: Container(height: 1, color: context.colors.border.subtle),
             ),
           row,
         ],
@@ -935,6 +935,17 @@ class _RowIcon extends StatelessWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context) =>
-      AppIcon(name, size: 20, color: context.colors.icon.accent);
+  Widget build(BuildContext context) {
+    // warning_circle fills its viewBox. The other glyphs have a 2px inset.
+    return SizedBox.square(
+      dimension: 20,
+      child: Center(
+        child: AppIcon(
+          name,
+          size: name == AppIcons.warningCircle ? 16 : 20,
+          color: context.colors.icon.accent,
+        ),
+      ),
+    );
+  }
 }
