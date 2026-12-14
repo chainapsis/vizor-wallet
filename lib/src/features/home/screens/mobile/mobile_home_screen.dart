@@ -1304,6 +1304,15 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           );
     final activityLoading = activityState == HomeActivityState.loading;
 
+    // The actions inherit the dark theme on both cards. Its secondary fill
+    // blends into the light theme's card, so use the desktop tint there.
+    final secondaryTint = context.appTheme == AppThemeData.light
+        ? AppThemeData.dark.colors.text.homeCard
+        : null;
+    final secondaryFill = secondaryTint?.withValues(alpha: 0.08);
+    final secondaryHover = secondaryTint?.withValues(alpha: 0.12);
+    final secondaryPressed = secondaryTint?.withValues(alpha: 0.16);
+
     final content = ListView(
       // Same insets as the other tab roots: 12px under the top nav, so the
       // header and the first card hold still when switching tabs.
@@ -1372,6 +1381,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                             expand: true,
                             constrainContent: true,
                             variant: AppButtonVariant.secondary,
+                            enabledBackgroundColor: secondaryFill,
+                            hoverBackgroundColor: secondaryHover,
+                            pressedBackgroundColor: secondaryPressed,
                             onPressed: () => unawaited(_openReceiveOptions()),
                             leading: const _ButtonIcon(
                               AppIcons.arrowDownCircle,
@@ -1400,6 +1412,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                               minWidth: _mobileHomeActionButtonHeight(context),
                               height: _mobileHomeActionButtonHeight(context),
                               variant: AppButtonVariant.secondary,
+                              enabledBackgroundColor: secondaryFill,
+                              hoverBackgroundColor: secondaryHover,
+                              pressedBackgroundColor: secondaryPressed,
                               onPressed: () =>
                                   duringAppReviewBusy(ref, _openPay),
                               leading: const _ButtonIcon(AppIcons.paid),
