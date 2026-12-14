@@ -252,8 +252,11 @@ class MobileImportReviewSeedCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: _kImportReviewSeedHeaderHeight,
+          ConstrainedBox(
+            // A minimum, so large accessibility text grows the header.
+            constraints: const BoxConstraints(
+              minHeight: _kImportReviewSeedHeaderHeight,
+            ),
             child: Row(
               children: [
                 AppIcon(
@@ -320,10 +323,13 @@ class MobileImportReviewSeedCard extends StatelessWidget {
 
   Widget _wordChip(BuildContext context, int index, double width) {
     final colors = context.colors;
-    return SizedBox(
+    return ConstrainedBox(
       key: ValueKey('mobile_import_review_word_chip_${index + 1}'),
-      width: width,
-      height: _kImportReviewSeedChipHeight,
+      // A fixed width keeps three to a row; the height is only a minimum so
+      // the row grows with large accessibility text instead of clipping.
+      constraints: BoxConstraints.tightFor(
+        width: width,
+      ).copyWith(minHeight: _kImportReviewSeedChipHeight),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
         child: Row(

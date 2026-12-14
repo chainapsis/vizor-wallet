@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/privacy/sensitive_privacy_overlay.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
@@ -33,10 +34,18 @@ Future<String?> showMobileBip39PassphraseSheet(
 /// it is a sheet that rides above the keyboard, the field shows three lines
 /// instead of six, and the buttons are 44px tall.
 class MobileBip39PassphraseSheet extends StatefulWidget {
-  const MobileBip39PassphraseSheet({required this.initial, super.key});
+  const MobileBip39PassphraseSheet({
+    required this.initial,
+    this.privacyOverlayController,
+    super.key,
+  });
 
   /// The saved passphrase, or an empty string when none has been added.
   final String initial;
+
+  /// Drives the sheet's privacy shield; tests pass one to fake the app
+  /// losing foreground interaction. Defaults to the app lifecycle.
+  final SensitivePrivacyOverlayController? privacyOverlayController;
 
   @override
   State<MobileBip39PassphraseSheet> createState() =>
@@ -81,88 +90,97 @@ class _MobileBip39PassphraseSheetState
       _controller.text,
       allowEmpty: _isEditing,
     );
-    return MobileModalScaffold(
-      key: const ValueKey('mobile_bip39_passphrase_sheet'),
-      title: _isEditing
-          ? context.l10n.bip39PassphraseTitle
-          : context.l10n.onboardingBip39PassphraseTitleOptional,
-      titleMaxLines: 2,
-      showClose: false,
-      onClose: null,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_isEditing) ...[
-            Text(
-              context.l10n.onboardingBip39PassphraseExplanation,
-              style: AppTypography.bodyMedium.copyWith(
-                color: colors.text.primary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-          KeyedSubtree(
-            key: const ValueKey('bip39_passphrase_field'),
-            child: AppTextField(
-              label: context.l10n.onboardingBip39PassphraseFieldLabel,
-              showLabel: false,
-              controller: _controller,
-              focusNode: _focusNode,
-              hintText: context.l10n.onboardingBip39PassphraseHint,
-              multilineVisibleLines: 3,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              autocorrect: false,
-              enableSuggestions: false,
-              showClearButton: true,
-              clearButtonSemanticLabel:
-                  context.l10n.onboardingBip39PassphraseClear,
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(kBip39PassphraseMaxCharacters),
-              ],
-              onChanged: (_) => setState(() {}),
-              onClear: () => setState(() {}),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  key: const ValueKey('bip39_passphrase_cancel_button'),
-                  variant: AppButtonVariant.secondary,
-                  height: _kSheetButtonHeight,
-                  expand: true,
-                  constrainContent: true,
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(
-                    context.l10n.commonCancel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    // The sheet sits on the root navigator, above the review screen's own
+    // overlay, so it needs its own to cover the passphrase being typed when
+    // the app loses foreground interaction.
+    return SensitivePrivacyOverlay(
+      sensitiveContentVisible: _controller.text.isNotEmpty,
+      controller: widget.privacyOverlayController,
+      child: MobileModalScaffold(
+        key: const ValueKey('mobile_bip39_passphrase_sheet'),
+        title: _isEditing
+            ? context.l10n.bip39PassphraseTitle
+            : context.l10n.onboardingBip39PassphraseTitleOptional,
+        titleMaxLines: 2,
+        showClose: false,
+        onClose: null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!_isEditing) ...[
+              Text(
+                context.l10n.onboardingBip39PassphraseExplanation,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.text.primary,
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: AppButton(
-                  key: const ValueKey('bip39_passphrase_save_button'),
-                  height: _kSheetButtonHeight,
-                  expand: true,
-                  constrainContent: true,
-                  onPressed: canSave ? _save : null,
-                  child: Text(
-                    _isEditing
-                        ? context.l10n.commonSave
-                        : context.l10n.onboardingAdd,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
+              const SizedBox(height: AppSpacing.sm),
             ],
-          ),
-        ],
+            KeyedSubtree(
+              key: const ValueKey('bip39_passphrase_field'),
+              child: AppTextField(
+                label: context.l10n.onboardingBip39PassphraseFieldLabel,
+                showLabel: false,
+                controller: _controller,
+                focusNode: _focusNode,
+                hintText: context.l10n.onboardingBip39PassphraseHint,
+                multilineVisibleLines: 3,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                autocorrect: false,
+                enableSuggestions: false,
+                showClearButton: true,
+                clearButtonSemanticLabel:
+                    context.l10n.onboardingBip39PassphraseClear,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(
+                    kBip39PassphraseMaxCharacters,
+                  ),
+                ],
+                onChanged: (_) => setState(() {}),
+                onClear: () => setState(() {}),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton(
+                    key: const ValueKey('bip39_passphrase_cancel_button'),
+                    variant: AppButtonVariant.secondary,
+                    height: _kSheetButtonHeight,
+                    expand: true,
+                    constrainContent: true,
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(
+                      context.l10n.commonCancel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: AppButton(
+                    key: const ValueKey('bip39_passphrase_save_button'),
+                    height: _kSheetButtonHeight,
+                    expand: true,
+                    constrainContent: true,
+                    onPressed: canSave ? _save : null,
+                    child: Text(
+                      _isEditing
+                          ? context.l10n.commonSave
+                          : context.l10n.onboardingAdd,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

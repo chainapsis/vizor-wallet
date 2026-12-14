@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
 import 'package:zcash_wallet/src/core/privacy/sensitive_privacy_overlay.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_bip39_passphrase_sheet.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_manual_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_review_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_screens.dart';
@@ -517,6 +518,73 @@ void main() {
 
     expect(find.text('Birthday: $_validMnemonic'), findsOneWidget);
     expect(find.text('Passphrase: correct horse battery'), findsOneWidget);
+  });
+
+  testWidgets('review seed rows grow with large accessibility text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(393, 852),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: _reviewApp(),
+      ),
+    );
+    await tester.pump();
+
+    final chip = tester.getSize(
+      find.byKey(const ValueKey('mobile_import_review_word_chip_1')),
+    );
+    final index = tester.getSize(
+      find.byKey(const ValueKey('mobile_import_review_word_index_1')),
+    );
+    expect(chip.height, greaterThan(24));
+    expect(chip.height, greaterThanOrEqualTo(index.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('BIP39 passphrase sheet shields a typed passphrase', (
+    tester,
+  ) async {
+    final privacyController = SensitivePrivacyOverlayController(
+      initiallySafe: false,
+    );
+    addTearDown(privacyController.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Scaffold(
+            body: MobileBip39PassphraseSheet(
+              initial: '',
+              privacyOverlayController: privacyController,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // An empty field has nothing to hide, even when unsafe.
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('bip39_passphrase_field')),
+        matching: find.byType(EditableText),
+      ),
+      'correct horse',
+    );
+    await tester.pump();
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsOneWidget);
+
+    privacyController.markSafe();
+    await tester.pump();
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
   });
 
   testWidgets('cancelling the BIP39 passphrase sheet keeps the review empty', (
