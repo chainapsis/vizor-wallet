@@ -856,3 +856,5 @@ fn debug(error: impl std::fmt::Debug) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::synthetic_key;
