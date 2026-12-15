@@ -798,10 +798,18 @@ class _QuantumVaultBeforeMoveRouteState
           await cleanup.release(args, syncNotifier);
           return;
         }
-        reviewNavigation = context.push<void>(
-          kQuantumVaultReviewRoute,
-          extra: args,
-        );
+        reviewNavigation = context
+            .push<rust_sync.ApiWalletError>(
+              kQuantumVaultReviewRoute,
+              extra: args,
+            )
+            .then<void>((error) {
+              // Requoting after device cancellation can hit the same limit as the
+              // initial proposal. Return it to the original amount entry.
+              if (error != null && mounted && route?.isCurrent == true) {
+                context.pop(error);
+              }
+            });
       });
       // Review owns the proposal after publication. A Send completion or sidebar
       // go() can remove it without completing push(), so its route lifetime must
@@ -854,6 +862,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool _needsProposal = false;
   bool _refreshing = false;
   void replaceProposal(SendReviewArgs next);
+  void returnSignerLimit(rust_sync.ApiWalletError error);
   bool _released = false;
   bool _abandoned = false;
   bool _cancelling = false;
@@ -1004,6 +1013,11 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       });
     } catch (error) {
       if (mounted && current()) {
+        if (error is rust_sync.ApiWalletError &&
+            quantumSafeSignerLimit(error) != null) {
+          returnSignerLimit(error);
+          return;
+        }
         showAppToast(
           context,
           friendlyProposeSendError(
@@ -1121,6 +1135,12 @@ class _QuantumVaultReviewRouteState
   void replaceProposal(SendReviewArgs next) => _replacement = next;
 
   @override
+  void returnSignerLimit(rust_sync.ApiWalletError error) {
+    // The cancelled proposal was already discarded by the status route.
+    context.pop(error);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final args = proposal;
     return guardReview(
@@ -1172,6 +1192,16 @@ class _QuantumVaultMoveOutRouteState
 
   @override
   SendReviewArgs? get proposal => _args;
+  @override
+  void returnSignerLimit(rust_sync.ApiWalletError error) {
+    setState(() {
+      _needsProposal = false;
+      _args = null;
+      _signingCoins = 0;
+      _error = error;
+    });
+  }
+
   @override
   void replaceProposal(SendReviewArgs next) {
     // Retain the estimate under the signing sheet after native handoff.

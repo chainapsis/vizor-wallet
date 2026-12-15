@@ -509,15 +509,19 @@ fn ledger_shielding_caps_max_and_rejects_the_33rd_coin() {
     let to = shielded_address(&f);
     let (amount, fee) = quote(f.path(), &f.uuid, &to, None).unwrap();
     assert_eq!(amount + fee, 32_000_000);
-    let Err(failure) = quote(f.path(), &f.uuid, &to, Some(amount + 1)) else {
+    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &to, "quantum_safe_only").unwrap();
+    assert_eq!(full + full_fee, 33_000_000);
+    let Err(failure) = quote_pq(f.path(), &f.uuid, &to, Some(full)) else {
         panic!("A 33-input payment should fail before review");
     };
     assert!(matches!(
         failure.code,
         Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+            device: "Ledger",
+            coins: 32,
             needed: 33,
-            ..
-        }))
+            sendable_zatoshi,
+        })) if sendable_zatoshi == amount
     ));
     assert!(with_ledger(&f, |ledger| ledger.sent.is_empty()));
 }

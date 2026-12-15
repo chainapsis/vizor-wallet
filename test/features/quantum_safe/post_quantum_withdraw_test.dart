@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/quantum_safe/post_quantum_routes.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
@@ -146,6 +147,7 @@ void withdrawTests() {
     MobileSendBroadcastRunner? broadcast,
     SendReviewArgs? depositReview,
     SendReviewArgs? retryDeposit,
+    Future<SendReviewArgs> Function()? depositProposal,
     bool keystone = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
@@ -162,6 +164,7 @@ void withdrawTests() {
     final router = GoRouter(
       initialLocation: '/',
       routes: [
+        ...buildPostQuantumDesktopRoutes(),
         GoRoute(path: '/', builder: (_, _) => const Text('Vault')),
         if (broadcast != null)
           GoRoute(
@@ -263,6 +266,10 @@ void withdrawTests() {
             (ref, account) async => "test-receiver",
           ),
           quantumVaultProposalCleanupProvider.overrideWithValue(cleanup),
+          if (depositProposal != null)
+            quantumVaultProposeMoveProvider.overrideWithValue(
+              (_, _) => depositProposal(),
+            ),
           if (retryDeposit != null)
             quantumVaultProposeMoveProvider.overrideWithValue(
               (_, _) async => retryDeposit,
@@ -782,6 +789,104 @@ void withdrawTests() {
         expect(cleanup.released, isEmpty);
       },
     );
+    for (final deposit in [true, false]) {
+      testWidgets(
+        'Ledger retry limit returns to the unchanged amount (deposit=$deposit)',
+        (tester) async {
+          var attempts = 0;
+          final cleanup = _Cleanup();
+          Future<SendReviewArgs> propose() async {
+            if (++attempts > 1) {
+              throw rust_sync.ApiWalletError(
+                code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+                message: 'Native error',
+                signerLimit: rust_sync.ApiSignerLimit(
+                  device: 'Ledger',
+                  coins: 32,
+                  needed: 33,
+                  sendableZatoshi: BigInt.from(50000000),
+                ),
+              );
+            }
+            return SendReviewArgs(
+              proposalId: BigInt.one,
+              sendFlowId: 'limit',
+              proposalAccountUuid: 'a',
+              address: 'native-a',
+              addressType: 'quantum_safe',
+              amountZatoshi: BigInt.from(80000000),
+              feeZatoshi: BigInt.from(10000),
+              needsSaplingParams: false,
+              fundingPool: deposit ? 'ironwood' : 'quantum_safe_only',
+              flowKind: deposit
+                  ? SendFlowKind.quantumSafeMoveIn
+                  : SendFlowKind.quantumSafeMoveOut,
+            );
+          }
+
+          await mount(
+            tester,
+            cleanup: cleanup,
+            deposit: deposit,
+            depositSync: deposit ? _DepositSync() : null,
+            depositProposal: propose,
+            receiverLoader: (ref, account, {prepareForSend = false}) async =>
+                'native-a',
+            propose: (_, _, _, _) => propose(),
+            broadcast:
+                ({
+                  required ref,
+                  required l10n,
+                  required args,
+                  keystone,
+                  ledger,
+                  required confirmSaplingParamsDownload,
+                  shouldAbort,
+                }) async => const SendBroadcastOutcome(
+                  phase: SendBroadcastPhase.aborted,
+                  proposalConsumed: true,
+                  reviewReturn: LedgerReviewReturn.cancelled,
+                ),
+          );
+          amountView(tester).controller.text = '0.8';
+          await tester.pumpAndSettle();
+          amountView(tester).onContinue!();
+          await tester.pumpAndSettle();
+          if (deposit) {
+            QuantumVaultBeforeMoveView before() =>
+                tester.widget(find.byType(QuantumVaultBeforeMoveView));
+            before().onUnderstoodChanged!();
+            await tester.pumpAndSettle();
+            before().onContinue!();
+            await tester.pumpAndSettle();
+          }
+          for (var i = 0; i < 2; i++) {
+            if (deposit) {
+              tester
+                  .widget<QuantumVaultReviewView>(
+                    find.byType(QuantumVaultReviewView),
+                  )
+                  .onConfirm!();
+            } else {
+              tester
+                  .widget<QuantumVaultMoveOutView>(
+                    find.byType(QuantumVaultMoveOutView),
+                  )
+                  .onConfirm!();
+            }
+            await tester.pumpAndSettle();
+          }
+          expect(attempts, 2);
+          expect(amountView(tester).controller.text, '0.8');
+          expect(amountView(tester).onContinue, isNull);
+          await tester.tap(find.textContaining('Use 0.50'));
+          await tester.pumpAndSettle();
+          expect(amountView(tester).controller.text, '0.50');
+          expect(amountView(tester).onContinue, isNotNull);
+          expect(cleanup.released, isEmpty);
+        },
+      );
+    }
     testWidgets(
       'Cancelling Ledger returns to review and only a new tap reserves again',
       (tester) async {

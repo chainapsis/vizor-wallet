@@ -93,6 +93,42 @@ fn ironwood_fixture(notes: usize) -> Fixture {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
+fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() {
+    let f = ironwood_fixture(33);
+    rusqlite::Connection::open(f.path())
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET key_source=?1",
+            [keys::KEY_SOURCE_LEDGER],
+        )
+        .unwrap();
+    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
+    assert_eq!(full + full_fee, 33_000_000);
+    let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(amount + fee, 32_000_000);
+    let failure = shielded::quote(f.path(), &f.uuid, &f.address, Some(full)).unwrap_err();
+    assert_eq!(
+        failure.code,
+        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+            device: "Ledger",
+            coins: 32,
+            needed: 33,
+            sendable_zatoshi: amount,
+        }))
+    );
+    let Err(refused) = shielded::propose(f.path(), &f.uuid, &f.address, full, "oversize") else {
+        panic!("Oversized proposal accepted")
+    };
+    assert_eq!(refused, failure);
+    // A failed attempt must release every note before the user applies the suggestion.
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+        (amount, fee)
+    );
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
 fn ledger_ironwood_quotes_do_not_require_current_pq_discovery() {
     let f = ironwood_fixture(1);
     let conn = rusqlite::Connection::open(f.path()).unwrap();

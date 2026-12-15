@@ -889,10 +889,16 @@ impl Device {
         match self {
             #[cfg(feature = "bonsai-hardware")]
             Self::Keystone => keystone::signs(pczt, change_room),
-            // The Ledger's review limit counts inputs, so change never matters.
+            // Ledger limits transparent inputs and shielded actions separately.
             #[cfg(feature = "bonsai-hardware")]
             Self::Ledger => {
-                pczt.pq_transparent().inputs().len() <= crate::wallet::ledger::bonsai::MAX_PQ_INPUTS
+                pczt.ironwood_bundle().is_ok_and(|bundle| {
+                    bundle.is_none_or(|b| {
+                        b.actions().len()
+                            <= crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL
+                    })
+                }) && pczt.pq_transparent().inputs().len()
+                    <= crate::wallet::ledger::bonsai::MAX_PQ_INPUTS
                     && pczt.transparent().inputs().len()
                         <= crate::wallet::ledger::limits::MAX_TRANSPARENT_INPUTS
                     && (pczt.transparent().inputs().is_empty()
